@@ -40,7 +40,8 @@ interface Loaded {
   revision: number
 }
 
-const { t } = useI18n()
+definePageMeta({ layout: 'admin' })
+const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
 
@@ -55,7 +56,6 @@ useHead({
     t('forms.builder.page_title', {
       slug: data.value?.form.slug ?? '',
     }),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 })
 
 // The draft is made once, from the first load: later loads refresh the form's state, never the
@@ -85,7 +85,15 @@ const warn = (event: BeforeUnloadEvent) => {
   if (draft.value?.unsaved()) event.preventDefault()
 }
 onMounted(() => window.addEventListener('beforeunload', warn))
+// Signing out from the admin bar sends a waiting change first, while the session still lets it.
+const stopBeforeSignOut = inject(
+  BEFORE_SIGN_OUT,
+  null,
+)?.(async () => {
+  await draft.value?.flush()
+})
 onBeforeUnmount(() => {
+  stopBeforeSignOut?.()
   window.removeEventListener('beforeunload', warn)
   void draft.value?.flush()
   scope.stop()
@@ -137,11 +145,10 @@ function redo() {
   draft.value.redo()
   say(t('forms.builder.redone'))
 }
-const trouble = computed(() =>
-  draft.value && (draft.value.state.value === 'changed' || draft.value.state.value === 'failed')
-    ? draft.value.state.value
-    : null,
-)
+const trouble = computed(() => {
+  const state = draft.value?.state.value
+  return state === 'changed' || state === 'failed' || state === 'signed_out' ? state : null
+})
 /** After someone else saved, the only way on is their version: reload the form from the server. */
 async function reloadForm() {
   scope.stop()
@@ -247,9 +254,13 @@ function onKey(event: KeyboardEvent) {
       v-else-if="error"
       color="error"
       variant="subtle"
-      :title="t(`forms.builder.refusals.${refusal ?? 'failed'}`)"
+      :title="refusalMessage(refusal, { t, te })"
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else #actions>
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
@@ -296,8 +307,18 @@ function onKey(event: KeyboardEvent) {
                 :label="t('forms.builder.reload')"
                 @click="reloadForm"
               />
+              <!-- Signing in again in a new tab keeps the unsaved change on this page, so Try again
+                   can send it afterwards (APP-03). -->
+              <a
+                v-if="trouble === 'signed_out'"
+                :href="signInAgainLink(route.path)"
+                target="_blank"
+                rel="noopener"
+              >
+                {{ t('admin.sign_in_again_new_tab') }}
+              </a>
               <UButton
-                v-else
+                v-if="trouble !== 'changed'"
                 variant="outline"
                 :label="t('forms.fill.try_again')"
                 @click="draft.flush()"

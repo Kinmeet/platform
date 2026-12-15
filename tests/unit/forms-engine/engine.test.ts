@@ -9,6 +9,7 @@ import {
   nextStep,
   parseDefinition,
   publishable,
+  textLimit,
 } from '../../../shared/forms/engine'
 import type {
   Answers,
@@ -876,5 +877,29 @@ describe('the checks before publishing', () => {
       q('b', 'text.short', { validation: [{ rule: 'pattern', value: 'made-up' }] }),
     ])
     expect(codes(def)).toEqual(['wrong-rule@a', 'wrong-rule@b'])
+  })
+})
+
+describe('textLimit (#323)', () => {
+  const limited = (type: Question['type'], values: number[] = []) =>
+    q('q', type, { validation: values.map((value) => ({ rule: 'maxLength' as const, value })) })
+
+  it("is the lowest of the question's own limits and the ceiling", () => {
+    expect(textLimit(limited('text.long'))).toBe(5000)
+    expect(textLimit(limited('text.long', [2000, 300]))).toBe(300)
+    expect(textLimit(limited('text.long', [9000]))).toBe(5000)
+    expect(textLimit(limited('text.short'))).toBe(200)
+    expect(textLimit(limited('email'))).toBeUndefined()
+  })
+
+  it('is the number the engine checks against', () => {
+    for (const question of [limited('text.long', [300]), limited('text.long')]) {
+      const def = form([question])
+      const max = textLimit(question)!
+      const at = (n: number) =>
+        issuesOnPage(def, evaluate(def, { q: 'a'.repeat(n) }, { today: '2026-12-15' }), 'p')
+      expect(at(max)).toEqual({})
+      expect(Object.keys(at(max + 1))).toEqual(['q'])
+    }
   })
 })

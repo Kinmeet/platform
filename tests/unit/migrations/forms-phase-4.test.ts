@@ -128,8 +128,12 @@ const untoldRow: OldRow = {
 }
 
 beforeEach(async () => {
-  // An empty STEP_DB for each test, whatever the last one left.
-  const names = await tables()
+  // An empty STEP_DB for each test, whatever the last one left. Newest tables first, so a
+  // table is never dropped while a later one still references it.
+  const { results } = await db()
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid DESC`)
+    .all<{ name: string }>()
+  const names = results.map((r) => r.name)
   const drop = names.filter((n) => !n.startsWith('_cf_') && !n.startsWith('sqlite_'))
   if (drop.length)
     await db().batch([
@@ -307,6 +311,8 @@ describe('moving the old answers (0011)', () => {
   it('deletes a moved response on its old deletion date, with its answers', async () => {
     await oldSubmission(unansweredRow)
     await migrate('0011', true)
+    // Today's deletion job runs on today's schema, so apply the later migrations too.
+    await migrate('9999', true)
     const due = RECEIVED + 365 * DAY
     expect((await deleteExpiredRows(db(), due - 1)).forms_responses).toBe(0)
     expect((await deleteExpiredRows(db(), due)).forms_responses).toBe(1)

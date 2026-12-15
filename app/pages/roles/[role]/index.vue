@@ -28,7 +28,7 @@ useHead({
 <template>
   <div class="role-page">
     <section class="role-intro" aria-labelledby="role-title">
-      <NuxtLink to="/#roles" class="role-intro__back">
+      <NuxtLink to="/roles" class="role-intro__back">
         <span aria-hidden="true">←</span> {{ t('role_page.all_roles') }}
       </NuxtLink>
       <h1 id="role-title">{{ t(`${key}.title`) }}</h1>

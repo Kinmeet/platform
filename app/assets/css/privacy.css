@@ -86,3 +86,18 @@
   padding-left: var(--space-3);
   border-left: 3px dashed var(--colour-text-muted);
 }
+
+/* How we handle data (#302): each cell's lines and readers sit tight. */
+.privacy-table td > p {
+  margin: 0;
+}
+
+.privacy-table td > p + p {
+  margin-top: var(--space-1);
+}
+
+.privacy-sections .data-readers {
+  gap: 0;
+  padding-left: 0;
+  list-style: none;
+}
