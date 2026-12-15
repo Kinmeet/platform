@@ -8,9 +8,12 @@
 -- SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as in 0012 and 0013: create
 -- the new table, copy every entry unchanged, drop, rename, then recreate its indexes and
 -- append-only triggers. Every action name 0013 allows stays valid, so every existing entry is
--- kept as it was. The three app actions of 0021 (#233, open as #336, which rebuilds the table
--- too) are allowed here as well, so running this after 0021 keeps them. If this one is merged
--- first, 0021 must allow `view_directory` before it merges.
+-- kept as it was.
+--
+-- Other open pull requests rebuild the table too: 0021 (#233, open as #336: the app actions)
+-- and 0023 (#230, open as #342: the people admin actions). Their actions, with the same rules,
+-- are allowed here as well, so this list is a superset whichever order they merge in. Whichever
+-- rebuild runs last must still list every action the others add, `view_directory` included.
 
 CREATE TABLE audit_log_new (
   id TEXT PRIMARY KEY NOT NULL,
@@ -43,6 +46,19 @@ CREATE TABLE audit_log_new (
       'register_oidc_client',
       'rotate_oidc_client_secret',
       'remove_oidc_client',
+      'view_people',
+      'view_person',
+      'invite_person',
+      'suspend_person',
+      'reinstate_person',
+      'close_person',
+      'issue_enrolment_link',
+      'grant_role',
+      'end_role',
+      'create_group',
+      'view_group',
+      'set_group_member',
+      'remove_group_member',
       'view_directory'
     )
   ),
@@ -87,12 +103,30 @@ CREATE TABLE audit_log_new (
       action IN ('register_oidc_client', 'rotate_oidc_client_secret', 'remove_oidc_client')
       AND target_table = 'oidc_clients'
     )
-    OR (action = 'view_directory' AND target_table = 'people')
+    OR (
+      action IN (
+        'view_people',
+        'view_person',
+        'invite_person',
+        'suspend_person',
+        'reinstate_person',
+        'close_person',
+        'issue_enrolment_link',
+        'view_directory'
+      )
+      AND target_table = 'people'
+    )
+    OR (action IN ('grant_role', 'end_role') AND target_table = 'role_assignments')
+    OR (action IN ('create_group', 'view_group') AND target_table = 'groups')
+    OR (
+      action IN ('set_group_member', 'remove_group_member') AND target_table = 'group_members'
+    )
   ),
   target_id TEXT,
   delete_after INTEGER NOT NULL CHECK (delete_after > at),
   CHECK (
-    (action IN ('view_hello_messages', 'view_applications', 'view_directory')) = (target_id IS NULL)
+    (action IN ('view_hello_messages', 'view_applications', 'view_people', 'view_directory'))
+    = (target_id IS NULL)
   )
 ) STRICT;
 
