@@ -287,9 +287,24 @@ const issueText = (path: string) => {
   const issue = issues.value[path]?.[0]
   return issue ? issueMessage(t, issue) : ''
 }
+// The answer keys a page owns: its questions, groups, the halves of its rows and its address.
+const keysOf = (id: string) =>
+  props.definition.pages
+    .find((p) => p.id === id)!
+    .items.flatMap((it) => (it.kind === 'row' ? it.items.map((q) => q.id) : [it.id]))
+// The step list follows the answers on the pages already passed, never the one being answered,
+// so an answer that will end the form changes nothing until the person continues (#316). Before
+// the engine, the role applications' steps held still in the same way.
+const stepRoute = computed(() => {
+  const passed = new Set(evaluation.value.route.slice(0, Math.max(at.value, 0)).flatMap(keysOf))
+  const settled = Object.fromEntries(
+    Object.entries(answers.value).filter(([key]) => passed.has(key)),
+  )
+  return evaluate(props.definition, settled, props.context).route
+})
 // The step list's names for the pages on the person's route.
 const stepTitles = computed(() =>
-  evaluation.value.route.map((id) => {
+  stepRoute.value.map((id) => {
     const p = props.definition.pages.find((each) => each.id === id)!
     return p.title || t('forms.fill.page_n', { n: props.definition.pages.indexOf(p) + 1 })
   }),
@@ -319,9 +334,9 @@ const headingClass = computed(
     <div v-if="variant === 'steps' && !stored" class="forms-fill__side">
       <p v-if="eyebrow" class="forms-eyebrow">{{ eyebrow }}</p>
       <FormsSteps
-        v-if="!ended && evaluation.route.length > 1"
+        v-if="!ended && stepRoute.length > 1"
         :titles="stepTitles"
-        :at="at"
+        :at="stepRoute.indexOf(pageId)"
         :text-lang="textLang"
       />
     </div>
@@ -376,8 +391,8 @@ const headingClass = computed(
         :text="definition.presentation.introduction"
       />
       <div class="forms-fill__heading-block">
-        <p v-if="variant !== 'steps' && evaluation.route.length > 1" class="forms-fill__step">
-          {{ t('forms.fill.step', { n: at + 1, count: evaluation.route.length }) }}
+        <p v-if="variant !== 'steps' && stepRoute.length > 1" class="forms-fill__step">
+          {{ t('forms.fill.step', { n: stepRoute.indexOf(pageId) + 1, count: stepRoute.length }) }}
         </p>
         <component
           :is="variant === 'steps' ? 'h1' : 'h2'"
