@@ -1487,6 +1487,13 @@ describe('reviewing responses with a vote or marks (#173)', () => {
   })
 
   describe('passing a reviewer comment to safeguarding', () => {
+    const passes = () =>
+      env.DB.prepare(
+        `SELECT count(*) AS n FROM audit_log WHERE action = 'pass_to_safeguarding' AND actor = ?`,
+      )
+        .bind('mail:usr_testcommenta')
+        .first<{ n: number }>()
+        .then((r) => r!.n)
     const reviewIdOf = async (rid: string, subject: string) =>
       (await env.DB.prepare(`SELECT id FROM forms_reviews WHERE response_id = ? AND reviewer = ?`)
         .bind(rid, `mail:usr_test${subject}`)
@@ -1525,8 +1532,24 @@ describe('reviewing responses with a vote or marks (#173)', () => {
         .bind(review)
         .first()
       expect(row).toEqual({ vote: 'for', comment: null })
-      expect(await audits('pass_to_safeguarding', review)).toBe(1)
+      expect(await passes()).toBe(1)
       expect((await call('POST', path, { session: a, env: key })).status).toBe(404)
+
+      // A new comment on the same review can be passed on too (Ezra, #196).
+      expect(
+        (
+          await call('PUT', `${at}/review`, {
+            session: a,
+            body: { vote: 'for', comment: 'Another made-up worry.' },
+          })
+        ).status,
+      ).toBe(200)
+      expect(await reviewIdOf(rid, 'commenta')).toBe(review)
+      expect((await call('POST', path, { session: a, env: key })).status).toBe(200)
+      expect(
+        await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
+      ).toEqual({ comment: null })
+      expect(await passes()).toBe(2)
     })
 
     it('lets somebody who may decide pass a named comment, on a form with no free text', async () => {

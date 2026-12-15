@@ -147,8 +147,9 @@ describe('passing a form response to safeguarding', () => {
     })
     const s = await store()
     const item = { id: review, content, receivedAt: NOW }
-    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('handed_over')
-    expect(await s.readBack(review)).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
+    const stored = crypto.randomUUID()
+    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW, stored)).toBe('handed_over')
+    expect(await s.readBack(stored)).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
     expect(JSON.parse(content)).toEqual({
       form: form.slug,
       response: detail.id,
@@ -171,7 +172,7 @@ describe('passing a form response to safeguarding', () => {
     const audit = await env.DB.prepare(
       `SELECT actor, target_table FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
     )
-      .bind(review)
+      .bind(stored)
       .all()
     expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
     expect(JSON.stringify(audit.results)).not.toContain('made-up worry')

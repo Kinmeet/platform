@@ -68,8 +68,8 @@ export async function handOverResponse(
     throw new Error('handover_copy_mismatch')
   }
   const [, , , , removed] = await main.batch([
-    // Answers, moves and reviews first: D1 counts what a cascade removes in `changes`. Reviews
-    // are the reviewers' words about the response, so they go with it rather than across.
+    // Answers, moves and reviews first: D1 counts what a cascade removes in `changes`. Reviewers'
+    // comments are already in `item.content` (`handoverContent`), so the rows can go.
     main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(item.id),
     main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(item.id),
     main.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(item.id),
@@ -116,8 +116,8 @@ export async function handOverResponseFromEvent(
 /**
  * Passes one reviewer comment to safeguarding on its own (SG6, Ezra on #196), on any form: a
  * reviewer may write something the lead needs to see about a response that has no free text of its
- * own. The same three steps as a response: encrypt the comment into the store under the review's
- * id, read it back and check it, then blank the comment here and write the audit entry in one
+ * own. The same three steps as a response: encrypt the comment into the store under a new id of
+ * its own, read it back and check it, then blank the comment here and write the audit entry in one
  * batch. The review keeps its vote or marks, so the result still counts it.
  */
 export async function handOverReviewComment(
@@ -126,6 +126,9 @@ export async function handOverReviewComment(
   item: { id: string; content: string; receivedAt: number },
   actor: string,
   now = nowSeconds(),
+  // Each hand-over is its own item, as a reviewer may write a new comment on the same review once
+  // one has been passed on (Ezra, #196). The audit entry names the item, not the review.
+  itemId: string = crypto.randomUUID(),
 ): Promise<'handed_over' | 'not_found'> {
   const there = await main
     .prepare('SELECT 1 FROM forms_reviews WHERE id = ? AND comment IS NOT NULL')
@@ -133,13 +136,13 @@ export async function handOverReviewComment(
     .first()
   if (!there) return 'not_found'
   await store.insert({
-    id: item.id,
+    id: itemId,
     sourceForm: 'form',
     content: item.content,
     receivedAt: item.receivedAt,
     handedOverAt: now,
   })
-  const copy = await store.readBack(item.id)
+  const copy = await store.readBack(itemId)
   if (
     copy === null ||
     copy.sourceForm !== 'form' ||
@@ -161,7 +164,7 @@ export async function handOverReviewComment(
              SELECT 1 FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?
            )`,
       )
-      .bind(crypto.randomUUID(), now, actor, item.id, auditLogDeleteAfter(now), item.id, item.id),
+      .bind(crypto.randomUUID(), now, actor, itemId, auditLogDeleteAfter(now), item.id, itemId),
   ])
   return (blanked?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
 }
