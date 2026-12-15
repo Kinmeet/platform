@@ -1,0 +1,301 @@
+<script setup lang="ts">
+// The details of whatever is chosen in the outline: the form's own words, a page, a question or
+// a block of text. Typing in one box is one undo step. Everything an admin writes here is stored
+// as text and shown as text, never as HTML.
+import { CHOICE_TYPES, change, find, keyFrom, nextOptionId } from '#shared/forms/builder/edit'
+import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
+import type { Content, DataClass, Definition, Page, Question } from '#shared/forms/engine'
+
+const props = defineProps<{
+  selected: string
+  problems: Map<string, AnyProblem[]>
+  locked: boolean
+}>()
+const draft = inject(FORM_DRAFT)!
+const { t } = useI18n()
+
+const def = computed(() => draft.definition.value)
+const found = computed(() => (props.selected === 'form' ? null : find(def.value, props.selected)))
+const page = computed(() => (found.value?.kind === 'page' ? found.value.page : null))
+const question = computed(() =>
+  (found.value?.kind === 'item' || found.value?.kind === 'inner') &&
+  found.value.item.kind === 'question'
+    ? found.value.item
+    : null,
+)
+const content = computed(() =>
+  found.value?.kind === 'item' && found.value.item.kind === 'content' ? found.value.item : null,
+)
+const shown = computed(() => props.problems.get(props.selected) ?? [])
+
+/** The author may mark a question as more sensitive, never as special category (the purposes forbid it). */
+const CLASSES: DataClass[] = ['public', 'internal', 'personal', 'free-text']
+const classItems = computed(() =>
+  CLASSES.map((value) => ({ value, label: t(`forms.builder.classes.${value}`) })),
+)
+
+function edit<T extends Page | Question | Content>(fn: (target: T) => void, field?: string) {
+  draft.apply(
+    { definition: change<T>(def.value, props.selected, fn) },
+    field ? `${props.selected}:${field}` : undefined,
+  )
+}
+const editPage = (fn: (p: Page) => void, field?: string) => edit<Page>(fn, field)
+const editQuestion = (fn: (q: Question) => void, field?: string) => edit<Question>(fn, field)
+const editContent = (fn: (c: Content) => void, field?: string) => edit<Content>(fn, field)
+
+function setOptional<T extends object>(target: T, key: keyof T, value: string) {
+  if (value === '') Reflect.deleteProperty(target, key)
+  else (target as Record<keyof T, unknown>)[key] = value
+}
+function setPresentation(
+  key: 'title' | 'introduction' | 'submitLabel' | 'confirmation',
+  value: string,
+) {
+  const next: Definition = { ...def.value, presentation: { ...def.value.presentation } }
+  setOptional(next.presentation!, key, value)
+  draft.apply({ definition: next }, `form:${key}`)
+}
+function setLabel(value: string) {
+  edit<Question>((q) => {
+    q.label = value
+    // The export name follows the wording until the form is first published.
+    q.key = keyFrom(def.value, value || q.type.replace(/\W+/g, '_'), q.id)
+  }, 'label')
+}
+function setAllowOther(on: boolean) {
+  edit<Question>((q) => {
+    if (on) q.allowOther = true
+    else delete q.allowOther
+  })
+}
+function addOption() {
+  edit<Question>((q) => {
+    q.options = [...(q.options ?? []), { id: nextOptionId(q), label: '' }]
+  })
+}
+function setOption(id: string, label: string) {
+  edit<Question>((q) => {
+    const option = q.options?.find((o) => o.id === id)
+    if (option) option.label = label
+  }, `option:${id}`)
+}
+function moveOption(index: number, by: number) {
+  edit<Question>((q) => {
+    const options = [...(q.options ?? [])]
+    const [moved] = options.splice(index, 1)
+    if (moved) options.splice(index + by, 0, moved)
+    q.options = options
+  })
+}
+function removeOption(id: string) {
+  edit<Question>((q) => {
+    q.options = (q.options ?? []).filter((o) => o.id !== id)
+  })
+}
+</script>
+
+<template>
+  <section class="forms-details" aria-labelledby="forms-details-heading">
+    <ul v-if="shown.length" class="forms-details__problems">
+      <li v-for="(problem, n) in shown" :key="n">
+        <UAlert
+          :color="problem.level === 'error' ? 'error' : 'warning'"
+          variant="subtle"
+          :title="t(problemKey(problem), problem.params ?? {})"
+        />
+      </li>
+    </ul>
+
+    <fieldset :disabled="locked" class="forms-details__fields">
+      <template v-if="selected === 'form'">
+        <h2 id="forms-details-heading">{{ t('forms.builder.details.form') }}</h2>
+        <UFormField
+          :label="t('forms.builder.details.title')"
+          :help="t('forms.builder.details.title_help')"
+        >
+          <UInput
+            :model-value="def.presentation?.title ?? ''"
+            class="w-full"
+            @update:model-value="setPresentation('title', String($event))"
+          />
+        </UFormField>
+        <UFormField :label="t('forms.builder.details.introduction')">
+          <UTextarea
+            :model-value="def.presentation?.introduction ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="setPresentation('introduction', String($event))"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('forms.builder.details.submit_label')"
+          :help="t('forms.builder.details.submit_label_help')"
+        >
+          <UInput
+            :model-value="def.presentation?.submitLabel ?? ''"
+            class="w-full"
+            @update:model-value="setPresentation('submitLabel', String($event))"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('forms.builder.details.confirmation')"
+          :help="t('forms.builder.details.confirmation_help')"
+        >
+          <UTextarea
+            :model-value="def.presentation?.confirmation ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="setPresentation('confirmation', String($event))"
+          />
+        </UFormField>
+      </template>
+
+      <template v-else-if="page">
+        <h2 id="forms-details-heading">{{ t('forms.builder.details.page') }}</h2>
+        <UFormField :label="t('forms.builder.details.page_title')">
+          <UInput
+            :model-value="page.title"
+            class="w-full"
+            @update:model-value="editPage((p) => (p.title = String($event)), 'title')"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('forms.builder.details.help')"
+          :help="t('forms.builder.details.help_help')"
+        >
+          <UTextarea
+            :model-value="page.help ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="editPage((p) => setOptional(p, 'help', String($event)), 'help')"
+          />
+        </UFormField>
+      </template>
+
+      <template v-else-if="question">
+        <h2 id="forms-details-heading">
+          {{
+            t('forms.builder.details.question', { type: t(`forms.builder.types.${question.type}`) })
+          }}
+        </h2>
+        <UFormField :label="t('forms.builder.details.label')" required>
+          <UInput
+            :model-value="question.label"
+            class="w-full"
+            @update:model-value="setLabel(String($event))"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('forms.builder.details.help')"
+          :help="t('forms.builder.details.help_help')"
+        >
+          <UTextarea
+            :model-value="question.help ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="
+              editQuestion((q) => setOptional(q, 'help', String($event)), 'help')
+            "
+          />
+        </UFormField>
+        <UCheckbox
+          v-if="typeof question.required !== 'object'"
+          :model-value="question.required === true"
+          :label="t('forms.builder.details.required')"
+          @update:model-value="editQuestion((q) => (q.required = $event === true))"
+        />
+        <p v-else>{{ t('forms.builder.details.required_when') }}</p>
+
+        <fieldset v-if="CHOICE_TYPES.includes(question.type)" class="forms-details__options">
+          <legend>{{ t('forms.builder.details.options') }}</legend>
+          <ol>
+            <li
+              v-for="(option, n) in question.options ?? []"
+              :key="option.id"
+              class="forms-details__option"
+            >
+              <UInput
+                :model-value="option.label"
+                :aria-label="t('forms.builder.details.option_n', { n: n + 1 })"
+                class="grow"
+                @update:model-value="setOption(option.id, String($event))"
+              />
+              <UButton
+                icon="i-lucide-arrow-up"
+                variant="ghost"
+                size="xs"
+                :disabled="n === 0"
+                :aria-label="t('forms.builder.details.option_up', { n: n + 1 })"
+                @click="moveOption(n, -1)"
+              />
+              <UButton
+                icon="i-lucide-arrow-down"
+                variant="ghost"
+                size="xs"
+                :disabled="n === (question.options?.length ?? 0) - 1"
+                :aria-label="t('forms.builder.details.option_down', { n: n + 1 })"
+                @click="moveOption(n, 1)"
+              />
+              <UButton
+                icon="i-lucide-trash-2"
+                variant="ghost"
+                size="xs"
+                color="error"
+                :aria-label="t('forms.builder.details.option_remove', { n: n + 1 })"
+                @click="removeOption(option.id)"
+              />
+            </li>
+          </ol>
+          <UButton
+            icon="i-lucide-plus"
+            variant="outline"
+            :label="t('forms.builder.details.option_add')"
+            @click="addOption"
+          />
+          <UCheckbox
+            v-if="question.type !== 'choice.ranking'"
+            :model-value="question.allowOther === true"
+            :label="t('forms.builder.details.allow_other')"
+            :description="t('forms.builder.details.allow_other_help')"
+            @update:model-value="setAllowOther($event === true)"
+          />
+        </fieldset>
+
+        <UFormField
+          :label="t('forms.builder.details.class')"
+          :help="t(`forms.builder.classes_help.${question.dataClass}`)"
+        >
+          <USelect
+            :model-value="question.dataClass"
+            :items="classItems"
+            class="w-full"
+            @update:model-value="editQuestion((q) => (q.dataClass = $event as DataClass))"
+          />
+        </UFormField>
+        <p class="forms-details__key">
+          {{ t('forms.builder.details.key', { key: question.key }) }}
+        </p>
+      </template>
+
+      <template v-else-if="content">
+        <h2 id="forms-details-heading">{{ t('forms.builder.details.text_block') }}</h2>
+        <UFormField
+          :label="t('forms.builder.details.text')"
+          :help="t('forms.builder.details.text_help')"
+        >
+          <UTextarea
+            :model-value="content.text"
+            autoresize
+            class="w-full"
+            @update:model-value="editContent((c) => (c.text = String($event)), 'text')"
+          />
+        </UFormField>
+      </template>
+
+      <template v-else>
+        <h2 id="forms-details-heading">{{ t('forms.builder.details.nothing') }}</h2>
+      </template>
+    </fieldset>
+  </section>
+</template>
