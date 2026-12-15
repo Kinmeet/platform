@@ -1,0 +1,209 @@
+// "Check and send" (the founder's decision of 15 December 2026): a form may read everything back
+// before sending, a question may link to a page the person should read, and a required question
+// may say in its own words what is missing. Made-up forms only.
+import { describe, expect, it } from 'vitest'
+import {
+  evaluate,
+  nextStep,
+  parseDefinition,
+  reviewOf,
+  textEntries,
+} from '../../../shared/forms/engine'
+import type { Definition, Question } from '../../../shared/forms/engine'
+import { needsSecondApproval, policyProblems } from '../../../shared/forms/policy'
+import type { FormSettings } from '../../../shared/forms/policy'
+
+const today = '2026-11-17'
+const q = (id: string, type: Question['type'], extra: Partial<Question> = {}): Question => ({
+  kind: 'question',
+  id,
+  key: id,
+  type,
+  label: `Sample ${id}`,
+  dataClass: 'internal',
+  ...extra,
+})
+
+/** Two pages, a stop ending that doesn't send and one that does, and a repeating group. */
+const form: Definition = {
+  format: 1,
+  presentation: { title: 'Sample form', review: true },
+  pages: [
+    {
+      id: 'first',
+      title: 'First',
+      items: [
+        q('go', 'choice.single', {
+          required: true,
+          options: [
+            { id: 'on', label: 'Carry on' },
+            { id: 'stop', label: 'Stop here' },
+            { id: 'done', label: 'Finish here' },
+          ],
+        }),
+        { kind: 'content', id: 'note', text: 'A made-up note.' },
+        q('extra', 'text.short', {
+          visibleWhen: { left: { answer: 'go' }, op: 'is', right: { option: 'done' } },
+        }),
+        { kind: 'respondent', id: 'respondent' },
+      ],
+      routes: [
+        {
+          when: { left: { answer: 'go' }, op: 'is', right: { option: 'stop' } },
+          to: { ending: 'stopped' },
+        },
+        {
+          when: { left: { answer: 'go' }, op: 'is', right: { option: 'done' } },
+          to: { ending: 'finished' },
+        },
+      ],
+    },
+    {
+      id: 'second',
+      title: 'Second',
+      items: [
+        q('note_text', 'text.long', { dataClass: 'free-text' }),
+        {
+          kind: 'group',
+          id: 'people',
+          key: 'people',
+          label: 'Sample group',
+          items: [q('who', 'text.short')],
+        },
+      ],
+    },
+  ],
+  endings: [
+    { id: 'stopped', title: 'Stopped', message: 'Nothing was kept.', submits: false },
+    { id: 'finished', title: 'Finished', message: 'Thanks.', submits: true },
+  ],
+}
+
+describe('check and send', () => {
+  it('reads back, not sends, after the last page when the form asks for it', () => {
+    const e = evaluate(form, { go: 'on' }, { today })
+    expect(nextStep(e, 'first', { review: true })).toEqual({ page: 'second' })
+    expect(nextStep(e, 'second', { review: true })).toEqual({ review: true })
+    // Without the option, the step is unchanged, so a page that doesn't know about it still works.
+    expect(nextStep(e, 'second')).toEqual({ submit: true })
+  })
+
+  it('reads back before an ending that sends, and skips it before one that does not', () => {
+    const finished = evaluate(form, { go: 'done' }, { today })
+    expect(nextStep(finished, 'first', { review: true })).toEqual({ review: true })
+    const stopped = evaluate(form, { go: 'stop' }, { today })
+    expect(nextStep(stopped, 'first', { review: true })).toEqual({
+      ending: form.endings![0],
+    })
+  })
+
+  it('lists each page on the route with its visible questions and kept answers', () => {
+    const e = evaluate(
+      form,
+      { go: 'on', extra: 'dropped because hidden', people: [{ who: 'Sample Person' }] },
+      { today },
+    )
+    const pages = reviewOf(form, e)
+    expect(pages.map((p) => [p.page, p.title])).toEqual([
+      ['first', 'First'],
+      ['second', 'Second'],
+    ])
+    expect(pages[0]!.lines.map((l) => [l.path, l.value])).toEqual([['go', 'on']])
+    expect(pages[1]!.lines.map((l) => [l.path, l.value])).toEqual([
+      ['note_text', undefined],
+      ['people.0.who', 'Sample Person'],
+    ])
+  })
+
+  it('reads back the email address a signed-out person gave, as the email question', () => {
+    const e = evaluate(
+      form,
+      { go: 'done', extra: 'Kept', respondent: 'sample@example.com' },
+      { today, guest: true },
+    )
+    const [first] = reviewOf(form, e)
+    expect(first!.lines.map((l) => [l.path, l.question.type, l.value])).toEqual([
+      ['go', 'choice.single', 'done'],
+      ['extra', 'text.short', 'Kept'],
+      ['respondent', 'email', 'sample@example.com'],
+    ])
+  })
+
+  it('only lists pages on the route', () => {
+    const e = evaluate(form, { go: 'done' }, { today })
+    expect(reviewOf(form, e).map((p) => p.page)).toEqual(['first'])
+  })
+})
+
+describe('a link on a question', () => {
+  const withLink = (href: string, label = 'Read the sample rules') =>
+    parseDefinition({
+      format: 1,
+      pages: [{ id: 'p', title: 'Page', items: [q('ok', 'consent', { link: { href, label } })] }],
+    })
+
+  it('takes a full https address', () => {
+    expect(withLink('https://www.example.org/sample-rules').ok).toBe(true)
+  })
+
+  it('refuses anything else', () => {
+    for (const href of [
+      'http://www.example.org/rules',
+      'javascript:alert(1)',
+      '/rules',
+      'https://',
+      'https://example.org/with space',
+      'mailto:sample@example.com',
+    ])
+      expect(withLink(href).ok, href).toBe(false)
+    expect(withLink('https://www.example.org/rules', '').ok).toBe(false)
+  })
+})
+
+describe('words an admin writes for links and required messages', () => {
+  const settings: FormSettings = {
+    purpose: 'trustee_application',
+    readers: ['secretary'],
+    audience: 'anyone',
+  }
+  const one = (extra: Partial<Question>): Definition => ({
+    format: 1,
+    pages: [{ id: 'p', title: 'Page', items: [q('ok', 'consent', { required: true, ...extra })] }],
+  })
+
+  it('can be translated, like the rest of the form', () => {
+    const def = one({
+      link: { href: 'https://www.example.org/rules', label: 'Read the sample rules' },
+      requiredMessage: 'Tick the box to carry on.',
+    })
+    expect(textEntries(def).filter((e) => e.key.startsWith('item:ok.'))).toEqual([
+      { key: 'item:ok.label', text: 'Sample ok' },
+      { key: 'item:ok.link', text: 'Read the sample rules' },
+      { key: 'item:ok.required', text: 'Tick the box to carry on.' },
+    ])
+  })
+
+  it('follows the copy rules', () => {
+    const def = one({
+      link: { href: 'https://www.example.org/rules', label: 'Read the chapter rules' },
+      requiredMessage: 'Pick a color to carry on.',
+    })
+    expect(
+      policyProblems(def, settings)
+        .filter((p) => p.code === 'copy')
+        .map((p) => p.at),
+    ).toEqual(['item:ok.link', 'item:ok.required'])
+  })
+
+  it('needs a second person when a link starts going somewhere else, not for new words', () => {
+    const before = one({ link: { href: 'https://www.example.org/rules', label: 'Read the rules' } })
+    const moved = one({ link: { href: 'https://www.example.net/rules', label: 'Read the rules' } })
+    const reworded = one({
+      link: { href: 'https://www.example.org/rules', label: 'Read the sample rules' },
+    })
+    const was = { definition: before, settings: { ...settings, audience: 'staff' as const } }
+    const as = (definition: Definition) => ({ definition, settings: was.settings })
+    expect(needsSecondApproval(was, as(reworded))).toBe(false)
+    expect(needsSecondApproval(was, as(moved))).toBe(true)
+  })
+})

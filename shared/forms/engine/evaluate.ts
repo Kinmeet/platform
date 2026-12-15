@@ -261,13 +261,65 @@ export function issuesOnPage(
   return out
 }
 
-/** Where Continue goes from a page: the next page on the route, an ending, or plain submission. */
+/**
+ * Where Continue goes from a page: the next page on the route, an ending, or plain submission.
+ * With `review` (the form's `presentation.review`), the last page leads to the "check your
+ * answers" step instead of sending, unless the route ends somewhere that doesn't submit.
+ */
 export function nextStep(
   evaluation: Evaluation,
   pageId: string,
-): { page: string } | { ending: Ending } | { submit: true } {
+  options: { review?: boolean } = {},
+): { page: string } | { ending: Ending } | { submit: true } | { review: true } {
   const at = evaluation.route.indexOf(pageId)
   const next = evaluation.route[at + 1]
   if (at >= 0 && next) return { page: next }
+  if (options.review && (!evaluation.ending || evaluation.ending.submits)) return { review: true }
   return evaluation.ending ? { ending: evaluation.ending } : { submit: true }
+}
+
+/** One answered (or skipped) question as the "check your answers" step reads it back. */
+export interface ReviewLine {
+  /** The path in `evaluation.answers` terms: `<question>`, or `<group>.<entry>.<question>`. */
+  path: string
+  /** The question, or the email question that stands for a respondent item. */
+  question: Question
+  value: Value
+}
+/** One page on the route, with what was answered on it, for the "check your answers" step. */
+export interface ReviewPage {
+  /** Where "Change" goes. */
+  page: string
+  title: string
+  lines: ReviewLine[]
+}
+
+/**
+ * Every page the person went through, in order, with each visible question and its kept answer
+ * (hidden ones are already gone from `evaluation.answers`). Content is left out: there is
+ * nothing to check in it. Unanswered optional questions are included with an empty value, so the
+ * page can say so.
+ */
+export function reviewOf(def: Definition, evaluation: Evaluation): ReviewPage[] {
+  const { visible, answers } = evaluation
+  return evaluation.route.flatMap((id) => {
+    const page = def.pages.find((p) => p.id === id)
+    if (!page) return []
+    const lines: ReviewLine[] = []
+    const add = (q: Question, path: string, value: Value) => {
+      if (visible[path]) lines.push({ path, question: q, value })
+    }
+    for (const it of page.items) {
+      if (it.kind === 'question') add(it, it.id, answers[it.id] as Value)
+      else if (it.kind === 'row') for (const q of it.items) add(q, q.id, answers[q.id] as Value)
+      else if (it.kind === 'respondent') add(respondentQuestion(it), it.id, answers[it.id] as Value)
+      else if (it.kind === 'group' && visible[it.id]) {
+        const entries = Array.isArray(answers[it.id]) ? (answers[it.id] as Entry[]) : []
+        entries.forEach((entry, i) => {
+          for (const q of it.items) add(q, `${it.id}.${i}.${q.id}`, entry[q.id] as Value)
+        })
+      }
+    }
+    return [{ page: page.id, title: page.title, lines }]
+  })
 }

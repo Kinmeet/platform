@@ -216,8 +216,9 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
 
 /**
  * What a question collects, for comparing two versions: its type, sensitivity, options, "Other",
- * whether more than one may be chosen, its scale and its rules with their values (FE-07). A rule's
- * own wording is left out: rewording is checked for sensitive terms instead.
+ * whether more than one may be chosen, its scale, its rules with their values (FE-07) and where its
+ * link goes, since a new address sends people somewhere nobody has looked at. A rule's own wording
+ * and the link's words are left out: rewording is checked for sensitive terms instead.
  */
 function shape(def: Definition): Map<string, string> {
   return new Map(
@@ -231,6 +232,7 @@ function shape(def: Definition): Map<string, string> {
         question.multiple ?? false,
         question.scale ? [question.scale.min ?? null, question.scale.max] : null,
         (question.validation ?? []).map((r) => [r.rule, r.value ?? null]),
+        question.link?.href ?? null,
       ]),
     ]),
   )

@@ -127,6 +127,19 @@ const question = z
     visibleWhen: condition.optional(),
     validation: z.array(rule).max(10).optional(),
     autocomplete: z.enum(NAME_AUTOCOMPLETE).optional(),
+    link: z
+      .strictObject({
+        href: z
+          .string()
+          .max(2000)
+          .refine(
+            (v) => /^https:\/\/\S+$/.test(v) && URL.canParse(v),
+            'must be a full https address',
+          ),
+        label: z.string().min(1).max(200),
+      })
+      .optional(),
+    requiredMessage: z.string().max(300).optional(),
     dataClass: z.enum(DATA_CLASSES),
   })
   .refine((q) => q.autocomplete === undefined || q.type === 'text.short', {
@@ -245,6 +258,7 @@ const definition = z.strictObject({
       submitLabel: z.string().max(60).optional(),
       confirmation: text.optional(),
       progress: z.boolean().optional(),
+      review: z.boolean().optional(),
     })
     .optional(),
   workflow: z
