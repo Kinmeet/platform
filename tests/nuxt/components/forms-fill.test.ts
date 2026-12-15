@@ -44,7 +44,9 @@ describe('a scale question', () => {
     })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toContain(scale.label)
-    expect(group.attributes('aria-invalid')).toBe('true')
+    // Wrong answers are marked on the radio group itself, where the arrow keys move; ARIA 1.2
+    // gives aria-invalid no meaning on a plain group (Robin, #313).
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-invalid')).toBe('true')
     const describedBy = group.attributes('aria-describedby') ?? ''
     expect(describedBy).not.toBe('')
     const radios = wrapper.findAll('[role="radio"]')
@@ -300,9 +302,10 @@ describe('a repeating group', () => {
     // The focused error summary (it is no longer an alert, APP-14).
     const summary = wrapper.find('[data-testid="error-summary"]')
     expect(document.activeElement).toBe(summary.element)
+    // Each link says which entry and question, and what to do (#308).
     expect(summary.findAll('li').map((li) => li.text().replace(/\s+/g, ' '))).toEqual([
-      'Entry 1: Enw',
-      'Entry 2: Enw',
+      'Entry 1, Enw: Answer this question.',
+      'Entry 2, Enw: Answer this question.',
     ])
 
     // Adding one takes focus to its first field, not its remove button.
@@ -410,7 +413,8 @@ describe('the form element (#211)', () => {
     await flushPromises()
     expect(wrapper.find('h2').text()).toBe('About you')
     const summary = wrapper.find('[data-testid="error-summary"]')
-    expect(summary.text()).toContain('One answer on this page needs a look.')
+    // The summary's heading, as the site's forms had it before the engine (#308).
+    expect(summary.find('h2').text()).toBe('There is 1 thing to fix')
     expect(document.activeElement).toBe(summary.element)
     // Focus already takes a screen reader to it; a live alert as well reads it twice (APP-14).
     expect(summary.attributes('role')).toBeUndefined()
@@ -507,5 +511,181 @@ describe('the form element (#211)', () => {
     await buttons.find((b) => b.text() === 'Back')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('h2').text()).toBe('About you')
+  })
+})
+
+// The look of the site's forms before the engine, restored round it (#308): the summary in page
+// order with what to do, the hint and the error above the control, notes as notes, the ended
+// pages, and an application's own frame. Made-up questions and answers only.
+const threeQuestions: Definition = {
+  format: 1,
+  presentation: { title: 'Sample form', confirmation: 'A made-up thank you.' },
+  pages: [
+    {
+      id: 'p1',
+      title: 'About you',
+      items: [
+        {
+          kind: 'question',
+          id: 'zeta',
+          key: 'zeta',
+          type: 'text.short',
+          label: 'First on the page',
+          help: 'A made-up hint.',
+          required: true,
+          dataClass: 'internal',
+        },
+        { kind: 'content', id: 'note', text: 'A made-up note.' },
+        {
+          kind: 'question',
+          id: 'alpha',
+          key: 'alpha',
+          type: 'yesno',
+          label: 'Second on the page',
+          help: 'Another made-up hint.',
+          required: true,
+          dataClass: 'internal',
+        },
+      ],
+      routes: [
+        {
+          when: { left: { answer: 'alpha' }, op: 'is', right: { value: false } },
+          to: { ending: 'stop' },
+        },
+      ],
+    },
+    {
+      id: 'p2',
+      title: 'Last page',
+      items: [
+        {
+          kind: 'question',
+          id: 'why',
+          key: 'why',
+          type: 'text.long',
+          label: 'Why?',
+          required: false,
+          dataClass: 'internal',
+        },
+      ],
+    },
+  ],
+  endings: [{ id: 'stop', title: 'A made-up stop', message: 'Nothing was kept.', submits: false }],
+}
+
+async function press(wrapper: Awaited<ReturnType<typeof fill>>, label: string) {
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === label)!
+    .trigger('click')
+  await flushPromises()
+}
+
+describe('the page’s frame and states (#308)', () => {
+  it('lists the problems in page order, saying what to do about each', async () => {
+    // The server turns down both answers, the later question first, as an issue map might.
+    const server = useNuxtApp().$i18n.t('forms.issues.server')
+    const wrapper = await fill({
+      definition: threeQuestions,
+      send: async () => ({ issues: { alpha: [{ rule: 'server' }], zeta: [{ rule: 'server' }] } }),
+    })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await press(wrapper, 'Continue')
+    await press(wrapper, 'Send')
+    const summary = wrapper.find('[data-testid="error-summary"]')
+    expect(summary.find('h2').text()).toBe('There are 2 things to fix')
+    expect(summary.findAll('li').map((li) => li.text().replace(/\s+/g, ' '))).toEqual([
+      `First on the page: ${server}`,
+      `Second on the page: ${server}`,
+    ])
+  })
+
+  it('puts a question’s hint and error above its control, and ties both to it', async () => {
+    const wrapper = await fill({ definition: threeQuestions })
+    await press(wrapper, 'Continue')
+    const input = wrapper.find('input').element
+    const field = input.closest('.forms-question')!
+    const hint = [...field.querySelectorAll('p')].find((p) => p.textContent === 'A made-up hint.')
+    expect(hint, 'the hint is on the page').toBeDefined()
+    // The hint comes before the control in the page, and both it and the error describe it.
+    expect(hint!.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(describedBy(input)).toContain('A made-up hint.')
+    expect(describedBy(input)).toContain('Answer this question.')
+
+    // A grouped question: legend, then hint, then error, then its choices.
+    const group = wrapper
+      .findAll('fieldset')
+      .find((f) => f.find('legend').text() === 'Second on the page')!
+    const order = [...group.element.children].map((child) =>
+      child.tagName === 'LEGEND'
+        ? 'legend'
+        : child.textContent === 'Another made-up hint.'
+          ? 'hint'
+          : child.textContent?.includes('Answer this question.')
+            ? 'error'
+            : 'choices',
+    )
+    expect(order.slice(0, 4)).toEqual(['legend', 'hint', 'error', 'choices'])
+    expect(describedBy(group.element)).toContain('Another made-up hint.')
+
+    // The radio group inside is named by the question and described by its hint and error, so
+    // a screen reader that skips the outer group's description still hears them (Robin, #313).
+    const radios = group.find('[role="radiogroup"]').element
+    expect(nameOf(radios)).toBe('Second on the page')
+    expect(describedBy(radios)).toContain('Another made-up hint.')
+    expect(describedBy(radios)).toContain('Answer this question.')
+    expect(radios.getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('draws a note in the form as a note', async () => {
+    const wrapper = await fill({ definition: threeQuestions })
+    const note = wrapper.find('.note')
+    expect(note.text()).toBe('A made-up note.')
+  })
+
+  it('offers Back from an ending that kept nothing, with the answers still there', async () => {
+    const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await press(wrapper, 'Continue')
+    expect(wrapper.find('h1').text()).toBe('A made-up stop')
+    expect(document.activeElement).toBe(wrapper.find('h1').element)
+    await press(wrapper, 'Back')
+    expect(wrapper.find('h1').text()).toBe('About you')
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('Sample Fox')
+  })
+
+  it('makes each step’s title the heading of an application, beside a list of the steps', async () => {
+    const wrapper = await fill({
+      definition: threeQuestions,
+      variant: 'steps',
+      eyebrow: 'Applying for: Sample role',
+    })
+    expect(wrapper.findAll('h1').map((h) => h.text())).toEqual(['About you'])
+    expect(wrapper.text()).toContain('Applying for: Sample role')
+    const list = wrapper.find('ol[aria-label="Application steps"]')
+    expect(list.findAll('li')).toHaveLength(2)
+    expect(list.find('[aria-current="step"]').text()).toContain('About you')
+    expect(list.find('[aria-current="step"]').text()).toContain('Current step')
+  })
+
+  it('says it was sent with the sticker, and can start again with nothing filled in', async () => {
+    const wrapper = await fill({
+      definition: threeQuestions,
+      variant: 'page',
+      send: async () => true,
+    })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await press(wrapper, 'Continue')
+    await press(wrapper, 'Send')
+    expect(wrapper.find('.sticker').text()).toBe('Sent')
+    expect(wrapper.find('h2').text()).toBe('Thank you. Your answers have been sent.')
+    expect(wrapper.emitted('ended')?.at(-1)).toEqual(['sent'])
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('About you')
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
   })
 })

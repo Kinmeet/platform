@@ -186,7 +186,10 @@
       "send": "Send",
       "sending": "Sending",
       "sent": "Thank you. Your answers have been sent.",
-      "fix": "One answer on this page needs a look. | {count} answers on this page need a look.",
+      "sent_label": "Sent",
+      "fix_heading": "There is 1 thing to fix | There are {count} things to fix",
+      "fix_item": "{question}: {message}",
+      "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
       "other": "Please tell us what",
       "other_option": "Something else",
@@ -900,6 +903,25 @@
     "danger": {
       "heading": "If someone is in danger",
       "body": "Call 999 straight away. Messages here aren't read around the clock."
+    },
+    "sent": {
+      "again": "Send another message"
+    }
+  },
+  "apply": {
+    "applying_for": "Applying for: {role}",
+    "steps_label": "Application steps",
+    "step_status": {
+      "done": "Done",
+      "current": "Current step",
+      "todo": "Not started"
+    },
+    "progress": "Step {step} of {count}: {title}",
+    "sent": {
+      "next": "What happens next",
+      "back_to_roles": "Back to the roles",
+      "questions": "Questions in the meantime? You can ask on the say hello page.",
+      "say_hello": "Say hello"
     }
   },
   "admin": {
