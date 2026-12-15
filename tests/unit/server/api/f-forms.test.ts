@@ -24,9 +24,13 @@ import { findPurpose } from '../../../../shared/privacy/purposes'
 import { makeTestKey } from '../safeguarding/test-key'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
-import { trusteeApplicationSettings } from '../../../../shared/forms/seeds/trustee-application'
+import {
+  trusteeApplication,
+  trusteeApplicationSettings,
+} from '../../../../shared/forms/seeds/trustee-application'
+import { approve, requestPublish, saveDraft } from '../../../../server/forms/store'
 import { bodyLimitFor } from '../../../../shared/routes'
-import { openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
 
 // The ADR-0011 forms' public and admin routes (#173), behind the real admin middleware.
@@ -729,6 +733,100 @@ describe('admin routes on responses', () => {
       unknown
     >[]
     expect(after.find((form) => form.id === id)).toMatchObject({ kept: 0, responseCount: 1 })
+  })
+
+  it('counts as waiting only applications with no decision yet (#322)', async () => {
+    const { id, rid } = await answered()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const listed = async () =>
+      (
+        (await call('GET', '/api/admin/f', { session: secretary })).body.forms as Record<
+          string,
+          unknown
+        >[]
+      ).find((form) => form.id === id)
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 1 })
+    // Moving on without a decision leaves it waiting.
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+          session: secretary,
+          body: { transition: 'chat' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 1 })
+    // A decision sets `decided_at`, so it stops waiting but is still kept.
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+          session: secretary,
+          body: { transition: 'decline', reason: 'A made-up reason.' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 0 })
+  })
+
+  it('leaves out responses past their deletion date, as the export does (#322)', async () => {
+    const { id, rid } = await answered()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    // Past its date, but the nightly job hasn't removed it yet.
+    const now = Math.floor(Date.now() / 1000)
+    await env.DB.prepare(
+      `UPDATE forms_responses SET received_at = ?, delete_after = ? WHERE id = ?`,
+    )
+      .bind(now - 120, now - 60, rid)
+      .run()
+    expect(await responseIds(id)).toEqual([rid])
+    const forms = (await call('GET', '/api/admin/f', { session: secretary })).body.forms as Record<
+      string,
+      unknown
+    >[]
+    expect(forms.find((form) => form.id === id)).toMatchObject({
+      kept: 0,
+      waiting: 0,
+      responseCount: 1,
+    })
+  })
+
+  it('places a form by its live purpose until a new purpose is published (#322)', async () => {
+    const { id } = await openForm(env.DB, { definition: withDecision, settings: helloSettings })
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const purposeOf = async () =>
+      (
+        (await call('GET', '/api/admin/f', { session: secretary })).body.forms as Record<
+          string,
+          unknown
+        >[]
+      ).find((form) => form.id === id)?.purpose
+    expect(await purposeOf()).toBe('say_hello')
+
+    // A draft under another purpose doesn't move the live form.
+    const live = await call('GET', `/api/admin/f/${id}`, { session: secretary })
+    const saved = await saveDraft(
+      env.DB,
+      id,
+      {
+        revision: live.body.revision,
+        definition: trusteeApplication,
+        settings: trusteeApplicationSettings,
+      },
+      EDITOR,
+    )
+    expect(saved).toMatchObject({ ok: true, problems: { publishable: true } })
+    expect(await purposeOf()).toBe('say_hello')
+
+    // Nor does asking to publish it: a change of purpose waits for a second approver.
+    const revision = saved.ok ? saved.revision : 0
+    expect(await requestPublish(env.DB, id, revision, EDITOR)).toMatchObject({
+      ok: true,
+      result: 'awaiting_approval',
+    })
+    expect(await purposeOf()).toBe('say_hello')
+
+    expect(await approve(env.DB, id, revision, SECOND)).toMatchObject({ ok: true })
+    expect(await purposeOf()).toBe('trustee_application')
   })
 
   it('refuses the list to someone who can read responses but not edit forms', async () => {

@@ -13,6 +13,7 @@ const HELLO = '00000000-0000-4000-8000-00000000a001'
 const TRUSTEE = '00000000-0000-4000-8000-00000000a002'
 const TRUSTEE_DRAFT = '00000000-0000-4000-8000-00000000a003'
 const UNKNOWN = '00000000-0000-4000-8000-00000000a004'
+const SECOND_HELLO = '00000000-0000-4000-8000-00000000a005'
 
 type Row = {
   id: string
@@ -21,6 +22,7 @@ type Row = {
   liveVersion: number | null
   purpose: string | null
   kept: number
+  waiting: number
   responseCount: number
 }
 const allForms = (): Row[] => [
@@ -32,6 +34,7 @@ const allForms = (): Row[] => [
     liveVersion: 3,
     purpose: 'say_hello',
     kept: 4,
+    waiting: 4,
     responseCount: 9,
   },
   {
@@ -41,6 +44,7 @@ const allForms = (): Row[] => [
     liveVersion: 1,
     purpose: 'trustee_application',
     kept: 2,
+    waiting: 1,
     responseCount: 5,
   },
   {
@@ -50,6 +54,7 @@ const allForms = (): Row[] => [
     liveVersion: null,
     purpose: 'trustee_application',
     kept: 0,
+    waiting: 0,
     responseCount: 0,
   },
   {
@@ -59,6 +64,7 @@ const allForms = (): Row[] => [
     liveVersion: 1,
     purpose: 'sample_purpose',
     kept: 1,
+    waiting: 1,
     responseCount: 1,
   },
 ]
@@ -133,6 +139,41 @@ describe('say hello messages', () => {
     expect(link(wrapper, 'Back to admin home')?.attributes('href')).toBe('/admin')
   })
 
+  it('names each say hello form by its address, so two never share a heading or link name', async () => {
+    forms = [
+      ...allForms(),
+      {
+        id: SECOND_HELLO,
+        slug: 'sample-hello-cy',
+        status: 'closed',
+        liveVersion: 1,
+        purpose: 'say_hello',
+        kept: 0,
+        waiting: 0,
+        responseCount: 2,
+      },
+    ]
+    const wrapper = await mount(Hello, '/admin/hello')
+    const headings = wrapper.findAll('h2').map((h) => h.text())
+    expect(headings).toEqual([
+      'The say hello form at /f/sample-hello',
+      'The say hello form at /f/sample-hello-cy',
+    ])
+    const names = wrapper
+      .findAll('section a')
+      .map((a) => [a.attributes('aria-label'), a.attributes('href')])
+    expect(names).toEqual([
+      ['Read the messages from /f/sample-hello', `/admin/forms/${HELLO}/responses`],
+      ['Change the form at /f/sample-hello', `/admin/forms/${HELLO}`],
+      ['Read the messages from /f/sample-hello-cy', `/admin/forms/${SECOND_HELLO}/responses`],
+      ['Change the form at /f/sample-hello-cy', `/admin/forms/${SECOND_HELLO}`],
+    ])
+    // Each name starts with the words on screen, so speech control still finds it (WCAG 2.5.3).
+    for (const a of wrapper.findAll('section a'))
+      expect(a.attributes('aria-label')!.startsWith(a.text())).toBe(true)
+    await expectNoAxeViolations(wrapper.element as Element)
+  })
+
   it('leaves out every form that is not say hello', async () => {
     const wrapper = await mount(Hello, '/admin/hello')
     for (const id of [TRUSTEE, TRUSTEE_DRAFT, UNKNOWN])
@@ -181,7 +222,16 @@ describe('applications', () => {
     expect(rows[0]!.find('th').text()).toContain('Founding trustee applications')
     expect(rows[0]!.find('th').text()).toContain('/f/sample-trustees')
     expect(rows[0]!.text()).toContain('Closed')
-    expect(rows[0]!.findAll('td')[1]!.text()).toBe('2')
+    // Waiting for a decision, then kept.
+    expect(rows[0]!.findAll('td')[1]!.text()).toBe('1')
+    expect(rows[0]!.findAll('td')[2]!.text()).toBe('2')
+    expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
+      'Role',
+      'State',
+      'Waiting for a decision',
+      'Applications kept',
+      'Read or change',
+    ])
     expect(rows[1]!.text()).toContain('Not published')
     const links = rows[0]!.findAll('a')
     expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([

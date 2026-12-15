@@ -7,8 +7,10 @@ export interface AreaForm {
   status: 'draft' | 'open' | 'closed'
   liveVersion: number | null
   purpose: string | null
-  /** Responses stored now. */
+  /** Responses stored and not yet past their deletion date. */
   kept: number
+  /** Of those, the ones with no decision yet. */
+  waiting: number
 }
 
 /**

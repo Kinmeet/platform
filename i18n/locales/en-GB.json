@@ -982,11 +982,13 @@
       "hello": {
         "title": "Say hello messages",
         "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
-        "form_heading": "The say hello form",
+        "form_heading": "The say hello form at {address}",
         "kept": "Messages kept",
         "read": "Read the messages",
         "change": "Change the form",
-        "none": "There's no say hello form."
+        "none": "There's no say hello form.",
+        "read_named": "Read the messages from {address}",
+        "change_named": "Change the form at {address}"
       },
       "applications": {
         "title": "Applications",
@@ -994,17 +996,19 @@
         "heading": "Application forms",
         "role": "Role",
         "kept": "Applications kept",
-        "links": "Links",
+        "links": "Read or change",
         "read": "Read applications",
         "change": "Change the questions",
         "none": "No role has an application form yet.",
         "new": "Open applications for another role",
         "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
         "purpose": "Which role?",
-        "purpose_help": "Only roles in the reviewed data map can be chosen.",
-        "purpose_missing": "Choose the role."
+        "purpose_help": "You can only choose a role we've already agreed what to ask for.",
+        "purpose_missing": "Choose the role.",
+        "waiting": "Waiting for a decision"
       }
-    }
+    },
+    "nothing_yet": "There's nothing here for your role yet."
   },
   "error_page": {
     "not_found": {

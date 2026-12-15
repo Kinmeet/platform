@@ -25,7 +25,7 @@ describe('form areas', () => {
     expect(areaOf('constructor')).toBeNull()
   })
 
-  it('agrees with the kind each purpose declares', () => {
+  it('gives every reviewed purpose an area, from the kind it declares', () => {
     for (const id of Object.keys(purposes) as PurposeId[]) {
       const area = areaOf(id)
       expect(area, id).not.toBeNull()
@@ -34,7 +34,11 @@ describe('form areas', () => {
   })
 
   it('offers only application purposes for a new application form', () => {
-    expect(applicationPurposes).toEqual(['trustee_application'])
+    const expected = (Object.keys(purposes) as PurposeId[]).filter(
+      (id) => purposes[id].kind === 'application',
+    )
+    expect(expected.length).toBeGreaterThan(0)
+    expect(applicationPurposes).toEqual(expected)
   })
 
   it('has a page for each area', () => {

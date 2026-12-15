@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Applications (#321): one row per application form, by role, with its applications and its
-// questions, and the way to open applications for another role. Only application purposes can be
-// chosen here (shared/forms/areas.ts). It is the same forms engine as say hello; the server checks
-// the permission again.
+// Applications (#321): one row per application form, by role, with how many applications wait
+// for a decision and how many are kept, and links to its applications and its questions. Below,
+// the way to open applications for another role: only application purposes can be chosen here
+// (shared/forms/areas.ts). It is the same forms engine as say hello; the server checks the
+// permission again.
 import { applicationPurposes } from '#shared/forms/areas'
 
 definePageMeta({ layout: 'admin' })
@@ -44,6 +45,7 @@ const { forms, error, refusal, loading, refresh } = useAreaForms('applications')
           <tr>
             <th scope="col">{{ t('admin.areas.applications.role') }}</th>
             <th scope="col">{{ t('admin.areas.state') }}</th>
+            <th scope="col">{{ t('admin.areas.applications.waiting') }}</th>
             <th scope="col">{{ t('admin.areas.applications.kept') }}</th>
             <th scope="col">{{ t('admin.areas.applications.links') }}</th>
           </tr>
@@ -60,6 +62,7 @@ const { forms, error, refusal, loading, refresh } = useAreaForms('applications')
                 ({{ t('forms.builder.version', { n: form.liveVersion }) }})
               </template>
             </td>
+            <td>{{ form.waiting }}</td>
             <td>{{ form.kept }}</td>
             <td>
               <span class="admin-area__actions">

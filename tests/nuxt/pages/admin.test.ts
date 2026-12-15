@@ -26,6 +26,7 @@ registerEndpoint('/api/admin/me', {
 
 describe('the admin home', () => {
   it('has one heading and links to say hello messages and applications, not to all forms', async () => {
+    permissions = ['forms.edit', 'submissions.read']
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     expect(page.findAll('h1').map((h) => h.text())).toEqual(['Admin'])
@@ -36,6 +37,26 @@ describe('the admin home', () => {
     ])
     // Each link has its help line.
     expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([true, true])
+    page.unmount()
+  })
+
+  it('shows the area links only to someone who may use them (#322)', async () => {
+    // The central team read responses but can't list the forms yet (#325).
+    permissions = ['submissions.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a')).toHaveLength(0)
+    expect(page.find('ul').exists()).toBe(false)
+    expect(page.text()).toContain("There's nothing here for your role yet.")
+    page.unmount()
+  })
+
+  it('shows the safeguarding lead only safeguarding, without saying there is nothing', async () => {
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Safeguarding'])
+    expect(page.text()).not.toContain('nothing here')
     page.unmount()
   })
 

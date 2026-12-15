@@ -285,15 +285,17 @@ test.describe('the admin areas', () => {
 
   test('say hello shows the say hello form, and its screens come back to it', async ({ page }) => {
     await open(page, '/admin/hello')
-    await expect(page.getByRole('heading', { name: 'The say hello form' })).toHaveCount(1)
-    const read = page.getByRole('link', { name: 'Read the messages' })
+    await expect(page.getByRole('heading', { name: 'The say hello form at /f/hello' })).toHaveCount(
+      1,
+    )
+    const read = page.getByRole('link', { name: 'Read the messages from /f/hello' })
     await expect(read).toHaveAttribute('href', /^\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
     await read.click()
     await expect(page).toHaveURL(/\/responses$/)
     await page.getByRole('link', { name: 'Back to say hello messages' }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
 
-    await page.getByRole('link', { name: 'Change the form' }).click()
+    await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
     await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
     await page.getByRole('link', { name: 'Back to say hello messages' }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
@@ -308,7 +310,9 @@ test.describe('the admin areas', () => {
     await expect(table).not.toContainText('/f/hello')
     const row = table.getByRole('row').filter({ hasText: '/f/sample-form' })
     await expect(row).toContainText('Open')
+    // One made-up application, not yet decided: waiting and kept.
     await expect(row.getByRole('cell').nth(1)).toHaveText('1')
+    await expect(row.getByRole('cell').nth(2)).toHaveText('1')
     await expect(table.getByRole('row').filter({ hasText: '/f/sample-draft' })).toContainText(
       'Not published',
     )

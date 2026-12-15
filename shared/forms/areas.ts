@@ -16,14 +16,15 @@ export const areaPaths: Readonly<Record<FormArea, string>> = {
 }
 
 /**
- * The area a purpose belongs to: `say_hello` is the say hello messages, and every purpose named
- * `<role>_application` is an application. A purpose that isn't in the reviewed list, or fits
- * neither, has no area, so its forms are only reachable by their own address.
+ * The area a purpose belongs to: `say_hello` is the say hello messages, and every purpose whose
+ * reviewed entry declares `kind: 'application'` is an application. A purpose that isn't in the
+ * reviewed list, or fits neither, has no area, so its forms are only reachable by their own address.
  */
 export function areaOf(purpose: string | null | undefined): FormArea | null {
-  if (typeof purpose !== 'string' || !findPurpose(purpose)) return null
+  const found = typeof purpose === 'string' ? findPurpose(purpose) : undefined
+  if (!found) return null
   if (purpose === 'say_hello') return 'hello'
-  if (/^[a-z][a-z_]*_application$/.test(purpose)) return 'applications'
+  if (found.kind === 'application') return 'applications'
   return null
 }
 
