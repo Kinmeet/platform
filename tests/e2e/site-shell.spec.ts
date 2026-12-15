@@ -71,7 +71,9 @@ for (const route of publicRoutes) {
 
 test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
   await page.goto('/')
-  const link = page.getByRole('contentinfo').getByRole('link', { name: 'read and reuse its code' })
+  const link = page
+    .getByRole('contentinfo')
+    .getByRole('link', { name: "the website's source code" })
   await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
 })
 

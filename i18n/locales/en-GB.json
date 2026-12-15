@@ -19,8 +19,8 @@
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
-      "source": "This website is open source under the GNU AGPL licence: {link}.",
-      "source_link": "read and reuse its code"
+      "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
+      "source_link": "the website's source code"
     }
   },
   "home": {
