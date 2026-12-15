@@ -157,8 +157,8 @@ provide(
 )
 
 // Someone who reviews without editing (#165) reads the form as if it were locked.
-const readOnly = computed(() => data.value?.can.edit === false)
-const locked = computed(() => data.value?.working?.state === 'pending' || readOnly.value)
+const readOnly = computed(() => (data.value ? !data.value.can.edit : undefined))
+const locked = computed(() => data.value?.working?.state === 'pending' || readOnly.value === true)
 const purpose = computed(() =>
   draft.value ? findPurpose(draft.value.settings.value.purpose) : undefined,
 )
@@ -186,6 +186,18 @@ watch(
 
 const selected = ref('form')
 const tab = ref('build')
+// Someone who only reads starts on the Preview, which shows the form as people will see it with
+// every field reachable and at full contrast, rather than the builder's disabled fields (Robin,
+// #254).
+const unwatchReadOnly = watch(
+  readOnly,
+  (only) => {
+    if (only === undefined) return
+    if (only) tab.value = 'preview'
+    unwatchReadOnly?.()
+  },
+  { immediate: true },
+)
 const tabs = computed(() => [
   { value: 'build', label: t('forms.builder.tabs.build'), slot: 'build' as const },
   { value: 'settings', label: t('forms.builder.tabs.settings'), slot: 'settings' as const },
@@ -313,7 +325,9 @@ function onKey(event: KeyboardEvent) {
           v-if="readOnly"
           color="info"
           variant="subtle"
-          :title="t('forms.builder.read_only')"
+          :title="
+            t(data.can.approve ? 'forms.builder.read_only_approve' : 'forms.builder.read_only')
+          "
         />
         <UAlert
           v-else-if="locked"

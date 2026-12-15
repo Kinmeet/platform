@@ -7,18 +7,23 @@
 -- so someone holding two roles cannot have a colleague make a small save and then approve their
 -- own change.
 --
--- Retention: the same as `forms_versions`, whose `edited_by`, `requested_by`, `approved_by` and
--- `published_by` already hold these staff ids (`mail:<subject>`, never a name or address). A row
--- lives as long as its version and goes with it (`ON DELETE CASCADE`). Staff ids on form versions
--- are an open P3 question (SRV-14); when it is decided, this table follows the same rule.
+-- Retention: the rows are needed only while their version is a draft or pending, for that one
+-- check. Publishing a version deletes its rows in the same batch (`publishStatements` in
+-- server/forms/store.ts), so the table never holds anyone for a published or superseded version;
+-- `approved_by` and `published_by` on `forms_versions` already say who was accountable. A row also
+-- goes with its version (`ON DELETE CASCADE`). The ids are staff ids (`mail:<subject>`), never a
+-- name or address.
 --
 -- Existing drafts and pending versions start with their latest saver, the only one on record.
 --
 -- The audit log gains `withdraw_form_version`, naming the form, for taking a pending version
 -- back to draft: that clears who asked for it, so it is recorded with who did it. SQLite cannot
--- change a CHECK in place, so `audit_log` is rebuilt exactly as in 0012: create the new table,
--- copy every entry unchanged, drop, rename, then recreate its indexes and append-only triggers.
--- The old action names stay valid, so every existing entry is kept as it was.
+-- change a CHECK in place, so `audit_log` is rebuilt exactly as in 0012 and 0013: create the new
+-- table, copy every entry unchanged, drop, rename, then recreate its indexes and append-only
+-- triggers. The old action names stay valid, so every existing entry is kept as it was.
+--
+-- This runs after 0013 (#196, reviewing responses), so its CHECK keeps the three actions 0013
+-- adds (`review_form_response`, `declare_review_conflict`, `release_form_reviews`) as well.
 
 CREATE TABLE forms_version_editors (
   version_id TEXT NOT NULL REFERENCES forms_versions (id) ON DELETE CASCADE,
@@ -53,7 +58,10 @@ CREATE TABLE audit_log_new (
       'view_form_response',
       'move_form_response',
       'delete_form_response',
-      'export_form_responses'
+      'export_form_responses',
+      'review_form_response',
+      'declare_review_conflict',
+      'release_form_reviews'
     )
   ),
   target_table TEXT NOT NULL CHECK (
@@ -79,7 +87,14 @@ CREATE TABLE audit_log_new (
       AND target_table = 'forms_forms'
     )
     OR (
-      action IN ('view_form_response', 'move_form_response', 'delete_form_response')
+      action IN (
+        'view_form_response',
+        'move_form_response',
+        'delete_form_response',
+        'review_form_response',
+        'declare_review_conflict',
+        'release_form_reviews'
+      )
       AND target_table = 'forms_responses'
     )
     OR (

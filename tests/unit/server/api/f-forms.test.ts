@@ -20,9 +20,9 @@ import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]
 import exportHandler from '../../../../server/api/admin/f/[id]/responses/export.get'
 import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
-import { rolePermissions, type Permission } from '../../../../shared/auth/permissions'
+import { permissionsFor, type Permission } from '../../../../shared/auth/permissions'
 import { findPurpose } from '../../../../shared/privacy/purposes'
-import { p4Roles } from '../../../../shared/privacy/roles'
+import { p4Roles, type P4Role } from '../../../../shared/privacy/roles'
 import { makeTestKey } from '../safeguarding/test-key'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
@@ -804,16 +804,27 @@ describe('admin routes for each P4 role (#165)', () => {
     ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/safeguarding`, ['submissions.read']],
   ]
 
-  it.each(p4Roles.map((role) => [role]))(
-    'lets a %s past only the checks its role allows',
-    async (role) => {
-      const session = await signedIn(env.DB, { roles: [role], subject: `usr_test${role}` })
-      const held = new Set<Permission>(rolePermissions[role])
+  it('covers every admin forms route', () => {
+    const files = Object.keys(import.meta.glob('../../../../server/api/admin/f/**/*.ts'))
+    const routes = files.map((file) => {
+      const [, path, method] = file.match(/server(\/api\/admin\/f.*?)(?:\/index)?\.(\w+)\.ts$/)!
+      return `${method!.toUpperCase()} ${path!.replace('[id]', FORM).replace('[rid]', RESPONSE)}`
+    })
+    expect(gates.map(([method, path]) => `${method} ${path}`).sort()).toEqual(routes.sort())
+  })
+
+  it.each([...p4Roles.map((role) => [role]), ['trustee', 'chair']] as P4Role[][])(
+    'lets %s past only the checks its roles allow',
+    async (...roles) => {
+      const session = await signedIn(env.DB, { roles, subject: `usr_test${roles.join('')}` })
+      const held = permissionsFor(roles)
       for (const [method, path, needs] of gates) {
         const reply = await call(method, path, { session, body: method === 'GET' ? undefined : {} })
         const code = (reply.body?.data as { error?: string } | undefined)?.error
         const refused = reply.status === 403 && code === 'forbidden'
-        expect(refused, `${role}: ${method} ${path}`).toBe(!needs.some((p) => held.has(p)))
+        expect(refused, `${roles.join(' and ')}: ${method} ${path}`).toBe(
+          !needs.some((p) => held.has(p)),
+        )
       }
     },
   )

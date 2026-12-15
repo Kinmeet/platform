@@ -159,14 +159,12 @@ export async function listForms(
   db: D1Database,
   { pendingOnly = false }: { pendingOnly?: boolean } = {},
 ): Promise<StoredForm[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT ${FORM_COLUMNS} FROM forms_forms f
-       WHERE NOT ? OR EXISTS (SELECT 1 FROM forms_versions v WHERE v.form_id = f.id AND v.state = 'pending')
-       ORDER BY slug`,
-    )
-    .bind(pendingOnly ? 1 : 0)
-    .all<FormRow>()
+  const sql = pendingOnly
+    ? `SELECT ${FORM_COLUMNS} FROM forms_forms f
+       WHERE EXISTS (SELECT 1 FROM forms_versions v WHERE v.form_id = f.id AND v.state = 'pending')
+       ORDER BY slug`
+    : `SELECT ${FORM_COLUMNS} FROM forms_forms ORDER BY slug`
+  const { results } = await db.prepare(sql).all<FormRow>()
   return results.map(toForm)
 }
 
@@ -413,6 +411,14 @@ function publishStatements(
         )
         .bind(number, form.id, form.liveVersion, version.id),
       publishedAudit(db, options.audit, form.id, version.id, actor, now),
+      // Who saved it matters only while it waits to be approved; once live, `approved_by` and
+      // `published_by` say who was accountable, so its editors are not kept (Ezra, #254).
+      db
+        .prepare(
+          `DELETE FROM forms_version_editors WHERE version_id = ?
+             AND EXISTS (SELECT 1 FROM forms_versions WHERE id = ? AND state = 'published' AND published_at = ?)`,
+        )
+        .bind(version.id, version.id, now),
     ],
   }
 }

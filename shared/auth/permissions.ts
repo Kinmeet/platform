@@ -81,8 +81,9 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
   // Reviews what it approves. Records an outcome only on forms whose readers include one of the
   // person's roles, such as the chair, which P4 gives to a trustee.
   trustee: ['forms.review', 'forms.approve_second', 'submissions.decide'],
-  // A reader of trustee applications (P4, purposes.ts).
-  chair: ['submissions.read', 'audit.read'],
+  // A reader of trustee applications (P4, purposes.ts), which have free text, so it can pass a
+  // disclosure to the safeguarding lead (SG6). It cannot read handed-over items.
+  chair: ['submissions.read', 'safeguarding.hand_over', 'audit.read'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

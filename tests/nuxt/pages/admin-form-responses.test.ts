@@ -86,6 +86,9 @@ let address: string
 let posts: { path: string; body: unknown }[]
 let refusal: { status: number; error: string } | null
 let wrappers: { unmount: () => void }[] = []
+/** A secretary may do everything here. */
+const ALL = { move: true, decide: true, export: true, delete: true, handOver: true }
+let can: typeof ALL
 
 beforeEach(() => {
   stage = 'new'
@@ -96,6 +99,7 @@ beforeEach(() => {
   address = 'test.person@example.com'
   posts = []
   refusal = null
+  can = { ...ALL }
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -122,6 +126,7 @@ registerEndpoint(`${base}/responses`, {
   handler: defineEventHandler(() => ({
     ok: true,
     responses: [{ id: RESPONSE_ID, stage, receivedAt: 1_798_000_000, locale: 'en-GB' }],
+    can,
   })),
 })
 registerEndpoint(`${base}/responses/${RESPONSE_ID}`, {
@@ -205,6 +210,33 @@ async function openFirst(wrapper: Wrapper) {
   await wrapper.find('.forms-responses__list button').trigger('click')
   await vi.waitFor(() => expect(wrapper.find('.forms-responses__detail').exists()).toBe(true))
 }
+
+describe('a form’s responses for a reader with fewer permissions (#254)', () => {
+  it('offers the chair nothing but reading and passing on', async () => {
+    can = { move: false, decide: false, export: false, delete: false, handOver: true }
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    for (const hidden of ['Accept', 'Decline', 'Delete now', 'Export to a spreadsheet'])
+      expect(labels, hidden).not.toContain(hidden)
+    expect(labels).toContain('Pass to safeguarding')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('offers someone who only decides the decisions, and not the event or delete', async () => {
+    can = { move: false, decide: true, export: false, delete: false, handOver: false }
+    stage = 'new'
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).toContain('Accept')
+    expect(labels).toContain('Decline')
+    expect(labels).not.toContain('Delete now')
+    expect(labels).not.toContain('Pass to safeguarding')
+    expect(wrapper.text()).not.toContain('Other actions')
+  })
+})
 
 describe('a form’s responses', () => {
   it('lists responses with their stage', async () => {

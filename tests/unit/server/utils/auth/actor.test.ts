@@ -55,16 +55,31 @@ describe('requireAnyPermission', () => {
     })
   })
 
-  it('asks for a passkey check when the only way in is a fresh permission, or when told to', () => {
-    // A trustee may approve, which is fresh, and holds nothing else on this list.
+  it('refuses a list with a fresh permission unless a passkey check is asked for', () => {
+    // A route acting on forms.publish after this check would skip its passkey check (Nadia, #254).
+    expect(() =>
+      requireAnyPermission(eventFor(['secretary']), ['forms.edit', 'forms.publish']),
+    ).toThrow('require_any_permission_fresh_in_list')
+    expect(() => requireAnyPermission(eventFor(['trustee']), ['forms.approve_second'])).toThrow(
+      'require_any_permission_fresh_in_list',
+    )
     expect(
       refusal(() =>
-        requireAnyPermission(eventFor(['trustee'], { fresh: false }), [
-          'forms.publish',
-          'forms.approve_second',
-        ]),
+        requireAnyPermission(
+          eventFor(['secretary'], { fresh: false }),
+          ['forms.edit', 'forms.publish'],
+          { fresh: true },
+        ),
       ),
     ).toEqual({ statusCode: 403, error: 'step_up_required' })
+    expect(
+      requireAnyPermission(eventFor(['secretary']), ['forms.edit', 'forms.publish'], {
+        fresh: true,
+      }).id,
+    ).toBe('mail:usr_testperson')
+  })
+
+  it('asks for a passkey check when told to, and not otherwise', () => {
     expect(
       refusal(() =>
         requireAnyPermission(eventFor(['trustee'], { fresh: false }), ['forms.review'], {
@@ -72,18 +87,17 @@ describe('requireAnyPermission', () => {
         }),
       ),
     ).toEqual({ statusCode: 403, error: 'step_up_required' })
-    // A plain permission on the list is a way in without one.
     expect(
       refusal(() =>
         requireAnyPermission(eventFor(['trustee'], { fresh: false }), [
+          'forms.edit',
           'forms.review',
-          'forms.approve_second',
         ]),
       ),
     ).toBeNull()
   })
 
-  it('agrees with requirePermission for a single permission', () => {
+  it('agrees with requirePermission for a single plain permission', () => {
     for (const roles of [['trustee'], ['secretary'], ['developer']] as P4Role[][])
       expect(refusal(() => requireAnyPermission(eventFor(roles), ['forms.edit']))).toEqual(
         refusal(() => requirePermission(eventFor(roles), 'forms.edit')),

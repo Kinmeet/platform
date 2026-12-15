@@ -69,30 +69,43 @@ export function requirePermission(
   permission: Permission,
   { fresh = false }: { fresh?: boolean } = {},
 ): Actor {
-  return requireAnyPermission(event, [permission], { fresh })
+  const actor = requireActor(event)
+  if (!actor.permissions.has(permission)) {
+    throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
+  }
+  if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) throw stepUp()
+  return actor
 }
 
 /**
- * The actor, if they hold at least one of the permissions; otherwise a 403. The route then looks
- * at `actor.permissions` for what each one lets them do, such as reading a form to review it
- * without editing it. A passkey check is needed with `{ fresh: true }`, or when every permission
- * they hold from the list is a fresh one.
+ * The actor, if they hold at least one of the permissions; otherwise a 403. For a route that more
+ * than one permission leads into, such as reading a form to edit it or to review it; the route
+ * then looks at `actor.permissions` for what each one lets them do.
+ *
+ * A fresh permission does not belong in the list: a route acting on it after this check would
+ * skip its passkey check for someone who also holds a plain one (Nadia, #254). Check it with
+ * `requirePermission`, or pass `{ fresh: true }` to ask for a passkey check whatever they hold.
+ * A list with a fresh permission and no `{ fresh: true }` throws, as a mistake in the route.
  */
 export function requireAnyPermission(
   event: H3Event,
   anyOf: readonly Permission[],
   { fresh = false }: { fresh?: boolean } = {},
 ): Actor {
+  if (!fresh && anyOf.some((permission) => freshPermissions.has(permission))) {
+    throw new Error('require_any_permission_fresh_in_list')
+  }
   const actor = requireActor(event)
-  const held = anyOf.filter((permission) => actor.permissions.has(permission))
-  if (held.length === 0) {
+  if (!anyOf.some((permission) => actor.permissions.has(permission))) {
     throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
   }
-  if ((fresh || held.every((permission) => freshPermissions.has(permission))) && !isFresh(actor)) {
-    throw createError({
-      statusCode: 403,
-      data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },
-    })
-  }
+  if (fresh && !isFresh(actor)) throw stepUp()
   return actor
+}
+
+function stepUp() {
+  return createError({
+    statusCode: 403,
+    data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },
+  })
 }

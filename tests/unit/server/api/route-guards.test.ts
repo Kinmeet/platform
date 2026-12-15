@@ -67,10 +67,45 @@ describe('API route guards', () => {
   })
 })
 
+/**
+ * Whether the code checks the permission in a guard call, not merely names it (a flag for the
+ * screen such as `actor.permissions.has(...)` opens nothing; Kit, #254).
+ */
+function guards(code: string, permission: string): boolean {
+  const quoted = `'${permission.replaceAll('.', '\\.')}'`
+  return (
+    new RegExp(`\\b(requirePermission|readableForm)\\(\\s*event,\\s*${quoted}`).test(code) ||
+    new RegExp(`\\brequireAnyPermission\\(\\s*event,\\s*\\[[^\\]]*${quoted}`).test(code)
+  )
+}
+
+describe('guard calls', () => {
+  it('count a permission checked by a guard', () => {
+    expect(guards(`requirePermission(event, 'forms.edit')`, 'forms.edit')).toBe(true)
+    expect(guards(`readableForm(\n    event,\n    'submissions.read')`, 'submissions.read')).toBe(
+      true,
+    )
+    expect(
+      guards(
+        `requireAnyPermission(event, [\n  'forms.edit',\n  'forms.review',\n])`,
+        'forms.review',
+      ),
+    ).toBe(true)
+  })
+
+  it('do not count a permission only named', () => {
+    expect(guards(`actor.permissions.has('forms.publish')`, 'forms.publish')).toBe(false)
+    expect(guards(`const p = 'forms.publish'`, 'forms.publish')).toBe(false)
+    expect(
+      guards(`requirePermission(event, 'forms.edit') // 'forms.publish'`, 'forms.publish'),
+    ).toBe(false)
+    expect(guards(`requirePermission(event, 'formsXedit')`, 'forms.edit')).toBe(false)
+  })
+})
+
 describe('role permissions', () => {
   const granted = new Set(Object.values(rolePermissions).flat())
-  const checked = (permission: Permission) =>
-    adminRoutes.some((r) => r.code.includes(`'${permission}'`))
+  const checked = (permission: Permission) => adminRoutes.some((r) => guards(r.code, permission))
 
   it.each([...granted].map((p) => [p]))('%s is checked by a route, or waits on an issue', (p) => {
     expect(checked(p) || p in NOT_YET_ROUTED, `no route checks ${p}`).toBe(true)

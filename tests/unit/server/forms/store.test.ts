@@ -206,8 +206,13 @@ describe('drafts and publishing', () => {
       ok: false,
       error: 'same_person',
     })
+    const versionId = (await workingVersion(env.DB, created.id))!.id
+    const editorsOf = () =>
+      countOf(`SELECT count(*) AS n FROM forms_version_editors WHERE version_id = ?`, versionId)
     expect(await withdraw(env.DB, created.id, EDITOR, NOW)).toBe(true)
     expect(await withdraw(env.DB, created.id, EDITOR, NOW)).toBe(false)
+    // Withdrawn, its editors stay on record for the next request.
+    expect(await editorsOf()).toBe(2)
     expect(
       await countOf(
         `SELECT count(*) AS n FROM audit_log WHERE action = 'withdraw_form_version'
@@ -217,6 +222,13 @@ describe('drafts and publishing', () => {
         NOW,
       ),
     ).toBe(1)
+    // Once it goes live, who saved it is no longer kept (Ezra, #254).
+    const again = await requestPublish(env.DB, created.id, saved.revision + 1, SECOND)
+    expect(again).toMatchObject({ result: 'awaiting_approval' })
+    expect(
+      await approve(env.DB, created.id, saved.revision + 1, 'mail:usr_testthird'),
+    ).toMatchObject({ ok: true, result: 'published' })
+    expect(await editorsOf()).toBe(0)
   })
 
   it('refuses a save from an editor who loaded the form before it was published', async () => {

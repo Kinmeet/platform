@@ -39,6 +39,15 @@ describe('role permissions', () => {
         )
   })
 
+  it('let every reader of a purpose with free text pass a disclosure on (SG6)', () => {
+    for (const purpose of Object.values(purposes))
+      if (purpose.freeText)
+        for (const role of purpose.readers)
+          expect(rolePermissions[role], `${role} reads ${purpose.p3Row}`).toContain(
+            'safeguarding.hand_over',
+          )
+  })
+
   it('give the developer no personal data', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })

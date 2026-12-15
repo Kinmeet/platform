@@ -140,6 +140,7 @@ const setStatus = (status: 'open' | 'closed') =>
         />
       </div>
     </template>
+    <p v-else-if="!can.edit && can.approve">{{ t('forms.builder.publish.nothing_waiting') }}</p>
     <template v-else-if="can.edit">
       <h3>{{ t('forms.builder.publish.checks') }}</h3>
       <p v-if="errors.length === 0">{{ t('forms.builder.publish.ready') }}</p>
