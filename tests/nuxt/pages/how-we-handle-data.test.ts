@@ -100,7 +100,7 @@ describe('privacy notice', () => {
       }),
       copy('privacy.draft.scrambled_ip'),
       `${copy('privacy.draft.safety_what')}${copy('privacy.draft.safety_why')}`,
-      copy('privacy.draft.keep_say_hello', { months: '12' }),
+      copy('privacy.draft.keep_say_hello', { months: String(purposes.say_hello.retention.months) }),
       copy('privacy.draft.keep_email_log'),
       copy('privacy.draft.keep_safety'),
       copy('privacy.draft.backups'),
@@ -117,7 +117,8 @@ describe('privacy notice', () => {
 
   it('replaces the P9 text a draft would change, rather than showing both', async () => {
     const text = (await mount()).text()
-    expect(text).not.toContain(copy('privacy.keep.say_hello', { months: '12' }))
+    const months = String(purposes.say_hello.retention.months)
+    expect(text).not.toContain(copy('privacy.keep.say_hello', { months }))
     expect(text).not.toContain(copy('privacy.under_18.private'))
     expect(text).not.toContain('your contact details')
   })
@@ -127,6 +128,7 @@ describe('privacy notice', () => {
     // must cover each one, with the keeping time the deletion job uses (#214).
     const wrapper = await mount()
     const firstColumn = wrapper.findAll('tbody th').map((cell) => cell.text())
+    // The heading is always inside its section, and the section always has text.
     const kept = wrapper.find('h2#how-long-we-keep-it').element.parentElement!.textContent!
     for (const [id, purpose] of Object.entries(purposes)) {
       expect(firstColumn).toContain(copy(`privacy.why.${id}.what`))

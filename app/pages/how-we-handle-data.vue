@@ -42,15 +42,12 @@ const pick = (key: string, draftName?: string) => {
 // words are under its id, and how long it is kept comes from the registry, so neither can drift
 // from what the code does. The Turnstile check is not a purpose, so its row is fixed.
 const purposeIds = Object.keys(purposes) as PurposeId[]
-const rows = [...purposeIds, 'turnstile'] as const
+const rows = [...purposeIds, 'turnstile' as const]
 const rowWhat = (row: (typeof rows)[number]) =>
   (row === 'turnstile' && draft('turnstile_what')) || t(`privacy.why.${row}.what`)
 
-const collected = [
-  ...purposeIds.map((id) => ({
-    item: id as string,
-    ...pick(`privacy.collect.${id}`, `collect_${id}`),
-  })),
+const collected: { item: PurposeId | 'form'; key: string; draft: boolean }[] = [
+  ...purposeIds.map((id) => ({ item: id, ...pick(`privacy.collect.${id}`, `collect_${id}`) })),
   { item: 'form', ...pick('privacy.collect.form') },
 ]
 const kept = purposeIds.map((id) => ({
