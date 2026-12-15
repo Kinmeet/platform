@@ -265,7 +265,11 @@ describe('publishing a draft', () => {
     // The newer save lands between the publish's read and its batch.
     const db = new Proxy(env.DB, {
       get(target, key) {
-        if (key !== 'batch') return Reflect.get(target, key, target)
+        if (key !== 'batch') {
+          // The D1 binding keeps private fields, so its methods must run on the real object.
+          const value = Reflect.get(target, key, target)
+          return typeof value === 'function' ? value.bind(target) : value
+        }
         return async (statements: Parameters<typeof target.batch>[0]) => {
           await saveDraft(target, id, newer, ACTOR, NOW + 1)
           return target.batch(statements)

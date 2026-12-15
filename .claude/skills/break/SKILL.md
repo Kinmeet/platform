@@ -22,7 +22,7 @@ The whole run is build, look once, report: minutes, not a session. Nothing in it
 - **Serve it** with `bun run build`, then `bunx wrangler dev --ip 127.0.0.1 --port 8787`, the way `playwright.config.ts`'s `webServer` does. Admin pages sit behind Cloudflare Access; break the component on a public harness page instead of signing in.
 - **Fixtures are props.** Nuxt renders the page on the server first; props written in the page survive that, so no client-only wrapper is needed. Fixtures are made up and obviously fake ("Sample Group", `example.org`). Never fetch real data into the harness, and never point it at staging or live.
 - **Worst cases worth a slot here:** a very long community or group name, a long role title, a form with many questions or none, long admin-written labels and hints, an error summary listing every field, dates in UK format, a 320px container, and 200% zoom.
-- Owners named below that are not installed here: `better-typography`, `better-layout` and `better-ui` mean `scannable-ui`; `better-colors` means `app/assets/css/tokens.css`. `variant` and `state-machine` mean `prototype`; `interface-review` and `better-interface` mean `ui-review`.
+- Owners named below that are not installed here: `better-typography`, `better-layout` and `better-ui` mean `scannable-ui` and `nuxt-ui`; `better-colors` means `app/assets/css/tokens.css`. `variant` and `state-machine` mean `prototype`; `interface-review` and `better-interface` mean `ui-review`.
 
 ## 1. Scope one component
 

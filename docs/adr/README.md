@@ -36,3 +36,4 @@ Do not write one for choices already made in the F, SG, S and P documents. Link 
 | [0010](0010-generic-forms-and-mail.md)         | Forms built on the site, and a mail platform reimplemented from mailflare | Accepted |
 | [0011](0011-forms-engine-port.md)              | A fuller forms engine and builder, under Kinmeet's purpose rules          | Accepted |
 | [0012](0012-sign-in-through-kinmeet-mail.md)   | Sign in through Kinmeet mail, not Cloudflare Access                       | Proposed |
+| [0013](0013-adopt-nuxt-ui.md)                  | Adopt Nuxt UI, with every icon bundled at build time                      | Proposed |

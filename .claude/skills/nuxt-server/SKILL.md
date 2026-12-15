@@ -8,7 +8,7 @@ metadata:
 
 # Nuxt 4.7: server conventions
 
-> **In Kinmeet** the app is on Nuxt 4.6, so `defineHandler` (4.7) is not available. Existing routes import `defineEventHandler` and helpers explicitly from `h3`; follow them, and treat a move to `nuxt/server` as a separate change with an ADR. Bodies are validated with zod (ADR-0005), admin routes call the guard in `server/utils/admin/`, and the database goes through `useDb` in `server/utils/db/`. Never touch the `safeguarding_items` table on a real database (`.claude/rules/safeguarding-data.md`). `CLAUDE.md` and `.claude/rules/` win where this skill differs.
+> **In Kinmeet** existing routes import `defineEventHandler` and helpers explicitly from `h3`; follow them, and treat a move to `nuxt/server` as a separate change with an ADR. Bodies are validated with zod (ADR-0005), admin routes call the guard in `server/utils/admin/`, and the database goes through `useDb` in `server/utils/db/`. Never touch the `safeguarding_items` table on a real database (`.claude/rules/safeguarding-data.md`). `CLAUDE.md` and `.claude/rules/` win where this skill differs.
 
 Source: nuxt.com docs at tag v4.7.1: Directory Structure › server / shared, Guide › Server Imports, Upgrade › Moving to `nuxt/server`.
 

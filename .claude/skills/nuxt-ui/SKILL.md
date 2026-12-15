@@ -1,15 +1,15 @@
 ---
 name: nuxt-ui
 description: Build UIs with @nuxt/ui v4: 125+ accessible Vue components with Tailwind CSS theming. Use when creating interfaces, customizing themes to match a brand, building forms, or composing layouts like dashboards, docs sites, and chat interfaces.
-disable-model-invocation: true
+paths: "app/**/*.vue, app/app.config.ts, app/assets/css/**"
 metadata:
   source: "github.com/nuxt/ui skills/nuxt-ui at tag v4.13.1 (MIT)"
-  local-change: "Kinmeet: by name only, and the Kinmeet note below; the rest is upstream"
+  local-change: "Kinmeet: paths and the Kinmeet note below; the rest is upstream"
 ---
 
 # Nuxt UI
 
-> **Kinmeet has not adopted Nuxt UI.** The site uses its own components in `app/components/` and its own CSS in `app/assets/css/` (tokens in `tokens.css`). ADR-0010 and `docs/research/form-builders.md` turned Nuxt UI down for forms, partly because `@nuxt/icon` calls the Iconify API by default, which would break firm rule 1 (no third-party requests). Adding Nuxt UI is a separate decision that needs an ADR and the founder's agreement. Until then, use this skill only for reference, and never add `@nuxt/ui` or a `U*` component to the app.
+> **In Kinmeet (ADR-0013):** `ui.fonts` and `ui.colorMode` are off (our fonts are self-hosted, and colour mode adds an inline script). Icons are bundled at build time with `@nuxt/icon`'s `provider: 'none'` and no API fallback: install a collection as `@iconify-json/<name>` with `bun add --exact`, and list any icon name built at runtime in `icon.clientBundle.icons`. Never set `fallbackToApi`, a remote `serverBundle` or an `iconifyApiEndpoint`. `main.css` leaves out Tailwind's preflight. The installation steps below are for a new project; skip them here.
 
 Vue component library built on [Reka UI](https://reka-ui.com/) + [Tailwind CSS](https://tailwindcss.com/) + [Tailwind Variants](https://www.tailwind-variants.org/). Works with Nuxt, Vue (Vite), Laravel (Vite + Inertia), and AdonisJS (Vite + Inertia).
 
