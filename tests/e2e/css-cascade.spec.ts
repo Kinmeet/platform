@@ -97,11 +97,33 @@ test('say hello’s text input and Send button keep the site’s focus ring', as
   await expectSiteFocusRing(send)
 })
 
-test('a radio on a stored form keeps the site’s focus ring', async ({ page }) => {
+// Choices are tiles (app.config.ts, #283), as the site's choices were before the forms engine: the
+// one ring goes round the whole tile, and the small radio inside it draws none, so there are never
+// two rings.
+test('a radio on a stored form rings its whole tile with the site’s focus ring', async ({
+  page,
+}) => {
   await useTurnstileStandIn(page)
   await page.goto(storedFormExample)
   await waitForApp(page)
   const radio = page.getByRole('radio').first()
   await tabTo(page, radio)
-  await expectSiteFocusRing(radio)
+  const tile = radio.locator('xpath=ancestor::label[@data-slot="item"][1]')
+  await expectSiteFocusRing(tile)
+  expect(await style(tile, 'outline-offset')).toBe('3px')
+  expect(await style(radio, 'outline-style')).toBe('none')
+})
+
+test('a tick box on a stored form rings its whole tile with the site’s focus ring', async ({
+  page,
+}) => {
+  await useTurnstileStandIn(page)
+  await page.goto(storedFormExample)
+  await waitForApp(page)
+  const tick = page.getByRole('checkbox').first()
+  await tabTo(page, tick)
+  const tile = tick.locator('xpath=ancestor::label[@data-slot="root"][1]')
+  await expectSiteFocusRing(tile)
+  expect(await style(tile, 'outline-offset')).toBe('3px')
+  expect(await style(tick, 'outline-style')).toBe('none')
 })
