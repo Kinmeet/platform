@@ -14,6 +14,7 @@ import {
 } from '#shared/forms/engine'
 import { hasFreeText, type FormSettings } from '#shared/forms/policy'
 import type { RetentionBase } from '#shared/privacy/purposes'
+import { backToArea } from '#shared/forms/areas'
 
 interface Summary {
   id: string
@@ -284,7 +285,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
 <template>
   <div class="admin-page forms-responses">
     <p>
-      <NuxtLink :to="`/admin/forms/${id}`">{{ t('forms.responses.back') }}</NuxtLink>
+      <NuxtLink :to="backToArea(form).to">{{ t(backToArea(form).label) }}</NuxtLink>
     </p>
     <h1>{{ t('forms.responses.title', { slug: form?.form.slug ?? '' }) }}</h1>
     <p>{{ t('forms.responses.lead') }}</p>
