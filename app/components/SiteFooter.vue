@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { footerNav, linkHref, liveLinks } from '#shared/site-nav'
+import { SOURCE_CODE_URL, footerNav, linkHref, liveLinks } from '#shared/site-nav'
 
 const { t } = useI18n()
 const links = liveLinks(footerNav)
@@ -21,6 +21,11 @@ const links = liveLinks(footerNav)
             <a href="/fonts/AtkinsonHyperlegibleNext-OFL.txt">{{
               t('site.footer.fonts_atkinson')
             }}</a>
+          </template>
+        </i18n-t>
+        <i18n-t keypath="site.footer.source" tag="p" class="small" scope="global">
+          <template #link>
+            <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
           </template>
         </i18n-t>
       </div>

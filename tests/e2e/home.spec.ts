@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
+import { SOURCE_CODE_URL } from '../../shared/site-nav'
 
 // The pre-launch home page (#12).
 test.describe('home page', () => {
@@ -45,8 +46,15 @@ test.describe('home page', () => {
     const links = await page
       .locator('a[href]')
       .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href))
+    const origin = new URL(page.url()).origin
     for (const href of new Set(links)) {
       const url = new URL(href)
+      // The footer's source code link (AGPL section 13) is the only link off
+      // the site; site-shell.spec.ts checks it. Only our own pages are fetched.
+      if (url.origin !== origin) {
+        expect(href).toBe(SOURCE_CODE_URL)
+        continue
+      }
       const response = await request.get(url.pathname)
       expect(response.status(), href).toBe(200)
       if (url.hash && url.pathname === '/') {

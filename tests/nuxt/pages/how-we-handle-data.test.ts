@@ -1,5 +1,6 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { purposes } from '../../../shared/privacy/purposes'
 
 // The privacy notice (#144) is a 404 until it's published, so the end-to-end
 // tests can't load it yet. This mounts it with the flag on, to check what the
@@ -94,10 +95,12 @@ describe('privacy notice', () => {
     const wrapper = await mount()
     const drafts = wrapper.findAll('.privacy-draft').map((node) => node.text())
     expect(drafts).toEqual([
-      copy('privacy.draft.collect_trustee', { label: copy('privacy.collect.trustee_label') }),
+      copy('privacy.draft.collect_trustee_application', {
+        label: copy('privacy.collect.trustee_application_label'),
+      }),
       copy('privacy.draft.scrambled_ip'),
       `${copy('privacy.draft.safety_what')}${copy('privacy.draft.safety_why')}`,
-      copy('privacy.draft.keep_hello'),
+      copy('privacy.draft.keep_say_hello', { months: String(purposes.say_hello.retention.months) }),
       copy('privacy.draft.keep_email_log'),
       copy('privacy.draft.keep_safety'),
       copy('privacy.draft.backups'),
@@ -105,8 +108,8 @@ describe('privacy notice', () => {
     ])
     const firstColumn = wrapper.findAll('tbody th').map((cell) => cell.text())
     expect(firstColumn).toEqual([
-      copy('privacy.why.hello.what'),
-      copy('privacy.why.trustee.what'),
+      copy('privacy.why.say_hello.what'),
+      copy('privacy.why.trustee_application.what'),
       copy('privacy.draft.turnstile_what'),
       copy('privacy.draft.safety_what'),
     ])
@@ -114,9 +117,26 @@ describe('privacy notice', () => {
 
   it('replaces the P9 text a draft would change, rather than showing both', async () => {
     const text = (await mount()).text()
-    expect(text).not.toContain(copy('privacy.keep.hello'))
+    const months = String(purposes.say_hello.retention.months)
+    expect(text).not.toContain(copy('privacy.keep.say_hello', { months }))
     expect(text).not.toContain(copy('privacy.under_18.private'))
     expect(text).not.toContain('your contact details')
+  })
+
+  it('has a row and a keeping time for every purpose a form can collect for', async () => {
+    // A form built in the builder can collect for any purpose in the registry, so the notice
+    // must cover each one, with the keeping time the deletion job uses (#214).
+    const wrapper = await mount()
+    const firstColumn = wrapper.findAll('tbody th').map((cell) => cell.text())
+    // The heading is always inside its section, and the section always has text.
+    const kept = wrapper.find('h2#how-long-we-keep-it').element.parentElement!.textContent!
+    for (const [id, purpose] of Object.entries(purposes)) {
+      expect(firstColumn).toContain(copy(`privacy.why.${id}.what`))
+      const months = String(purpose.retention.months)
+      const draft = `privacy.draft.keep_${id}`
+      const key = useNuxtApp().$i18n.te(draft) ? draft : `privacy.keep.${id}`
+      expect(kept).toContain(copy(key, { months }))
+    }
   })
 
   it('keeps the 999 signpost for young people', async () => {

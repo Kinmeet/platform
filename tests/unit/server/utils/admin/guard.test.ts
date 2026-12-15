@@ -40,12 +40,20 @@ async function call(
     method = 'GET',
     token,
     origin,
+    fetchSite,
     config = true,
-  }: { method?: string; token?: string; origin?: string; config?: boolean } = {},
+  }: {
+    method?: string
+    token?: string
+    origin?: string
+    fetchSite?: string
+    config?: boolean
+  } = {},
 ) {
   const headers: Record<string, string> = {}
   if (token) headers.Cookie = cookie(token)
   if (origin) headers.Origin = origin
+  if (fetchSite) headers['Sec-Fetch-Site'] = fetchSite
   return app()(new Request(`${ORIGIN}${path}`, { method, headers }), {
     cloudflare: {
       env: {
@@ -135,6 +143,29 @@ describe('admin sign-in', () => {
     const response = await call(path, { method: 'POST', token, origin: ORIGIN })
     expect(response.status).toBe(422)
     expect(await response.json()).toMatchObject({ ok: false })
+  })
+
+  it('refuses an admin API read reached from another site, such as a link', async () => {
+    const token = await fresh()
+    for (const fetchSite of ['cross-site', 'same-site', 'none']) {
+      const response = await call('/api/admin/f', { token, fetchSite })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toEqual({ ok: false, error: 'forbidden' })
+    }
+    const head = await call('/api/admin/f', { method: 'HEAD', token, fetchSite: 'cross-site' })
+    expect(head.status).toBe(403)
+  })
+
+  it('lets an admin API read from our own page, or with no Sec-Fetch-Site, through', async () => {
+    const token = await fresh()
+    expect((await call('/api/admin/f', { token, fetchSite: 'same-origin' })).status).toBe(200)
+    expect((await call('/api/admin/f', { token })).status).toBe(200)
+  })
+
+  it('still lets a link from another site open the admin page', async () => {
+    const response = await call('/admin/forms', { token: await fresh(), fetchSite: 'cross-site' })
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('public page')
   })
 
   it('leaves other paths alone', async () => {
