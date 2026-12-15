@@ -50,7 +50,7 @@ The pull request shows a review from the bot account with your verdict, your sig
 - "The REVIEWER_TOKEN secret is not set": ask the founder to add it (above).
 - A verdict posted in error: run the workflow again with the right verdict. A later review from the same account replaces the earlier one in the pull request's review status.
 - "… built pull request #N, so they can't record its review verdict": a reviewer never reviews work they built. Ask another reviewer persona.
-- "… has no "Built by" line": the builder adds the line to the description (see the pull request template), then you run the workflow again.
+- "… has no "Built by" line": the builder adds the line to the description (see the pull request template), then you run the workflow again. Dependabot's pull requests never hit this: the workflow skips the check for `dependabot[bot]`.
 
 ## What this does not prove
 
