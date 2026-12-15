@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Applies D1 migrations for one environment, if there are any.
-# Usage: scripts/d1-migrate.sh <staging|live|preview>
+# Usage: scripts/d1-migrate.sh <live|preview>
 #
 # `preview` is the database every Preview of `platform` shares (ADR-0001). It
 # is migrated only by builds of `main`, so an unmerged or abandoned migration
@@ -8,9 +8,9 @@
 # run on `main`'s schema until they merge.
 set -euo pipefail
 
-env="${1:?usage: scripts/d1-migrate.sh <staging|live|preview>}"
+env="${1:?usage: scripts/d1-migrate.sh <live|preview>}"
 case "$env" in
-  staging | live | preview) ;;
+  live | preview) ;;
   *) echo "Unknown environment: $env" >&2; exit 2 ;;
 esac
 

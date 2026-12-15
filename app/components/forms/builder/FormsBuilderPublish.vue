@@ -19,11 +19,13 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ changed: [said: string] }>()
 const draft = inject(FORM_DRAFT)!
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const busy = ref(false)
 const said = ref<{ tone: 'success' | 'error'; text: string } | null>(null)
 const stepUp = ref(false)
+const signedOut = ref(false)
+const signInLink = computed(() => signInAgainLink(`/admin/forms/${props.form.id}`))
 const confirmLink = computed(
   () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${props.form.id}`)}`,
 )
@@ -40,6 +42,7 @@ async function act(
   busy.value = true
   said.value = null
   stepUp.value = false
+  signedOut.value = false
   try {
     await draft.flush()
     // Only what was saved can be published, so a change that did not save stops here, with the
@@ -56,9 +59,10 @@ async function act(
     // The page reloads the form, so it says what happened above the tabs.
     emit('changed', done(result))
   } catch (error) {
-    const code = refusalOf(error) ?? 'failed'
+    const code = refusalOf(error)
     stepUp.value = code === 'step_up_required'
-    said.value = { tone: 'error', text: t(`forms.builder.refusals.${code}`) }
+    signedOut.value = isSignedOut(code)
+    said.value = { tone: 'error', text: refusalMessage(code, { t, te }) }
   } finally {
     busy.value = false
   }
@@ -117,6 +121,9 @@ const setStatus = (status: 'open' | 'closed') =>
       <UAlert v-if="said" :color="said.tone" variant="subtle" :title="said.text">
         <template v-if="stepUp" #description>
           <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+        </template>
+        <template v-else-if="signedOut" #description>
+          <a :href="signInLink">{{ t('admin.sign_in_again') }}</a>
         </template>
       </UAlert>
     </div>
