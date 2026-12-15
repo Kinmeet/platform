@@ -10,7 +10,9 @@ metadata:
 
 Authoritative source: https://nuxt.com/llms-full.txt (docs at tag v4.7.1). For API details beyond this skill, use the Nuxt MCP server if configured (`claude mcp add --transport http nuxt https://nuxt.com/mcp`).
 
-> **In Kinmeet:** the app is on Nuxt 4.6 (see `package.json`), so check that a 4.7 API exists before using it. There is no Nuxt UI or Tailwind (ignore `useToast`, `U*` components and the `@nuxt/ui` import below); components and CSS are our own. All copy goes through `t()` from `@nuxtjs/i18n`. No third-party requests (firm rule 1). `CLAUDE.md` and `.claude/rules/` win where they differ.
+> **In Kinmeet:** the app is on Nuxt 4.7 with Nuxt UI 4 (ADR-0013), configured with no fonts module, no colour mode and icons bundled at build time. `main.css` imports Tailwind's theme and utilities but not its preflight. All copy goes through `t()` from `@nuxtjs/i18n`. No third-party requests (firm rule 1). `CLAUDE.md` and `.claude/rules/` win where they differ.
+
+UI work also loads the `nuxt-ui` skill.
 
 Layout and product decisions load `scannable-ui` and `design-judgment`. Server code under `server/` follows `nuxt-server`.
 

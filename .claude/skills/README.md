@@ -23,7 +23,7 @@ Skills with `paths` load on their own when an agent works on matching files. Ski
 | `ui-review`                | `/ui-review [file, folder or route]`    | Audits a screen against the Kinmeet rules and the skills above, and reports prioritised findings with fixes.                             |
 | `viewport-audit` (by name) |                                         | Sweeps every route from 320px to 1920px on a local build with Playwright, repairs overflow, and leaves an overflow test in `tests/e2e/`. |
 | `break` (by name)          |                                         | Renders one component under worst-case content on a throwaway page and reports what broke.                                               |
-| `nuxt-ui` (by name)        |                                         | Reference only. **Kinmeet has not adopted Nuxt UI**; see below.                                                                          |
+| `nuxt-ui`                  | `.vue` files, `app.config.ts`, CSS      | The official Nuxt UI skill: components, theming, forms, layouts, recipes. See ADR-0013 for Kinmeet's set-up.                             |
 
 ## Engineering
 
@@ -48,11 +48,11 @@ Skills with `paths` load on their own when an agent works on matching files. Ski
 - Each "In this repository" section was rewritten for Kinmeet: our own components and CSS, `t()` with `i18n/locales/en-GB.json`, firm rule 1 (no third-party requests), made-up test data, the Vitest `unit` and `nuxt` projects, the Playwright `desktop` and `mobile` projects, and admin pages behind Cloudflare Access.
 - Glossary and decisions map to `docs/glossary.md` (created when first needed) and `docs/adr/` with its template. The F, SG, S and P decisions are never reopened.
 - Commands use Bun (`bun run`, `bunx`, `bun add`), never npm, npx, pnpm or yarn.
-- `nuxt-app` and `nuxt-server` were written for Nuxt 4.7; this app is on 4.6, so each says to check a 4.7 API exists and to follow the existing `h3` imports.
+- `nuxt-server` says to follow the existing `h3` imports until a move to `nuxt/server` gets its own ADR.
 
 ### Nuxt UI
 
-The skills were written for a project that uses Nuxt UI and Tailwind. Kinmeet uses neither: ADR-0010 and `docs/research/form-builders.md` rejected Nuxt UI for forms, partly because `@nuxt/icon` calls the Iconify API by default, which breaks firm rule 1. So `nuxt-ui` is by name only and carries a warning, and `scannable-ui`, `design-judgment`, `ui-review` and the interface skills say to keep each principle but build it with our own components. Adopting Nuxt UI would need an ADR and the founder's agreement.
+Kinmeet adopted Nuxt UI 4 in ADR-0013, with fonts and colour mode off and every icon bundled at build time from installed collections, so it makes no third-party requests. New screens use it; screens built before it keep our own components in `app/components/` until they are reworked. Each interface skill says so in its Kinmeet note.
 
 ## Sources
 

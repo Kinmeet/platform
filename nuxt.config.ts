@@ -19,7 +19,29 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   telemetry: false,
 
-  modules: ['@nuxtjs/i18n', '@nuxt/eslint', '@nuxthub/core', '@nuxtjs/robots'],
+  modules: ['@nuxt/ui', '@nuxtjs/i18n', '@nuxt/eslint', '@nuxthub/core', '@nuxtjs/robots'],
+
+  // Nuxt UI (ADR-0011). Our fonts are already bundled (ADR-0007), so its
+  // fonts module stays off. Colour mode stays off: it adds an inline script
+  // and the site has one theme.
+  ui: {
+    fonts: false,
+    colorMode: false,
+  },
+
+  // Icons never come from another origin (firm rule 1, ADR-0011). Every icon
+  // is bundled at build time from collections installed in node_modules
+  // (@iconify-json/lucide). With provider 'none' there is no runtime fetch
+  // at all, from the Iconify API, a CDN or our own icon endpoint. An icon
+  // name built at runtime won't render: list it in clientBundle.icons.
+  icon: {
+    provider: 'none',
+    fallbackToApi: false,
+    serverBundle: false,
+    clientBundle: {
+      scan: { globInclude: ['app/**/*.{vue,ts}', 'shared/**/*.ts'] },
+    },
+  },
 
   // NuxtHub for hub:db only (ADR-0009). Wrangler is the only tool that
   // applies migrations, everywhere: `bun run db:migrate:local` in development,

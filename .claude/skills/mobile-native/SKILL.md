@@ -14,8 +14,8 @@ A fix-it skill. It does ONE thing: take a web app that feels like a website on a
 
 - **Who is on a phone.** Most visitors: young people and parents finding out about Kinmeet, saying hello or applying for a role. The public site is a document, not an app, so leave pull-to-refresh and the browser's own behaviour alone.
 - **Global fixes go in one place:** `app/assets/css/base.css` (or `tokens.css` for values) for CSS, and `nuxt.config.ts` (`app.head`) for meta tags. Never add them per page.
-- **No Tailwind or Nuxt UI here.** Hand-written `:hover` CSS needs the `@media (hover: hover)` fix. Inputs must draw their text at 16px or more so iOS does not zoom them.
-- **Firm rule 1:** no third-party requests, so no remote fonts, icons or scripts for any of these fixes.
+- **Tailwind 4 and Nuxt UI (ADR-0013).** `hover:` already compiles to `@media (hover: hover)`, so the hover fix is only for hand-written `:hover` CSS. Nuxt UI's inputs at the default `md` size and larger draw their text at 16px, so iOS does not zoom them; `size="sm"` or `"xs"` is smaller and does. Older hand-built inputs must also draw text at 16px or more. Nuxt UI's overlays manage their own scroll locking.
+- **Firm rule 1:** no third-party requests, so no remote fonts, icons or scripts (icons come from installed `@iconify-json/*` collections) for any of these fixes.
 - **Testing.** Playwright runs every e2e spec on a Pixel 7 profile (the `mobile` project) as well as desktop, but that is emulation. Say which fixes are verified from code or emulation and which need a person to try them on a real phone.
 
 ## Operating Posture

@@ -19,7 +19,7 @@ How copy renders, including `text-transform`, truncation and smart punctuation, 
 - **Kinmeet's copy rules come first:** `.claude/rules/terminology-and-copy.md` and the `kinmeet-copy-check` skill. "all-ages", "local group", "meet"; never name or compare other communities; people in roles by role title and community name only; British English; plain English; UK dates (25 October 2026, 14:30). `bun run check:copy` enforces part of this.
 - **Where the copy lives.** Every string goes through `t()`, keyed by area (`site.nav.roles`, `home.hero.title`) in `i18n/locales/en-GB.json`, with whole sentences per key. Read the locale file, not only the component. Stored admin text for forms (ADR-0010) lives in D1 and is always rendered as text.
 - **Who reads it.** Mostly young people (often 25 and under), and parents and carers. Many are new to the community and may be wary of sharing anything. Say plainly what happens to what they send.
-- The examples below use Tailwind classes and React; in this repository write Vue and use our CSS in `app/assets/css/`.
+- The examples below use raw Tailwind palette classes and React; in this repository write Vue and use Nuxt UI's semantic colours (`text-muted`) or our tokens in `app/assets/css/tokens.css`.
 - Sibling skills named below that are not installed here: `better-typography` and `better-layout` mean `scannable-ui`; `better-colors` means `app/assets/css/tokens.css`; `better-interface` means `ui-review`.
 
 ## Inventory the existing strings first
