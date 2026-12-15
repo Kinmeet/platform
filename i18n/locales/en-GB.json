@@ -908,7 +908,7 @@
       "body": "Call 999 straight away. Messages here aren't read around the clock."
     },
     "sent": {
-      "title": "Thank you. Your message has been sent.",
+      "title": "Your message is with us.",
       "again": "Send another message"
     }
   },
@@ -922,7 +922,7 @@
     },
     "progress": "Step {step} of {count}: {title}",
     "sent": {
-      "title": "Thank you. Your application is with us.",
+      "title": "Your application is with us.",
       "keep_a_note": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
       "next": "What happens next",
       "back_to_roles": "Back to the roles",

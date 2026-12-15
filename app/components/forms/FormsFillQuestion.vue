@@ -3,8 +3,7 @@
 // checks and the server stores: an option's id for a choice, whole pence for money, a calendar
 // date for a date. The builder's preview and the live form draw the same component. Question
 // types no P3 purpose allows yet (files, records) say they can't be answered here.
-import { OTHER, type Address, type Question, type Value } from '#shared/forms/engine'
-import { TEXT_MAX } from '#shared/forms/engine/validation'
+import { OTHER, textLimit, type Address, type Question, type Value } from '#shared/forms/engine'
 
 const props = defineProps<{
   question: Question
@@ -55,15 +54,9 @@ const text = computed({
   },
 })
 // A long answer says its limit under the hint and counts what's left near it, as before the
-// engine (Robin, #158 and #159; #323). The limit is the lowest that applies: the question's own
-// `maxLength` or the engine's ceiling.
-const limit = computed(() => {
-  if (q.value.type !== 'text.long') return undefined
-  let max: number = TEXT_MAX['text.long']
-  for (const r of q.value.validation ?? [])
-    if (r.rule === 'maxLength' && typeof r.value === 'number' && r.value < max) max = r.value
-  return max
-})
+// engine (Robin, #158 and #159; #323). The engine says what the limit is, so the number people
+// are told is the one they're checked against.
+const limit = computed(() => (q.value.type === 'text.long' ? textLimit(q.value) : undefined))
 const limitText = computed(() =>
   limit.value === undefined ? undefined : t('forms.fill.count_limit', { max: limit.value }),
 )

@@ -774,13 +774,13 @@ describe("a page's own sent heading (#323)", () => {
       definition: threeQuestions,
       variant: 'page',
       send: async () => true,
-      sentTitle: 'Thank you. Your message has been sent.',
+      sentTitle: 'Your message is with us.',
     })
     await wrapper.find('input').setValue('Sample Fox')
     await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
     await press(wrapper, 'Continue')
     await press(wrapper, 'Send')
-    expect(wrapper.find('h2').text()).toBe('Thank you. Your message has been sent.')
+    expect(wrapper.find('h2').text()).toBe('Your message is with us.')
   })
 })
 
