@@ -31,6 +31,11 @@ import type {
   TranslatedLocale,
 } from './types'
 
+// Zod compiles object schemas with `new Function` unless told not to, and our security policy
+// forbids eval in the browser (P5), so even its feature test is reported. Set before any schema
+// here is made, as shared/forms/fields.ts does.
+z.config({ jitless: true })
+
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
 const text = z.string().max(4000)
@@ -259,6 +264,7 @@ const definition = z.strictObject({
     .optional(),
   presentation: z
     .strictObject({
+      title: z.string().max(200).optional(),
       introduction: text.optional(),
       submitLabel: z.string().max(60).optional(),
       confirmation: text.optional(),

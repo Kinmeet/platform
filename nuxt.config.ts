@@ -22,7 +22,7 @@ export default defineNuxtConfig({
 
   modules: ['@nuxt/ui', '@nuxtjs/i18n', '@nuxt/eslint', '@nuxthub/core', '@nuxtjs/robots'],
 
-  // Nuxt UI (ADR-0011). Our fonts are already bundled (ADR-0007), so its
+  // Nuxt UI (ADR-0013). Our fonts are already bundled (ADR-0007), so its
   // fonts module stays off. Colour mode stays off: it adds an inline script
   // and the site has one theme.
   ui: {
@@ -30,13 +30,17 @@ export default defineNuxtConfig({
     colorMode: false,
   },
 
-  // Icons never come from another origin (firm rule 1, ADR-0011). Every icon
+  // Icons never come from another origin (firm rule 1, ADR-0013). Every icon
   // is bundled at build time from collections installed in node_modules
   // (@iconify-json/lucide). With provider 'none' there is no runtime fetch
   // at all, from the Iconify API, a CDN or our own icon endpoint. An icon
   // name built at runtime won't render: list it in clientBundle.icons.
+  // Icons render as inline SVG: the CSS mode adds a <style> element from
+  // script for an icon first drawn in the browser, which our policy refuses
+  // without a nonce (P5, #173).
   icon: {
     provider: 'none',
+    mode: 'svg',
     fallbackToApi: false,
     serverBundle: false,
     clientBundle: {

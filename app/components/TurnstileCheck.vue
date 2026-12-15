@@ -11,7 +11,8 @@ import { isFormRoute } from '#shared/routes'
 // confirmation as usual. This component only puts focus back on whatever
 // had it (normally Send) when the "tick the box" widget closes, so a
 // keyboard user isn't dropped at the top of the page (2.4.3).
-const props = defineProps<{ action: 'hello' | 'apply' }>()
+// `action` is the form's name: hello, apply, or a stored form's slug (ADR-0011).
+const props = defineProps<{ action: string }>()
 
 const { t, locale } = useI18n()
 const route = useRoute()

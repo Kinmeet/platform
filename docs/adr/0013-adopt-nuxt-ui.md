@@ -19,6 +19,9 @@ Use Nuxt UI 4 (`@nuxt/ui` 4.13.2, with Tailwind CSS 4) for new interface work, s
 - **Icons:** `@nuxt/icon` with `provider: 'none'`, `fallbackToApi: false` and `serverBundle: false`. Every icon is put into the client bundle at build time from collections installed locally (`@iconify-json/lucide`), found by scanning `app/` and `shared/`. Nothing is fetched at runtime: not from the Iconify API, not from a CDN, and not from our own icon endpoint. An icon name built at runtime must be listed in `icon.clientBundle.icons`, or it won't render. (On Cloudflare the default server bundle is `remote`, which would fetch collections from a CDN; turning it off avoids that too.)
 - **Fonts:** `ui.fonts: false`. Our fonts stay as they are (ADR-0007).
 - **Colour mode:** `ui.colorMode: false`. It adds an inline script, and the site has one theme.
+- **Icons render as SVG** (`icon.mode: 'svg'`, added with the forms screens, #173). In the default CSS mode, an icon first drawn in the browser gets a `<style>` element added by script, which the CSP refuses without a nonce.
+- **Theme:** Nuxt UI's colour variables point at our design tokens (`app/assets/css/nuxt-ui-theme.css`), so its text and buttons meet the contrast the rest of the site does.
+- **Controls that set inline styles** (radio groups, for example) are drawn in the browser only, inside `<ClientOnly>`: the CSP refuses `style` attributes in server-rendered HTML, but allows styles set from script.
 - **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS is unlayered and wins over Tailwind's layers.
 
 Existing public pages and components are not rewritten in this change. New screens use Nuxt UI; an existing screen moves over when it is next reworked.

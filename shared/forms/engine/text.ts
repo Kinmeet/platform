@@ -32,6 +32,7 @@ function slots(def: Definition): Slot[] {
     })
   }
   const p = def.presentation
+  at('form.title', p, 'title')
   at('form.introduction', p, 'introduction')
   at('form.submitLabel', p, 'submitLabel')
   at('form.confirmation', p, 'confirmation')

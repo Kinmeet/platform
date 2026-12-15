@@ -7,9 +7,11 @@ import {
   accessRoutes,
   buildPublicRoutes,
   crossesFormBoundary,
+  isFormRoute,
   draftablePages,
   draftRoutes,
   publicRoutes,
+  storedFormExample,
 } from '../../../shared/routes'
 import { footerNav, hasPage } from '../../../shared/site-nav'
 
@@ -18,7 +20,12 @@ import { footerNav, hasPage } from '../../../shared/site-nav'
 // to refuse without an Access token) or a draft route (checked to be a 404). The glob is resolved when the test is
 // built, so this works inside workerd without file system access.
 const pageFiles = Object.keys(import.meta.glob('../../../app/pages/**/*.vue'))
-const listedPaths = [...publicRoutes.map((route) => route.path), ...accessRoutes, ...draftRoutes]
+const listedPaths = [
+  ...publicRoutes.map((route) => route.path),
+  ...accessRoutes,
+  ...draftRoutes,
+  storedFormExample,
+]
 
 /** Turns a page file name into its route pattern, e.g. groups/[slug].vue → /groups/:slug */
 function routePattern(file: string): string {
@@ -215,5 +222,21 @@ describe('form page boundary', () => {
     expect(crossesFormBoundary('/about', '/', routes)).toBe(false)
     expect(crossesFormBoundary('/apply-here', '/write-to-us', routes)).toBe(false)
     expect(crossesFormBoundary('/write-to-us?step=2', '/write-to-us', routes)).toBe(false)
+  })
+})
+
+describe('stored forms (ADR-0011, #173)', () => {
+  it('treats /f/<slug> as a form page, and nothing that only looks like one', () => {
+    expect(isFormRoute(storedFormExample)).toBe(true)
+    expect(isFormRoute(`${storedFormExample}/`)).toBe(true)
+    expect(isFormRoute(`${storedFormExample}?lang=cy`)).toBe(true)
+    for (const path of ['/f', '/f/', '/f/Sample', '/f/-sample', '/f/a/b', '/admin/f/sample-form'])
+      expect(isFormRoute(path), path).toBe(false)
+  })
+
+  it('loads a new document going onto or off a stored form', () => {
+    expect(crossesFormBoundary(storedFormExample, '/')).toBe(true)
+    expect(crossesFormBoundary('/', storedFormExample)).toBe(true)
+    expect(crossesFormBoundary(storedFormExample, '/say-hello')).toBe(false)
   })
 })
