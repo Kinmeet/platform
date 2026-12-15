@@ -4,7 +4,7 @@
 - **Date:** 15 December 2026
 - **Author:** Sami Virtanen (Identity Engineer)
 - **Reviewers:** Nadia Haddad (Security), Ezra Quinn (Privacy and Safeguarding), Robin Achterberg (Accessibility, for the sign-in pages), Theo Marsh (Tech Lead, last)
-- **Related:** issue #229, build issues #230 to #234; plan sections 05 (identity and access), 08.3 and 08.5 (mail port, chunk 2), 18.5 (break-glass), 22 (encryption); decisions D-19, D-45, D-47, D-49, F4; ADR-0006 (email sending), ADR-0009 (NuxtHub), ADR-0012 (sign-in through Kinmeet mail, which this supersedes in stages), ADR-0014 (hostnames), ADR-0015 (standard-tier encryption, #238), ADR-0017 (Drizzle schemas); #165 (P4 role checks), #177 (roles through groups), #197 (AGPL-3.0), #228 (audit log without rebuilds)
+- **Related:** issue #229, build issues #230 to #234; plan sections 05 (identity and access), 08.3 and 08.5 (mail port, chunk 2), 18.5 (break-glass), 22 (encryption); decisions D-19, D-45, D-47, D-49, F4; ADR-0006 (email sending), ADR-0009 (NuxtHub), ADR-0012 (sign-in through Kinmeet mail, which this supersedes in stages), ADR-0014 (hostnames), ADR-0015 (standard-tier encryption, #238), ADR-0017 (Drizzle schemas, proposed in #263); #165 (P4 role checks), #177 (roles through groups), #197 (AGPL-3.0), #228 (audit log without rebuilds)
 
 ## Context
 
@@ -23,7 +23,7 @@ The founder's rules for accounts (plan 5.1, 15 December):
 - There are no helper passes.
 - The public never signs in.
 
-General tools stay general, and Kinmeet's parts are a management layer on top (plan 08.3). The platform is becoming AGPL-3.0 (D-49, #197), so code from the fork can be copied once that lands. New tables use Drizzle through NuxtHub's `hub:db` (the founder, 15 December; ADR-0017).
+General tools stay general, and Kinmeet's parts are a management layer on top (plan 08.3). The platform is becoming AGPL-3.0 (D-49, #197), so code from the fork can be copied once that lands. New tables use Drizzle through NuxtHub's `hub:db` (the founder, 15 December; ADR-0017, proposed in #263).
 
 ## Decision
 
@@ -66,16 +66,16 @@ Fields the fork keeps on an account are **not** ported, because nothing in P3 ne
 
 New permission strings, added to `shared/auth/permissions.ts` as a P4 change with the Security Reviewer (after #165 lands). Every action writes an audit entry by opaque id, never an address or name; this waits for the audit log to take new actions without a table rebuild (#228).
 
-| Permission       | Held by (P4)            | Fresh passkey | Notes                                                                                                                              |
-| ---------------- | ----------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `people.invite`  | secretary, trustee      | No            | Creates an `invited` person. Organiser roles also need a volunteer record at `ready` and a trustee approval (F4)                   |
-| `people.suspend` | safeguarding lead       | Yes           | Ends sessions at once (plan 5.5)                                                                                                   |
-| `people.close`   | secretary, trustee      | Yes           | Ends roles the same day; deleted 30 days later                                                                                     |
-| `roles.grant`    | secretary, trustee      | Yes           | Also covers ending a role, and adding to or removing from a team that carries roles                                                |
-| `groups.manage`  | secretary, central team | No            | Creates and nests groups; adds members to groups and teams that carry no roles. Group managers can do the same for their own group |
-| `passkeys.reset` | secretary, trustee      | Yes           | Issues an enrolment link (below)                                                                                                   |
+| Permission       | Held by (P4)                                         | Fresh passkey | Notes                                                                                                                              |
+| ---------------- | ---------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `people.invite`  | secretary, trustee                                   | No            | Creates an `invited` person. Organiser roles also need a volunteer record at `ready` and a trustee approval (F4)                   |
+| `people.suspend` | safeguarding lead; for the lead or deputy, see below | Yes           | Ends sessions at once (plan 5.5)                                                                                                   |
+| `people.close`   | secretary, trustee                                   | Yes           | Ends roles the same day; deleted 30 days later                                                                                     |
+| `roles.grant`    | secretary, trustee                                   | Yes           | Also covers ending a role, and adding to or removing from a team that carries roles                                                |
+| `groups.manage`  | secretary, central team                              | No            | Creates and nests groups; adds members to groups and teams that carry no roles. Group managers can do the same for their own group |
+| `passkeys.reset` | secretary, trustee                                   | Yes           | Issues an enrolment link (below)                                                                                                   |
 
-**Two people for the most sensitive accounts.** Granting or ending `safeguarding_lead`, resetting the passkeys of the lead or deputy, or suspending one of them, needs two people: one requests and a different person confirms, each with a fresh passkey. The two are a trustee and the other of the lead and deputy. Until there are two people who can do that (the founder holds every role today, P4 phase 1 exception), these actions use the break-glass record (18.5).
+**Two people for the most sensitive accounts.** Granting or ending `safeguarding_lead`, resetting the passkeys of the lead or deputy, or suspending one of them, needs two people: one requests and a different person confirms, each with a fresh passkey. The two are a trustee and the other of the lead and deputy. **Suspending the lead or the deputy** is requested by a trustee and confirmed by the other of the two; for that case only, a trustee may request and the deputy (or lead) may confirm, even though neither otherwise holds `people.suspend`. Nobody acts on their own suspension, and a permission test covers suspending the lead, including a denied case for one person alone. Until there are two people who can do that (the founder holds every role today, P4 phase 1 exception), these actions use the break-glass record (18.5).
 
 ### Signing in
 
@@ -93,7 +93,7 @@ New permission strings, added to `shared/auth/permissions.ts` as a P4 change wit
 - **Managed accounts never sign in or recover by email link.** Their sign-in address is their own `name@` inbox, which they open through the platform, so a link would go round in a circle, and it would let anyone who controls the mailbox replace a passkey. Instead:
   - **First enrolment and recovery** use a one-time enrolment link issued by someone with `passkeys.reset`, who confirms with their own fresh passkey and gives the link to the person **out of band** (in person, by phone or on Discord), never by email. It lasts 24 hours at most, is single use, is stored hashed with a deletion date, and is audited.
   - **Recovery revokes** all the person's existing passkeys and sessions, and the person sees a notice the next time they sign in.
-  - **At the switch-over,** a managed account still signed in through Kinmeet mail (two-step, within the last 5 minutes) may enrol its platform passkey from that session, so nobody needs a link to move across.
+  - **At the switch-over,** a managed account still signed in through Kinmeet mail (two-step, within the last 5 minutes) may enrol its platform passkey from that session, so nobody needs a link to move across. This works only while the person has no platform passkey, and the route closes at the switch-over.
   - **The founder's and the lead's own recovery** follows the two-people rule above; until there are two people, the break-glass record (18.5).
 - **No passwords and no authenticator codes.** The fork's password, authenticator code and recovery code code is not ported.
 - **Sending the link.** The own-email link is a fixed template under ADR-0006's rules, sent through a Cloudflare Email Service `send_email` binding restricted to one sender address. Onboarding `kinmeet.org.uk` for sending is a founder step. Until then the capture transport is used. Full mail sending is chunk 3.
