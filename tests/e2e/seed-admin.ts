@@ -1,9 +1,14 @@
-// Seeds the signed-in end-to-end Worker's local D1 (#192) with a made-up secretary's session and
-// one made-up response to the trustee application form that seed-forms.ts adds, so the admin
-// scan can load the forms list, the builder and a response. Run by playwright.config.ts after
-// seed-forms.ts, local only. Prints the SQL.
+// Seeds the signed-in end-to-end Worker's local D1 (#192) with a made-up secretary's session, one
+// made-up response to the trustee application form that seed-forms.ts adds, and a draft form
+// that can't be published yet, so the admin scan can load the forms list, the builder, its
+// problems and a response. Run by playwright.config.ts after seed-forms.ts, local only. Prints
+// the SQL.
 import { createHash } from 'node:crypto'
-import { SESSION_VALUE } from './signed-in'
+import {
+  trusteeApplication,
+  trusteeApplicationSettings,
+} from '../../shared/forms/seeds/trustee-application'
+import { DRAFT_FORM, SESSION_VALUE } from './signed-in'
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`
 const now = Math.floor(Date.now() / 1000)
@@ -12,6 +17,9 @@ const FORM = '00000000-0000-4000-8000-0000000f0001'
 const VERSION = '00000000-0000-4000-8000-0000000f0002'
 const RESPONSE = '00000000-0000-4000-8000-0000000f0101'
 const RECEIVED = now - 60 * 60
+const DRAFT_VERSION = '00000000-0000-4000-8000-0000000f0006'
+// Longer than the purpose allows, so the Publish tab lists a problem.
+const draftSettings = { ...trusteeApplicationSettings, retentionMonths: 120 }
 
 const answers: [string, string, unknown][] = [
   ['over_18', 'internal', true],
@@ -24,7 +32,8 @@ const answers: [string, string, unknown][] = [
 
 process.stdout.write(
   [
-    // Checked now and not due again for twelve hours, so the provider is never asked.
+    // `checked_at` is set twelve hours ahead, the session's whole life, so it is never due for
+    // the 15-minute re-check and the made-up provider is never asked.
     `INSERT INTO sessions (id_hash, subject, address, display_name, roles, amr, auth_time,
        reasserted_at, refresh_ciphertext, checked_at, created_at, expires_at)
      VALUES (${quote(createHash('sha256').update(SESSION_VALUE).digest('hex'))},
@@ -41,5 +50,12 @@ process.stdout.write(
          VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(JSON.stringify(value))});`,
     ),
     `UPDATE forms_forms SET response_count = 1 WHERE id = ${quote(FORM)};`,
+    `INSERT INTO forms_forms (id, slug, status, live_version, created_at, created_by)
+     VALUES (${quote(DRAFT_FORM)}, 'sample-draft', 'draft', NULL, ${now}, 'e2e-seed');`,
+    `INSERT INTO forms_versions (id, form_id, state, number, definition, settings, edited_at,
+       edited_by)
+     VALUES (${quote(DRAFT_VERSION)}, ${quote(DRAFT_FORM)}, 'draft', NULL,
+       ${quote(JSON.stringify(trusteeApplication))}, ${quote(JSON.stringify(draftSettings))},
+       ${now}, 'e2e-seed');`,
   ].join('\n') + '\n',
 )

@@ -201,6 +201,8 @@ const tabs = computed(() => [
           label: t('forms.builder.problem_count', { count: errorCount.value }, errorCount.value),
           icon: 'i-lucide-circle-alert',
           color: 'error' as const,
+          // Solid, so its words stay readable on the chosen tab's green as well as off it (#192).
+          variant: 'solid' as const,
         }
       : undefined,
   },

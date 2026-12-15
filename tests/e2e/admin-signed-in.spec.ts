@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage, type PageProblems } from './helpers'
-import { SESSION_VALUE } from './signed-in'
+import { DRAFT_FORM, SESSION_VALUE } from './signed-in'
 
 // The admin pages as a signed-in secretary sees them (#192), on the second Worker that
 // playwright.config.ts starts with made-up sign-in settings and a seeded session. The same
@@ -11,6 +11,7 @@ import { SESSION_VALUE } from './signed-in'
 // may load from another origin, break the content security policy or throw.
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const FORM = '/admin/forms/00000000-0000-4000-8000-0000000f0001'
+const DRAFT = `/admin/forms/${DRAFT_FORM}`
 
 let problems: PageProblems
 
@@ -57,13 +58,18 @@ for (const path of accessRoutes) {
   })
 }
 
+/** Opens a builder tab and waits for its colours to settle, so the scan sees the finished page. */
+async function openTab(page: Page, tab: string) {
+  await page.getByRole('tab', { name: tab }).click()
+  await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
+  // Colours change with a short transition; scan the settled page, not a frame halfway.
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+}
+
 test('each tab of the builder passes the scan', async ({ page }) => {
   await open(page, FORM)
   for (const tab of ['Settings', 'Languages', 'Preview', 'Publish']) {
-    await page.getByRole('tab', { name: tab }).click()
-    await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
-    // Colours change with a short transition; scan the settled page, not a frame halfway.
-    await page.waitForFunction(() => document.getAnimations().length === 0)
+    await openTab(page, tab)
     await expectNoAxeFailures(page)
   }
 })
@@ -77,5 +83,40 @@ test('a response, and the check before deleting it, pass the scan', async ({ pag
 
   await page.getByRole('button', { name: 'Delete now' }).click()
   await expect(page.getByText("It can't be undone.")).toBeFocused()
+  await expectNoAxeFailures(page)
+})
+
+test('the Publish tab, with a problem listed, passes the scan', async ({ page }) => {
+  await open(page, DRAFT)
+  await openTab(page, 'Publish')
+  const panel = page.getByRole('tabpanel', { name: /Publish/ })
+  await expect(
+    panel.getByRole('listitem').filter({ hasText: 'Answers can be kept for 6 months at most.' }),
+  ).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('the alert after someone else saved passes the scan', async ({ page }) => {
+  // Every save is answered as if another admin had saved first, so nothing is stored.
+  await page.route('**/api/admin/f/*/draft', (route) =>
+    route.fulfill({ status: 409, json: { ok: false, error: 'changed' } }),
+  )
+  await open(page, DRAFT)
+  await openTab(page, 'Settings')
+  const months = page.getByLabel('Months to keep the answers')
+  await months.fill('3')
+  await months.press('Tab')
+  await expect(page.getByText('Someone else saved this form while you were working.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reload the form' })).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('the check before passing a response to safeguarding passes the scan', async ({ page }) => {
+  // Opened and scanned, never confirmed: nothing is handed over.
+  await open(page, `${FORM}/responses`)
+  await page.locator('.forms-responses__list button').first().click()
+  await expect(page.locator('#response-heading')).toBeFocused()
+  await page.getByRole('button', { name: 'Pass to safeguarding' }).click()
+  await expect(page.getByRole('button', { name: 'Yes, pass it on' })).toBeVisible()
   await expectNoAxeFailures(page)
 })

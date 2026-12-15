@@ -20,3 +20,6 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   OIDC_ADDRESS_DOMAIN: 'example.org',
   AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
 }
+
+/** A made-up draft form whose settings keep answers too long, so it has a problem to show. */
+export const DRAFT_FORM = '00000000-0000-4000-8000-0000000f0005'
