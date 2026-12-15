@@ -16,6 +16,7 @@ import type {
   Row,
 } from '../engine/types'
 import { kindOfQuestion } from '../engine/values'
+import { classRank, minimumClass } from '../policy'
 
 export const CHOICE_TYPES: readonly QuestionType[] = [
   'choice.single',
@@ -77,16 +78,16 @@ export function keyFrom(def: Definition, label: string, except?: string): string
   return `${base}_${n}`
 }
 
-/** The data class a new question of this type starts with. An author may raise it. */
-const CLASS: Partial<Record<QuestionType, DataClass>> = {
-  email: 'personal',
-  phone: 'personal',
-  address: 'personal',
-  'text.long': 'free-text',
-  file: 'personal',
-  record: 'internal',
-}
 const SCALE_TOP = 5
+
+/**
+ * The least the policy allows, and never below `internal`: an author may raise it, or lower a
+ * closed question to `public` on purpose.
+ */
+function startingClass(type: QuestionType): DataClass {
+  const floor = minimumClass(type)
+  return classRank(floor) > classRank('internal') ? floor : 'internal'
+}
 
 export function blankQuestion(def: Definition, type: QuestionType, label = ''): Question {
   const id = freshId(def, 'q')
@@ -96,7 +97,7 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     key: keyFrom(def, label || type.replace(/\W+/g, '_')),
     type,
     label,
-    dataClass: CLASS[type] ?? 'internal',
+    dataClass: startingClass(type),
   }
   if (CHOICE_TYPES.includes(type))
     q.options = [
