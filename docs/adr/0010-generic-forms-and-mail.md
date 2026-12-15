@@ -19,7 +19,7 @@ What we have today:
 - An encrypted hand-over to safeguarding for each table (#91).
 - The engine underneath is already mostly generic (Sol's map): `handleFormSubmission`, the check order in `process.ts`, Turnstile with an expected action, per-form rate limiting, and the field primitives in `shared/forms/fields.ts`.
 
-mailflare (mailflare.co, the same project as `hieunc229/mailflare`) is a self-hosted mailbox suite: domains, shared mailboxes, routing rules, a calendar and a drive. Its listing says it is AGPL. Our code is public but not licensed for reuse (S9). Copying or translating AGPL code would put the platform under the AGPL.
+mailflare (mailflare.co, the same project as `hieunc229/mailflare`) is a self-hosted mailbox suite: domains, shared mailboxes, routing rules, a calendar and a drive. Its listing says it is AGPL. Our code is public but not licensed for reuse (S9). Copying or translating AGPL code would put the platform under the AGPL. (Update, 15 December 2026: the founder relicensed the platform as `AGPL-3.0-only` (D-49), so this constraint no longer applies; see [NOTICE.md](../../NOTICE.md).)
 
 Forces that don't move:
 
