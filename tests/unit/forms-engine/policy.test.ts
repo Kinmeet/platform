@@ -13,9 +13,13 @@ import {
 } from '../../../shared/forms/engine'
 import { siteLocales } from '../../../shared/site-locales'
 import type { Definition, Question } from '../../../shared/forms/engine'
+import { QUESTION_TYPES } from '../../../shared/forms/engine/types'
+import { blankQuestion } from '../../../shared/forms/builder/edit'
 import {
   hasFreeText,
   needsSecondApproval,
+  classesFor,
+  minimumClass,
   needsTurnstile,
   policyProblems,
   retentionMonths,
@@ -27,6 +31,7 @@ import {
   trusteeApplicationSettings,
 } from '../../../shared/forms/seeds/trustee-application'
 import { purposes } from '../../../shared/privacy/purposes'
+import { sayHello, sayHelloSettings } from '../../../shared/forms/seeds/say-hello'
 
 const q = (id: string, type: Question['type'], more: Partial<Question> = {}): Question => ({
   kind: 'question',
@@ -34,7 +39,8 @@ const q = (id: string, type: Question['type'], more: Partial<Question> = {}): Qu
   key: id,
   type,
   label: `Label ${id}`,
-  dataClass: 'internal',
+  // The least sensitive class the policy allows for the type, unless a test says otherwise.
+  dataClass: minimumClass(type) === 'public' ? 'internal' : minimumClass(type),
   ...more,
 })
 const form = (items: Question[], more: Partial<Definition> = {}): Definition => ({
@@ -78,6 +84,196 @@ describe('the purpose decides what may be asked', () => {
     }
     expect(hasFreeText(form([q('a', 'choice.single', { allowOther: true })]))).toBe(true)
     expect(hasFreeText(form([q('a', 'yesno')]))).toBe(false)
+  })
+})
+
+describe('a question is never marked less sensitive than its type (FE-02)', () => {
+  it('refuses a long text answer marked public, internal or personal', () => {
+    for (const dataClass of ['public', 'internal', 'personal'] as const)
+      expect(policyProblems(form([q('a', 'text.long', { dataClass })]), hello)).toEqual([
+        {
+          level: 'error',
+          code: 'class-below-minimum',
+          at: 'a',
+          params: { minimum: 'free-text' },
+        },
+      ])
+    expect(codes(form([q('a', 'text.long', { dataClass: 'free-text' })]), hello)).toEqual([])
+  })
+  it('refuses short text or an email address below personal', () => {
+    expect(
+      codes(
+        form([
+          q('a', 'text.short', { dataClass: 'public' }),
+          q('b', 'text.short', { dataClass: 'internal' }),
+          q('c', 'email', { dataClass: 'internal' }),
+        ]),
+        hello,
+      ).filter((c) => !c.startsWith('question-type-not-allowed')),
+    ).toEqual(['class-below-minimum@a', 'class-below-minimum@b', 'class-below-minimum@c'])
+    expect(codes(form([q('a', 'text.short', { dataClass: 'personal' })]), hello)).toEqual([])
+  })
+  it('lets a closed question be public', () => {
+    const settings = trusteeApplicationSettings
+    expect(
+      codes(form([q('a', 'yesno', { dataClass: 'public' })]), settings).filter((c) =>
+        c.startsWith('class-below-minimum'),
+      ),
+    ).toEqual([])
+  })
+  it('names a minimum for every type where people write or give details', () => {
+    expect(minimumClass('text.long')).toBe('free-text')
+    for (const type of ['text.short', 'email', 'phone', 'url', 'address', 'file'] as const)
+      expect(minimumClass(type)).toBe('personal')
+    for (const type of ['yesno', 'choice.single', 'consent', 'number'] as const)
+      expect(minimumClass(type)).toBe('public')
+  })
+  it('offers the builder only classes at or above the minimum, never special', () => {
+    expect(classesFor('text.long')).toEqual(['free-text'])
+    expect(classesFor('text.short')).toEqual(['personal', 'free-text'])
+    expect(classesFor('yesno')).toEqual(['public', 'internal', 'personal', 'free-text'])
+    for (const type of QUESTION_TYPES) {
+      expect(classesFor(type)).toContain(minimumClass(type))
+      expect(classesFor(type)).not.toContain('special')
+    }
+  })
+  it('starts every new question at a class the policy allows', () => {
+    const empty = form([])
+    for (const type of QUESTION_TYPES) {
+      const added = blankQuestion(empty, type, 'A')
+      expect(classesFor(type), type).toContain(added.dataClass)
+    }
+    expect(blankQuestion(empty, 'text.short').dataClass).toBe('personal')
+    expect(blankQuestion(empty, 'text.long').dataClass).toBe('free-text')
+    expect(blankQuestion(empty, 'yesno').dataClass).toBe('internal')
+  })
+  it('accepts both seeds as they are', () => {
+    expect(codes(trusteeApplication, trusteeApplicationSettings)).toEqual([])
+    expect(codes(sayHello, sayHelloSettings)).toEqual([])
+  })
+})
+
+describe('engine features the platform does not run are refused (FE-01)', () => {
+  const stages = [
+    { key: 'new', name: 'New', kind: 'pending' as const },
+    { key: 'done', name: 'Done', kind: 'closed' as const },
+  ]
+  const withMove = (move: Record<string, unknown>) =>
+    form([q('a', 'yesno')], {
+      workflow: {
+        stages,
+        transitions: [{ key: 'm', from: 'new', to: 'done', label: 'Done', who: 'staff', ...move }],
+      } as Definition['workflow'],
+    })
+  const refused = (def: Definition) =>
+    policyProblems(def, trusteeApplicationSettings)
+      .filter((p) => p.code === 'feature-not-supported')
+      .map((p) => `${p.params?.feature}@${p.at}`)
+
+  it('refuses quiz marking and answer keys', () => {
+    expect(refused(form([q('a', 'yesno')], { marking: { show: 'score' } }))).toEqual([
+      'marking@form',
+    ])
+    expect(refused(form([q('a', 'yesno', { answer: { correct: true } })]))).toEqual(['marking@a'])
+  })
+  it('refuses a move that happens by itself or for the person who answered', () => {
+    expect(
+      refused(
+        withMove({
+          who: 'system',
+          when: { left: { answer: 'a' }, op: 'is', right: { value: true } },
+        }),
+      ),
+    ).toEqual(['automatic-move@m'])
+    expect(refused(withMove({ who: 'submitter' }))).toEqual(['submitter-move@m'])
+  })
+  it('refuses outcome actions', () => {
+    expect(refused(withMove({ actions: [{ id: 'x', action: 'anything', map: {} }] }))).toEqual([
+      'outcome-action@m',
+    ])
+  })
+  it('refuses facts, attributes and marks in a condition or a calculation', () => {
+    const def = form(
+      [
+        q('a', 'yesno', { visibleWhen: { left: { fact: 'anything' }, op: 'answered' } }),
+        q('b', 'yesno', {
+          required: {
+            any: [{ left: { answer: 'a' }, op: 'is', right: [{ attribute: 'anything' }] }],
+          },
+        }),
+      ],
+      {
+        calculations: [
+          { id: 'c', key: 'c', type: 'number', expression: { marking: 'score' } },
+          {
+            id: 'd',
+            key: 'd',
+            type: 'number',
+            expression: { fn: 'add', args: [{ value: 1 }, { fact: 'anything' }] },
+          },
+        ],
+      },
+    )
+    expect(refused(def)).toEqual(['fact@a', 'attribute@b', 'marking@c', 'fact@d'])
+  })
+  it("finds them in routes, page conditions, chosen values and a move's condition, once each", () => {
+    const fact = { left: { fact: 'anything' }, op: 'answered' as const }
+    const def: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [q('a', 'yesno')],
+          routes: [{ when: { all: [fact, fact] }, to: { page: 'p2' } }],
+        },
+        {
+          id: 'p2',
+          title: 'Two',
+          visibleWhen: { left: { attribute: 'anything' }, op: 'answered' },
+          items: [q('b', 'yesno')],
+        },
+      ],
+      calculations: [
+        {
+          id: 'c',
+          key: 'c',
+          type: 'number',
+          expression: {
+            fn: 'choose',
+            when: fact,
+            then: { attribute: 'anything' },
+            else: { value: 0 },
+          },
+        },
+      ],
+      workflow: {
+        stages,
+        transitions: [
+          {
+            key: 'm',
+            from: 'new',
+            to: 'done',
+            label: 'Done',
+            who: 'system',
+            when: { left: { marking: 'passed' }, op: 'is', right: { value: true } },
+          },
+        ],
+      },
+    }
+    expect(refused(def)).toEqual([
+      'fact@p1',
+      'attribute@p2',
+      'fact@c',
+      'marking@move:m',
+      'attribute@c',
+      'automatic-move@m',
+    ])
+  })
+  it('says nothing of a form that uses only what the platform runs', () => {
+    expect(refused(withMove({}))).toEqual([])
+    expect(refused(trusteeApplication)).toEqual([])
+    expect(refused(sayHello)).toEqual([])
   })
 })
 
