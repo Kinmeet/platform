@@ -30,7 +30,8 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run check:copy
-      - run: bun run test
+      # The whole suite, with the plan 17.4 coverage thresholds (vitest.config.ts).
+      - run: bun run test:coverage
       - run: bun run test:hooks
       # Builds for live, then checks the generated Wrangler config against its
       # snapshot (ADR-0009). Outside Workers Builds this deploys nothing.
