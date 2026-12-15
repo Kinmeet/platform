@@ -59,7 +59,7 @@ test('the error page keeps its patch from components.css', async ({ page }) => {
   expect(await style(patch, 'border-top-width')).toBe('3px')
 })
 
-// The site's one focus ring (base.css): 3px solid bark, outside the element. Nuxt UI's controls
+// The site's one focus ring (focus.css, unlayered): 3px solid bark, outside the element. Nuxt UI's controls
 // carry `focus-visible:outline-3 outline-primary/25`, so the ring has to sit above the utilities
 // layer, not in `legacy`, or every form control gets a 1.5:1 green ring instead (#266).
 const BARK = 'rgb(59, 54, 48)'
