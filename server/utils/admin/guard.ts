@@ -16,6 +16,24 @@ export function isAdminPath(path: string): boolean {
   return /^\/(api\/)?admin(\/|$)/.test(clean)
 }
 
+/**
+ * A read of the admin API that the browser says did not come from our own
+ * page, such as a link on another site. The session cookie is SameSite=Lax,
+ * so such a link would still be signed in, and an audited read (an export,
+ * opening a response) would be logged in that person's name for something
+ * they did not mean to do. Our own pages always send `same-origin`; a client
+ * that sends no `Sec-Fetch-Site` at all is let through, as for the forms
+ * routes (docs/api/forms.md). The admin pages themselves stay reachable by
+ * a link. The admin pages' fetches must stay `server: false`: in server
+ * rendering the forwarded request would carry the page load's own
+ * `Sec-Fetch-Site` and be refused.
+ */
+function isCrossSiteApiRead(event: H3Event): boolean {
+  if (!event.path.startsWith('/api/admin/')) return false
+  const fetchSite = getRequestHeader(event, 'Sec-Fetch-Site')
+  return fetchSite !== undefined && fetchSite !== 'same-origin'
+}
+
 export function forbidden(event: H3Event) {
   setResponseStatus(event, 403)
   return { ok: false, error: 'forbidden' }
@@ -46,6 +64,8 @@ export async function guardAdminRequest(event: H3Event) {
     if (!env.SITE_ORIGIN || !originAllowed(getRequestHeader(event, 'Origin') ?? null, site)) {
       return forbidden(event)
     }
+  } else if (isCrossSiteApiRead(event)) {
+    return forbidden(event)
   }
 
   let session

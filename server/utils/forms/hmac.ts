@@ -8,7 +8,8 @@
  *
  * - `rate`: rate limit keys for a connection's network, keyed with
  *   `RATE_LIMIT_HMAC_KEY`.
- * - `email`: the email log's recipient, keyed with `EMAIL_LOG_HMAC_KEY`.
+ * - `email`: kept for the email log's recipient, keyed with `EMAIL_LOG_HMAC_KEY`,
+ *   for when sending returns. Nothing sends email today (#203).
  * - `blind`: blind indexes beside sealed values, keyed with `BLIND_INDEX_KEY`
  *   (`server/crypto/blind-index.ts`, ADR-0015), each with its own purpose after the prefix.
  *
