@@ -203,27 +203,13 @@ describe('forms in Welsh', () => {
       'translation-unknown@item:a.option:online',
     ])
   })
-  it('needs a second approver for a translation of what a question asks (#160)', () => {
+  it('does not need a second approver for a plain translation (founder, 15 December 2026)', () => {
     const before = { definition: english, settings }
-    expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(true)
-    // Once agreed, changing a translated option is a change too.
-    const agreed = { definition: welsh(english), settings }
-    const changed = translate(welsh(english), 'cy', 'item:a.option:friend', 'Rhywun arall')
-    expect(needsSecondApproval(agreed, { definition: changed, settings })).toBe(true)
+    expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
   })
-  it('does not need a second approver for a translated page title alone', () => {
-    const agreed = { definition: welsh(english), settings }
-    const titled = translate(welsh(english), 'cy', 'page:p1.title', 'Tudalen arall')
-    expect(needsSecondApproval(agreed, { definition: titled, settings })).toBe(false)
-  })
-  it('reads a sensitive term in a translation as well as the English (#163)', () => {
+  it('needs a second approver when a translation brings in a sensitive term, in any language', () => {
     const before = { definition: english, settings }
-    const health = translate(
-      english,
-      'cy',
-      'page:p1.title',
-      'Your health conditions and medication',
-    )
+    const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
     expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
   })
 })
@@ -255,33 +241,34 @@ describe('a second approver', () => {
     }
     expect(needsSecondApproval(base, { ...base, definition: retitled })).toBe(false)
   })
-  it('is needed when what a question asks changes, in its label, hint or options (#160)', () => {
+  it('is not needed for a plain rewording of a label, hint or options (founder, 15 December 2026)', () => {
     const changed = (question: Question) =>
       needsSecondApproval(base, { ...base, definition: form([question]) })
-    expect(changed(q('a', 'text.short', { label: 'Which party did you vote for?' }))).toBe(true)
-    expect(changed(q('a', 'text.short', { help: 'Tell us who looks after you at home.' }))).toBe(
-      true,
-    )
-    const choice = {
-      definition: form([
+    expect(changed(q('a', 'text.short', { label: 'Your message to us' }))).toBe(false)
+    expect(changed(q('a', 'text.short', { help: 'A few words is plenty.' }))).toBe(false)
+    const options = (yes: string) =>
+      form([
         q('a', 'choice.single', {
           options: [
-            { id: 'o1', label: 'Yes' },
+            { id: 'o1', label: yes },
             { id: 'o2', label: 'No' },
           ],
         }),
-      ]),
-      settings: hello,
-    }
-    const relabelled = form([
-      q('a', 'choice.single', {
-        options: [
-          { id: 'o1', label: 'Under 13' },
-          { id: 'o2', label: '13 or over' },
-        ],
-      }),
-    ])
-    expect(needsSecondApproval(choice, { ...choice, definition: relabelled })).toBe(true)
+      ])
+    const choice = { definition: options('Yes'), settings: hello }
+    expect(needsSecondApproval(choice, { ...choice, definition: options('Yes, please') })).toBe(
+      false,
+    )
+  })
+  it('is needed when a rewording brings in a sensitive term', () => {
+    const reworded = form([q('a', 'text.short', { label: 'Any health needs we should know?' })])
+    expect(needsSecondApproval(base, { ...base, definition: reworded })).toBe(true)
+  })
+  it('is needed when a stop is added or taken away', () => {
+    const stop = { id: 'stop', title: 'Sorry', submits: false }
+    const withStop = { ...base, definition: { ...base.definition, endings: [stop] } }
+    expect(needsSecondApproval(base, withStop)).toBe(true)
+    expect(needsSecondApproval(withStop, base)).toBe(true)
   })
   it('is needed when a route leads somewhere else, an ending starts storing, or the email question is added', () => {
     const routed = (to: { page: string } | { ending: string }, submits = false): Definition => ({
