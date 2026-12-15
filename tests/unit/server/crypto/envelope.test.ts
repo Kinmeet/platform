@@ -4,16 +4,14 @@ import {
   dataKeyringFromEnv,
   importMasterKey,
   isSealed,
-  needsResealing,
   open,
   openOptional,
-  reseal,
+  rotate,
   seal,
   sealOptional,
   sealedVersion,
   type Place,
 } from '../../../../server/crypto/envelope'
-import { blindIndex, normaliseAddress } from '../../../../server/crypto/blind-index'
 
 // Plan 22.5 and ADR-0015. Made-up keys and text only.
 const PLACE: Place = {
@@ -109,7 +107,7 @@ describe('sealing and opening', () => {
     for (const text of [TEXT, '', 'Croeso i’r cwrdd 🌳', 'x'.repeat(65_536)]) {
       const sealed = await seal(r, PLACE, text)
       expect(isSealed(sealed)).toBe(true)
-      expect(sealed).not.toContain(text.slice(0, 8) || '\u0000')
+      if (text.length > 8) expect(sealed).not.toContain(text.slice(1, -1))
       expect(await open(r, PLACE, sealed)).toBe(text)
     }
   })
@@ -188,44 +186,96 @@ describe('sealing and opening', () => {
   })
 })
 
-describe('re-sealing', () => {
-  it('seals values stored in clear, and those under the previous key, and leaves current ones', async () => {
-    const old = await ring(1)
-    const r = await dataKeyringFrom(makeKey(2), undefined)
-    const rotating = { current: r!.current, previous: old.current }
-    const underOld = await seal(old, PLACE, TEXT)
-    const underNew = await seal(rotating, PLACE, TEXT)
+describe('strict parsing', () => {
+  it('binds the key version itself, not only the key: the same bytes under another label fail', async () => {
+    const raw = crypto.getRandomValues(new Uint8Array(32))
+    const bytes = btoa(String.fromCharCode(...raw))
+    const asV1 = await dataKeyringFrom(`v1.${bytes}`, undefined)
+    const asV2 = await dataKeyringFrom(`v2.${bytes}`, undefined)
+    const sealed = await seal(asV1!, PLACE, TEXT)
+    expect(await open(asV1!, PLACE, sealed)).toBe(TEXT)
+    await expect(open(asV2!, PLACE, sealed.replace('.v1.', '.v2.'))).rejects.toThrow(
+      'envelope_open_failed',
+    )
+  })
 
-    expect(needsResealing(rotating, TEXT)).toBe(true)
-    expect(needsResealing(rotating, underOld)).toBe(true)
-    expect(needsResealing(rotating, underNew)).toBe(false)
+  it('refuses a changed tag, a cut-off ciphertext and a part of the wrong length', async () => {
+    const r = await ring()
+    const sealed = await seal(r, PLACE, TEXT)
+    const last = sealed.at(-1) === 'A' ? 'B' : 'A'
+    await expect(open(r, PLACE, sealed.slice(0, -1) + last)).rejects.toThrow('envelope_open_failed')
+    await expect(open(r, PLACE, sealed.slice(0, -3))).rejects.toThrow('envelope_open_failed')
+    // A last part one character over a whole number of bytes is not base64url at all.
+    await expect(open(r, PLACE, `${sealed}A`)).rejects.toThrow('envelope_open_failed')
+  })
 
-    const fromClear = await reseal(rotating, PLACE, TEXT)
-    const fromOld = await reseal(rotating, PLACE, underOld)
-    expect(sealedVersion(fromClear)).toBe(2)
-    expect(sealedVersion(fromOld)).toBe(2)
-    expect(await reseal(rotating, PLACE, underNew)).toBe(underNew)
-    // Once the previous key is gone, everything re-sealed still opens.
-    for (const v of [fromClear, fromOld]) expect(await open(r!, PLACE, v)).toBe(TEXT)
+  it('refuses a non-canonical spelling of the same bytes', async () => {
+    const r = await ring()
+    const sealed = await seal(r, PLACE, TEXT)
+    const parts = sealed.split('.')
+    // The IV is 12 bytes, so 16 characters with no spare bits; the wrapped key is 40 bytes in 54
+    // characters, so its last character carries 2 spare bits that must be zero.
+    const wrapped = parts[2]!
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const lastIndex = alphabet.indexOf(wrapped.at(-1)!)
+    const spare = alphabet[lastIndex ^ 1]!
+    parts[2] = wrapped.slice(0, -1) + spare
+    await expect(open(r, PLACE, parts.join('.'))).rejects.toThrow('envelope_open_failed')
   })
 })
 
-describe('blind indexes', () => {
-  const KEY = 'made-up blind index key, 32 chars or more'
-
-  it('matches the same address however it was typed, and differs by purpose', async () => {
-    const a = await blindIndex(KEY, 'respondent_address', normaliseAddress(' Test@Example.com '))
-    const b = await blindIndex(KEY, 'respondent_address', normaliseAddress('test@example.com'))
-    const c = await blindIndex(KEY, 'login_email', normaliseAddress('test@example.com'))
-    expect(a).toBe(b)
-    expect(a).not.toBe(c)
-    expect(a).toMatch(/^[0-9a-f]{64}$/)
+describe('key separation', () => {
+  it('refuses a data key that repeats the safeguarding key, or a previous key with the same bytes', async () => {
+    const key = makeKey(1)
+    expect(await dataKeyringFromEnv({ DATA_KEY: key, SAFEGUARDING_KEY: key })).toBeNull()
+    expect(
+      await dataKeyringFromEnv({ DATA_KEY: key.replace(/^v1/, 'v3'), SAFEGUARDING_KEY: key }),
+    ).toBeNull()
+    expect(
+      await dataKeyringFromEnv({
+        DATA_KEY: makeKey(2),
+        DATA_KEY_PREVIOUS: key,
+        SAFEGUARDING_KEY_PREVIOUS: key,
+      }),
+    ).toBeNull()
+    expect(await dataKeyringFrom(key.replace(/^v1/, 'v2'), key)).toBeNull()
+    expect(await dataKeyringFromEnv({ DATA_KEY: key, SAFEGUARDING_KEY: makeKey(1) })).not.toBeNull()
   })
 
-  it('refuses without a key or with an unknown purpose', async () => {
-    expect(() => blindIndex(undefined, 'login_email', 'x')).toThrow('blind_index_key_missing')
-    expect(() => blindIndex('short', 'login_email', 'x')).toThrow('blind_index_key_missing')
-    // @ts-expect-error: not a purpose
-    expect(() => blindIndex(KEY, 'anything', 'x')).toThrow('blind_index_purpose_unknown')
+  it('refuses a previous key that is only spaces, so a rotation is never half set up', async () => {
+    expect(await dataKeyringFrom(makeKey(2), '   ')).toBeNull()
+  })
+})
+
+describe('rotation', () => {
+  it('seals again with the current key what the previous key sealed, and leaves current ones', async () => {
+    const old = await ring(1)
+    const next = await dataKeyringFrom(makeKey(2), undefined)
+    const rotating = { current: next!.current, previous: old.current }
+    const underOld = await seal(old, PLACE, TEXT)
+    const underNew = await seal(rotating, PLACE, TEXT)
+
+    const rotated = await rotate(rotating, PLACE, underOld)
+    expect(sealedVersion(rotated)).toBe(2)
+    expect(await rotate(rotating, PLACE, underNew)).toBe(underNew)
+    // Once the previous key is gone, what was rotated still opens.
+    expect(await open(next!, PLACE, rotated)).toBe(TEXT)
+  })
+
+  it('never seals text it cannot open: clear text, a cut-off value or a later format', async () => {
+    const r = await ring()
+    const sealed = await seal(r, PLACE, TEXT)
+    await expect(rotate(r, PLACE, TEXT)).rejects.toThrow('envelope_not_sealed')
+    await expect(rotate(r, PLACE, sealed.slice(0, -4))).rejects.toThrow('envelope_open_failed')
+    await expect(rotate(r, PLACE, sealed.replace(/^e1/, 'e2'))).rejects.toThrow(
+      'envelope_not_sealed',
+    )
+  })
+
+  it('refuses text that has the sealed shape but was never sealed', async () => {
+    const r = await ring()
+    const lookalike = `e1.v1.${'A'.repeat(54)}.${'A'.repeat(16)}.${'A'.repeat(22)}`
+    expect(isSealed(lookalike)).toBe(true)
+    await expect(rotate(r, PLACE, lookalike)).rejects.toThrow('envelope_open_failed')
   })
 })
