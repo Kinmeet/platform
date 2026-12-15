@@ -14,7 +14,7 @@
 // - Blocks remote D1 commands and D1 API calls that would copy or change live
 //   personal data; live D1 metadata stays readable (#111).
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import {
   LIVE_CLOUDFLARE_ENV,
@@ -36,31 +36,86 @@ import {
 
 const MAX_SCAN_BYTES = 1024 * 1024
 
-// Message text (commit messages, PR titles and bodies) may mention `.env` or
-// `--no-verify` in prose, so it is removed before the command is checked.
+// Message text (commit messages, PR and issue titles and bodies) may mention
+// `.env` or `--no-verify` in prose, so it is removed before the command is
+// checked, but only within the command it belongs to (#200): `-b` or `-t`
+// before a quoted path is an ordinary flag in `cat`, `sort` or `head`.
 // Content is still scanned for secrets before a commit or push.
-function withoutMessages(command) {
-  return command
-    .replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\2(?=\s|$)/g, ' ')
-    .replace(/(^|\s)(-m|--message|--body|--title|-b|-t)(\s+|=)("(?:[^"\\]|\\.)*"|'[^']*')/g, '$1')
+const GIT_COMMIT = /\bgit\b[^;&|\n]*\bcommit\b/
+const GH_TEXT = /\bgh\s+(pr|issue)\b/
+const GH_API = /\bgh\s+api\b/
+const PROSE_COMMAND = new RegExp(`${GIT_COMMIT.source}|${GH_TEXT.source}|${GH_API.source}`)
+
+// A quoted value, unless it is double-quoted and runs a command: `$(...)` and
+// backticks inside double quotes are run, so that text is checked.
+const QUOTED = `("(?:[^"\\\\$\`]|\\\\.|\\$(?!\\())*"|'[^']*')`
+
+function messageFlags(segment) {
+  // `git commit -t` is a template file, so only -m and --message are text.
+  if (GIT_COMMIT.test(segment)) return '-m|--message'
+  if (GH_TEXT.test(segment)) return '-b|--body|-t|--title'
+  if (GH_API.test(segment)) return '(?:-[fF]|--field|--raw-field)\\s+(?:title|body)='
+  return null
 }
 
-// For the safeguarding check, only prose may be skipped: the message of a
-// `git commit` and the title or body of a `gh pr` or `gh issue` command. Any
-// other heredoc or quoted text is checked, because it could feed a query.
-const PROSE_COMMAND = /\b(git\b[^;&|\n]*\bcommit|gh\s+(pr|issue))\b/
+function withoutMessages(segment) {
+  const flags = messageFlags(segment)
+  if (!flags) return segment
+  const flag = flags.endsWith('=') ? `(${flags})()` : `(${flags})(\\s+|=)`
+  return segment.replace(new RegExp(`(^|\\s)${flag}${QUOTED}`, 'g'), '$1')
+}
 
+// Splits a command into the commands it runs, at `;`, `&`, `&&`, `|`, `||`
+// and line breaks outside quotes, so a quoted message may hold any of them.
+// The parts join back to the original text.
+function segments(text) {
+  const parts = []
+  let start = 0
+  let quote = null
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === '\\' && quote === '"') i++
+      else if (c === quote) quote = null
+      continue
+    }
+    if (c === '\\') i++
+    else if (c === '"' || c === "'") quote = c
+    else if (c === ';' || c === '&' || c === '|' || c === '\n') {
+      if (i > start) parts.push(text.slice(start, i))
+      start = i
+      while (text[i + 1] === c) i++
+    }
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
+// Prose may be skipped, but nothing else: the message of a `git commit` and
+// the title or body of a `gh pr`, `gh issue` or `gh api` command. Any other
+// heredoc or quoted text is checked, because it could name a secret file or
+// feed a query.
 function withoutProse(command) {
-  // Heredoc bodies first, judged by the line that opens them.
-  const noProseHeredocs = command.replace(
-    /(^|\n)([^\n]*?)<<-?\s*(['"]?)(\w+)\3[\s\S]*?\n\4(?=\s|$)/g,
-    (heredoc, start, opener) => (PROSE_COMMAND.test(opener) ? `${start}${opener}` : heredoc),
+  // Heredoc bodies first, judged by the command that reads them. A body is
+  // prose only if it is fed to a prose command and nothing in it is run (a
+  // quoted delimiter, or no `$(...)` or backticks). Other bodies stay in
+  // place, set aside while the command is split so a stray quote in them
+  // cannot hide what follows.
+  const bodies = []
+  const rest = command.replace(
+    /(^|\n)([^\n]*?)(<<-?\s*(['"]?)(\w+)\4)([^\n]*)((?:\n[\s\S]*?)?\n\t*\5)(?=\s|$)/g,
+    (heredoc, start, opener, marker, quote, word, after, body) => {
+      const reader = opener.split(/;|&&|\|\||\|/).pop()
+      const literal = quote !== '' || !/\$\(|`/.test(body)
+      if (PROSE_COMMAND.test(reader) && literal) return `${start}${opener} ${after}`
+      bodies.push(body)
+      return `${start}${opener}${marker}${after}\0${bodies.length - 1}\0`
+    },
   )
-  // Then quoted -m, --body and --title values, within prose commands only.
-  return noProseHeredocs
-    .split(/(?=;|&&|\|\||\n)/)
-    .map((part) => (PROSE_COMMAND.test(part) ? withoutMessages(part) : part))
+  return segments(rest)
+    .map(withoutMessages)
     .join('')
+    .replace(/\0(\d+)\0/g, (_, n) => bodies[Number(n)])
 }
 
 // `wrangler d1 <command> <database>`: the database must be the DB binding, a
@@ -166,12 +221,77 @@ function deploysLiveByHand(command, projectDir) {
 // that table as something to drop; it may only generate SQL for review.
 const DRIZZLE_KIT_WRITES = /\bdrizzle-kit\b[^;&|\n]*\b(push|migrate|drop|up)\b/
 
+// `$'...'` (ANSI-C quoting) with its escapes decoded, so `$'\x2eenv'` is seen
+// as `.env`.
+function decodeAnsiC(text) {
+  return text.replace(/\$'((?:[^'\\]|\\.)*)'/g, (_, body) =>
+    body.replace(/\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)/g, (_, code) => {
+      if (code[0] === 'x') return String.fromCharCode(parseInt(code.slice(1), 16))
+      if (/^[0-7]/.test(code)) return String.fromCharCode(parseInt(code, 8))
+      return { n: '\n', t: '\t', r: '\r' }[code] ?? code
+    }),
+  )
+}
+
 function tokens(command) {
-  // Split on whitespace and shell operators, and on `=` so `--file=.env` is seen.
+  // Split on whitespace, shell operators and backticks, and on `=` so
+  // `--file=.env` is seen. Simple quoting is then undone, so `'.e''nv'` and
+  // `.\env` are seen as `.env` (#47). A determined bypass is out of scope.
   return command
-    .split(/[\s;&|()<>=]+/)
-    .map((token) => token.replace(/^['"]+|['"]+$/g, ''))
+    .split(/[\s;&|()<>=`]+/)
+    .map((token) => decodeAnsiC(token).replace(/['"\\]/g, ''))
     .filter(Boolean)
+}
+
+// Names a glob could expand to though the file is not here, such as when the
+// command changes directory first.
+const SECRET_DOTFILES = ['.env', '.env.local', '.envrc', '.dev.vars', '.dev.vars.live', '.npmrc']
+
+function globPattern(glob) {
+  let source = ''
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]
+    const close = c === '[' ? glob.indexOf(']', i + 2) : -1
+    if (c === '*') source += '[^/]*'
+    else if (c === '?') source += '[^/]'
+    else if (close !== -1) {
+      const set = glob
+        .slice(i + 1, close)
+        .replace(/^!/, '^')
+        .replace(/\\/g, '\\\\')
+      source += `[${set}]`
+      i = close
+    } else source += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+  }
+  return new RegExp(`^${source}$`)
+}
+
+// True when a glob such as `.env*` or `*.pem` could match a secret file (#47).
+// As in the shell, a wildcard never matches a leading dot. Files in the
+// working directory are matched for real; dotfiles also against known names.
+function isSecretGlob(token, cwd) {
+  if (!/[*?[]/.test(token)) return false
+  const slash = token.lastIndexOf('/')
+  const dir = token.slice(0, slash + 1)
+  const base = token.slice(slash + 1)
+  if (!base) return false
+  let pattern
+  try {
+    pattern = globPattern(base)
+  } catch {
+    return true
+  }
+  const matches = (name) => pattern.test(name) && (base.startsWith('.') || !name.startsWith('.'))
+  if (base.startsWith('.') && SECRET_DOTFILES.some(matches)) return true
+  if (/[*?[]/.test(dir)) return false
+  const folder = isAbsolute(dir) ? dir : join(cwd, dir)
+  let names
+  try {
+    names = readdirSync(folder)
+  } catch {
+    return false
+  }
+  return names.some((name) => matches(name) && isSecretFile(`${dir}${name}`))
 }
 
 function gitDir(command, cwd) {
@@ -261,10 +381,12 @@ function scanBeforePush(cwd) {
 
 await runGuard(async (input) => {
   const fullCommand = input.tool_input?.command ?? ''
-  const command = withoutMessages(fullCommand)
+  // Prose aside, heredocs and quoted text are command too: they could name a
+  // secret file, or feed a query or an API call.
+  const command = withoutProse(fullCommand)
   const cwd = input.cwd || process.cwd()
 
-  const named = tokens(command).filter(isSecretFile)
+  const named = tokens(command).filter((token) => isSecretFile(token) || isSecretGlob(token, cwd))
   if (named.length > 0) {
     block(
       `this command names a secret or environment file (${[...new Set(named)].join(', ')}). Agents never read, ` +
@@ -272,20 +394,17 @@ await runGuard(async (input) => {
     )
   }
 
-  // Prose aside, heredocs and quoted text are checked too: they could feed a
-  // query or an API call.
-  const checked = withoutProse(fullCommand)
   const projectDir = process.env.CLAUDE_PROJECT_DIR || cwd
-  const reason = safeguardingReason(checked, cwd, projectDir)
+  const reason = safeguardingReason(command, cwd, projectDir)
   if (reason) block(`this command is not allowed: ${reason}. ${SAFEGUARDING_MESSAGE}`)
   const liveReason =
-    liveD1CommandReason(checked, projectDir) ??
-    (/api\.cloudflare\.com/i.test(checked) ? liveD1ApiReason(checked, projectDir) : null)
+    liveD1CommandReason(command, projectDir) ??
+    (/api\.cloudflare\.com/i.test(command) ? liveD1ApiReason(command, projectDir) : null)
   if (liveReason) block(`this command is not allowed: ${liveReason}. ${LIVE_DATA_MESSAGE}`)
   const unknown = [
-    ...unknownD1Databases(checked, projectDir),
-    ...(/api\.cloudflare\.com/i.test(checked)
-      ? unknownD1Paths(checked, allowedDatabases(projectDir).ids)
+    ...unknownD1Databases(command, projectDir),
+    ...(/api\.cloudflare\.com/i.test(command)
+      ? unknownD1Paths(command, allowedDatabases(projectDir).ids)
       : []),
   ]
   if (unknown.length > 0) {
@@ -295,21 +414,21 @@ await runGuard(async (input) => {
     )
   }
 
-  if (deploysLiveByHand(checked, projectDir)) {
+  if (deploysLiveByHand(command, projectDir)) {
     block(
       "live deploys happen only from the founder's `live` branch in Workers Builds, never by hand. " +
         'If the last build was for live, rebuild without CLOUDFLARE_ENV first.',
     )
   }
 
-  if (DRIZZLE_KIT_WRITES.test(checked)) {
+  if (DRIZZLE_KIT_WRITES.test(command)) {
     block(
       'drizzle-kit never applies or drops anything: Wrangler is the only migration runner. Use ' +
         '`drizzle-kit generate` for SQL to review, then `bun run db:migrate:local` (ADR-0009).',
     )
   }
 
-  for (const segment of checked.split(/;|&&|\|\||\n/)) {
+  for (const segment of command.split(/;|&&|\|\||\n/)) {
     if (
       /\bwrangler\b[^|]*\bd1\s+migrations\b/.test(segment) &&
       /--remote\b/.test(segment) &&
@@ -331,7 +450,11 @@ await runGuard(async (input) => {
     block('do not skip git hooks (--no-verify). Fix what the hook reports instead.')
   }
 
-  if (/\bgit\b[^;&|]*\bpush\b[^;&|]*(\s|:)(main|master)(?=\s|$|[;&|])/.test(command)) {
+  if (
+    /\bgit\b[^;&|]*\bpush\b[^;&|]*(\s|:|\+)(refs\/heads\/)?(main|master)(?=\s|$|[;&|])/.test(
+      command,
+    )
+  ) {
     block('never push to main. Push your branch and open a pull request.')
   }
 

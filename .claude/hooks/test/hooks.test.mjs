@@ -155,6 +155,72 @@ describe('Bash guard: secret files', () => {
       0,
     )
   })
+
+  it('ignores message text in more spellings of git commit and gh (#200)', () => {
+    const { dir } = repo()
+    for (const command of [
+      'git commit --allow-empty -m "First line\n\nMentions .dev.vars on a later line"',
+      'git commit --allow-empty -m "$(cat <<\'EOF\'\nMentions .dev.vars and .env\nEOF\n)"',
+      "git add -A && git commit --allow-empty --message='Ignore .env' && git log -1",
+      'gh issue create -t "Guard .env" -b "cat .dev.vars is blocked"',
+      'gh pr comment 12 --body "Table | with .env | pipes"',
+      "gh api repos/o/r/issues -f title='Guard .env' -f body='Stop cat -b .dev.vars'",
+    ]) {
+      assert.equal(bash(command, dir).status, 0, command)
+    }
+  })
+
+  it('checks -b, -t and similar flags outside git commit and gh (#200, #47)', () => {
+    for (const command of [
+      "cat -b '.dev.vars'",
+      'head -t ".dev.vars"',
+      'cat -t ".env"',
+      "sort -t ',' .env",
+      "cat --body '.env'",
+      "grep -m '.dev.vars' x",
+      // Message flags of one command never hide another command's arguments.
+      "git status && cat -b '.dev.vars'",
+      "gh pr list | cat -b '.dev.vars'",
+      "git commit -m x; head -t '.env'",
+      // git commit -t is a template file, not message text.
+      "git commit -t '.dev.vars'",
+      // Command substitution in a message runs, so it is checked.
+      'gh pr create -t x -b "$(cat .dev.vars)"',
+      'git commit -m "`cat .env`"',
+      // An unquoted heredoc expands $(...), so its body is checked.
+      'git commit -F - <<EOF\n$(cat .env)\nEOF',
+      // A heredoc fed to a shell is checked.
+      "bash <<'EOF'\ncat .dev.vars\nEOF",
+    ]) {
+      assert.equal(bash(command).status, 2, command)
+    }
+  })
+
+  it('treats globs that could match a secret file as secret (#47)', () => {
+    for (const command of ['cat .env*', 'cat .dev.v*', 'head .en?', 'cp .[e]nv x', 'cat x/.dev*']) {
+      assert.equal(bash(command).status, 2, command)
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'kinmeet-glob-'))
+    writeFileSync(join(dir, 'made-up.pem'), 'not a key\n')
+    writeFileSync(join(dir, 'a.ts'), 'export {}\n')
+    assert.equal(bash('cat *.pem', dir).status, 2)
+    assert.equal(bash('cat *', dir).status, 2)
+    for (const command of ['cat *.ts', 'rm -rf dist/*', 'ls .*.example']) {
+      assert.equal(bash(command, dir).status, 0, command)
+    }
+  })
+
+  it('normalises simple shell quoting before checking names (#47)', () => {
+    for (const command of [
+      "cat '.e''nv'",
+      'cat ".dev"".vars"',
+      "cat $'\\x2eenv'",
+      "cat $'\\056dev.vars'",
+      'cat .\\env',
+    ]) {
+      assert.equal(bash(command).status, 2, command)
+    }
+  })
 })
 
 describe('Bash guard: commits', () => {
@@ -205,6 +271,9 @@ describe('Bash guard: pushes and deploys', () => {
   it('blocks pushes to main but not to branches named like main', () => {
     assert.equal(bash('git push -u origin main').status, 2)
     assert.equal(bash('git push origin HEAD:main && echo').status, 2)
+    assert.equal(bash('git push origin HEAD:refs/heads/main').status, 2)
+    assert.equal(bash('git push origin +HEAD:main').status, 2)
+    assert.equal(bash('git push origin refs/heads/main').status, 2)
     assert.equal(bash('git push origin main-fix', repo().dir).status, 0)
   })
 
