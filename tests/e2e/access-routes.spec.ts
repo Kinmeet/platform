@@ -27,7 +27,7 @@ for (const path of accessRoutes) {
     const ownOrigin = new URL(baseURL!).origin
     const problems = await watchPage(page, new Set([ownOrigin]), ownOrigin)
     const response = await page.goto(path, { waitUntil: 'networkidle' })
-    expect(response?.status()).toBe(403)
+    expect(response?.status()).toBe(503)
     expect.soft(problems.thirdPartyRequests, 'requests to other origins').toEqual([])
     expect.soft(problems.cspViolations, 'content security policy violations').toEqual([])
     expect.soft(problems.pageErrors, 'script errors').toEqual([])

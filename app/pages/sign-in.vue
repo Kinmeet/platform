@@ -27,8 +27,10 @@ useHead({
     <h1>{{ t('signIn.title') }}</h1>
     <p>{{ t('signIn.lead') }}</p>
     <p role="status">{{ t(`signIn.problem.${problem}`) }}</p>
-    <p>
-      <a href="/api/auth/sign-in">{{ t('signIn.tryAgain') }}</a>
-    </p>
+    <!-- A button, not a link: it starts a sign-in at Kinmeet mail rather than
+         opening a page here, so the server answers with a redirect. -->
+    <form method="get" action="/api/auth/sign-in">
+      <button type="submit" class="button button--primary">{{ t('signIn.tryAgain') }}</button>
+    </form>
   </div>
 </template>
