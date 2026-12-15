@@ -3,8 +3,7 @@
   // Top level: local development only (`wrangler dev`), never deployed.
   // Deployed: env.live is the `platform` Worker, built by Workers Builds from
   // `live`, and its `previews` block serves every other branch, with the
-  // Preview of `main` as staging (ADR-0001, #115). env.staging is the old
-  // staging Worker, kept until the founder retires it (docs/deploys.md, step 6).
+  // Preview of `main` as staging (ADR-0001, #115).
   // Kinmeet account only. Resource ids are not secrets.
   // Every D1, KV and R2 resource was created with jurisdiction eu (P3).
   "name": "kinmeet-local",
@@ -65,95 +64,6 @@
   ],
 
   "env": {
-    // Old staging Worker (`platform-staging`), built from `main` until the
-    // founder retires it (#115). Remove this block, and kinmeet-preview, then.
-    "staging": {
-      "name": "kinmeet-staging",
-      // Same as the top level, repeated so it never depends on inheritance.
-      "observability": {
-        "enabled": true,
-        "logs": { "enabled": true, "invocation_logs": false },
-        "traces": { "enabled": false },
-      },
-      "logpush": false,
-      "workers_dev": true,
-      // Needed for Worker Previews to be served on workers.dev.
-      "preview_urls": true,
-      "vars": {
-        "KINMEET_ENV": "staging",
-        "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl6M8Q-UZBb029_",
-        // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
-        // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
-        // empty client id means not set up yet: admin requests answer 503.
-        "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
-        "OIDC_CLIENT_ID": "",
-        "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
-      },
-      "triggers": { "crons": ["17 3 * * *"] },
-      // No secrets.required on staging yet: the first staging deploy happens
-      // before the secrets can be set (Rowan, #44). Until they are set, the
-      // form routes answer 503 and store nothing. A follow-up PR adds it back.
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "kinmeet-staging",
-          "database_id": "18c80f5f-3c72-4781-8d38-98ef6cc4a096",
-          "migrations_dir": "migrations/db",
-          "migrations_table": "d1_migrations",
-        },
-      ],
-      "kv_namespaces": [{ "binding": "KV", "id": "5a9d7b8c548a4c3a8d596eec650a474b" }],
-      "r2_buckets": [{ "binding": "R2", "bucket_name": "kinmeet-staging", "jurisdiction": "eu" }],
-      "ratelimits": [
-        {
-          "name": "FORM_RATE_LIMITER",
-          "namespace_id": "1101",
-          "simple": { "limit": 5, "period": 60 },
-        },
-        {
-          "name": "FORM_GLOBAL_RATE_LIMITER",
-          "namespace_id": "1102",
-          "simple": { "limit": 100, "period": 60 },
-        },
-      ],
-      // Pull request Previews. Separate made-up data, never staging or live.
-      "previews": {
-        "vars": {
-          "KINMEET_ENV": "preview",
-          "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl6NMpfqLbGGZRZ",
-          // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
-          // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
-          // empty client id means not set up yet: admin requests answer 503.
-          "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
-          "OIDC_CLIENT_ID": "",
-          "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
-        },
-        "d1_databases": [
-          {
-            "binding": "DB",
-            "database_name": "kinmeet-preview",
-            "database_id": "74454f75-8b40-44d7-ac02-e6145d9e8ff6",
-            "migrations_dir": "migrations/db",
-            "migrations_table": "d1_migrations",
-          },
-        ],
-        "kv_namespaces": [{ "binding": "KV", "id": "87dfe82d807e49cf945334fbd17d7b26" }],
-        "r2_buckets": [{ "binding": "R2", "bucket_name": "kinmeet-preview", "jurisdiction": "eu" }],
-        "ratelimits": [
-          {
-            "name": "FORM_RATE_LIMITER",
-            "namespace_id": "1201",
-            "simple": { "limit": 5, "period": 60 },
-          },
-          {
-            "name": "FORM_GLOBAL_RATE_LIMITER",
-            "namespace_id": "1202",
-            "simple": { "limit": 100, "period": 60 },
-          },
-        ],
-      },
-    },
-
     // The `platform` Worker. Production is built only from the protected
     // `live` branch; every other branch gets a Preview (see `previews`).
     "live": {
@@ -165,7 +75,10 @@
         "traces": { "enabled": false },
       },
       "logpush": false,
-      "workers_dev": true,
+      // Live is served on kinmeet.org.uk only, never also on
+      // platform.kinmeet.workers.dev (#199): a second host for live would be
+      // a duplicate site for search engines (D-14).
+      "workers_dev": false,
       // Turns on both workers.dev Preview URLs and Version URLs; Wrangler has
       // one switch for the two. Version URLs serve production versions with
       // live bindings, so the Access app over the Previews of `platform` must
@@ -200,7 +113,15 @@
       },
       "triggers": { "crons": ["17 3 * * *"] },
       "secrets": {
-        "required": ["TURNSTILE_SECRET_KEY", "RATE_LIMIT_HMAC_KEY", "EMAIL_LOG_HMAC_KEY"],
+        // AUTH_SECRET and OIDC_CLIENT_SECRET: without them sign-in is off and
+        // every admin request answers 503 (#174, #199).
+        "required": [
+          "TURNSTILE_SECRET_KEY",
+          "RATE_LIMIT_HMAC_KEY",
+          "EMAIL_LOG_HMAC_KEY",
+          "AUTH_SECRET",
+          "OIDC_CLIENT_SECRET",
+        ],
       },
       "d1_databases": [
         {
