@@ -2,7 +2,7 @@
 // far and the server's facts, it says what is visible, what is required, what is wrong, the
 // calculated values and the route through the pages. The server runs it again on submission and
 // stores `answers` from its own result, never anything the browser worked out.
-import { otherKey } from './types'
+import { DEFAULT_LIMITS, OTHER, otherKey } from './types'
 import type {
   Answers,
   Context,
@@ -53,10 +53,20 @@ function scopeFor(index: Index, answers: Answers, context: Context): Scope {
   return scope
 }
 
-const entriesOf = (answers: Answers, group: string): Entry[] => {
-  const v = answers[group]
+/** The most entries a group may have: its own maximum, never more than the engine's limit. */
+const maxEntries = (group: { max?: number }): number =>
+  Math.min(group.max ?? DEFAULT_LIMITS.repeatEntries, DEFAULT_LIMITS.repeatEntries)
+
+/**
+ * A group's entries, never more than one past the most it allows: that one is enough to refuse
+ * the answers, and the rest are never worked through, however many were sent.
+ */
+const entriesOf = (answers: Answers, group: { id: string; max?: number }): Entry[] => {
+  const v = answers[group.id]
   return Array.isArray(v)
-    ? (v as unknown[]).filter((e): e is Entry => !!e && typeof e === 'object' && !Array.isArray(e))
+    ? (v as unknown[])
+        .slice(0, maxEntries(group) + 1)
+        .filter((e): e is Entry => !!e && typeof e === 'object' && !Array.isArray(e))
     : []
 }
 
@@ -76,7 +86,7 @@ function markItem(visible: Visible, it: Item, on: boolean, scope: Scope): void {
   }
   const shown = on && (!it.visibleWhen || holds(it.visibleWhen, scope))
   visible[it.id] = shown
-  entriesOf(scope.answers, it.id).forEach((values, i) => {
+  entriesOf(scope.answers, it).forEach((values, i) => {
     const inner = { ...scope, entry: { group: it.id, values } }
     for (const q of it.items) visible[`${it.id}.${i}.${q.id}`] = shows(q, shown, inner)
   })
@@ -147,9 +157,12 @@ function clean(
     path: string,
   ) => {
     if (!visible[path] || from[q.id] === undefined) return
-    to[q.id] = from[q.id]
+    const value = from[q.id]
+    to[q.id] = value
+    // The words of an "Other" answer are kept only when Other is what was chosen.
+    const chose = value === OTHER || (Array.isArray(value) && value.includes(OTHER))
     const other = from[otherKey(q.id)]
-    if (q.allowOther && other !== undefined) to[otherKey(q.id)] = other
+    if (q.allowOther && chose && other !== undefined) to[otherKey(q.id)] = other
   }
   for (const { question, group } of index.questions.values())
     if (!group) keep(question, input, out, question.id)
@@ -157,7 +170,7 @@ function clean(
     if (visible[item.id] && input[item.id] !== undefined) out[item.id] = input[item.id]!
   for (const { group } of index.groups.values()) {
     if (!visible[group.id] || !Array.isArray(input[group.id])) continue
-    out[group.id] = entriesOf(input, group.id).map((entry, i) => {
+    out[group.id] = entriesOf(input, group).map((entry, i) => {
       const kept: Entry = {}
       for (const q of group.items) keep(q, entry, kept, `${group.id}.${i}.${q.id}`)
       return kept
@@ -203,12 +216,12 @@ export function evaluate(def: Definition, input: Answers, context: Context): Eva
     judge(respondentQuestion(item), item.id, answers, scope)
   for (const { group } of index.groups.values()) {
     if (!shown.visible[group.id]) continue
-    const entries = entriesOf(answers, group.id)
+    const entries = entriesOf(answers, group)
     const count: Issue[] = []
     if (entries.length < (group.min ?? 0))
       count.push({ rule: 'minEntries', params: { min: group.min! } })
-    if (group.max !== undefined && entries.length > group.max)
-      count.push({ rule: 'maxEntries', params: { max: group.max } })
+    if (entries.length > maxEntries(group))
+      count.push({ rule: 'maxEntries', params: { max: maxEntries(group) } })
     if (count.length) issues[group.id] = count
     entries.forEach((values, i) => {
       const inner = { ...scope, entry: { group: group.id, values } }

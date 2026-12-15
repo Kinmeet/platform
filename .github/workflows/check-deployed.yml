@@ -23,12 +23,13 @@ jobs:
     strategy:
       matrix:
         include:
-          # The `platform` Worker's production, built from `live` (#115).
+          # The `platform` Worker's production, built from `live` (#115),
+          # served on kinmeet.org.uk (#184).
           # Its Previews, staging included, sit behind Cloudflare Access, so
           # a runner can't load them.
           - worker: platform
             branch: live
-            url: https://platform.kinmeet.workers.dev
+            url: https://kinmeet.org.uk
           # The old Workers, until the founder retires them (docs/deploys.md).
           - worker: platform-staging
             branch: main

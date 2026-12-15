@@ -31,7 +31,7 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 
 - Repository: https://github.com/Kinmeet/platform (public, "coding in the open", NOT open source; add a notice saying no reuse licence is granted).
 - Cloudflare account: **Kinmeet, id `0fa695ccf43f64b3eb9fae94520109b4`. This is the ONLY account the team may touch.** The team's Cloudflare connection can see other, unrelated accounts. Never read from or write to them. Always pass `account_id` explicitly.
-- workers.dev subdomain: `kinmeet` (so Workers are served at `<worker-name>.kinmeet.workers.dev`). No custom domain yet.
+- Domain: live is served at `kinmeet.org.uk`, Previews at `<branch>.preview.kinmeet.org.uk` and staging at `preview.kinmeet.org.uk` ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). The workers.dev subdomain `kinmeet` (`<worker-name>.kinmeet.workers.dev`) stays on until the custom domains are proven.
 - Package manager and script runner: **Bun** (the founder, 25 October 2026). No npm or package-lock.json.
 - Discord bot: out of scope. The founder builds it. We only specify the API it will call.
 - Out of scope until later milestones: anything in P1 Phase 3 and 4.
