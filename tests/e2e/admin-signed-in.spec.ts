@@ -241,3 +241,21 @@ test('the check before exporting passes the scan, and the file is made in the br
   await expect(page.getByText('Responses in the file: 1.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export to a spreadsheet' })).toBeFocused()
 })
+
+// The theme sets disabled filled and outlined buttons to the site's disabled colours at full
+// opacity (app.config.ts). Icon-only ghost buttons, such as the first page's "move up", keep Nuxt
+// UI's fade, so people can still see which actions are unavailable (Robin, #315).
+test('a disabled icon button in the builder still looks unavailable', async ({ page }) => {
+  await open(page, FORM)
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  // Icon buttons are named by aria-label; a disabled tick box (also a button) fades on its tile.
+  const faded = await page
+    .locator('main button[aria-label]:disabled')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => !button.textContent?.trim() && button.querySelector('svg'))
+        .map((button) => Number(getComputedStyle(button).opacity)),
+    )
+  expect(faded.length).toBeGreaterThan(0)
+  for (const opacity of faded) expect(opacity).toBeLessThan(1)
+})

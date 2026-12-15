@@ -22,9 +22,11 @@
 
 /*
  * Tailwind and Nuxt UI (ADR-0013). Tailwind's preflight reset is left out,
- * so the pages built before Nuxt UI keep their look.
+ * so the pages built before Nuxt UI keep their look. reset.css stands in for
+ * the part of it Nuxt UI's controls need, in the `base` layer, below `legacy`.
  */
 @import 'tailwindcss/theme.css' layer(theme);
+@import './reset.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import '@nuxt/ui';
 
@@ -56,3 +58,9 @@
  * utilities (`outline-primary/25`, about 1.5:1 on cream). See focus.css.
  */
 @import './focus.css';
+
+/*
+ * Edges and ticked states for Windows contrast themes, also unlayered, so
+ * they beat the utilities that draw them as rings. See forced-colours.css.
+ */
+@import './forced-colours.css';
