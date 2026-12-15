@@ -115,6 +115,57 @@ describe('check and send', () => {
     ])
   })
 
+  it('reads back the questions in a row, and the words of an "Other" answer', () => {
+    const colours = [
+      { id: 'red', label: 'Red' },
+      { id: 'blue', label: 'Blue' },
+    ]
+    const def: Definition = {
+      format: 1,
+      presentation: { review: true },
+      pages: [
+        {
+          id: 'p',
+          title: 'Page',
+          items: [
+            q('pick', 'choice.single', { options: colours, allowOther: true }),
+            {
+              kind: 'row',
+              id: 'names',
+              items: [q('first_name', 'text.short'), q('last_name', 'text.short')],
+            },
+            {
+              kind: 'group',
+              id: 'more',
+              key: 'more',
+              label: 'More',
+              items: [q('also', 'choice.multiple', { options: colours, allowOther: true })],
+            },
+          ],
+        },
+      ],
+    }
+    expect(parseDefinition(def).ok).toBe(true)
+    const e = evaluate(
+      def,
+      {
+        pick: 'other',
+        'pick:other': 'Sample green',
+        first_name: 'Sample',
+        last_name: 'Person',
+        more: [{ also: ['red', 'other'], 'also:other': 'Sample teal' }, { also: ['blue'] }],
+      },
+      { today },
+    )
+    expect(reviewOf(def, e)[0]!.lines.map((l) => [l.path, l.value, l.other])).toEqual([
+      ['pick', 'other', 'Sample green'],
+      ['first_name', 'Sample', undefined],
+      ['last_name', 'Person', undefined],
+      ['more.0.also', ['red', 'other'], 'Sample teal'],
+      ['more.1.also', ['blue'], undefined],
+    ])
+  })
+
   it('reads back the email address a signed-out person gave, as the email question', () => {
     const e = evaluate(
       form,
@@ -154,6 +205,12 @@ describe('a link on a question', () => {
       'https://',
       'https://example.org/with space',
       'mailto:sample@example.com',
+      'HTTPS://www.example.org/rules',
+      '//www.example.org/rules',
+      'https://[',
+      'https://www.example.org@example.net/rules',
+      'https://sample:secret@www.example.org/rules',
+      `https://www.example.org/${'a'.repeat(500)}`,
     ])
       expect(withLink(href).ok, href).toBe(false)
     expect(withLink('https://www.example.org/rules', '').ok).toBe(false)
@@ -205,5 +262,23 @@ describe('words an admin writes for links and required messages', () => {
     const as = (definition: Definition) => ({ definition, settings: was.settings })
     expect(needsSecondApproval(was, as(reworded))).toBe(false)
     expect(needsSecondApproval(was, as(moved))).toBe(true)
+  })
+
+  it('needs a second person when a link is added or taken away', () => {
+    const without = one({})
+    const linked = one({ link: { href: 'https://www.example.org/rules', label: 'Read the rules' } })
+    const staff = { ...settings, audience: 'staff' as const }
+    expect(
+      needsSecondApproval(
+        { definition: without, settings: staff },
+        { definition: linked, settings: staff },
+      ),
+    ).toBe(true)
+    expect(
+      needsSecondApproval(
+        { definition: linked, settings: staff },
+        { definition: without, settings: staff },
+      ),
+    ).toBe(true)
   })
 })

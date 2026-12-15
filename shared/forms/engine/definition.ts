@@ -131,11 +131,13 @@ const question = z
       .strictObject({
         href: z
           .string()
-          .max(2000)
-          .refine(
-            (v) => /^https:\/\/\S+$/.test(v) && URL.canParse(v),
-            'must be a full https address',
-          ),
+          .max(500)
+          .refine((v) => {
+            if (!/^https:\/\/\S+$/.test(v) || !URL.canParse(v)) return false
+            // `https://kinmeet.org.uk@example.net/` goes to example.net, so no user part.
+            const url = new URL(v)
+            return url.username === '' && url.password === ''
+          }, 'must be a full https address with no user name'),
         label: z.string().min(1).max(200),
       })
       .optional(),

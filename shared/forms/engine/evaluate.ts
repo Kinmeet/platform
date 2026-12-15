@@ -285,6 +285,8 @@ export interface ReviewLine {
   /** The question, or the email question that stands for a respondent item. */
   question: Question
   value: Value
+  /** The words of an "Other" answer, when Other was chosen and words were given. */
+  other?: string
 }
 /** One page on the route, with what was answered on it, for the "check your answers" step. */
 export interface ReviewPage {
@@ -306,17 +308,23 @@ export function reviewOf(def: Definition, evaluation: Evaluation): ReviewPage[] 
     const page = def.pages.find((p) => p.id === id)
     if (!page) return []
     const lines: ReviewLine[] = []
-    const add = (q: Question, path: string, value: Value) => {
-      if (visible[path]) lines.push({ path, question: q, value })
+    // `from` holds the answer and, for "Other", its words: the answers, or one group entry.
+    const add = (q: Question, path: string, from: Record<string, unknown>) => {
+      if (!visible[path]) return
+      const line: ReviewLine = { path, question: q, value: from[q.id] as Value }
+      // Cleaning keeps the words only when Other was chosen, so reading them back is enough.
+      const other = from[otherKey(q.id)]
+      if (typeof other === 'string') line.other = other
+      lines.push(line)
     }
     for (const it of page.items) {
-      if (it.kind === 'question') add(it, it.id, answers[it.id] as Value)
-      else if (it.kind === 'row') for (const q of it.items) add(q, q.id, answers[q.id] as Value)
-      else if (it.kind === 'respondent') add(respondentQuestion(it), it.id, answers[it.id] as Value)
+      if (it.kind === 'question') add(it, it.id, answers)
+      else if (it.kind === 'row') for (const q of it.items) add(q, q.id, answers)
+      else if (it.kind === 'respondent') add(respondentQuestion(it), it.id, answers)
       else if (it.kind === 'group' && visible[it.id]) {
         const entries = Array.isArray(answers[it.id]) ? (answers[it.id] as Entry[]) : []
         entries.forEach((entry, i) => {
-          for (const q of it.items) add(q, `${it.id}.${i}.${q.id}`, entry[q.id] as Value)
+          for (const q of it.items) add(q, `${it.id}.${i}.${q.id}`, entry)
         })
       }
     }
