@@ -47,6 +47,16 @@ export const reservedMailboxes: ReadonlySet<string> = new Set([
   'press',
   'groups',
   'admin',
+  'trustee',
+  'deputy',
+  'organisers',
+  'volunteers',
+  'central-team',
+  'help',
+  'support',
+  'contact',
+  'webmaster',
+  'hostmaster',
   'mailflare-reports',
 ])
 

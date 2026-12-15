@@ -23,6 +23,7 @@ import {
   type GroupKind,
   type MemberRole,
 } from '../db/schema/identity'
+import { ownEmailRoles, requireTwoPeople, type RoleAuthority } from './rules'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$/
@@ -85,16 +86,23 @@ export async function rolesConferredBy(
 }
 
 /**
- * How the caller is allowed to change membership. Adding someone to a team
- * that carries roles gives them those roles, so it is a role grant
- * (ADR-0016): only a caller who has checked `roles.grant` with a fresh
- * passkey (and F4 where it applies) passes `roleGrant: true`. A group
- * manager never does.
+ * How the caller is allowed to change membership (see `RoleAuthority`).
+ * Kept as its own name because routes pass it for membership changes.
  */
-export interface MembershipAuthority {
-  roleGrant: boolean
-  /** Roles an own-email account may hold; passed in so this module doesn't depend on roles.ts. */
-  ownEmailRoles: ReadonlySet<P4Role>
+export type MembershipAuthority = RoleAuthority
+
+/**
+ * Refuses a membership change that moves roles unless the caller may grant
+ * them: `roles.grant` for any role, and a second person for a two-person role.
+ */
+function requireRoleAuthority(
+  conferred: readonly P4Role[],
+  actorId: string,
+  authority: MembershipAuthority,
+): void {
+  if (conferred.length === 0) return
+  if (!authority.roleGrant) throw new IdentityError('membership_is_role_grant')
+  requireTwoPeople(conferred, actorId, authority)
 }
 
 /** Adds someone, or changes whether they manage the group. */
@@ -108,8 +116,8 @@ export async function setMember(
   now: number = nowSeconds(),
 ): Promise<void> {
   const conferred = await rolesConferredBy(store, groupId, now)
+  requireRoleAuthority(conferred, actorId, authority)
   if (conferred.length > 0) {
-    if (!authority.roleGrant) throw new IdentityError('membership_is_role_grant')
     const person = await store.db
       .select({ kind: people.kind })
       .from(people)
@@ -118,7 +126,7 @@ export async function setMember(
     if (!person[0]) throw new IdentityError('person_not_found')
     if (
       person[0].kind === 'own_email' &&
-      conferred.some((granted) => !authority.ownEmailRoles.has(granted))
+      conferred.some((granted) => !ownEmailRoles.has(granted))
     ) {
       throw new IdentityError('role_not_for_own_email')
     }
@@ -129,16 +137,48 @@ export async function setMember(
     .onConflictDoUpdate({ target: [groupMembers.groupId, groupMembers.personId], set: { role } })
 }
 
+/** Removes someone. Leaving a team that carries roles ends them, so it is a role change too. */
 export async function removeMember(
   store: IdentityStore,
   groupId: string,
   personId: string,
+  actorId: string,
+  authority: MembershipAuthority,
+  now: number = nowSeconds(),
 ): Promise<boolean> {
+  requireRoleAuthority(await rolesConferredBy(store, groupId, now), actorId, authority)
   const removed = await store.db
     .delete(groupMembers)
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.personId, personId)))
     .returning({ personId: groupMembers.personId })
   return removed.length > 0
+}
+
+/** Whether a team holds the safeguarding lead's role itself, now. */
+async function holdsLeadRole(store: IdentityStore, groupId: string, now: number): Promise<boolean> {
+  const rows = await store.db
+    .select({ id: roleAssignments.id })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.teamId, groupId),
+        eq(roleAssignments.role, 'safeguarding_lead'),
+        lte(roleAssignments.startsAt, now),
+        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+      ),
+    )
+    .limit(1)
+  return rows.length > 0
+}
+
+/** Whether a group has any subgroups. */
+export async function hasSubgroups(store: IdentityStore, groupId: string): Promise<boolean> {
+  const rows = await store.db
+    .select({ child: groupSubgroups.childId })
+    .from(groupSubgroups)
+    .where(eq(groupSubgroups.parentId, groupId))
+    .limit(1)
+  return rows.length > 0
 }
 
 /**
@@ -158,34 +198,43 @@ export async function groupAndAncestors(store: IdentityStore, groupId: string): 
 
 /**
  * Puts `childId` inside `parentId`. Refused if it would make a loop (the
- * parent is already inside the child, or they are the same group).
+ * parent is already inside the child, or they are the same group), and
+ * nothing may go inside a team that holds the safeguarding lead's role:
+ * only the safeguarding team's own members may hold it (ADR-0016).
  */
 export async function nestGroup(
   store: IdentityStore,
   parentId: string,
   childId: string,
   actorId: string,
-  authority: Pick<MembershipAuthority, 'roleGrant'>,
+  authority: MembershipAuthority,
   now: number = nowSeconds(),
 ): Promise<void> {
   if (parentId === childId) throw new IdentityError('group_loop')
   const aboveParent = await groupAndAncestors(store, parentId)
   if (aboveParent.includes(childId)) throw new IdentityError('group_loop')
-  // Everyone in the child would gain the parent's roles, so this is a role grant too.
-  if (!authority.roleGrant && (await rolesConferredBy(store, parentId, now)).length > 0) {
-    throw new IdentityError('membership_is_role_grant')
+  for (const id of aboveParent) {
+    if (await holdsLeadRole(store, id, now))
+      throw new IdentityError('safeguarding_team_not_nestable')
   }
+  // Everyone in the child would gain the parent's roles, so this is a role grant too.
+  requireRoleAuthority(await rolesConferredBy(store, parentId, now), actorId, authority)
   await store.db
     .insert(groupSubgroups)
     .values({ parentId, childId, addedAt: now, addedBy: actorId })
     .onConflictDoNothing()
 }
 
+/** Takes `childId` out of `parentId`. Its members lose the parent's roles, so this is a role change. */
 export async function unnestGroup(
   store: IdentityStore,
   parentId: string,
   childId: string,
+  actorId: string,
+  authority: MembershipAuthority,
+  now: number = nowSeconds(),
 ): Promise<void> {
+  requireRoleAuthority(await rolesConferredBy(store, parentId, now), actorId, authority)
   await store.db
     .delete(groupSubgroups)
     .where(and(eq(groupSubgroups.parentId, parentId), eq(groupSubgroups.childId, childId)))

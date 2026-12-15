@@ -225,21 +225,10 @@ describe('strict parsing', () => {
 })
 
 describe('key separation', () => {
-  it('refuses a data key that repeats the safeguarding key, or a previous key with the same bytes', async () => {
+  it('refuses a previous key with the same bytes as the current one', async () => {
     const key = makeKey(1)
-    expect(await dataKeyringFromEnv({ DATA_KEY: key, SAFEGUARDING_KEY: key })).toBeNull()
-    expect(
-      await dataKeyringFromEnv({ DATA_KEY: key.replace(/^v1/, 'v3'), SAFEGUARDING_KEY: key }),
-    ).toBeNull()
-    expect(
-      await dataKeyringFromEnv({
-        DATA_KEY: makeKey(2),
-        DATA_KEY_PREVIOUS: key,
-        SAFEGUARDING_KEY_PREVIOUS: key,
-      }),
-    ).toBeNull()
     expect(await dataKeyringFrom(key.replace(/^v1/, 'v2'), key)).toBeNull()
-    expect(await dataKeyringFromEnv({ DATA_KEY: key, SAFEGUARDING_KEY: makeKey(1) })).not.toBeNull()
+    expect(await dataKeyringFrom(makeKey(2), key)).not.toBeNull()
   })
 
   it('refuses a previous key that is only spaces, so a rotation is never half set up', async () => {

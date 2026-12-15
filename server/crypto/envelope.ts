@@ -14,8 +14,10 @@
  *
  * A master key is the Worker secret `DATA_KEY`, in the form `v<version>.<base64 of 32 random
  * bytes>`, made with `printf 'v1.%s' "$(openssl rand -base64 32)"`. It is the same form as the
- * safeguarding key, and the keyring refuses the same bytes. During a rotation the old key stays
- * readable as `DATA_KEY_PREVIOUS` until every value has been sealed again with the new one.
+ * safeguarding key but is generated separately: only server/safeguarding/ may read that secret
+ * (safeguarding-data rule), so the separation is the founder's set-up step, not a check here.
+ * During a rotation the old key stays readable as `DATA_KEY_PREVIOUS` until every value has been
+ * sealed again with the new one, and the keyring refuses a previous key with the same bytes.
  *
  * A sealed value is text, so it fits the TEXT columns it replaces:
  *
@@ -77,35 +79,30 @@ export async function importMasterKey(value: string | undefined): Promise<Master
 
 /**
  * The keyring from the two secrets, or `null` if the current key is missing or malformed. A
- * malformed previous key, or one not older than the current key, also refuses, so a rotation
- * never goes ahead half set up. So does a key whose bytes repeat the other one, or any of
- * `others` (the safeguarding keys): one secret never does two jobs.
+ * malformed previous key, one not older than the current key, or one with the current key's
+ * bytes also refuses, so a rotation never goes ahead half set up.
  */
 export async function dataKeyringFrom(
   current: string | undefined,
   previous: string | undefined,
-  others: (string | undefined)[] = [],
 ): Promise<DataKeyring | null> {
   const currentKey = await importMasterKey(current)
   if (!currentKey) return null
-  const used = others.map((o) => keyBytes(o)?.base64).filter(Boolean)
-  const currentBytes = keyBytes(current)!.base64
-  if (used.includes(currentBytes)) return null
   if (previous === undefined || previous === '') return { current: currentKey }
   const previousKey = await importMasterKey(previous)
   if (!previousKey || previousKey.version >= currentKey.version) return null
-  const previousBytes = keyBytes(previous)!.base64
-  if (previousBytes === currentBytes || used.includes(previousBytes)) return null
+  // Both parsed above, so both have bytes.
+  if (keyBytes(previous)!.base64 === keyBytes(current)!.base64) return null
   return { current: currentKey, previous: previousKey }
 }
 
 /** The keyring from a Worker's bindings, or `null` when `DATA_KEY` is not set up. */
 export function dataKeyringFromEnv(env: unknown): Promise<DataKeyring | null> {
-  const e = (env ?? {}) as Record<string, string | undefined>
-  return dataKeyringFrom(e.DATA_KEY, e.DATA_KEY_PREVIOUS, [
-    e.SAFEGUARDING_KEY,
-    e.SAFEGUARDING_KEY_PREVIOUS,
-  ])
+  const { DATA_KEY, DATA_KEY_PREVIOUS } = (env ?? {}) as {
+    DATA_KEY?: string
+    DATA_KEY_PREVIOUS?: string
+  }
+  return dataKeyringFrom(DATA_KEY, DATA_KEY_PREVIOUS)
 }
 
 function checkPlace({ table, id, column }: Place): void {
