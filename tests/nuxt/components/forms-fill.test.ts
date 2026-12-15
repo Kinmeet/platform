@@ -91,22 +91,131 @@ describe('the "Something else" box', () => {
   })
 })
 
+/** An input's accessible name, as far as these tests need: aria-labelledby, aria-label, then its label. */
+function nameOf(input: Element) {
+  const ids = input.getAttribute('aria-labelledby')
+  if (ids)
+    return ids
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent?.trim())
+      .join(' ')
+  const label = input.getAttribute('aria-label')
+  if (label) return label
+  const labels = (input as HTMLInputElement).labels
+  return labels?.length ? [...labels].map((l) => l.textContent?.trim()).join(' ') : ''
+}
+
+/** Every part has an id of its own (WCAG 4.1.1, APP-09), a name, and the field's error and help. */
+function expectOwnParts(inputs: Element[], names: string[]) {
+  const ids = inputs.map((i) => i.id)
+  expect(ids.every(Boolean)).toBe(true)
+  expect(new Set(ids).size).toBe(ids.length)
+  for (const id of ids) expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+  expect(inputs.map(nameOf)).toEqual(names)
+  for (const input of inputs) {
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    const described = (input.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(described).toContain('Answer this question.')
+  }
+}
+
 describe('an address question', () => {
+  const home: Question = {
+    kind: 'question',
+    id: 'home',
+    key: 'home',
+    type: 'address',
+    label: 'Group address',
+    required: true,
+    dataClass: 'personal',
+  }
+
   it('groups its parts under the question', async () => {
-    const wrapper = await question({
-      question: {
-        kind: 'question',
-        id: 'home',
-        key: 'home',
-        type: 'address',
-        label: 'Group address',
-        required: false,
-        dataClass: 'personal',
-      } satisfies Question,
-    })
+    const wrapper = await question({ question: home })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toBe('Group address')
     expect(group.findAll('input')).toHaveLength(5)
+  })
+
+  it('gives each part its own id and name, with the error on each (#212)', async () => {
+    const wrapper = await question({
+      question: home,
+      required: true,
+      issues: [{ rule: 'required' }],
+    })
+    expectOwnParts(
+      wrapper.findAll('input').map((i) => i.element),
+      ['Address line 1', 'Address line 2', 'Town or city', 'County', 'Postcode'],
+    )
+  })
+
+  it('keeps ids apart when two addresses and a date and time are on one page (#212)', async () => {
+    const wrapper = await fill({
+      definition: {
+        format: 1,
+        pages: [
+          {
+            id: 'p1',
+            title: 'Where and when',
+            items: [
+              home,
+              { ...home, id: 'work', key: 'work', label: 'Meet address' },
+              {
+                kind: 'question',
+                id: 'when',
+                key: 'when',
+                type: 'datetime',
+                label: 'When is the meet?',
+                required: false,
+                dataClass: 'internal',
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const ids = wrapper.findAll('input').map((i) => i.element.id)
+    expect(ids).toHaveLength(12)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(new Set(ids).size).toBe(12)
+  })
+})
+
+describe('a date and time question', () => {
+  const when: Question = {
+    kind: 'question',
+    id: 'when',
+    key: 'when',
+    type: 'datetime',
+    label: 'When is the meet?',
+    required: true,
+    dataClass: 'internal',
+  }
+
+  it('is a group named by the question, with a date and a time of their own (#212)', async () => {
+    const wrapper = await question({
+      question: { ...when, help: 'A made-up hint.' },
+      required: true,
+      issues: [{ rule: 'required' }],
+    })
+    const group = wrapper.find('fieldset')
+    expect(group.find('legend').text()).toBe('When is the meet?')
+    const inputs = group.findAll('input')
+    expect(inputs.map((i) => i.attributes('type'))).toEqual(['date', 'time'])
+    expectOwnParts(
+      inputs.map((i) => i.element),
+      ['Date', 'Time'],
+    )
+    for (const input of inputs) expect(input.attributes('aria-describedby')).toMatch(/-help\b/)
+  })
+
+  it('still gives a date and a time as one answer', async () => {
+    const wrapper = await question({ question: when })
+    await wrapper.find('input[type="date"]').setValue('2026-12-20')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T00:00'])
   })
 })
 
