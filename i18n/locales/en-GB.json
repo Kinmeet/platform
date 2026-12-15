@@ -188,6 +188,7 @@
       "other_option": "Something else",
       "yes": "Yes",
       "no": "No",
+      "date": "Date",
       "time": "Time",
       "stars": "{count} star | {count} stars",
       "rank_up": "Move {name} up",
