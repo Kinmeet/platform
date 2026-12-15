@@ -20,7 +20,6 @@ import {
   suspendPerson,
 } from '../../../../server/identity/people'
 import { grantRoleToPerson } from '../../../../server/identity/roles'
-import type { P4Role } from '../../../../shared/privacy/roles'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
 import { sha256Hex } from '../../../../server/utils/auth/crypto'
 import {
@@ -44,29 +43,6 @@ import { AUTH_ENV } from '../utils/auth/signed-in'
 // Email sign-in links for own-email helpers (#232, ADR-0016), through the
 // real routes with a fake `send_email` binding. Made-up people, addresses
 // and keys only.
-// Until #231 adds the `helper` role, no role on main can be held by an
-// own-email account, so a made-up helper grant is added here for the people
-// in `helpers`. Everything else about grants is the real code.
-const helpers = new Map<string, string>()
-vi.mock('../../../../server/identity/roles', async (original) => {
-  const real = await original<typeof import('../../../../server/identity/roles')>()
-  return {
-    ...real,
-    activeGrants: async (...args: Parameters<typeof real.activeGrants>) => {
-      const grants = await real.activeGrants(...args)
-      const group = helpers.get(args[1])
-      if (group === undefined || grants.length > 0) return grants
-      // Suspended, closed and gone people still get nothing.
-      const none = await real.activeGrants(args[0], args[1], args[2])
-      const [row] = await args[0].db.query.people.findMany({
-        where: (people, { eq }) => eq(people.id, args[1]),
-      })
-      if (!row || (row.status !== 'active' && row.status !== 'invited')) return none
-      return [{ role: 'helper' as P4Role, groupId: group }]
-    },
-  }
-})
-
 // Live, where the real send binding is; Previews and staging use the capture
 // transport (tested below with PREVIEW).
 const ORIGIN = 'https://kinmeet.org.uk'
@@ -111,7 +87,6 @@ beforeEach(async () => {
   })
   if (!built) throw new Error('test keys refused')
   store = built
-  helpers.clear()
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions'),
     env.DB.prepare('DELETE FROM email_sign_in_links'),
@@ -213,7 +188,7 @@ async function helper(address = HELPER_ADDRESS, { role = true } = {}) {
       { kind: 'local_group', slug: `sample-${id.slice(0, 8)}`, name: 'Sample Group' },
       ACTOR,
     )
-    helpers.set(id, group)
+    await grantRoleToPerson(store, id, { role: 'helper', scopeGroupId: group }, ACTOR, now() - 60)
   }
   return id
 }
