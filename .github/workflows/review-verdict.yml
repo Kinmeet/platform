@@ -50,6 +50,10 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
+          # A secret pasted with a trailing newline makes an invalid
+          # Authorization header, so drop any whitespace.
+          GH_TOKEN="$(printf '%s' "$GH_TOKEN" | tr -d '[:space:]')"
+          export GH_TOKEN
           if [[ -z "$GH_TOKEN" ]]; then
             echo "::error::The REVIEWER_TOKEN secret is not set."
             exit 1
