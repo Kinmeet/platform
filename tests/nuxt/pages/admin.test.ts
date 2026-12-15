@@ -25,13 +25,13 @@ registerEndpoint('/api/admin/me', {
 })
 
 describe('the admin home', () => {
-  it('has one heading and links to the forms', async () => {
+  it('has one heading and links to the forms and to setting up a passkey', async () => {
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     expect(page.findAll('h1').map((h) => h.text())).toEqual(['Admin'])
     const links = page.findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['Forms'])
-    expect(links[0]!.attributes('href')).toBe('/admin/forms')
+    expect(links.map((link) => link.text())).toEqual(['Forms', 'Set up a passkey'])
+    expect(links.map((link) => link.attributes('href'))).toEqual(['/admin/forms', '/admin/passkey'])
     page.unmount()
   })
 
