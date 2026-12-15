@@ -38,3 +38,4 @@ Do not write one for choices already made in the F, SG, S and P documents. Link 
 | [0012](0012-sign-in-through-kinmeet-mail.md)   | Sign in through Kinmeet mail, not Cloudflare Access                              | Proposed |
 | [0013](0013-adopt-nuxt-ui.md)                  | Adopt Nuxt UI, with every icon bundled at build time                             | Proposed |
 | [0014](0014-serve-on-kinmeet-org-uk.md)        | Serve the platform on kinmeet.org.uk, with Previews under preview.kinmeet.org.uk | Proposed |
+| [0015](0015-public-forms-need-javascript.md)   | Public forms need JavaScript, with email as the alternative                      | Proposed |

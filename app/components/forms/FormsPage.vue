@@ -6,6 +6,7 @@
 // (shared/routes.ts): the spam check loads with it, and moving onto or off it loads a new
 // document (#20). Answers are held in memory only, and kept on any failure.
 import type { Answers, Definition, Locale } from '#shared/forms/engine'
+import { HELLO_ADDRESS } from '#shared/contact'
 
 const props = withDefaults(
   defineProps<{
@@ -164,12 +165,19 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
         </template>
       </nav>
       <h1 class="text-2xl font-semibold" :lang="textLang">{{ title }}</h1>
+      <!-- What the page says before its form, such as what to do if someone is in danger
+           (plan 6.3, go-live condition 2): read before the first question, never after Send. -->
+      <slot name="before" :open="true" />
       <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses in
            server-rendered HTML but allows from script (P5). Sending needs the browser anyway. -->
       <!-- With scripts on, the browser treats a noscript's contents as text, so Vue would report
            a mismatch; it is expected here. -->
       <noscript data-allow-mismatch="children">
-        <p>{{ t('forms.fill.noscript') }}</p>
+        <i18n-t keypath="forms.fill.noscript" tag="p" scope="global">
+          <template #address>
+            <a :href="`mailto:${HELLO_ADDRESS}`">{{ HELLO_ADDRESS }}</a>
+          </template>
+        </i18n-t>
       </noscript>
       <ClientOnly>
         <template #fallback>
@@ -212,11 +220,12 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
           </FormsFill>
         </div>
       </ClientOnly>
-      <!-- What the page says beside its form, such as how answers are kept. -->
-      <slot name="after" />
     </div>
     <div v-else class="space-y-4">
       <h1 class="text-2xl font-semibold">{{ title }}</h1>
+      <!-- The page's notes still show when its form can't be loaded, so the danger note is never
+           lost with it. -->
+      <slot name="before" :open="false" />
       <p>{{ t(`forms.fill.${failure}`) }}</p>
       <UButton
         v-if="failure === 'unavailable'"
