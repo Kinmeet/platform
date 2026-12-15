@@ -2,16 +2,20 @@
 // respondent fills in and the server all import it from here, so "checked in both places" is one
 // piece of code and not two that are meant to agree.
 export * from './types'
-export { parseDefinition, questionsOf, conditionsOf, conditionDepth } from './definition'
+export {
+  parseDefinition,
+  questionsOf,
+  conditionsOf,
+  conditionDepth,
+  publicDefinition,
+} from './definition'
 export type { Fault, Parsed } from './definition'
-export { evaluate, issuesOnPage, nextStep, systemMove } from './evaluate'
+export { evaluate, issuesOnPage, nextStep } from './evaluate'
 export { RULES_FOR, checkDefinition, publishable } from './checks'
 export type { Problem, ProblemCode, CheckOptions } from './checks'
 export { operatorsFor, kindOfQuestion, isEmpty } from './values'
 export type { ValueKind } from './values'
 export { unanswered, textLimit } from './validation'
-export { CASES, CASE_TODAY, differences } from './cases'
-export type { Case } from './cases'
 export { certainty, unreached } from './reach'
 export {
   RESPONDENT_ID,
@@ -33,32 +37,12 @@ export {
   stageOf,
   isFinal,
   movesFrom,
-  resubmitMove,
-  statusOf,
-  reviewWorkflow,
   isDecision,
-  staffMoves,
   tally,
   summarise,
   validScores,
   withoutWorkflow,
 } from './workflow'
 export type { Tally, ScoreLine, ScoreSummary } from './workflow'
-export {
-  DEFAULT_POINTS,
-  isMarkable,
-  keyedQuestions,
-  hasAnswerKey,
-  pointsOf,
-  totalPoints,
-  isRight,
-  mark,
-  shownMarking,
-  answerWords,
-  publicDefinition,
-  keepAnswerKey,
-  withoutAnswerKey,
-} from './marking'
-export type { Marked, QuestionMark, ShownMarking } from './marking'
 export { textEntries, localise, translationGaps, translate } from './text'
 export type { TextEntry } from './text'

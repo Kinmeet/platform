@@ -17,16 +17,32 @@ const { data: me } = useFetch<{
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
 const directory = computed(() => me.value?.permissions.includes('directory.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
+// Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
+// it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
+// view is its own ticket (#325).
+const forms = computed(() => me.value?.permissions.includes('forms.edit') ?? false)
+const nothing = computed(
+  () =>
+    me.value !== undefined && me.value !== null && !forms.value && !lead.value && !directory.value,
+)
 </script>
 
 <template>
   <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold">{{ t('admin.title') }}</h1>
     <ul class="space-y-2">
-      <li>
-        <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
-        <p class="text-sm">{{ t('admin.forms_help') }}</p>
-      </li>
+      <template v-if="forms">
+        <li>
+          <NuxtLink to="/admin/hello" class="underline">{{ t('admin.hello_link') }}</NuxtLink>
+          <p class="text-sm">{{ t('admin.hello_help') }}</p>
+        </li>
+        <li>
+          <NuxtLink to="/admin/applications" class="underline">
+            {{ t('admin.applications_link') }}
+          </NuxtLink>
+          <p class="text-sm">{{ t('admin.applications_help') }}</p>
+        </li>
+      </template>
       <li v-if="directory">
         <NuxtLink to="/admin/directory" class="underline">{{ t('admin.directory_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.directory_help') }}</p>
@@ -56,5 +72,6 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
         <p class="text-sm">{{ t('admin.safeguarding_help') }}</p>
       </li>
     </ul>
+    <p v-if="nothing">{{ t('admin.nothing_yet') }}</p>
   </div>
 </template>
