@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { trusteeApplication } from '../../shared/forms/seeds/trustee-application'
+import { HELLO_ADDRESS } from '../../shared/contact'
 import { formHomes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
 import { errorSummary, waitForApp } from './helpers'
@@ -51,6 +52,24 @@ test.describe('say hello', () => {
     await expect(page.getByRole('heading', { name: hello.danger.heading })).toBeVisible()
   })
 
+  test('puts the danger note and how messages are kept above the first question', async ({
+    page,
+  }) => {
+    // Plan 6.3, go-live condition 2: someone on a phone reads these before any question (#205).
+    const firstField = page.getByLabel(/What should we call you/)
+    await expect(firstField).toBeVisible()
+    const before = async (heading: string) =>
+      page
+        .getByRole('heading', { name: heading })
+        .evaluate(
+          (node, field) =>
+            Boolean(node.compareDocumentPosition(field!) & Node.DOCUMENT_POSITION_FOLLOWING),
+          await firstField.elementHandle(),
+        )
+    expect(await before(hello.danger.heading)).toBe(true)
+    expect(await before(hello.kept.heading)).toBe(true)
+  })
+
   test('links the privacy notice only once its page exists', async ({ page }) => {
     await expect(page.getByRole('link', { name: hello.kept.privacy_link })).toHaveCount(
       hasPage('/privacy') ? 1 : 0,
@@ -83,6 +102,37 @@ test.describe('say hello', () => {
     await expect(summary.getByRole('link')).toHaveCount(3)
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(0)
+  })
+})
+
+test.describe('say hello without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('shows the danger note and offers email instead of the form', async ({ page }) => {
+    // Public forms need JavaScript (ADR-0018); without it the page still says what to do (#206).
+    await page.goto('/say-hello')
+    await expect(page.getByRole('heading', { name: hello.danger.heading })).toBeVisible()
+    await expect(page.getByText(hello.danger.body)).toBeVisible()
+    const email = page.getByRole('link', { name: HELLO_ADDRESS })
+    await expect(email).toBeVisible()
+    await expect(email).toHaveAttribute('href', `mailto:${HELLO_ADDRESS}`)
+    // How messages are kept is true only of the form, so it isn't shown beside email.
+    await expect(page.getByRole('heading', { name: hello.kept.heading })).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
+    // The accessibility scan needs scripts, so it runs on the page with them on (above).
+  })
+})
+
+test.describe('the trustee application without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('says it needs JavaScript, and offers no email address', async ({ page }) => {
+    // An emailed application would reach the hello inbox's readers, not the application's (#242).
+    await page.goto('/roles/trustee/apply')
+    // Playwright's text search skips noscript, so the paragraph is found by its place.
+    await expect(page.locator('noscript p')).toHaveText(fill.noscript)
+    await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
   })
 })
 

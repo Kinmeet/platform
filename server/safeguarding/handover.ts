@@ -9,10 +9,10 @@ import { storeFromEnv, type HandoverStore } from './store'
  * Moves a response out of the general lists and into the encrypted interim
  * safeguarding store (./store.ts), in one audited step. Items handed over
  * from the ADR-0010 say hello and application lists stay in the store as
- * they were, and still open in the acting lead's view (#93). It is given
- * only the store's insert and read-back, and uses the read-back only to
- * check the copy, never to return it, so the admin role can never read from
- * the store.
+ * they were, and open in the acting lead's view (./view.ts, #93). It is
+ * given only the store's insert and read-back, and uses the read-back only
+ * to check the copy, never to return it, so the admin role can never read
+ * from the store.
  *
  * The item's id is an HMAC of the response's id (#117, SRV-04), so the audit entries for the item
  * can't be matched to the response's own entries (views, moves, replies) without the key. Who

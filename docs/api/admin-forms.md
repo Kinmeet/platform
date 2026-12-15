@@ -1,6 +1,6 @@
 # Admin forms API (ADR-0011, #173)
 
-The routes the forms screens at `/admin/forms` call. Every route is under `/api/admin/f`, so the admin sign-in ([admin page](../admin.md#signing-in)) stands in front of each one: someone signed out gets `401`, and any change (`POST`, `PUT`) that doesn't come from this environment's own origin gets `403`. The actor recorded anywhere below is the signed-in person's id (`mail:<subject>`), never a name or email.
+The routes the forms screens at `/admin/forms` call. Every route is under `/api/admin/f`, so the admin sign-in ([admin page](../admin.md#signing-in)) stands in front of each one: someone signed out gets `401`, any change (`POST`, `PUT`) that doesn't come from this environment's own origin gets `403`, and so does a read (`GET`) whose `Sec-Fetch-Site` header is present and not `same-origin`, such as a link from another site, so an audited read is never logged in someone's name for a click they did not mean. The actor recorded anywhere below is the signed-in person's id (`mail:<subject>`), never a name or email.
 
 Each route checks a permission from the person's P4 roles (#174). Routes marked **passkey** also need a passkey check in the last 5 minutes. The response routes also check that the person is one of the form's own readers (from the version's settings), and answer `404` otherwise, so a form's existence is not given away.
 
