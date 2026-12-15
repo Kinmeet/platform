@@ -5,6 +5,7 @@ import type {
   Calculation,
   Condition,
   Content,
+  DataClass,
   Definition,
   Group,
   Item,
@@ -84,6 +85,15 @@ const DEFAULT_LENGTH: Partial<Record<QuestionType, number>> = {
   'text.long': 2000,
 }
 
+/**
+ * The least the policy allows, and never below `internal`: an author may raise it, or lower a
+ * closed question to `public` on purpose.
+ */
+function startingClass(type: QuestionType): DataClass {
+  const floor = minimumClass(type)
+  return classRank(floor) > classRank('internal') ? floor : 'internal'
+}
+
 export function blankQuestion(def: Definition, type: QuestionType, label = ''): Question {
   const id = freshId(def, 'q')
   const q: Question = {
@@ -92,10 +102,7 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     key: keyFrom(def, label || type.replace(/\W+/g, '_')),
     type,
     label,
-    // The least the policy allows, and never below `internal`: an author may raise it, or lower
-    // a closed question to `public` on purpose.
-    dataClass:
-      classRank(minimumClass(type)) > classRank('internal') ? minimumClass(type) : 'internal',
+    dataClass: startingClass(type),
   }
   if (CHOICE_TYPES.includes(type))
     q.options = [
