@@ -16,6 +16,7 @@ import type {
   Row,
 } from '../engine/types'
 import { kindOfQuestion } from '../engine/values'
+import { classRank, minimumClass } from '../policy'
 
 export const CHOICE_TYPES: readonly QuestionType[] = [
   'choice.single',
@@ -77,16 +78,21 @@ export function keyFrom(def: Definition, label: string, except?: string): string
   return `${base}_${n}`
 }
 
-/** The data class a new question of this type starts with. An author may raise it. */
-const CLASS: Partial<Record<QuestionType, DataClass>> = {
-  email: 'personal',
-  phone: 'personal',
-  address: 'personal',
-  'text.long': 'free-text',
-  file: 'personal',
-  record: 'internal',
-}
 const SCALE_TOP = 5
+/** The length limit a new text question starts with; the author may change it up to the policy's cap. */
+const DEFAULT_LENGTH: Partial<Record<QuestionType, number>> = {
+  'text.short': 100,
+  'text.long': 2000,
+}
+
+/**
+ * The least the policy allows, and never below `internal`: an author may raise it, or lower a
+ * closed question to `public` on purpose.
+ */
+function startingClass(type: QuestionType): DataClass {
+  const floor = minimumClass(type)
+  return classRank(floor) > classRank('internal') ? floor : 'internal'
+}
 
 export function blankQuestion(def: Definition, type: QuestionType, label = ''): Question {
   const id = freshId(def, 'q')
@@ -96,7 +102,7 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     key: keyFrom(def, label || type.replace(/\W+/g, '_')),
     type,
     label,
-    dataClass: CLASS[type] ?? 'internal',
+    dataClass: startingClass(type),
   }
   if (CHOICE_TYPES.includes(type))
     q.options = [
@@ -105,6 +111,9 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     ]
   if (type === 'rating') q.scale = { max: SCALE_TOP }
   if (type === 'scale') q.scale = { min: 1, max: SCALE_TOP }
+  // Every text answer has the engine's ceiling; start new questions lower.
+  const limit = DEFAULT_LENGTH[type]
+  if (limit !== undefined) q.validation = [{ rule: 'maxLength', value: limit }]
   return q
 }
 export const blankContent = (def: Definition): Content => ({

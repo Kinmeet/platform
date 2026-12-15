@@ -3,6 +3,7 @@ import {
   decryptRecord,
   encryptRecord,
   importSafeguardingKey,
+  itemIdFor,
   keyringFrom,
 } from '../../../../server/safeguarding/crypto'
 import { makeTestKey } from './test-key'
@@ -99,5 +100,20 @@ describe('safeguarding records', () => {
     const during = await keyringFrom(makeTestKey(2), oldKey)
     expect(await decryptRecord(during!, ID, record)).toBe(TEXT)
     expect((await encryptRecord(during!, ID, TEXT)).keyVersion).toBe(2)
+  })
+})
+
+describe('item ids (#117)', () => {
+  // A made-up key of 32 zero bytes. The expected values were worked out apart from this code, with
+  // Node's own HKDF and HMAC, so a change to the label, salt, prefix or encoding fails here rather
+  // than leaving in-flight retries unable to find their copies (Kit, #264).
+  const ZERO_KEY = `v1.${btoa(String.fromCharCode(...new Uint8Array(32)))}`
+  const SOURCE = `forms_responses:${ID}`
+
+  it('derives the same id as before, from an HKDF key and not the raw secret', async () => {
+    const key = (await importSafeguardingKey(ZERO_KEY))!
+    expect(await itemIdFor(key, SOURCE)).toBe('hi_9OR1CRhT7ABilaZf0O4VSpHy25i9f-x3GJG8LHmjvoU')
+    // An HMAC keyed with the raw secret would give this instead.
+    expect(await itemIdFor(key, SOURCE)).not.toBe('hi_QCmmh79hHsG-Lh4lQ-ox7SHLU7-CW3gD3y935xXV5-0')
   })
 })
