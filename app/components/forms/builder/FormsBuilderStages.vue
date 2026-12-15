@@ -36,6 +36,9 @@ function apply(fn: (w: Workflow) => void, field?: string) {
   const next: Definition = structuredClone(toRaw(def.value))
   if (!next.workflow) next.workflow = { stages: [], transitions: [] }
   fn(next.workflow)
+  // Any change can make a move a decision or stop it being one (a stage's kind, a move's end), so
+  // every move is tidied after each change, not only the one edited (Theo, #183).
+  for (const m of next.workflow.transitions) keepReason(next.workflow, m)
   if (!next.workflow.stages.length) delete next.workflow
   draft.apply({ definition: next }, field)
 }
@@ -173,10 +176,7 @@ function editMove(key: string, fn: (m: Transition) => void, field?: string) {
   apply(
     (w) => {
       const m = w.transitions.find((x) => x.key === key)
-      if (m) {
-        fn(m)
-        keepReason(w, m)
-      }
+      if (m) fn(m)
     },
     field ? `move:${key}:${field}` : undefined,
   )
@@ -225,7 +225,6 @@ function setTo(key: string, to: string) {
     const m = w.transitions.find((x) => x.key === key)
     if (!m) return
     m.to = to
-    keepReason(w, m)
   })
 }
 const decides = (m: Transition) => isDecision(def.value, m)

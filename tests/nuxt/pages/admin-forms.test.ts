@@ -681,9 +681,17 @@ describe('form builder', () => {
       ],
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // Moving the first to the end of the group: its down arrow is off, so focus is on its up.
+    await button(wrapper, 'Move First made-up down').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-up-q-a$/)
+    // Removing it leaves focus on the question now before it. The element itself is checked,
+    // because the body holds the same text (Kit, #183).
     await button(wrapper, 'Remove First made-up').trigger('click')
     await flushPromises()
-    expect(document.activeElement?.textContent).toContain('Second made-up')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-q-b$/)
   })
 
   it('says visibly why a calculation can’t be removed, and keeps focus after a row goes', async () => {
@@ -710,6 +718,91 @@ describe('form builder', () => {
     await button(wrapper, 'Remove row 1').trigger('click')
     await flushPromises()
     // One row is left, which can't be removed, so focus goes to adding a row.
-    expect(document.activeElement?.textContent).toContain('Add a row')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(button(wrapper, 'Add a row').element)
+  })
+
+  it('keeps focus on a calculation that moves or goes', async () => {
+    start.calculations = [
+      { id: 'c-one', key: 'one', label: 'Made-up total', type: 'number', expression: { value: 1 } },
+      { id: 'c-two', key: 'two', label: 'Made-up extra', type: 'number', expression: { value: 2 } },
+    ]
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // Now first, its up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move Made-up extra up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-down-c-two$/)
+    // Removing it leaves focus on the calculation now in its place.
+    await button(wrapper, 'Remove Made-up extra').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-c-one$/)
+  })
+
+  it('keeps focus on a stage that moves or goes', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    await button(wrapper, 'Move Received down').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-down-received$/)
+    // Removing In review, now first, leaves focus on the stage now in its place.
+    await button(wrapper, 'Remove In review').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-remove-received$/)
+  })
+
+  it('keeps every decision asking for a reason, whatever made it one', async () => {
+    // Made before the rule: a decision with no flag, and a non-decision with one.
+    start.workflow = {
+      stages: [
+        { key: 'new', name: 'Made-up new', kind: 'pending' },
+        { key: 'yes', name: 'Made-up yes', kind: 'approved' },
+        { key: 'look', name: 'Made-up look', kind: 'in_review' },
+      ],
+      transitions: [
+        { key: 'accept', from: 'new', to: 'yes', label: 'Made-up accept', who: 'staff' },
+        {
+          key: 'peek',
+          from: 'new',
+          to: 'look',
+          label: 'Made-up peek',
+          who: 'staff',
+          needsReason: true,
+        },
+      ],
+    }
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    const flags = async (after: number) => {
+      await vi.waitFor(() => expect(saves.length).toBeGreaterThan(after), { timeout: 3000 })
+      return saves.at(-1)!.definition.workflow!.transitions.map((m) => [m.key, m.needsReason])
+    }
+    // Any change tidies every move, not only the one edited.
+    await button(wrapper, 'Add a stage').trigger('click')
+    expect(await flags(0)).toEqual([
+      ['accept', true],
+      ['peek', undefined],
+    ])
+    // Made-up yes stops being a decision: its move no longer asks (Theo, #183).
+    const kind = wrapper
+      .findAllComponents({ name: 'USelect' })
+      .find((c) => c.props('modelValue') === 'approved')!
+    const before = saves.length
+    kind.vm.$emit('update:modelValue', 'in_review')
+    await flushPromises()
+    expect(await flags(before)).toEqual([
+      ['accept', undefined],
+      ['peek', undefined],
+    ])
+    // So nothing is left blocking publishing that the author has no control to fix.
+    expect(wrapper.find('.forms-stages').text()).not.toContain(
+      'Only a move to an approved or declined stage can ask for a reason.',
+    )
   })
 })
