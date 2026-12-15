@@ -86,18 +86,43 @@ const roleChecks = surfaces.flatMap((surface) => roles.map((role) => ({ ...surfa
 const fixedPairings: { what: string; text: string; background: string; minimum: number }[] = [
   { what: 'primary button text', text: 'bark', background: 'sunwarm', minimum: TEXT },
   { what: 'secondary button text', text: 'bark', background: 'elevated', minimum: TEXT },
-  { what: 'green button text', text: 'cream', background: 'wilder-green', minimum: TEXT },
+  {
+    what: 'cream text on wilder-green (footer)',
+    text: 'cream',
+    background: 'wilder-green',
+    minimum: TEXT,
+  },
   { what: 'disabled button text', text: 'disabled-text', background: 'disabled', minimum: TEXT },
-  { what: 'selected choice text', text: 'bark', background: 'selected', minimum: TEXT },
+  {
+    what: 'selected item in the form builder outline',
+    text: 'bark',
+    background: 'selected',
+    minimum: TEXT,
+  },
   { what: 'paid tag', text: 'cream', background: 'wilder-green', minimum: TEXT },
-  { what: 'step-free tag', text: 'bark', background: 'meadow', minimum: TEXT },
-  { what: 'warning tag and sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
-  { what: 'cancelled tag', text: 'bark-muted', background: 'sand', minimum: TEXT },
-  { what: 'group tag', text: 'wilder-green', background: 'elevated', minimum: TEXT },
+  { what: 'bark text on a meadow band (.band)', text: 'bark', background: 'meadow', minimum: TEXT },
+  { what: 'sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
+  { what: 'muted text on a sand note', text: 'bark-muted', background: 'sand', minimum: TEXT },
+  {
+    what: 'wilder-green text on white (patch headings and links)',
+    text: 'wilder-green',
+    background: 'elevated',
+    minimum: TEXT,
+  },
   { what: 'skip link', text: 'cream', background: 'wilder-green', minimum: TEXT },
   { what: 'focus ring on primary buttons', text: 'bark', background: 'sunwarm', minimum: OUTLINE },
-  { what: 'invalid field border', text: 'error-base', background: 'elevated', minimum: OUTLINE },
-  { what: 'error summary links', text: 'error-base', background: 'elevated', minimum: TEXT },
+  {
+    what: 'Nuxt UI error ring on white (invalid field)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: OUTLINE,
+  },
+  {
+    what: 'Nuxt UI error text on white (field errors)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: TEXT,
+  },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be

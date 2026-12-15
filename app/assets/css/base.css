@@ -1,4 +1,4 @@
-/* Element defaults, focus and the skip link. */
+/* Element defaults and the skip link. The focus rules are in focus.css. */
 
 *,
 *::before,
@@ -78,22 +78,6 @@ b {
   font-weight: var(--weight-bold);
 }
 
-/*
- * One focus ring everywhere: 3px bark, outside the element. The design's
- * sunwarm ring is only 1.97:1 against cream and vanishes on sunwarm buttons,
- * so it is not used. `.on-dark` re-points --colour-focus to cream.
- */
-:focus-visible {
-  outline: 3px solid var(--colour-focus);
-  outline-offset: 3px;
-}
-
-/* Moving focus to a heading or summary from script should not draw a ring
-   around a block that is not itself interactive. */
-[tabindex='-1']:focus:not(:focus-visible) {
-  outline: none;
-}
-
 .skip-link {
   position: absolute;
   top: 0;
@@ -111,10 +95,6 @@ b {
 .skip-link:hover {
   color: var(--colour-cream);
   transform: none;
-}
-
-.skip-link:focus-visible {
-  outline-color: var(--colour-bark);
 }
 
 @media (prefers-reduced-motion: reduce) {

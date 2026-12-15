@@ -1,5 +1,6 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
+import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { storedFormExample } from '../../shared/routes'
 import { groupFormPath } from './group-form'
 import { waitForApp } from './helpers'
@@ -47,4 +48,60 @@ test('the pages built before Nuxt UI keep their own styles', async ({ page }) =>
   const heading = page.getByRole('heading', { level: 1 })
   expect(await style(heading, 'font-family')).toContain('Fredoka')
   expect(parseFloat(await style(heading, 'font-size'))).toBeGreaterThan(32)
+})
+
+test('the error page keeps its patch from components.css', async ({ page }) => {
+  await page.goto('/no-such-page-here')
+  // `.patch` padding (--space-5) and its 3px bark outline; no utility sets either.
+  const patch = page.locator('.error-page__patch')
+  await expect(patch).toBeVisible()
+  expect(parseFloat(await style(patch, 'padding-top'))).toBeGreaterThan(16)
+  expect(await style(patch, 'border-top-width')).toBe('3px')
+})
+
+// The site's one focus ring (base.css): 3px solid bark, outside the element. Nuxt UI's controls
+// carry `focus-visible:outline-3 outline-primary/25`, so the ring has to sit above the utilities
+// layer, not in `legacy`, or every form control gets a 1.5:1 green ring instead (#266).
+const BARK = 'rgb(59, 54, 48)'
+
+/** Presses Tab until `target` has keyboard focus, as a keyboard user would reach it. */
+async function tabTo(page: Page, target: Locator) {
+  for (let presses = 0; presses < 80; presses++) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate((element) => element === document.activeElement)) return
+  }
+  throw new Error('Tab never reached the control')
+}
+
+/** Nuxt UI transitions colours, so the ring is read once it has settled. */
+async function expectSiteFocusRing(target: Locator) {
+  await expect
+    .poll(async () =>
+      target.evaluate((element) => {
+        const computed = getComputedStyle(element)
+        return [computed.outlineStyle, computed.outlineWidth, computed.outlineColor].join(' ')
+      }),
+    )
+    .toBe(`solid 3px ${BARK}`)
+}
+
+test('say hello’s text input and Send button keep the site’s focus ring', async ({ page }) => {
+  await useTurnstileStandIn(page)
+  await page.goto('/say-hello')
+  await waitForApp(page)
+  const input = page.getByRole('textbox').first()
+  await tabTo(page, input)
+  await expectSiteFocusRing(input)
+  const send = page.getByRole('button', { name: sayHello.presentation!.submitLabel! })
+  await tabTo(page, send)
+  await expectSiteFocusRing(send)
+})
+
+test('a radio on a stored form keeps the site’s focus ring', async ({ page }) => {
+  await useTurnstileStandIn(page)
+  await page.goto(storedFormExample)
+  await waitForApp(page)
+  const radio = page.getByRole('radio').first()
+  await tabTo(page, radio)
+  await expectSiteFocusRing(radio)
 })

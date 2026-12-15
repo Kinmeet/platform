@@ -49,3 +49,9 @@
 @import './promise.css' layer(legacy);
 @import './privacy.css' layer(legacy);
 @import './statement.css' layer(legacy);
+
+/*
+ * The focus ring stays outside the layers, so it beats Nuxt UI's own focus
+ * utilities (`outline-primary/25`, about 1.5:1 on cream). See focus.css.
+ */
+@import './focus.css';
