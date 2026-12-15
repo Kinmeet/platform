@@ -1,6 +1,7 @@
 /**
  * The privacy notice (#144), built from P9 Website privacy notice in its own
- * words, with retention from P3. Its copy lives under `privacy` in
+ * words, with retention from P3. It lives at /privacy (plan 6.2, #302); the
+ * table generated from the registry is at /how-we-handle-data (`data.ts`). Its copy lives under `privacy` in
  * `i18n/locales/`.
  *
  * It stays unpublished until the founder's M1 review (Rowan, #144): its route
@@ -18,7 +19,7 @@ export const privacyPage: {
   lastUpdated: string | null
   address: string | null
 } = {
-  path: '/how-we-handle-data',
+  path: '/privacy',
   published: false,
   lastUpdated: null,
   address: null,

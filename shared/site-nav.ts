@@ -32,6 +32,7 @@ export const footerNav: readonly NavLink[] = [
   { id: 'roles', path: '/', hash: 'roles' },
   { id: 'say_hello', path: '/say-hello' },
   { id: 'promise', path: '/all-ages-promise' },
+  { id: 'privacy', path: '/privacy' },
   { id: 'data', path: '/how-we-handle-data' },
   { id: 'accessibility', path: '/accessibility' },
 ]
