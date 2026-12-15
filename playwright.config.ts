@@ -32,12 +32,15 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: workerSpecs },
     { name: 'worker', testMatch: workerSpecs },
   ],
-  // A fresh local D1 with every migration applied, then the built Worker with
+  // A fresh local D1 with every migration applied and one made-up form, then the built Worker with
   // the scheduled handler exposed at /__scheduled for the deletion job test.
   webServer: {
     command: [
       `rm -rf ${E2E_PERSIST_DIR}`,
       `bunx wrangler d1 migrations apply DB --local --persist-to ${E2E_PERSIST_DIR}`,
+      // One made-up open form for stored-form.spec.ts (ADR-0011, #173).
+      `bun tests/e2e/seed-forms.ts > ${E2E_PERSIST_DIR}/seed-forms.sql`,
+      `bunx wrangler d1 execute DB --local --persist-to ${E2E_PERSIST_DIR} --file ${E2E_PERSIST_DIR}/seed-forms.sql`,
       `bunx wrangler dev --ip 127.0.0.1 --port ${port} --test-scheduled --persist-to ${E2E_PERSIST_DIR}`,
     ].join(' && '),
     url: baseURL,

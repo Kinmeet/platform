@@ -12,6 +12,7 @@ import type { FormSettings } from '../policy'
 export const trusteeApplication: Definition = {
   format: 1,
   presentation: {
+    title: 'Apply to be a founding trustee',
     introduction:
       'This takes about five minutes. We only ask what we need to get in touch and have a first chat.',
     submitLabel: 'Send my application',

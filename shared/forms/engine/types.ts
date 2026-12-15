@@ -391,6 +391,8 @@ export interface Definition {
   /** Answers are marked against their questions' correct answers. Present on a quiz. */
   marking?: Marking
   presentation?: {
+    /** The form's name, as its page's main heading. */
+    title?: string
     introduction?: string
     submitLabel?: string
     confirmation?: string

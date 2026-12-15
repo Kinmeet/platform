@@ -102,9 +102,18 @@ export const draftRoutes: readonly string[] = draftablePages
  */
 export const accessRoutes: readonly string[] = ['/admin']
 
+/**
+ * A form built in the forms builder (ADR-0011, #173), at `/f/<slug>`. Which forms exist is in
+ * D1, not here, so these pages are matched by pattern: each is a form page, so the spam check may
+ * load, and a slug that is not an open form answers 404. The end-to-end tests seed one made-up
+ * form at `storedFormExample` and load it like the routes above (stored-form.spec.ts).
+ */
+export const STORED_FORM_PAGE = /^\/f\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
+export const storedFormExample = '/f/sample-form'
+
 export function isFormRoute(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {
   const clean = path.split('?')[0]?.replace(/\/+$/, '') || '/'
-  return routes.some((route) => route.form && route.path === clean)
+  return STORED_FORM_PAGE.test(clean) || routes.some((route) => route.form && route.path === clean)
 }
 
 /**
