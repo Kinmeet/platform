@@ -2,9 +2,25 @@
 // The details of whatever is chosen in the outline: the form's own words, a page, a question or
 // a block of text. Typing in one box is one undo step. Everything an admin writes here is stored
 // as text and shown as text, never as HTML.
-import { CHOICE_TYPES, change, find, keyFrom, nextOptionId } from '#shared/forms/builder/edit'
+import {
+  CHOICE_TYPES,
+  change,
+  earlier,
+  find,
+  keyFrom,
+  nextOptionId,
+} from '#shared/forms/builder/edit'
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
-import type { Content, DataClass, Definition, Page, Question } from '#shared/forms/engine'
+import type {
+  Condition,
+  Content,
+  DataClass,
+  Definition,
+  Ending,
+  Page,
+  Question,
+  Route,
+} from '#shared/forms/engine'
 
 const props = defineProps<{
   selected: string
@@ -26,7 +42,61 @@ const question = computed(() =>
 const content = computed(() =>
   found.value?.kind === 'item' && found.value.item.kind === 'content' ? found.value.item : null,
 )
+const ending = computed(() => def.value.endings?.find((e) => e.id === props.selected) ?? null)
 const shown = computed(() => props.problems.get(props.selected) ?? [])
+
+// ---- logic: when something is shown, and where a page leads ----
+const before = computed(() => (found.value ? earlier(def.value, props.selected) : []))
+const pageIndex = computed(() => (found.value?.kind === 'page' ? found.value.pageIndex : 0))
+const sentence = (c: Condition | undefined) =>
+  c ? formsConditionSentence(c, def.value, t) : t('forms.builder.logic.always')
+function setVisible(c: Condition | undefined) {
+  edit<Page | Question | Content>((target) => {
+    if (c) target.visibleWhen = c
+    else delete target.visibleWhen
+  })
+}
+const routeQuestions = computed(() => [
+  ...before.value,
+  ...(page.value?.items.flatMap((i) =>
+    i.kind === 'question' ? [i] : i.kind === 'row' ? i.items : [],
+  ) ?? []),
+])
+const targets = computed(() => [
+  ...def.value.pages.slice(pageIndex.value + 1).map((p, i) => ({
+    value: `page:${p.id}`,
+    label: p.title.trim() || t('forms.fill.page_n', { n: pageIndex.value + i + 2 }),
+  })),
+  ...(def.value.endings ?? []).map((e) => ({
+    value: `ending:${e.id}`,
+    label: t('forms.builder.routes.ending', { title: e.title.trim() || t('forms.fill.untitled') }),
+  })),
+])
+function setRoutes(routes: Route[]) {
+  edit<Page>((p) => {
+    if (routes.length) p.routes = routes
+    else delete p.routes
+  })
+}
+function addRoute() {
+  const first = targets.value[0]
+  if (first)
+    setRoutes([
+      ...(page.value?.routes ?? []),
+      { when: { all: [] }, to: formsRouteTarget(first.value) },
+    ])
+}
+const setRoute = (i: number, patch: Partial<Route>) =>
+  setRoutes((page.value?.routes ?? []).map((r, j) => (j === i ? { ...r, ...patch } : r)))
+
+// ---- endings ----
+function editEnding(fn: (e: Ending) => void, field?: string) {
+  const next = structuredClone(toRaw(def.value))
+  const target = next.endings?.find((e) => e.id === props.selected)
+  if (!target) return
+  fn(target)
+  draft.apply({ definition: next }, field ? `${props.selected}:${field}` : undefined)
+}
 
 /** The author may mark a question as more sensitive, never as special category (the purposes forbid it). */
 const CLASSES: DataClass[] = ['public', 'internal', 'personal', 'free-text']
@@ -171,6 +241,54 @@ function removeOption(id: string) {
             @update:model-value="editPage((p) => setOptional(p, 'help', String($event)), 'help')"
           />
         </UFormField>
+        <UFormField
+          v-if="pageIndex > 0"
+          :label="t('forms.builder.logic.shown_when')"
+          :help="sentence(page.visibleWhen)"
+        >
+          <FormsBuilderCondition
+            :model-value="page.visibleWhen"
+            :questions="before"
+            @update:model-value="setVisible"
+          />
+        </UFormField>
+        <fieldset class="forms-details__options">
+          <legend>{{ t('forms.builder.routes.heading') }}</legend>
+          <p class="forms-settings__note">
+            {{ t(targets.length ? 'forms.builder.routes.help' : 'forms.builder.routes.help_last') }}
+          </p>
+          <div v-for="(route, i) in page.routes ?? []" :key="i" class="forms-route">
+            <div class="forms-details__option">
+              <USelect
+                :model-value="formsTargetOf(route)"
+                :items="targets"
+                class="grow"
+                :aria-label="t('forms.builder.routes.go_to_n', { n: i + 1 })"
+                @update:model-value="setRoute(i, { to: formsRouteTarget(String($event)) })"
+              />
+              <UButton
+                icon="i-lucide-x"
+                variant="ghost"
+                size="xs"
+                :aria-label="t('forms.builder.routes.remove_n', { n: i + 1 })"
+                @click="setRoutes((page.routes ?? []).filter((_, j) => j !== i))"
+              />
+            </div>
+            <p>{{ t('forms.builder.routes.when', { what: sentence(route.when) }) }}</p>
+            <FormsBuilderCondition
+              :model-value="route.when"
+              :questions="routeQuestions"
+              @update:model-value="setRoute(i, { when: $event ?? { all: [] } })"
+            />
+          </div>
+          <UButton
+            v-if="targets.length"
+            icon="i-lucide-plus"
+            variant="outline"
+            :label="t('forms.builder.routes.add')"
+            @click="addRoute"
+          />
+        </fieldset>
       </template>
 
       <template v-else-if="question">
@@ -263,6 +381,16 @@ function removeOption(id: string) {
         </fieldset>
 
         <UFormField
+          :label="t('forms.builder.logic.shown_when')"
+          :help="sentence(question.visibleWhen)"
+        >
+          <FormsBuilderCondition
+            :model-value="question.visibleWhen"
+            :questions="before"
+            @update:model-value="setVisible"
+          />
+        </UFormField>
+        <UFormField
           :label="t('forms.builder.details.class')"
           :help="t(`forms.builder.classes_help.${question.dataClass}`)"
         >
@@ -291,6 +419,44 @@ function removeOption(id: string) {
             @update:model-value="editContent((c) => (c.text = String($event)), 'text')"
           />
         </UFormField>
+        <UFormField
+          :label="t('forms.builder.logic.shown_when')"
+          :help="sentence(content.visibleWhen)"
+        >
+          <FormsBuilderCondition
+            :model-value="content.visibleWhen"
+            :questions="before"
+            @update:model-value="setVisible"
+          />
+        </UFormField>
+      </template>
+
+      <template v-else-if="ending">
+        <h2 id="forms-details-heading">{{ t('forms.builder.endings.one') }}</h2>
+        <p class="forms-settings__note">{{ t('forms.builder.endings.help') }}</p>
+        <UFormField :label="t('forms.builder.endings.title')" required>
+          <UInput
+            :model-value="ending.title"
+            class="w-full"
+            @update:model-value="editEnding((e) => (e.title = String($event)), 'title')"
+          />
+        </UFormField>
+        <UFormField :label="t('forms.builder.endings.message')">
+          <UTextarea
+            :model-value="ending.message ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="
+              editEnding((e) => setOptional(e, 'message', String($event)), 'message')
+            "
+          />
+        </UFormField>
+        <UCheckbox
+          :model-value="ending.submits"
+          :label="t('forms.builder.endings.submits')"
+          :description="t('forms.builder.endings.submits_help')"
+          @update:model-value="editEnding((e) => (e.submits = $event === true))"
+        />
       </template>
 
       <template v-else>

@@ -225,4 +225,47 @@ describe('form builder', () => {
       `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
     )
   })
+
+  it('shows a question only when an earlier answer fits, and says so in words', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-first',
+        key: 'first',
+        type: 'yesno',
+        label: 'Are you 18 or over?',
+        dataClass: 'internal',
+      },
+      {
+        kind: 'question',
+        id: 'q-second',
+        key: 'second',
+        type: 'text.short',
+        label: 'A made-up follow-up',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const picks = wrapper.findAll('.forms-outline__items .forms-outline__pick')
+    await picks[1]!.trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain('Always shown.')
+    await button(wrapper, 'Add a condition').trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain('Are you 18 or over? is Yes')
+    // The first question has nothing before it to look at.
+    await picks[0]!.trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain(
+      'There are no earlier questions to look at.',
+    )
+  })
+
+  it('adds an ending a route can lead to', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Add an ending').trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Ending')
+    await wrapper.find('.forms-details input').setValue('Sorry, you need to be 18')
+    // Its heading is checked like any other wording, and the page can now route to it.
+    await wrapper.findAll('.forms-outline__pick--page')[0]!.trigger('click')
+    await button(wrapper, 'Add a route').trigger('click')
+    expect(wrapper.find('.forms-route').exists()).toBe(true)
+  })
 })

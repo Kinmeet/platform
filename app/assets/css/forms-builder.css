@@ -212,3 +212,44 @@
   margin: 0;
   padding-left: 1.25rem;
 }
+
+.forms-outline__heading {
+  font-size: 1rem;
+  margin: 0.25rem 0.5rem;
+}
+
+.forms-condition {
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-condition__part {
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+.forms-condition__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.forms-condition__subject {
+  min-width: 10rem;
+  flex: 1;
+}
+.forms-condition__mode {
+  justify-self: start;
+}
+.forms-condition__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.forms-route {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}

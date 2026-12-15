@@ -8,13 +8,14 @@ import {
   blankContent,
   blankQuestion,
   dependents,
+  freshId,
   moveItem,
   movePage,
   removeItem,
   removePage,
 } from '#shared/forms/builder/edit'
 import type { AnyProblem } from '#shared/forms/builder/problems'
-import type { Item, Page, QuestionType } from '#shared/forms/engine'
+import type { Definition, Item, Page, QuestionType } from '#shared/forms/engine'
 
 const props = defineProps<{
   allowed: readonly QuestionType[]
@@ -85,6 +86,26 @@ function shiftPage(page: Page, by: number) {
   draft.apply({ definition: movePage(def.value, page.id, to) })
   announcement.value = t('forms.builder.outline.moved', { name: pageName(page, at) })
 }
+function newEnding() {
+  const id = freshId(def.value, 'end')
+  const next: Definition = {
+    ...def.value,
+    endings: [...(def.value.endings ?? []), { id, title: '', submits: false }],
+  }
+  draft.apply({ definition: next })
+  selected.value = id
+  announcement.value = t('forms.builder.outline.ending_added')
+}
+function removeEnding(id: string, name: string) {
+  const endings = (def.value.endings ?? []).filter((e) => e.id !== id)
+  const next: Definition = { ...def.value }
+  if (endings.length) next.endings = endings
+  else delete next.endings
+  draft.apply({ definition: next })
+  if (selected.value === id) selected.value = 'form'
+  announcement.value = t('forms.builder.outline.removed', { name })
+}
+const endingName = (title: string) => title || t('forms.fill.untitled')
 function remove(id: string, name: string, isPage = false) {
   if (dependents(def.value, id).length > 0) {
     announcement.value = t('forms.builder.outline.used_elsewhere', { name })
@@ -222,5 +243,43 @@ function remove(id: string, name: string, isPage = false) {
       :label="t('forms.builder.outline.add_page')"
       @click="newPage(def.pages.at(-1)?.id)"
     />
+    <div class="forms-outline__page">
+      <h3 class="forms-outline__heading">{{ t('forms.builder.endings.heading') }}</h3>
+      <p class="forms-settings__note">{{ t('forms.builder.endings.lead') }}</p>
+      <ol class="forms-outline__items">
+        <li v-for="ending in def.endings ?? []" :key="ending.id" class="forms-outline__row">
+          <button
+            type="button"
+            class="forms-outline__pick"
+            :aria-current="selected === ending.id ? 'true' : undefined"
+            @click="selected = ending.id"
+          >
+            <span class="forms-outline__name">{{ endingName(ending.title) }}</span>
+            <UBadge
+              v-if="count(ending.id)"
+              color="error"
+              variant="subtle"
+              :label="String(count(ending.id))"
+            />
+          </button>
+          <UButton
+            v-if="!locked"
+            icon="i-lucide-trash-2"
+            variant="ghost"
+            size="xs"
+            color="error"
+            :aria-label="t('forms.builder.outline.remove', { name: endingName(ending.title) })"
+            @click="removeEnding(ending.id, endingName(ending.title))"
+          />
+        </li>
+      </ol>
+      <UButton
+        v-if="!locked"
+        icon="i-lucide-plus"
+        variant="outline"
+        :label="t('forms.builder.endings.add')"
+        @click="newEnding"
+      />
+    </div>
   </nav>
 </template>
