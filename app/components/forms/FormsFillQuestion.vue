@@ -35,10 +35,10 @@ const TYPED = [
 const name = computed(() => q.value.label.trim() || t('forms.fill.untitled'))
 // The author's words carry their language; ours, and a stand-in name, stay in the site's.
 const nameLang = computed(() => (q.value.label.trim() ? props.textLang : undefined))
-// A set of radios or checkboxes, a scale or an address is a fieldset named by its legend, so the
-// question names the group and every part in it.
+// A set of radios or checkboxes, a scale, an address or a date and time is a fieldset named by
+// its legend, so the question names the group and every part in it.
 const grouped = computed(() =>
-  ['choice.single', 'choice.multiple', 'yesno', 'rating', 'scale', 'address'].includes(
+  ['choice.single', 'choice.multiple', 'yesno', 'rating', 'scale', 'address', 'datetime'].includes(
     q.value.type,
   ),
 )
@@ -166,9 +166,12 @@ const setDateTime = (date: string, time: string) => {
 </script>
 
 <template>
+  <!-- UFormField shows its error in place of its help, but still points aria-describedby at the
+       help. So while there is an error the hint goes in the error box after it: it stays on the
+       page and is read with the error, and nothing points at a missing id (#248). -->
   <UFormField
     :label="q.type === 'consent' || grouped ? undefined : name"
-    :help="q.type === 'consent' ? undefined : q.help"
+    :help="q.type === 'consent' || error ? undefined : q.help"
     :required="required && q.type !== 'consent' && !grouped"
     :error="error"
   >
@@ -180,6 +183,9 @@ const setDateTime = (date: string, time: string) => {
     </template>
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
+      <span v-if="q.type !== 'consent' && q.help" class="mt-1 block text-muted" :lang="textLang">
+        {{ q.help }}
+      </span>
     </template>
     <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
     <UTextarea
@@ -221,21 +227,39 @@ const setDateTime = (date: string, time: string) => {
     />
     <UInput v-else-if="q.type === 'date'" v-model="text" type="date" class="w-48" />
     <UInput v-else-if="q.type === 'time'" v-model="text" type="time" class="w-32" />
-    <div v-else-if="q.type === 'datetime'" class="flex flex-wrap items-center gap-2">
-      <UInput
-        type="date"
-        class="w-48"
-        :model-value="datePart"
-        @update:model-value="setDateTime(String($event ?? ''), timePart)"
-      />
-      <UInput
-        type="time"
-        class="w-32"
-        :aria-label="t('forms.fill.time')"
-        :model-value="timePart"
-        @update:model-value="setDateTime(datePart, String($event ?? ''))"
-      />
-    </div>
+    <!-- Each part has its own id and label: inside one UFormField they would otherwise share the
+         field's id (APP-09, #212). The field's error and help still reach every part. -->
+    <fieldset v-else-if="q.type === 'datetime'">
+      <legend class="mb-1 font-medium" :class="required ? 'forms-required' : ''">
+        <span :lang="nameLang">{{ name }}</span>
+      </legend>
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="space-y-1">
+          <label :for="`${uid}-date`" class="block text-sm text-muted">
+            {{ t('forms.fill.date') }}
+          </label>
+          <UInput
+            :id="`${uid}-date`"
+            type="date"
+            class="w-48"
+            :model-value="datePart"
+            @update:model-value="setDateTime(String($event ?? ''), timePart)"
+          />
+        </div>
+        <div class="space-y-1">
+          <label :for="`${uid}-time`" class="block text-sm text-muted">
+            {{ t('forms.fill.time') }}
+          </label>
+          <UInput
+            :id="`${uid}-time`"
+            type="time"
+            class="w-32"
+            :model-value="timePart"
+            @update:model-value="setDateTime(datePart, String($event ?? ''))"
+          />
+        </div>
+      </div>
+    </fieldset>
     <URadioGroup
       v-else-if="q.type === 'choice.single'"
       :legend="name"
@@ -367,15 +391,18 @@ const setDateTime = (date: string, time: string) => {
       <legend class="mb-1 font-medium" :class="required ? 'forms-required' : ''">
         <span :lang="nameLang">{{ name }}</span>
       </legend>
-      <label v-for="part in ADDRESS" :key="part" class="block space-y-1">
-        <span class="text-sm text-muted">{{ t(`forms.fill.address.${part}`) }}</span>
+      <div v-for="part in ADDRESS" :key="part" class="space-y-1">
+        <label :for="`${uid}-${part}`" class="block text-sm text-muted">
+          {{ t(`forms.fill.address.${part}`) }}
+        </label>
         <UInput
+          :id="`${uid}-${part}`"
           :class="part === 'postcode' ? 'w-40' : 'w-full'"
           :model-value="address[part] ?? ''"
           :autocomplete="AUTOCOMPLETE[part]"
           @update:model-value="setAddress(part, String($event))"
         />
-      </label>
+      </div>
     </fieldset>
     <UCheckbox
       v-else-if="q.type === 'consent'"
