@@ -100,7 +100,7 @@ check_scripts() {
 # noindex; everywhere else every page says noindex.
 check_robots() {
   local path="$1" name="$2" want="$3" value
-  value="$(header "$name" x-robots-tag)"
+  value="$(header "$name" x-robots-tag || true)"
   if [ "$want" = index ] && ! grep -qE '^index\b' <<<"$value"; then
     echo "::error::$path: X-Robots-Tag is '$value', expected it to allow indexing."
     failed=1
