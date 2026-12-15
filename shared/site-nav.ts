@@ -14,6 +14,13 @@ export interface NavLink {
   hash?: string
 }
 
+/**
+ * Where the platform's source code is published. The platform is AGPL-3.0 (D-49), and section 13
+ * asks that everyone using it over a network is offered its source, so the footer and the admin
+ * bar link here (#260).
+ */
+export const SOURCE_CODE_URL = 'https://github.com/Kinmeet/platform'
+
 /** Header links, in order. Say hello is shown as a button. */
 export const mainNav: readonly NavLink[] = [
   { id: 'roles', path: '/', hash: 'roles' },
