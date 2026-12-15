@@ -486,7 +486,19 @@ describe('code exchange', () => {
 
   it('refuses a person suspended between the code and the exchange', async () => {
     const code = await issueCode()
+    // Suspending ends their sessions (#232), and the code goes with the session.
     await suspendPerson(store, person, NOW + 1)
+    expect(await count('oidc_authorization_codes')).toBe(0)
+    expect(await exchange(code)).toMatchObject({ error: 'invalid_grant' })
+    expect(await count('oidc_refresh_tokens')).toBe(0)
+  })
+
+  it('refuses a suspended person even if a session were left running', async () => {
+    const code = await issueCode()
+    // The status alone, with the session still in place: the check doesn't rely on the session ending.
+    await env.DB.prepare("UPDATE people SET status = 'suspended', suspended_at = ? WHERE id = ?")
+      .bind(NOW + 1, person)
+      .run()
     expect(await exchange(code)).toEqual({
       error: 'access_denied',
       description: 'account_disabled',
@@ -579,9 +591,27 @@ describe('refresh', () => {
     expect(await count('oidc_refresh_tokens')).toBe(0)
   })
 
-  it('refuses a suspended or closed person, and ends the family', async () => {
+  it('refuses a suspended or closed person: their refresh tokens end with their sessions', async () => {
     const tokens = ok(await exchange(await issueCode()))
     await suspendPerson(store, person, NOW + 60)
+    expect(await count('oidc_refresh_tokens')).toBe(0)
+    expect(await refresh(tokens.refresh_token)).toMatchObject({ error: 'invalid_grant' })
+
+    const helper = await activePerson(store, 'test.closing', 'Test Closing')
+    const helperSession = await addSession({ mailbox: 'test.closing' })
+    const again = ok(
+      await exchange(await issueCode({ personId: helper, sessionId: helperSession })),
+    )
+    await closePerson(store, helper, NOW + 60)
+    expect(await refresh(again.refresh_token)).toMatchObject({ error: 'invalid_grant' })
+  })
+
+  it('refuses a suspended or closed person even if a session were left running, and ends the family', async () => {
+    const tokens = ok(await exchange(await issueCode()))
+    // The status alone, with the session still in place.
+    await env.DB.prepare("UPDATE people SET status = 'suspended', suspended_at = ? WHERE id = ?")
+      .bind(NOW + 60, person)
+      .run()
     expect(await refresh(tokens.refresh_token)).toEqual({
       error: 'access_denied',
       description: 'account_disabled',
@@ -593,7 +623,9 @@ describe('refresh', () => {
     const again = ok(
       await exchange(await issueCode({ personId: helper, sessionId: helperSession })),
     )
-    await closePerson(store, helper, NOW + 60)
+    await env.DB.prepare("UPDATE people SET status = 'closed', closed_at = ? WHERE id = ?")
+      .bind(NOW + 60, helper)
+      .run()
     expect(await refresh(again.refresh_token)).toMatchObject({ error: 'access_denied' })
   })
 

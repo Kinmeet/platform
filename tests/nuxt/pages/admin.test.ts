@@ -34,9 +34,14 @@ describe('the admin home', () => {
     expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
       ['Say hello messages', '/admin/hello'],
       ['Applications', '/admin/applications'],
+      ['Set up a passkey', '/admin/passkey'],
     ])
     // Each link has its help line.
-    expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([true, true])
+    expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([
+      true,
+      true,
+      true,
+    ])
     page.unmount()
   })
 
@@ -45,8 +50,7 @@ describe('the admin home', () => {
     permissions = ['submissions.read']
     const page = await mountSuspended(AdminHome)
     await flushPromises()
-    expect(page.findAll('a')).toHaveLength(0)
-    expect(page.find('ul').exists()).toBe(false)
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey'])
     expect(page.text()).toContain("There's nothing here for your role yet.")
     page.unmount()
   })
@@ -55,7 +59,7 @@ describe('the admin home', () => {
     permissions = ['safeguarding.read']
     const page = await mountSuspended(AdminHome)
     await flushPromises()
-    expect(page.findAll('a').map((a) => a.text())).toEqual(['Safeguarding'])
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey', 'Safeguarding'])
     expect(page.text()).not.toContain('nothing here')
     page.unmount()
   })

@@ -28,7 +28,7 @@ const nothing = computed(
 <template>
   <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold">{{ t('admin.title') }}</h1>
-    <ul v-if="!nothing" class="space-y-2">
+    <ul class="space-y-2">
       <template v-if="forms">
         <li>
           <NuxtLink to="/admin/hello" class="underline">{{ t('admin.hello_link') }}</NuxtLink>
@@ -41,6 +41,10 @@ const nothing = computed(
           <p class="text-sm">{{ t('admin.applications_help') }}</p>
         </li>
       </template>
+      <li>
+        <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">
           {{ t('admin.safeguarding_link') }}

@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { closePerson } from '../../../../../server/identity/people'
 import { findClient } from '../../../../../server/identity/provider/clients'
 import {
   createAuthorizationCode,
@@ -106,10 +105,12 @@ describe('provider retention (deletion job)', () => {
     const person = await activePerson(store)
     const session = await addSession({ expiresAt: NOW + 12 * HOUR })
     await tokens(person, session)
-    await closePerson(store, person, NOW + 2)
-    // Bring the closed record's date forward, so it falls due while the session and token still run.
-    await env.DB.prepare('UPDATE people SET delete_after = ? WHERE id = ?')
-      .bind(NOW + 2 * HOUR, person)
+    // Closed with its date brought forward, so it falls due while the session and token still run.
+    // Set directly: closePerson would end the session (#232), and its token with it, at once.
+    await env.DB.prepare(
+      "UPDATE people SET status = 'closed', closed_at = ?, delete_after = ? WHERE id = ?",
+    )
+      .bind(NOW + 2, NOW + 2 * HOUR, person)
       .run()
 
     const counts = await deleteExpiredRows(env.DB, NOW + 2 * HOUR)
