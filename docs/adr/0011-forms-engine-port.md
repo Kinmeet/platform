@@ -1,6 +1,6 @@
 # ADR-0011: A fuller forms engine and builder, under Kinmeet's purpose rules
 
-- **Status:** Proposed
+- **Status:** Accepted (the founder, 15 December 2026)
 - **Date:** 15 December 2026
 - **Author:** Forms port (agent working for the founder)
 - **Reviewers:** the founder; security, privacy and safeguarding review before phase 2 merges
@@ -26,7 +26,7 @@ Adopt the fuller engine as `shared/forms/engine/` and its pure editing helpers a
 - **Turnstile** only where anyone can open the form (`needsTurnstile`).
 - **Hand-over:** any form with free text (short or long text, or an "Other" answer) has "pass to safeguarding" (`hasFreeText`), into the interim store, as today.
 - **Second approver:** needed for a new form; a change of purpose, readers or audience; a question added or changed in what it collects; a change of logic; and always when a question is `special` or any text has a sensitive term (children, health, criminal records and the like). Wording changes alone do not need one.
-- **Languages:** `engine/text.ts` keeps a form's words per language (`en-GB`, then `cy`) beside one set of ids and logic, so answers are checked and stored the same whatever language they were given in. `localise` gives the page its words with an English fallback; the policy offers a language only when its translation is complete and current, and runs the copy checks on every language.
+- **Languages:** `engine/text.ts` keeps a form's words per language (`en-GB`, then `cy`) beside one set of ids and logic, so answers are checked and stored the same whatever language they were given in. The page asks for the form in the site's current language; fixed text (buttons, errors, notices) stays in `i18n/locales/`. The site's languages live in `shared/site-locales.ts`, and a test checks each is one a form can be offered in, with the same code. `localise` gives the page its words with an English fallback; the policy offers a language only when its translation is complete and current, and runs the copy checks on every language.
 - **The first form** is the founding-trustee application (`shared/forms/seeds/trustee-application.ts`): the reviewed version 1 wording, a community name and a reply address as the only personal data, and the two stop answers routed to endings that store nothing.
 
 ## What changes from plan section 07 and ADR-0010
