@@ -1,6 +1,6 @@
 # ADR-0012: Sign in through Kinmeet mail, not Cloudflare Access
 
-- **Status:** Proposed
+- **Status:** Proposed; superseded in stages by [ADR-0016](0016-platform-identity-provider.md)
 - **Date:** 15 December 2026
 - **Author:** Claude, for the founder
 - **Reviewers:** Security Reviewer, Privacy and Safeguarding Reviewer, Tech Lead
