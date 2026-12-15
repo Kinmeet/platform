@@ -8,7 +8,11 @@ import {
 } from '../../../../server/forms/responses'
 import { reviewCommentsFor } from '../../../../server/forms/reviews'
 import { findForm, liveVersion } from '../../../../server/forms/store'
-import { handOverResponse, handOverReviewComment } from '../../../../server/safeguarding/handover'
+import {
+  finishInterruptedHandovers,
+  handOverResponse,
+  handOverReviewComment,
+} from '../../../../server/safeguarding/handover'
 import { storeFromEnv } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
@@ -243,6 +247,68 @@ describe('passing a form response to safeguarding', () => {
     expect(
       await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
     ).toEqual({ comment: null })
+  })
+
+  it('finishes a comment hand-over left part-way during a key rotation, and no other (#264)', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    const untouched = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+      // Another reviewer's comment, never passed on: it must stay.
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testother', 'Test Volunteer', 'submitted', 'against', 'A made-up aside.', ?)`,
+      ).bind(untouched, round, detail.id, NOW + 5),
+    ])
+    const content = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      stage: 'chatting',
+      comment: 'A made-up worry.',
+    })
+    // The copy was stored under v1, then the hand-over stopped before the comment was blanked.
+    const old = await store()
+    const [first] = await old.idsFor(`forms_reviews:${review}:${NOW}:A made-up worry.`)
+    await old.insert({
+      id: first!,
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+      handedOverBy: ACTOR,
+    })
+    // Runbook step 6: v2 is the key, v1 the previous one, and the task finishes what was left.
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: key,
+    }))!
+    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
+    const rows = await env.DB.prepare(
+      `SELECT id, vote, comment FROM forms_reviews WHERE id IN (?, ?) ORDER BY vote DESC`,
+    )
+      .bind(review, untouched)
+      .all()
+    expect(rows.results).toEqual([
+      { id: review, vote: 'for', comment: null },
+      { id: untouched, vote: 'against', comment: 'A made-up aside.' },
+    ])
+    const audit = await env.DB.prepare(
+      `SELECT actor, target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(first)
+      .all()
+    // Once, in the name of whoever started it.
+    expect(audit.results).toEqual([{ actor: EDITOR, target_id: first }])
+    // Run again, it finds nothing left to finish.
+    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 60)).toBe(0)
   })
 
   it('keeps a comment written after the copy was made', async () => {

@@ -134,13 +134,13 @@ async function removeHandedOver(
 }
 
 /**
- * Finishes every hand-over that stored its copy but failed before deleting the response. Item ids
- * are derived from the key, so once a rotation removes the previous key a retry can no longer
- * find a copy made under it, and would store a second one that the insert-only table can never
- * drop (Nadia, #264). The key-rotation task (runbook step 6) runs this while both keys are set,
- * and the previous key may only be removed (step 7) once it has. Each finished hand-over is
- * audited as `pass_to_safeguarding` in the name of whoever first started it. Returns how many it
- * finished.
+ * Finishes every hand-over that stored its copy but failed before deleting the response, or before
+ * blanking a reviewer's comment (#196). Item ids are derived from the key, so once a rotation
+ * removes the previous key a retry can no longer find a copy made under it, and would store a
+ * second one that the insert-only table can never drop (Nadia, #264). The key-rotation task
+ * (runbook step 6) runs this while both keys are set, and the previous key may only be removed
+ * (step 7) once it has. Each finished hand-over is audited as `pass_to_safeguarding` in the name
+ * of whoever first started it. Returns how many it finished.
  */
 export async function finishInterruptedHandovers(
   main: D1Database,
@@ -159,6 +159,28 @@ export async function finishInterruptedHandovers(
         const copy = await store.readBack(candidate)
         if (!copy?.handedOverBy) continue
         if (await removeHandedOver(main, id, candidate, copy.handedOverBy.id, now)) finished++
+        break
+      }
+    }
+    if (results.length < 100) break
+    after = results[results.length - 1]!.id
+  }
+  // Reviewers' comments still here, each under the id its hand-over would have used.
+  after = ''
+  for (;;) {
+    const { results } = await main
+      .prepare(
+        `SELECT id, at, comment FROM forms_reviews
+         WHERE comment IS NOT NULL AND id > ? ORDER BY id LIMIT 100`,
+      )
+      .bind(after)
+      .all<{ id: string; at: number; comment: string }>()
+    for (const { id, at, comment } of results) {
+      for (const candidate of await store.idsFor(`forms_reviews:${id}:${at}:${comment}`)) {
+        const copy = await store.readBack(candidate)
+        if (!copy?.handedOverBy) continue
+        if (await blankHandedOver(main, id, comment, candidate, copy.handedOverBy.id, now))
+          finished++
         break
       }
     }
@@ -248,9 +270,26 @@ export async function handOverReviewComment(
   ) {
     throw new Error('handover_copy_mismatch')
   }
+  return (await blankHandedOver(main, item.id, item.comment, itemId, actor.id, now))
+    ? 'handed_over'
+    : 'not_found'
+}
+
+/**
+ * The last step of a comment's hand-over: the audit entry and the blanking, in one batch. The entry
+ * goes first, and only while the copied comment is still here, so there is exactly one entry for
+ * each comment blanked, as for a response (Nadia, #264). Only the comment that was copied is
+ * blanked: a new one written meanwhile stays, to be passed on itself.
+ */
+async function blankHandedOver(
+  main: D1Database,
+  reviewId: string,
+  comment: string,
+  itemId: string,
+  actorId: string,
+  now: number,
+): Promise<boolean> {
   const [, blanked] = await main.batch([
-    // The entry goes first, and only while the copied comment is still here, so there is exactly
-    // one entry for each comment blanked, as for a response (Nadia, #264).
     main
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -260,18 +299,17 @@ export async function handOverReviewComment(
       .bind(
         crypto.randomUUID(),
         now,
-        actor.id,
+        actorId,
         itemId,
         safeguardingAuditDeleteAfter(now),
-        item.id,
-        item.comment,
+        reviewId,
+        comment,
       ),
-    // Only the comment that was copied: a new one written meanwhile stays, to be passed on itself.
     main
       .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment = ?')
-      .bind(item.id, item.comment),
+      .bind(reviewId, comment),
   ])
-  return (blanked?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
+  return (blanked?.meta.changes ?? 0) === 1
 }
 
 /** The comment hand-over for an admin route. Fails closed, as the response's does. */
