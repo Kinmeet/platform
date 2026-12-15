@@ -5,11 +5,17 @@ import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, inject, onMounted } from 'vue'
 import AdminLayout from '../../../app/layouts/admin.vue'
-import { BEFORE_SIGN_OUT } from '../../../app/utils/sign-out'
+import { BEFORE_SIGN_OUT, SIGN_OUT_WAIT_MS } from '../../../app/utils/sign-out'
+import { SOURCE_CODE_URL } from '../../../shared/site-nav'
 
 // The admin layout's bar (APP-06, #208), against mocked routes. Made-up data only.
 let signOuts = 0
 let order: string[] = []
+/** What the stand-in page must finish before signing out; each test can swap it. */
+const finishes = async () => {
+  order.push('flush')
+}
+let pageWork: () => Promise<void> = finishes
 registerEndpoint('/api/admin/me', {
   method: 'GET',
   handler: defineEventHandler(() => ({
@@ -38,18 +44,14 @@ afterEach(() => {
   unmount = null
   signOuts = 0
   order = []
+  pageWork = finishes
 })
 
 /** A page that, like the builder, has work to finish before signing out. */
 const PageWithWork = defineComponent({
   setup() {
     onMounted(() => {
-      inject(
-        BEFORE_SIGN_OUT,
-        null,
-      )?.(async () => {
-        order.push('flush')
-      })
+      inject(BEFORE_SIGN_OUT, null)?.(() => pageWork())
     })
     return () => h('h1', 'Sample admin page')
   },
@@ -81,8 +83,13 @@ describe('the admin layout', () => {
     expect(wrapper.get('main#main h1').text()).toBe('Sample admin page')
     expect(wrapper.findAll('header a').map((a) => a.attributes('href'))).toEqual(['/', '/admin'])
     expect(wrapper.get('header nav').attributes('aria-label')).toBe('Admin')
-    const source = wrapper.findAll('footer a').find((a) => a.text() === 'Source code')
-    expect(source?.attributes('href')).toBe('https://github.com/Kinmeet/platform')
+    // The same AGPL section 13 sentence and address as the public footer (#260, #274).
+    expect(wrapper.get('footer').text()).toContain(
+      'This website is open source under the GNU AGPL licence: read and reuse its code.',
+    )
+    const source = wrapper.findAll('footer a').find((a) => a.text() === 'read and reuse its code')
+    expect(source?.attributes('href')).toBe(SOURCE_CODE_URL)
+    expect(SOURCE_CODE_URL).toBe('https://github.com/Kinmeet/platform')
   })
 
   it('says the person is still signed in when signing out is refused, and keeps focus', async () => {
@@ -107,9 +114,41 @@ describe('the admin layout', () => {
     expect(order).toEqual(['flush', 'sign-out'])
   })
 
+  it("still signs out when the page's work never finishes", async () => {
+    // A save that hangs on a poor connection must not keep the session open (Nadia, #249).
+    pageWork = () => new Promise<void>(() => {})
+    const wrapper = await mountLayout()
+    const started = Date.now()
+    await wrapper.get('header form').trigger('submit')
+    await vi.waitFor(() => expect(signOuts).toBe(1), { timeout: SIGN_OUT_WAIT_MS + 2000 })
+    expect(Date.now() - started).toBeGreaterThanOrEqual(SIGN_OUT_WAIT_MS - 50)
+  }, 10_000)
+
+  it("still signs out when the page's work fails", async () => {
+    pageWork = async () => {
+      order.push('flush')
+      throw new Error('made-up save failure')
+    }
+    const wrapper = await mountLayout()
+    await wrapper.get('header form').trigger('submit')
+    await vi.waitFor(() => expect(signOuts).toBe(1))
+    expect(order).toEqual(['flush', 'sign-out'])
+  })
+
+  it("still signs out when the page's work throws before it starts", async () => {
+    pageWork = () => {
+      throw new Error('made-up failure')
+    }
+    const wrapper = await mountLayout()
+    await wrapper.get('header form').trigger('submit')
+    await vi.waitFor(() => expect(signOuts).toBe(1))
+  })
+
   it('says signing out did not work when a form post comes back refused', async () => {
     const wrapper = await mountLayout('/admin?sign_out=refused')
     expect(wrapper.get('[role="alert"]').text()).toContain("you're still signed in")
+    // In the title too, as an alert there on load isn't reliably announced (Robin, #249).
+    await vi.waitFor(() => expect(document.title).toMatch(/^Signing out didn't work – /))
   })
 
   it('has no automatically detectable WCAG 2.2 AA failures, apart from contrast', async () => {

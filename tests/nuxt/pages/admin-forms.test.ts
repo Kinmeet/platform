@@ -3,7 +3,8 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axe from 'axe-core'
-import { ref } from 'vue'
+import { h, ref } from 'vue'
+import AdminLayout from '../../../app/layouts/admin.vue'
 import FormsList from '../../../app/pages/admin/forms/index.vue'
 import FormBuilder from '../../../app/pages/admin/forms/[id]/index.vue'
 import FormsBuilderPublish from '../../../app/components/forms/builder/FormsBuilderPublish.vue'
@@ -28,6 +29,8 @@ let saveRefusal: string
 let listRefusal: { status: number; error: string } | null
 let publishRefusal: string | null
 let publishCount: (body: { revision?: number }) => void
+/** How many draft saves had arrived when each sign-out post came in. */
+let savesAtSignOut: number[]
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
@@ -39,6 +42,7 @@ beforeEach(() => {
   listRefusal = null
   publishRefusal = null
   publishCount = () => {}
+  savesAtSignOut = []
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -147,6 +151,21 @@ registerEndpoint(`/api/admin/f/${FORM_ID}/publish`, {
       return { ok: false, error: publishRefusal }
     }
     return { ok: true, result: 'published', number: 1 }
+  }),
+})
+
+// The admin layout's bar, for the builder mounted inside it (#208).
+registerEndpoint('/api/admin/me', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({ ok: true, name: 'Test Organiser' })),
+})
+registerEndpoint('/api/auth/sign-out', {
+  method: 'POST',
+  handler: defineEventHandler((event) => {
+    savesAtSignOut.push(saves.length)
+    // Refused, so the test page stays where it is rather than loading the home page.
+    setResponseStatus(event, 403)
+    return { ok: false, error: 'forbidden' }
   }),
 })
 
@@ -284,6 +303,27 @@ describe('form builder', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('sends a waiting change before signing out from the admin bar', async () => {
+    // The real builder inside the real admin layout, so this fails if the builder stops
+    // registering its flush with the layout (Kit, #249).
+    const wrapper = await mountSuspended(AdminLayout, {
+      route: `/admin/forms/${FORM_ID}`,
+      attachTo: document.body,
+      slots: { default: () => h(FormBuilder) },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper.find('.forms-details input').exists()).toBe(true))
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    // Still inside the quiet spell: nothing has been saved yet.
+    expect(saves).toHaveLength(0)
+    await wrapper.get('header form').trigger('submit')
+    await vi.waitFor(() => expect(savesAtSignOut).toHaveLength(1))
+    // The draft PUT arrived before the sign-out POST.
+    expect(savesAtSignOut).toEqual([1])
+    expect(saves[0]!.definition.presentation?.title).toBe('Sample form title')
   })
 
   it('undoes an edit, and says so', async () => {

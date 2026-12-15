@@ -3,7 +3,7 @@
 // a way to sign out, so a volunteer on a shared or family computer can end the session rather
 // than leave it running until it expires. The admin pages are never indexed: the server says so
 // in a header too, and this sets it once for every page that uses the layout.
-import { footerNav, linkHref, liveLinks } from '#shared/site-nav'
+import { SOURCE_CODE_URL, footerNav, linkHref, liveLinks } from '#shared/site-nav'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -11,10 +11,11 @@ const route = useRoute()
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 // Who is signed in (#174). Read in the browser, like the rest of the admin data, and only the
-// name is kept; if it can't be read, the bar leaves it out and Sign out still works.
+// name is kept; if it can't be read, the bar leaves it out and Sign out still works. Its own key,
+// so the `pick` never trims the admin home's copy of the same response (#244).
 const { data: me } = useFetch<{ name: string }>('/api/admin/me', {
   server: false,
-  key: 'admin:me',
+  key: 'admin:me:name',
   pick: ['name'],
 })
 
@@ -22,9 +23,9 @@ const { data: me } = useFetch<{ name: string }>('/api/admin/me', {
 const footerLinks = liveLinks(footerNav).filter((link) =>
   ['data', 'accessibility'].includes(link.id),
 )
-const SOURCE_CODE = 'https://github.com/Kinmeet/platform'
 
 // A page (the builder) can ask to finish its work, such as an unsaved change, before signing out.
+// That work gets a few seconds and can't stop the sign-out (`finishBeforeSignOut`).
 const beforeSignOut = new Set<BeforeSignOut>()
 provide(BEFORE_SIGN_OUT, (work) => {
   beforeSignOut.add(work)
@@ -34,6 +35,16 @@ provide(BEFORE_SIGN_OUT, (work) => {
 const signingOut = ref(false)
 // A form post the server refused comes back to the admin home with `?sign_out=refused`.
 const refused = ref(route.query.sign_out === 'refused')
+// The refusal goes in the page title too, since an alert already there when a page loads isn't
+// reliably announced (Robin, #249): "Signing out didn't work – Admin – Kinmeet".
+useHead({
+  titleTemplate: (page) => {
+    const site = t('site.name')
+    const titled = page ? t('site.title_pattern', { page, site }) : site
+    if (!refused.value) return titled
+    return t('site.title_pattern', { page: t('admin.bar.sign_out_failed_title'), site: titled })
+  },
+})
 const signOutButton = useTemplateRef<{ $el: HTMLElement }>('signOutButton')
 
 /**
@@ -45,7 +56,7 @@ async function signOut() {
   signingOut.value = true
   refused.value = false
   try {
-    for (const work of beforeSignOut) await work()
+    await finishBeforeSignOut(beforeSignOut)
     await $fetch('/api/auth/sign-out', { method: 'POST' })
     await navigateTo('/', { external: true, replace: true })
   } catch {
@@ -95,8 +106,12 @@ async function signOut() {
         <NuxtLink v-for="link in footerLinks" :key="link.id" :to="linkHref(link)">
           {{ t(`site.nav.${link.id}`) }}
         </NuxtLink>
-        <a :href="SOURCE_CODE">{{ t('site.source_code') }}</a>
       </nav>
+      <i18n-t keypath="site.footer.source" tag="p" class="mt-2 text-sm" scope="global">
+        <template #link>
+          <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+        </template>
+      </i18n-t>
     </footer>
   </div>
 </template>

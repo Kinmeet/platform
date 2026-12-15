@@ -401,6 +401,58 @@ describe('signing out', () => {
     expect(await sessionCount()).toBe(1)
   })
 
+  // Some browsers send no `Origin` at all on a same-origin form post; the same rule applies (Kit).
+  it('with no `Origin`, ends the session only when `Sec-Fetch-Site` says same-origin', async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      headers: { 'Sec-Fetch-Site': 'same-origin' },
+    })
+    expect(response.status).toBe(200)
+    expect(await sessionCount()).toBe(0)
+    expect(setCookie(response, SESSION_COOKIE)).toBe('')
+  })
+
+  it('refuses a post with no `Origin` and no `Sec-Fetch-Site`, and keeps the session', async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+    })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ ok: false, error: 'forbidden' })
+    expect(setCookie(response, SESSION_COOKIE)).toBeNull()
+    expect(await sessionCount()).toBe(1)
+  })
+
+  it("refuses another site's `Origin`, even with `Sec-Fetch-Site: same-origin`", async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      origin: 'https://example.com',
+      headers: { 'Sec-Fetch-Site': 'same-origin' },
+    })
+    expect(response.status).toBe(403)
+    expect(setCookie(response, SESSION_COOKIE)).toBeNull()
+    expect(await sessionCount()).toBe(1)
+  })
+
+  // A browser without Fetch Metadata's `Sec-Fetch-Mode` still asks for a page on a form post.
+  it('answers a form post that asks for HTML, with no `Sec-Fetch-Mode`, with a 303', async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      origin: ORIGIN,
+      headers: { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+    })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('/')
+    expect(await sessionCount()).toBe(0)
+  })
+
   it('answers a script with JSON, not a redirect', async () => {
     const token = await signedIn(env.DB)
     const response = await request('/api/auth/sign-out', {
