@@ -124,7 +124,7 @@ SELECT s.id, c.field, 'internal', 'true'
 FROM form_submissions AS s
 JOIN (SELECT 'over_18' AS field UNION ALL SELECT 'rules') AS c
 WHERE s.form_id = '2568c14e-88bd-44c0-b3e2-ca7655c72fc4'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (response_id, field_id) DO NOTHING;
 
 UPDATE forms_forms
 SET response_count = (SELECT count(*) FROM forms_responses WHERE form_id = forms_forms.id)
