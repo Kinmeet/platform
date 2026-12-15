@@ -1,7 +1,7 @@
-// The shared case set: a definition with answers and facts and the
-// outcome expected. The same cases run in Node, in the Worker runtime and in a browser, and a
-// difference between them fails the build. Add a case here whenever the engine learns something.
-import type { Answers, Context, Definition, Evaluation } from './types'
+// The shared case set: a definition with answers and the outcome expected. They run in the Worker
+// runtime (engine-cases.test.ts), against the same engine files the builder's preview and the
+// public page import. Add a case here whenever the engine learns something.
+import type { Answers, Context, Definition, Evaluation } from '../../../shared/forms/engine/types'
 
 export interface Case {
   name: string
@@ -31,12 +31,10 @@ const volunteering: Definition = {
           kind: 'question',
           id: 'who',
           key: 'told_by',
-          type: 'record',
-          source: 'people.person',
+          type: 'text.short',
           label: 'Who told you about us?',
           required: true,
           dataClass: 'personal',
-          peopleInvolved: true,
         },
         {
           kind: 'question',
@@ -66,10 +64,10 @@ const volunteering: Definition = {
           kind: 'question',
           id: 'meet',
           key: 'meet',
-          type: 'record',
-          source: 'meets.meet',
+          type: 'choice.dropdown',
           label: 'Which meet?',
           dataClass: 'internal',
+          options: [{ id: 'meet_1', label: 'Sample Group picnic' }],
           visibleWhen: {
             all: [
               { left: { answer: 'offer' }, op: 'is', right: { option: 'hlp' } },
@@ -115,7 +113,7 @@ const volunteering: Definition = {
   ],
 }
 
-/** A meet meetProposal: a repeating list of helpers, a budget worked out from it, and routing by answers and facts. */
+/** A meet proposal: a repeating list of helpers, a budget worked out from it, and routing by answers. */
 const meetProposal: Definition = {
   format: 1,
   pages: [
@@ -189,8 +187,8 @@ const meetProposal: Definition = {
       ],
       routes: [
         {
-          when: { left: { fact: 'people.volunteer' }, op: 'is-not', right: { value: true } },
-          to: { ending: 'volunteers-only' },
+          when: { left: { answer: 'days' }, op: 'more-than', right: { value: 7 } },
+          to: { ending: 'long-meets' },
         },
         {
           when: { left: { answer: 'kit' }, op: 'is', right: { value: false } },
@@ -330,9 +328,9 @@ const meetProposal: Definition = {
   ],
   endings: [
     {
-      id: 'volunteers-only',
-      title: 'Volunteers only',
-      message: 'Meet proposals are open to current volunteers.',
+      id: 'long-meets',
+      title: 'Longer meets',
+      message: 'Meets of more than a week are planned with the trustees.',
       submits: false,
     },
   ],
@@ -533,7 +531,6 @@ export const CASES: Case[] = [
   {
     name: 'a route skips a page, and the skipped page is hidden',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: { ...fullMeetProposal, kitlist: 'sent anyway' },
     expect: {
       route: ['about', 'money'],
@@ -577,7 +574,6 @@ export const CASES: Case[] = [
   {
     name: 'pennies: money stays in whole minor units and a three-way split rounds once',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: fullMeetProposal,
     expect: {
       calculated: { costs: 10000, total: 40001, each: 13334, closes: '2027-02-12', head: 2 },
@@ -586,18 +582,16 @@ export const CASES: Case[] = [
   {
     name: 'a calculation with an empty input is empty, but a sum counts nothing as nothing',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: { title: 'Spring walk', kit: false, helpers: [{ role: 'hlp' }] },
     expect: { calculated: { costs: 0, total: 0, each: null, closes: null, head: 1 } },
   },
   {
-    name: "the forged fact: without the server's fact the form ends early and stores nothing",
+    name: 'a route to an ending that does not submit: the form ends early and stores nothing after it',
     definition: meetProposal,
-    context: { facts: {} },
-    answers: fullMeetProposal,
+    answers: { ...fullMeetProposal, days: 8 },
     expect: {
       route: ['about'],
-      ending: 'volunteers-only',
+      ending: 'long-meets',
       visible: {
         about: true,
         title: true,
@@ -614,13 +608,12 @@ export const CASES: Case[] = [
         big: false,
         note: false,
       },
-      answers: { title: 'Spring walk', starts: '2027-02-10', days: 3, kit: false },
+      answers: { title: 'Spring walk', starts: '2027-02-10', days: 8, kit: false },
     },
   },
   {
     name: 'a calculation shows a question, which is then required',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: { ...fullMeetProposal, kit: true, kitlist: 'Two gazebos', kitcost: 45000 },
     expect: {
       route: ['about', 'tech', 'money'],
@@ -632,7 +625,6 @@ export const CASES: Case[] = [
   {
     name: "inside a repeating group: required by a condition on the same entry, and the group's own limits",
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: {
       ...fullMeetProposal,
       helpers: [
@@ -673,7 +665,6 @@ export const CASES: Case[] = [
   {
     name: 'rules at their boundaries: a date relative to today, whole numbers, how many chosen',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: {
       title: 'x'.repeat(61),
       starts: '2026-12-14',
@@ -694,7 +685,6 @@ export const CASES: Case[] = [
   {
     name: 'the same rules pass exactly on the boundary',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: {
       title: 'x'.repeat(60),
       starts: '2026-12-15',
@@ -720,7 +710,6 @@ export const CASES: Case[] = [
   {
     name: 'answers of the wrong type are refused, never coerced',
     definition: meetProposal,
-    context: { facts: { 'people.volunteer': true } },
     answers: {
       title: 7 as unknown as string,
       starts: '2027-02-30',

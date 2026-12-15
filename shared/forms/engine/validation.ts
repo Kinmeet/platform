@@ -2,7 +2,7 @@
 // from the same definition, and the server's answer is the one that counts. An issue names its rule;
 // the words shown are the author's own message where the rule has one, the platform's otherwise.
 import { OTHER, PATTERNS } from './types'
-import type { Address, Context, FileRef, Issue, Question, Rule, Value } from './types'
+import type { Address, Context, Issue, Question, Rule, Value } from './types'
 import { addDays, isDate, isDateTime, isEmpty, isTime } from './values'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -112,10 +112,6 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
         (value as string[]).length === options.size
         ? null
         : { rule: 'option' }
-    case 'record': {
-      const one = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 100
-      return (q.multiple ? many(value, one) : one(value)) ? null : wrong
-    }
     case 'address': {
       const a = value as Address
       const filled = (v: unknown) => typeof v === 'string' && v.trim() !== ''
@@ -128,24 +124,11 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
         ? null
         : wrong
     }
-    case 'file':
-      return Array.isArray(value) &&
-        value.every(
-          (f) =>
-            f &&
-            typeof f === 'object' &&
-            typeof (f as FileRef).id === 'string' &&
-            typeof (f as FileRef).name === 'string' &&
-            typeof (f as FileRef).size === 'number',
-        )
-        ? null
-        : wrong
   }
 }
 
 function broken(
   rule: Rule,
-  q: Question,
   value: Value,
   context: Context,
 ): Record<string, string | number> | null {
@@ -193,33 +176,6 @@ function broken(
         ? { pattern: rule.value as string }
         : null
     }
-    case 'regex': {
-      if (typeof value !== 'string' || typeof rule.value !== 'string') return null
-      try {
-        return new RegExp(rule.value, 'u').test(value) ? null : {}
-      } catch {
-        return null
-      }
-    }
-    case 'fileTypes': {
-      if (q.type !== 'file' || !Array.isArray(rule.value)) return null
-      const allowed = rule.value.map((t) => t.toLowerCase())
-      const fits = (f: FileRef) =>
-        allowed.some((t) =>
-          t.startsWith('.')
-            ? f.name.toLowerCase().endsWith(t)
-            : t.endsWith('/*')
-              ? f.type.toLowerCase().startsWith(t.slice(0, -1))
-              : f.type.toLowerCase() === t,
-        )
-      return (value as FileRef[]).every(fits) ? null : { types: allowed.join(', ') }
-    }
-    case 'maxFileSize':
-      return q.type === 'file' && n !== null && (value as FileRef[]).some((f) => f.size > n)
-        ? { max: n }
-        : null
-    case 'maxFiles':
-      return q.type === 'file' && n !== null && length! > n ? { max: n } : null
   }
 }
 
@@ -236,7 +192,7 @@ export function check(
   if (misshapen) return [misshapen]
   const issues: Issue[] = []
   for (const rule of q.validation ?? []) {
-    const params = broken(rule, q, value, context)
+    const params = broken(rule, value, context)
     if (params)
       issues.push({
         rule: rule.rule,

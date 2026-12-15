@@ -74,3 +74,23 @@ For the founder to confirm; each is a consequence of the fuller engine, not a ne
 ## Sources
 
 - Repository code and tests in this PR; plan section 07; ADR-0010. Checked 15 December 2026.
+
+## Amendment: trimmed to what Kinmeet runs (M0 audit, 15 December 2026)
+
+The M0 audit (FE-04, FE-06, #220) found the ported engine carried features no Kinmeet form uses and the server never runs. Each one was more schema, checks and tests for every reviewer to read, and #243 had to refuse them in `policy.ts` so a form could not show a stage or a move that never happens (FE-01). They are now taken out of the engine instead.
+
+**Removed:**
+
+- Quiz marking: the `marking` part of a definition, a question's correct `answer`, the marking functions and the `{ marking }` operand. `publicDefinition` stays, so every route that sends a definition to a browser still goes through one place, but there is nothing in the format left to strip.
+- Moves by anyone but staff: automatic (`system`) moves with their `when` condition, moves by the person who answered (`submitter`), `systemMove`, `resubmitMove`, `statusOf`, `staffMoves` and the ready-made `reviewWorkflow`. `who` is always `staff`. A `returned` stage is refused at publish, because nobody can send changes back from it.
+- Facts and attributes: the `{ fact }` and `{ attribute }` operands and their place in the context.
+- Record and file questions: the `record` and `file` types, `source`, `peopleInvolved`, `openSearch` and the file rules (`fileTypes`, `maxFileSize`, `maxFiles`).
+- Outcome actions on moves.
+- The free `regex` rule and its `allowRegex` setting. Only the named `PATTERNS` remain (FE-06).
+- `policy.ts` no longer needs its `feature-not-supported` refusal, because none of those features can be written any more.
+
+The shared case set moved from the engine to `tests/unit/forms-engine/cases.ts`. It runs in the Worker runtime only.
+
+**Kept:** repeating groups and calculations, because expense claims need them; routes, endings and translations, which the planned forms need; review panels (scores or a vote, with their tally and summaries), because the review queue (#196) uses them; the respondent item and the reach checks; and every other question type a purpose could reasonably allow later (text, email, phone, web address, number, money, date and time, choices, yes or no, rating, scale, address and consent). The purpose policy still decides which of those a form may use.
+
+**What this means for stored forms:** the definition format is strict, so a stored definition that used any removed feature no longer parses, and is refused wherever it is read. Nothing on live used any of them: no form is open on live, and the two forms moved from the ADR-0010 engine (say hello and the founding-trustee application) use only text, email, choices, yes or no and consent. A feature can come back later through its own decision, when a purpose or module needs it.
