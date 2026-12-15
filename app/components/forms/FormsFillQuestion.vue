@@ -181,7 +181,12 @@ const setDateTime = (date: string, time: string) => {
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
     </template>
-    <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
+    <UInput
+      v-if="q.type === 'text.short'"
+      v-model="text"
+      :autocomplete="q.autocomplete"
+      class="w-full"
+    />
     <UTextarea
       v-else-if="q.type === 'text.long'"
       v-model="text"

@@ -10,6 +10,7 @@ import {
   FUNCTIONS,
   LOCALES,
   MOVERS,
+  NAME_AUTOCOMPLETE,
   OPERATORS,
   OTHER,
   PASS_MARKS,
@@ -95,37 +96,43 @@ const rule = z.strictObject({
   message: z.string().max(300).optional(),
 })
 
-const question = z.strictObject({
-  kind: z.literal('question'),
-  id,
-  key,
-  type: z.enum(QUESTION_TYPES),
-  label: text,
-  help: text.optional(),
-  options: z
-    .array(
-      z.strictObject({
-        id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
-        label: z.string().max(300),
-      }),
-    )
-    .max(200)
-    .optional(),
-  allowOther: z.boolean().optional(),
-  multiple: z.boolean().optional(),
-  scale: z
-    .strictObject({
-      min: z.number().int().optional(),
-      max: z.number().int(),
-      minLabel: z.string().max(60).optional(),
-      maxLabel: z.string().max(60).optional(),
-    })
-    .optional(),
-  required: z.union([z.boolean(), condition]).optional(),
-  visibleWhen: condition.optional(),
-  validation: z.array(rule).max(10).optional(),
-  dataClass: z.enum(DATA_CLASSES),
-}) satisfies z.ZodType<Question>
+const question = z
+  .strictObject({
+    kind: z.literal('question'),
+    id,
+    key,
+    type: z.enum(QUESTION_TYPES),
+    label: text,
+    help: text.optional(),
+    options: z
+      .array(
+        z.strictObject({
+          id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
+          label: z.string().max(300),
+        }),
+      )
+      .max(200)
+      .optional(),
+    allowOther: z.boolean().optional(),
+    multiple: z.boolean().optional(),
+    scale: z
+      .strictObject({
+        min: z.number().int().optional(),
+        max: z.number().int(),
+        minLabel: z.string().max(60).optional(),
+        maxLabel: z.string().max(60).optional(),
+      })
+      .optional(),
+    required: z.union([z.boolean(), condition]).optional(),
+    visibleWhen: condition.optional(),
+    validation: z.array(rule).max(10).optional(),
+    autocomplete: z.enum(NAME_AUTOCOMPLETE).optional(),
+    dataClass: z.enum(DATA_CLASSES),
+  })
+  .refine((q) => q.autocomplete === undefined || q.type === 'text.short', {
+    message: 'autocomplete is only for short text',
+    path: ['autocomplete'],
+  }) satisfies z.ZodType<Question>
 
 const group = z.strictObject({
   kind: z.literal('group'),
