@@ -2,6 +2,7 @@ import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deployEnvironmentProblem } from './shared/deploy-env'
+import { siteLocales } from './shared/site-locales'
 import { buildSecurityHeaders } from './server/utils/security-headers'
 
 // Static files are served by Workers static assets without running the
@@ -99,7 +100,7 @@ export default defineNuxtConfig({
     strategy: 'no_prefix',
     // Never set a language cookie or redirect on the browser's language.
     detectBrowserLanguage: false,
-    locales: [{ code: 'en-GB', language: 'en-GB', name: 'English', file: 'en-GB.json' }],
+    locales: [...siteLocales],
   },
 
   nitro: {
