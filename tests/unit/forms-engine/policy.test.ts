@@ -21,6 +21,7 @@ import {
   retentionMonths,
   type FormSettings,
 } from '../../../shared/forms/policy'
+import { hasSensitiveTerm } from '../../../shared/forms/publish'
 import {
   trusteeApplication,
   trusteeApplicationSettings,
@@ -203,9 +204,34 @@ describe('forms in Welsh', () => {
       'translation-unknown@item:a.option:online',
     ])
   })
-  it('does not need a second approver for a plain translation (founder, 15 December 2026)', () => {
-    const before = { definition: english, settings }
+  it('does not need a second approver for a plain Welsh page title alone', () => {
+    const before = { definition: welsh(english), settings }
+    const retitled = translate(welsh(english), 'cy', 'page:p1.title', 'Amdanoch chi')
+    expect(needsSecondApproval(before, { definition: retitled, settings })).toBe(false)
+  })
+  it('needs a second approver for new or changed Welsh asking text, which the term list cannot read', () => {
+    // Made-up Welsh for "your health and medication": the English term list sees nothing in it.
+    const sensitive = translate(
+      welsh(english),
+      'cy',
+      'item:a.label',
+      'Eich iechyd a’ch meddyginiaeth',
+    )
+    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    const before = { definition: welsh(english), settings }
+    expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
+    // A Welsh translation added to a form that had none.
+    const englishOnly = { definition: english, settings }
+    expect(needsSecondApproval(englishOnly, { definition: welsh(english), settings })).toBe(true)
+    // The same Welsh again needs nobody else.
     expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
+  })
+  it('needs a second approver to turn a language on, but not to turn it off', () => {
+    const englishSettings: FormSettings = { ...settings, locales: ['en-GB'] }
+    const off = { definition: welsh(english), settings: englishSettings }
+    const on = { definition: welsh(english), settings }
+    expect(needsSecondApproval(off, on)).toBe(true)
+    expect(needsSecondApproval(on, off)).toBe(false)
   })
   it('needs a second approver when a translation brings in a sensitive term, in any language', () => {
     const before = { definition: english, settings }
