@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { publishedRoles, roles } from '../../shared/forms/roles'
+import { hasPage } from '../../shared/site-nav'
 
 // The open roles list (plan 6.2, #301). The shell, axe and no-third-party
 // specs load it from shared/routes.ts; this checks what it lists.
@@ -18,6 +19,8 @@ test.describe('roles list', () => {
     const published = publishedRoles().map((role) => titles[role.slug]?.title)
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(published)
     const drafts = roles.filter((role) => !role.published)
+    // Guards against the loop below passing on nothing. The day every role is published this
+    // fails although the page is right: then drop the draft check.
     expect(drafts.length).toBeGreaterThan(0)
     for (const draft of drafts) {
       await expect(
@@ -28,6 +31,12 @@ test.describe('roles list', () => {
 
   test('links each role to its page', async ({ page }) => {
     await page.goto('/roles')
+    const withPages = publishedRoles().filter((role) => hasPage(`/roles/${role.slug}`))
+    expect(withPages.length).toBeGreaterThan(0)
+    for (const role of withPages) {
+      const name = en.home.roles.read_more_label.replace('{role}', titles[role.slug]?.title ?? '')
+      await expect(page.getByRole('link', { name })).toHaveAttribute('href', `/roles/${role.slug}`)
+    }
     await page
       .getByRole('link', {
         name: en.home.roles.read_more_label.replace('{role}', en.roles.trustee.title),
