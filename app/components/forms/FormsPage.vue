@@ -18,8 +18,14 @@ const props = withDefaults(
      * only once it's needed (Callum, #81), as the route says (`spamCheckOnLoad`).
      */
     spamCheckOnLoad?: boolean
+    /**
+     * An address people can write to instead when the form can't run (ADR-0018). Only a page
+     * whose purpose that inbox already serves passes one (say hello's hello inbox): an
+     * application sent there would reach the wrong readers and lose its keeping time (P3, P4).
+     */
+    contact?: string
   }>(),
-  { indexed: false, spamCheckOnLoad: true },
+  { indexed: false, spamCheckOnLoad: true, contact: undefined },
 )
 
 interface OpenForm {
@@ -164,16 +170,28 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
         </template>
       </nav>
       <h1 class="text-2xl font-semibold" :lang="textLang">{{ title }}</h1>
+      <!-- What the page says before its form, such as what to do if someone is in danger
+           (plan 6.3, go-live condition 2): read before the first question, never after Send. -->
+      <slot name="before" :has-form="true" />
       <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses in
            server-rendered HTML but allows from script (P5). Sending needs the browser anyway. -->
       <!-- With scripts on, the browser treats a noscript's contents as text, so Vue would report
            a mismatch; it is expected here. -->
+      <!-- This text is fixed, in the site's language, not the form's: a page that offers an
+           address passes it in, so a translated form can't drop or change it. -->
       <noscript data-allow-mismatch="children">
-        <p>{{ t('forms.fill.noscript') }}</p>
+        <i18n-t v-if="contact" keypath="forms.fill.noscript_email" tag="p" scope="global">
+          <template #address>
+            <a :href="`mailto:${contact}`">{{ contact }}</a>
+          </template>
+        </i18n-t>
+        <p v-else>{{ t('forms.fill.noscript') }}</p>
       </noscript>
       <ClientOnly>
         <template #fallback>
-          <p>{{ t('forms.fill.loading') }}</p>
+          <!-- Hidden where scripts can't run, so it never says "loading" under the noscript text
+               (ADR-0018). -->
+          <p class="[@media(scripting:none)]:hidden">{{ t('forms.fill.loading') }}</p>
         </template>
         <div>
           <FormsFill
@@ -214,11 +232,12 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
           </FormsFill>
         </div>
       </ClientOnly>
-      <!-- What the page says beside its form, such as how answers are kept. -->
-      <slot name="after" />
     </div>
     <div v-else class="space-y-4">
       <h1 class="text-2xl font-semibold">{{ title }}</h1>
+      <!-- The page's notes still show when its form can't be loaded, so the danger note is never
+           lost with it. -->
+      <slot name="before" :has-form="false" />
       <p>{{ t(`forms.fill.${failure}`) }}</p>
       <UButton
         v-if="failure === 'unavailable'"
