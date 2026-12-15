@@ -18,8 +18,24 @@ There is one Worker, `platform`. Production is live; every other branch gets a P
 - **Staging is the Preview of `main`.** It is not a separate Worker. Every Preview, staging included, uses the bindings in the `previews` block of `env.live` in `wrangler.jsonc`, which name only made-up-data resources. A unit test fails if that block names a live resource.
 - **Sign-in.** Admin sign-in is OIDC through Kinmeet mail ([ADR-0012](adr/0012-sign-in-through-kinmeet-mail.md)), with its own client per environment ([admin.md](admin.md)). Cloudflare Access no longer guards admin paths on live. Access is used only to keep Previews, staging included, to the team.
 - **Scheduled jobs** (the daily deletion job) run on live only, because Cloudflare runs Cron Triggers on production only ([Previews, limitations](https://developers.cloudflare.com/workers/previews/resources/#limitations)). Empty the shared Preview database from time to time ([runbook](runbooks/reseed-previews.md)).
-- **workers.dev.** `platform.kinmeet.workers.dev` and its Preview URLs still answer until a follow-up switches `workers_dev` and `preview_urls` off ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). Don't link to them.
+- **workers.dev.** `platform.kinmeet.workers.dev` and its Preview URLs still answer until a follow-up switches `workers_dev` and `preview_urls` off ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). Don't link to them. Until then, the Access condition below applies.
 - **Old Workers.** `platform-staging` and `platform-live`, from the first two-Worker setup, are being retired (#115, #199). Nothing new depends on them.
+
+## Access over Previews and Version URLs
+
+**Condition, until `workers_dev` and `preview_urls` are switched off on `platform`:** the team's Cloudflare Access app must cover `*-platform.kinmeet.workers.dev` as well as `*.preview.kinmeet.org.uk` and `preview.kinmeet.org.uk`.
+
+- `preview_urls: true` is one switch for two things ([Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/)): workers.dev Preview URLs (`<branch>-platform.kinmeet.workers.dev`) and **Version URLs** (`<version-prefix>-platform.kinmeet.workers.dev`).
+- **Version URLs serve production versions, older ones included, with live bindings**, and are public unless Access covers them ([Version URLs, manage access](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/#manage-access-to-version-urls)). Without Access, anyone with the URL could reach live data through an old version.
+- Preview URLs are public by default too ([Previews, access control](https://developers.cloudflare.com/workers/previews/#access-control)).
+
+**How to check it** (after any change to the Access app or to `preview_urls`, and before live holds new kinds of real data): send a request with no Access cookie to a Version URL of the current live version (from **Deployments**) and to a workers.dev Preview URL, for example:
+
+```sh
+curl -sI https://<version-prefix>-platform.kinmeet.workers.dev/ | grep -iE '^(HTTP|location)'
+```
+
+Each must answer `302` with a `location` on the team's Access sign-in domain (`*.cloudflareaccess.com`). A `200`, or a page from the app, means the URL is open: tell the founder at once, and don't put new kinds of real data on live until it is fixed.
 
 ## The path of a change
 
@@ -94,10 +110,10 @@ Full steps: [rollback runbook](runbooks/rollback.md).
 
 ## Preview clean-up
 
-Each branch keeps its Preview after the branch is deleted. The account is on Workers Paid, so a Worker can have up to 500 Previews ([Previews, limits](https://developers.cloudflare.com/workers/previews/#limits)). Delete a Preview once its branch is merged or abandoned:
+Each branch keeps its Preview after the branch is deleted. The account is on Workers Paid, so a Worker can have up to 500 Previews ([Previews, limits](https://developers.cloudflare.com/workers/previews/#limits)). Delete a Preview once its branch is merged or abandoned. `--name` is the Preview's name, which is the branch name with each `/` turned into `-`; for example, the branch `platform/202-docs-refresh` has the Preview `platform-202-docs-refresh`:
 
 ```sh
-bunx wrangler preview delete --name <branch> --env live --config wrangler.jsonc
+bunx wrangler preview delete --name platform-202-docs-refresh --env live --config wrangler.jsonc
 ```
 
 Deleting a throwaway Preview is covered by the founder's standing go-ahead ([handbook section 8](handbook.md#8-standing-go-ahead-from-the-founder-28-october-2026)).

@@ -52,5 +52,5 @@ When `main` holds changes that should reach https://kinmeet.org.uk. Every live r
 
 ## If something goes wrong / how to undo
 
-- **The build failed before deploying:** live still runs the previous version, so nothing is broken. Read the build log. Fix the cause with a normal pull request to `main`, then release again. If a migration failed part way, follow [migrations](migrations.md#if-a-migration-fails-on-live).
+- **The build failed before deploying:** live still runs the previous version, so nothing is broken. Read the build log. Fix the cause with a normal pull request to `main`, then release again. If a migration failed, follow [migrations](migrations.md#if-a-migration-fails-on-live).
 - **The site is broken after the deploy:** follow the [rollback runbook](rollback.md). Roll back the code; never roll back the database as a first step.

@@ -28,6 +28,8 @@ If personal data may have been exposed, this is also a suspected breach: tell th
    bunx wrangler rollback <version-id> --name platform --message "<reason>"
    ```
 
+   **Secrets:** the older version runs with the Worker's current secrets. If a secret was added after that version, the older code simply doesn't read it. That is harmless, but don't be surprised that removing or rolling back a version never removes a secret.
+
    Cloudflare refuses a rollback to a version whose R2 bucket, KV namespace or queue no longer exists ([Rollbacks, limits](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#limits)). If that happens, roll back to a later version that still matches, or fix forward.
 
 3. **Tell the team** on the release pull request: what broke, the version rolled back to and the time.
@@ -42,7 +44,7 @@ If personal data may have been exposed, this is also a suspected breach: tell th
 
 - https://kinmeet.org.uk answers and the broken behaviour is gone.
 - **Deployments** shows the rolled-back version at 100%.
-- Re-run the **Check deployed site** workflow from GitHub Actions if needed (it runs on build events, so a dashboard rollback doesn't trigger it).
+- The **Check deployed site** workflow runs only when a Workers Builds check run completes, and has no manual trigger. A dashboard rollback isn't a build, so it doesn't run. To check again, open the workflow's last run for `live` in the GitHub **Actions** tab and choose **Re-run all jobs**; it loads the site as it is now.
 
 ## If something goes wrong / how to undo
 

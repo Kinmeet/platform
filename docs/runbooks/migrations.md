@@ -50,10 +50,17 @@ Always pass `--config`: after a build, Wrangler reads the generated config and i
 
 ## If a migration fails on live
 
-The deploy command stops at the failed migration, so the new code is not deployed and live keeps running the previous version. Wrangler applies migrations in order and records only those that succeed, so the failed one and any after it are not recorded.
+The deploy command stops at the failed migration, so the new code is not deployed and live keeps running the previous version. Wrangler applies migrations in order and records only those that succeed. Cloudflare's documentation says a migration that errors is rolled back, and the migrations before it stay applied ([`d1 migrations apply`](https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply)). So the failed file and any after it are neither recorded nor applied.
 
 1. Don't run anything on the live database by hand. Tell the founder and the Tech Lead on the release pull request, with the error from the build log (no data).
 2. Find out why it failed on live when it passed on the Preview database. Usually live has data the made-up data didn't (duplicates against a new unique index, nulls against a new `NOT NULL`).
-3. Fix it with a pull request to `main`. The next live build retries the failed file, so that file has to succeed on live. This is the one case where a merged migration may change, and only with the Tech Lead's agreement: live never recorded it, so edit it to succeed there (for example, clean the data first in the same file). The Preview database has already recorded it under that name and won't run it again, so check the edited file leaves both databases with the same schema, and add a test for the case that failed.
+3. Fix it with a pull request to `main`. The next live build retries the failed file, so that file has to succeed on live. This is **the one exception** to "never edit a merged migration", because live never recorded the file. The same exception is in the `kinmeet-new-migration` skill. It is allowed only under all of these conditions:
+   - **The EM and the Tech Lead both agree** on the pull request. Treat it as a destructive step (rule 4): the usual fix cleans or rewrites live rows before the schema change, in the same file.
+   - **The clean-up runs first on live.** The Preview database has already recorded the original file under that name and won't run the edited one, so no remote database runs the new SQL before live does. Test it against made-up data shaped like the failure, in the unit tests.
+   - **The SQL is safe to re-run.** The rollback described above should mean nothing from the failed attempt stuck, but write the edited file so it also works if part of it did: `CREATE ... IF NOT EXISTS`, `DROP ... IF EXISTS`, and clean-up statements that change nothing the second time.
+   - **It never names `safeguarding_items`.**
+   - **The release pull request flags it**, so the founder sees it before merging, and the founder records a fresh Time Travel bookmark first ([release runbook](release.md), step 4).
+   - **Any clean-up of live rows is reported as counts only** on the release pull request (for example "removed 3 duplicate rows"), never their content.
+   - The edited file must leave live and the Preview database with the same schema.
 4. Release again with the [release runbook](release.md).
-5. If a migration ran but left live data wrong, fix it forward with another migration. A Time Travel restore is the founder's last resort ([rollback runbook](rollback.md#last-resort-restore-live-data-with-time-travel)).
+5. If a migration ran but left live data wrong, fix it forward with another migration. A Time Travel restore is founder-only and the last resort ([rollback runbook](rollback.md#last-resort-restore-live-data-with-time-travel)).
