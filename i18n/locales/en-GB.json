@@ -938,7 +938,8 @@
       },
       "form_path": "/f/{slug}",
       "opening": "Opening…",
-      "unlabelled": "(No question)"
+      "unlabelled": "(No question)",
+      "handed_over_by": "Passed on by"
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened"
   },

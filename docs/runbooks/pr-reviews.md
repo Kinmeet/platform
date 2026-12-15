@@ -30,6 +30,8 @@ The founder, once only:
 
 ## Steps
 
+Before you post anything, read every finding and verdict body for names. Never write the founder's name, or say that any name or example belongs to the founder or another real person. A verdict body cannot be edited from an agent session once the bot has posted it, and an edited comment keeps its old text in the edit history.
+
 ```sh
 gh api -X POST repos/Kinmeet/platform/actions/workflows/review-verdict.yml/dispatches \
   -f ref=main \
