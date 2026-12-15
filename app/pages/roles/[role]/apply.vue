@@ -26,6 +26,15 @@ const sayHello = hasPage('/say-hello')
     :eyebrow="t('apply.applying_for', { role: t(`${key}.title`) })"
     :sent-title="t('apply.sent.title')"
   >
+    <!-- Fixed text, as before the engine (#310): where the application goes, then where a
+         disclosure goes (SG6). Shown on "check and send", once the form has that step. -->
+    <template #review-note>
+      <div class="note">
+        <p class="forms-note__title">{{ t('apply.where_it_goes.heading') }}</p>
+        <p>{{ t('apply.where_it_goes.body') }}</p>
+        <p>{{ t('apply.where_it_goes.safety') }}</p>
+      </div>
+    </template>
     <template #sent>
       <p>{{ t('apply.sent.keep_a_note') }}</p>
       <section class="patch forms-next" aria-labelledby="sent-next">

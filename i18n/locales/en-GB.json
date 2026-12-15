@@ -234,7 +234,16 @@
       "reload": "Reload the form",
       "rate_limited": "That's a lot of sends in a short time. Please wait a minute, then try again. Your answers are still here.",
       "failed": "That didn't send. Your answers are still here. Check your connection, then try again.",
-      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent."
+      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent.",
+      "link_new_tab": "{label} (opens in a new tab)",
+      "review": {
+        "title": "Check and send",
+        "change": "Change",
+        "change_label": "Change your answers: {section}",
+        "not_answered": "Not answered",
+        "confirmed": "Confirmed",
+        "in_entry": "Entry {n}, {question}"
+      }
     },
     "issues": {
       "required": "Answer this question.",
@@ -898,6 +907,11 @@
       "back_to_roles": "Back to the roles",
       "questions": "Questions in the meantime? You can ask on the say hello page.",
       "say_hello": "Say hello"
+    },
+    "where_it_goes": {
+      "heading": "Where this goes",
+      "body": "Your application is stored securely by Kinmeet, and only the founder reads it. If you're not appointed, we delete it 6 months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
+      "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
     }
   },
   "admin": {

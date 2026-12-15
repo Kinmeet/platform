@@ -969,3 +969,350 @@ describe('the step list (#316)', () => {
     expect(steps(wrapper)).toEqual(['About you', 'Last page'])
   })
 })
+
+describe('"check and send" (#310)', () => {
+  const ask = (id: string, type: Question['type'], extra: Partial<Question> = {}): Question => ({
+    kind: 'question',
+    id,
+    key: id,
+    type,
+    label: `Sample ${id}`,
+    dataClass: 'internal',
+    ...extra,
+  })
+  // Page One ends the form, keeping nothing, when its answer is no.
+  const checked: Definition = {
+    format: 1,
+    presentation: {
+      title: 'Sample application',
+      confirmation: 'A made-up thank you.',
+      submitLabel: 'Send my sample',
+      review: true,
+    },
+    pages: [
+      {
+        id: 'one',
+        title: 'Page one',
+        items: [
+          ask('adult', 'yesno', { required: true }),
+          ask('colour', 'choice.single', {
+            required: true,
+            allowOther: true,
+            options: [
+              { id: 'red', label: 'Sample red' },
+              { id: 'blue', label: 'Sample blue' },
+            ],
+          }),
+        ],
+        routes: [
+          {
+            when: { left: { answer: 'adult' }, op: 'is', right: { value: false } },
+            to: { ending: 'stop' },
+          },
+        ],
+      },
+      {
+        id: 'two',
+        title: 'Page two',
+        items: [ask('agree', 'consent', { required: true }), ask('more', 'text.long')],
+      },
+    ],
+    endings: [
+      { id: 'stop', title: 'A made-up stop', message: 'Nothing was kept.', submits: false },
+    ],
+  }
+  type Filled = Awaited<ReturnType<typeof fill>>
+  const continueOn = (wrapper: Filled) => press(wrapper, 'Continue')
+  /** Yes, then the colour: 0 for red, 2 for "Something else". */
+  const answerPageOne = async (wrapper: Filled, colour: 0 | 2) => {
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await wrapper.findAll('[role="radio"]')[2 + colour]!.trigger('click')
+    await flushPromises()
+  }
+  const tick = async (wrapper: Filled) => {
+    await wrapper.find('[role="checkbox"]').trigger('click')
+    await flushPromises()
+  }
+  const toReview = async (wrapper: Filled) => {
+    await answerPageOne(wrapper, 2)
+    await wrapper.find('input').setValue('Sample Group')
+    await continueOn(wrapper)
+    await tick(wrapper)
+    await continueOn(wrapper)
+  }
+
+  it('comes after the last page only when the form asks for it', async () => {
+    const without = await fill({
+      definition: { ...checked, presentation: { ...checked.presentation, review: false } },
+    })
+    await answerPageOne(without, 0)
+    await continueOn(without)
+    expect(without.find('form button[type="submit"]').text()).toBe('Send my sample')
+
+    const wrapper = await fill({ definition: checked })
+    await answerPageOne(wrapper, 0)
+    await continueOn(wrapper)
+    // The last page goes on to the check, so its button is Continue, not Send.
+    expect(wrapper.find('form button[type="submit"]').text()).toBe('Continue')
+    await tick(wrapper)
+    await continueOn(wrapper)
+    expect(wrapper.find('h2').text()).toBe('Check and send')
+    expect(document.activeElement).toBe(wrapper.find('h2').element)
+    expect(wrapper.find('form button[type="submit"]').text()).toBe('Send my sample')
+  })
+
+  it('reads every answer back as words, with "Not answered" for a skipped one', async () => {
+    const wrapper = await fill({ definition: checked })
+    await toReview(wrapper)
+    const sections = wrapper.findAll('section.forms-check')
+    expect(sections.map((s) => s.find('h2').text())).toEqual(['Page one', 'Page two'])
+    const pairs = (index: number) => {
+      const dl = sections[index]!.find('dl')
+      const dds = dl.findAll('dd').map((d) => d.text())
+      return dl.findAll('dt').map((dt, i) => [dt.text(), dds[i]])
+    }
+    // Yes as a word, and the words given for "Something else", not the option's id.
+    expect(pairs(0)).toEqual([
+      ['Sample adult', 'Yes'],
+      ['Sample colour', 'Sample Group'],
+    ])
+    expect(pairs(1)).toEqual([
+      ['Sample agree', 'Confirmed'],
+      ['Sample more', 'Not answered'],
+    ])
+  })
+
+  it('names a chosen option by its label, not its id', async () => {
+    const wrapper = await fill({ definition: checked })
+    await answerPageOne(wrapper, 0)
+    await continueOn(wrapper)
+    await tick(wrapper)
+    await continueOn(wrapper)
+    expect(wrapper.find('section.forms-check dl').findAll('dd')[1]!.text()).toBe('Sample red')
+  })
+
+  it('has a Change button per page that says what it changes and goes back to that page', async () => {
+    const wrapper = await fill({ definition: checked, variant: 'steps' })
+    await toReview(wrapper)
+    const change = wrapper.findAll('.forms-check__change')
+    // Its name, heard in place of the visible "Change", says which page it changes.
+    expect(change.map((c) => c.find('.sr-only').text().replace(/\s+/g, ' '))).toEqual([
+      'Change your answers: Page one',
+      'Change your answers: Page two',
+    ])
+    expect(change[0]!.find('[aria-hidden="true"]').text()).toBe('Change')
+    expect(change[0]!.attributes('type')).toBe('button')
+    await change[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('Page one')
+    expect(document.activeElement).toBe(wrapper.find('h1').element)
+    // Continue goes on through the route as normal, and back to the check.
+    await continueOn(wrapper)
+    expect(wrapper.find('h1').text()).toBe('Page two')
+    await continueOn(wrapper)
+    expect(wrapper.find('h1').text()).toBe('Check and send')
+  })
+
+  it('goes Back to the last page', async () => {
+    const wrapper = await fill({ definition: checked })
+    await toReview(wrapper)
+    await press(wrapper, 'Back')
+    expect(wrapper.find('h2').text()).toBe('Page two')
+  })
+
+  it('sends from the check, with the send problem and spam check slots there only', async () => {
+    const sent: Answers[] = []
+    const wrapper = await mountSuspended(FormsFill, {
+      props: {
+        definition: checked,
+        context: { today: '2026-12-15', guest: true },
+        send: async (answers: Answers) => {
+          sent.push(answers)
+          return true
+        },
+      },
+      slots: {
+        'before-send': () => 'A made-up send problem',
+        'after-send': () => 'A made-up spam check',
+      },
+      attachTo: document.body,
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.text()).not.toContain('A made-up spam check')
+    await toReview(wrapper)
+    expect(wrapper.text()).toContain('A made-up send problem')
+    expect(wrapper.text()).toContain('A made-up spam check')
+    expect(sent).toHaveLength(0)
+    await press(wrapper, 'Send my sample')
+    expect(sent).toEqual([
+      { adult: true, colour: 'other', 'colour:other': 'Sample Group', agree: true },
+    ])
+    expect(wrapper.find('h2').text()).toBe('Thank you. Your answers have been sent.')
+  })
+
+  it('is skipped by a route to an ending that keeps nothing', async () => {
+    const wrapper = await fill({ definition: checked, variant: 'steps' })
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await wrapper.findAll('[role="radio"]')[2]!.trigger('click')
+    await continueOn(wrapper)
+    expect(wrapper.find('h1').text()).toBe('A made-up stop')
+    expect(wrapper.text()).not.toContain('Check and send')
+  })
+
+  const titles = (wrapper: Filled) =>
+    wrapper
+      .find('ol[aria-label="Application steps"]')
+      .findAll('.forms-steps__title')
+      .map((t) => t.text())
+
+  it('is the last step on the step list, marked current while checking', async () => {
+    const wrapper = await fill({ definition: checked, variant: 'steps', textLang: 'cy' })
+    expect(titles(wrapper)).toEqual(['Page one', 'Page two', 'Check and send'])
+    // Our own step's title is in the site's language, not the form's.
+    const ours = wrapper.findAll('.forms-steps__title')[2]!
+    expect(ours.attributes('lang')).toBeUndefined()
+    await toReview(wrapper)
+    expect(wrapper.find('ol [aria-current="step"] .forms-steps__title').text()).toBe(
+      'Check and send',
+    )
+    expect(wrapper.find('.forms-steps__label').text()).toBe('Step 3 of 3: Check and send')
+  })
+
+  it('keeps the steady step list: an answer that ends the form waits for Continue (#317)', async () => {
+    const wrapper = await fill({ definition: checked, variant: 'steps' })
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(titles(wrapper)).toEqual(['Page one', 'Page two', 'Check and send'])
+  })
+
+  it('counts the check in a plain form\'s "Step n of m" line', async () => {
+    const wrapper = await fill({ definition: checked })
+    expect(wrapper.find('.forms-fill__step').text()).toBe('Step 1 of 3')
+    await toReview(wrapper)
+    expect(wrapper.find('.forms-fill__step').text()).toBe('Step 3 of 3')
+  })
+})
+
+describe('a question with a link and its own required message (#310)', () => {
+  const consent: Question = {
+    kind: 'question',
+    id: 'rules',
+    key: 'rules',
+    type: 'consent',
+    label: 'I have read the sample rules.',
+    help: 'A made-up hint.',
+    required: true,
+    dataClass: 'internal',
+    link: { href: 'https://www.example.org/rules', label: 'Read the sample rules' },
+    requiredMessage: 'Tick the box to carry on, or go back if a sample rule applies.',
+  }
+
+  it('opens the link in a new tab, saying so, in the author’s language', async () => {
+    const wrapper = await question({ question: consent, textLang: 'cy' })
+    const link = wrapper.find('a')
+    expect(link.attributes('href')).toBe('https://www.example.org/rules')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(link.text()).toBe('Read the sample rules (opens in a new tab)')
+    expect(link.find('span[lang="cy"]').text()).toBe('Read the sample rules')
+  })
+
+  it('puts the link above the tick-box tile, outside its label, as before the engine (Robin, #159)', async () => {
+    const wrapper = await question({ question: consent })
+    const link = wrapper.find('a').element
+    const box = wrapper.find('[role="checkbox"]').element
+    // Before the box in reading order, so the rules can be read before ticking.
+    expect(link.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.closest('label')).toBeNull()
+    // The tile holds the statement and its hint, not the link.
+    const labels = wrapper.findAll('label').map((l) => l.text())
+    expect(labels.join(' ')).toContain('I have read the sample rules.')
+    expect(labels.join(' ')).not.toContain('Read the sample rules')
+    expect(wrapper.text()).toContain('A made-up hint.')
+  })
+
+  it('never makes a link of an address that is not https', async () => {
+    const wrapper = await question({
+      question: { ...consent, link: { href: 'javascript:alert(1)', label: 'Sample' } },
+    })
+    expect(wrapper.find('a').exists()).toBe(false)
+  })
+
+  it("says the author's message when it is left empty, in the author's language", async () => {
+    const wrapper = await fill({
+      definition: { format: 1, pages: [{ id: 'p', title: 'Sample page', items: [consent] }] },
+      textLang: 'cy',
+    })
+    await press(wrapper, 'Send')
+    const message = 'Tick the box to carry on, or go back if a sample rule applies.'
+    expect(wrapper.find('[data-testid="error-summary"]').text()).toContain(message)
+    const shown = wrapper.findAll('[lang="cy"]').filter((e) => e.text() === message)
+    expect(shown.length).toBeGreaterThan(0)
+  })
+})
+
+describe('a consent question with a heading (#310, #312)', () => {
+  // TODO(#312): drop the cast once #312 adds `heading` to Question.
+  const headed = {
+    kind: 'question',
+    id: 'rules',
+    key: 'rules',
+    type: 'consent',
+    heading: 'Sample rules',
+    label: 'I have read the sample rules.',
+    help: 'A made-up hint.',
+    required: true,
+    dataClass: 'internal',
+    link: { href: 'https://www.example.org/rules', label: 'Read the sample rules' },
+  } as Question & { heading: string }
+
+  it('is a group named by its heading, then the link, then the box with its statement and hint', async () => {
+    const wrapper = await question({ question: headed, required: true, textLang: 'cy' })
+    const group = wrapper.find('fieldset')
+    expect(group.find('legend').text()).toBe('Sample rules')
+    expect(group.find('legend span').attributes('lang')).toBe('cy')
+    const link = group.find('a').element
+    const box = group.find('[role="checkbox"]').element
+    expect(link.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(link.closest('label')).toBeNull()
+    expect(group.find('label').text()).toContain('I have read the sample rules.')
+    // The hint stays in the tile, under the statement, and isn't drawn twice.
+    expect(wrapper.findAll('.forms-question__hint')).toHaveLength(0)
+    expect(wrapper.text().split('A made-up hint.')).toHaveLength(2)
+  })
+
+  it('ties its error to the group', async () => {
+    const wrapper = await question({
+      question: headed,
+      required: true,
+      issues: [{ rule: 'required', message: 'Tick the box to carry on.' }],
+    })
+    const describedBy = wrapper.find('fieldset').attributes('aria-describedby') ?? ''
+    expect(document.getElementById(describedBy)?.textContent).toContain('Tick the box to carry on.')
+  })
+
+  it('without a heading, keeps the box on its own as before', async () => {
+    const { heading: _, ...plain } = headed
+    const wrapper = await question({ question: plain as Question, required: true })
+    expect(wrapper.find('fieldset').exists()).toBe(false)
+    expect(wrapper.find('legend').exists()).toBe(false)
+  })
+
+  it('names the answer by its heading on the check step, or by its label without one', async () => {
+    const page = (q: Question): Definition => ({
+      format: 1,
+      presentation: { review: true },
+      pages: [{ id: 'p', title: 'Sample page', items: [q] }],
+    })
+    const name = async (q: Question) => {
+      const wrapper = await fill({ definition: page(q) })
+      await wrapper.find('[role="checkbox"]').trigger('click')
+      await flushPromises()
+      await press(wrapper, 'Continue')
+      return wrapper.find('section.forms-check dt').text()
+    }
+    expect(await name(headed)).toBe('Sample rules')
+    const { heading: _, ...plain } = headed
+    expect(await name(plain as Question)).toBe('I have read the sample rules.')
+  })
+})
