@@ -92,7 +92,9 @@ const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long']
  * answer is stored, kept and read (plan 07.2), and plan 22 encrypts every answer above `public`,
  * so a type where people write their own words or give contact details must never be marked as
  * less than this. Short text is often a name, so at least `personal`; long text is people's own
- * words, so at least `free-text`. A type not listed may be marked `public`. The words typed into
+ * words, so at least `free-text`. Both are above `public`, so both are encrypted. Anything that
+ * treats people's own words specially, such as the safeguarding hand-over (`hasFreeText`), goes
+ * by the question's type, never by its class, so short text is covered there too. A type not listed may be marked `public`. The words typed into
  * an "Other" box are stored as `free-text` whatever the question's class (`server/forms/responses.ts`).
  */
 const MINIMUM_CLASS: Partial<Record<QuestionType, DataClass>> = {

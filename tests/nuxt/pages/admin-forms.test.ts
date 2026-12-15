@@ -215,7 +215,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: 'Sample',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -346,7 +346,7 @@ describe('form builder', () => {
         key: 'second',
         type: 'text.short',
         label: 'A made-up follow-up',
-        dataClass: 'internal',
+        dataClass: 'personal',
         visibleWhen: { left: { answer: 'q-first' }, op: 'is', right: { value: true } },
       },
       {
@@ -355,7 +355,7 @@ describe('form builder', () => {
         key: 'third',
         type: 'text.short',
         label: 'A third made-up question',
-        dataClass: 'internal',
+        dataClass: 'personal',
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
@@ -440,6 +440,46 @@ describe('form builder', () => {
     await item.trigger('click')
     expect(wrapper.find('.forms-details__problems').text()).toBe('Must fix: Needs its wording.')
     expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
+  })
+
+  it('offers only the sensitivity classes a question of its type may have (FE-02)', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-long',
+        key: 'long',
+        type: 'text.long',
+        label: 'A made-up long question',
+        dataClass: 'free-text',
+      },
+      {
+        kind: 'question',
+        id: 'q-old',
+        key: 'old',
+        type: 'text.short',
+        label: 'A made-up question saved before the floor',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const picks = wrapper.findAll('.forms-outline__items .forms-outline__pick')
+    const classes = () =>
+      (
+        wrapper
+          .findAllComponents({ name: 'USelect' })
+          .find((c) =>
+            (c.props('items') as { value: string }[]).some((i) => i.value === 'free-text'),
+          )!
+          .props('items') as { value: string }[]
+      ).map((i) => i.value)
+    await picks[0]!.trigger('click')
+    expect(classes()).toEqual(['free-text'])
+    // A class below the floor from an older draft still shows, with the problem beside it.
+    await picks[1]!.trigger('click')
+    expect(classes()).toEqual(['internal', 'personal', 'free-text'])
+    expect(wrapper.find('.forms-details__problems').text()).toContain(
+      "This kind of question can't be marked this low.",
+    )
   })
 
   it('asks for the passkey again when publishing needs it', async () => {
