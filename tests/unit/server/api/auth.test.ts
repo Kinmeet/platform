@@ -190,6 +190,15 @@ describe('coming back from Kinmeet mail', () => {
     expect(provider.revoked).toHaveLength(1)
   })
 
+  it('takes hyphenated role keys from Kinmeet mail as the P4 roles (#186)', async () => {
+    const response = await finish(await start(), {
+      claims: { roles: ['central-team', 'safeguarding-lead'] },
+    })
+    expect(response.headers.get('Location')).toBe('/admin')
+    const row = await env.DB.prepare('SELECT roles FROM sessions').first<{ roles: string }>()
+    expect(row!.roles).toBe('["central_team","safeguarding_lead"]')
+  })
+
   it('accepts a password with a second step', async () => {
     const response = await finish(await start(), { claims: { amr: ['pwd', 'otp', 'mfa'] } })
     expect(response.headers.get('Location')).toBe('/admin')

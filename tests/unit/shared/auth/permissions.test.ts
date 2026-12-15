@@ -48,6 +48,15 @@ describe('role permissions', () => {
     )
     expect(knownRoles('secretary')).toEqual([])
   })
+
+  it('take the hyphenated keys Kinmeet mail uses by default (#186)', () => {
+    expect(
+      knownRoles(['central-team', 'group-safeguarding-contact', 'safeguarding-lead', 'chair']),
+    ).toEqual(['group_safeguarding_contact', 'central_team', 'safeguarding_lead', 'chair'])
+    expect(knownRoles(['central-team', 'central_team'])).toEqual(['central_team'])
+    // Only the separator differs: anything else still has to match exactly.
+    expect(knownRoles(['Central-Team', 'central--team', 'central team', '-chair'])).toEqual([])
+  })
 })
 
 describe('sign-in settings', () => {

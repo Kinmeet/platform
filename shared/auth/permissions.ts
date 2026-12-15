@@ -74,10 +74,19 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
 
 const known: ReadonlySet<string> = new Set(p4Roles)
 
-/** The P4 roles in a list from the provider, known ones only, in P4 order. */
+/**
+ * The P4 roles in a list from the provider, known ones only, in P4 order.
+ * Kinmeet mail writes role keys with hyphens by default (`central-team`), and
+ * our P4 ids use underscores (`central_team`), so a hyphen counts as an
+ * underscore (#186). Nothing else is loosened: case and spelling must match.
+ */
 export function knownRoles(values: unknown): P4Role[] {
   if (!Array.isArray(values)) return []
-  const given = new Set(values.filter((value): value is string => typeof value === 'string'))
+  const given = new Set(
+    values
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => value.replaceAll('-', '_')),
+  )
   return p4Roles.filter((role) => known.has(role) && given.has(role))
 }
 
