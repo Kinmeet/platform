@@ -3,7 +3,7 @@
 - **Who may do this:** live: **the founder only**. The staging rehearsal: the founder or another Cloudflare account admin (a person, under P7). Never an agent: a restore rolls back the whole database, the safeguarding records included, and agents never change those on any real database ([safeguarding data rule](../../.claude/rules/safeguarding-data.md)). The hooks refuse a Time Travel restore of a live database.
 - **Access needed:** Wrangler signed in to the Kinmeet Cloudflare account with D1 edit. Never a secret value.
 - **Time needed:** 15 minutes for the restore itself; target is service back within 1 day (P7)
-- **Last tested:** not yet. Written 15 December 2026 (#295). Rehearse on staging before relying on it.
+- **Last tested:** not yet. Written 15 December 2026 (#295). Rehearse on staging before relying on it. Plan 18.2's quarterly test restore into a fresh database comes with the backup job at M2c.
 
 Background: plan [18.2 Backups](../plan/18-operations-and-continuity.md#182-backups) and [18.3](../plan/18-operations-and-continuity.md#183-runbooks), Cloudflare [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/). The live restore steps are also the last section of the [rollback runbook](rollback.md#last-resort-restore-live-data-with-time-travel); this runbook adds the checks around them and the staging rehearsal.
 
@@ -39,8 +39,8 @@ Only for data that is lost or corrupted and can't be fixed forward with a migrat
 5. **Keep the admin closed.** Tell everyone with an admin role not to use it until step 9 is done. Data removed since the restore point is back: answers past their retention, ended sessions and removed roles ([database.md](../database.md#copies-outside-the-tables)).
 6. **Let the deletion job run** before anyone uses the data ([deletion job](../database.md#deletion-job)). Check its log shows a run after the restore.
 7. **Re-check hand-overs.** The acting safeguarding lead, never an agent, checks every disclosure handed over since the restore point. A hand-over made after it has come back in clear in the form's responses list, so the lead hands it over again and removes the general copy ([database.md](../database.md#interim-safeguarding-store-safeguarding_items)).
-8. **End every session** by rotating `AUTH_SECRET` ([rotate secrets](rotate-secrets.md)), which signs everyone out, and re-apply any role change made since the restore point.
-9. **Open the admin again**, and record what was lost: the time window and counts only, never content, as P7 asks.
+8. **End every session** by rotating `AUTH_SECRET` ([rotate secrets](rotate-secrets.md)), which signs everyone out within 15 minutes (the next session re-check), and re-apply any role change made since the restore point.
+9. **Open the admin again**, at least 15 minutes after step 8, and record what was lost: the time window and counts only, never content, as P7 asks.
 
 ## Steps: rehearse on staging
 

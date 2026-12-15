@@ -32,7 +32,7 @@ Which secrets exist, by **name only**, compared with plan [14.6 Secrets and keys
 | `OIDC_CLIENT_SECRET`, `AUTH_SECRET` | Match. Not in live's `secrets.required`, so a deploy without them would succeed and the admin would answer `503` (audit INF-10)                                                                   |
 | `DATA_KEY_V1`                       | **Name differs.** Set as `DATA_KEY`, as [environments.md](../environments.md#secrets) and ADR-0015 name it; the version is the `v1.` prefix of the value, and a rotation adds `DATA_KEY_PREVIOUS` |
 | `BIDX_KEY`                          | **Name differs.** Set as `BLIND_INDEX_KEY`, as environments.md and ADR-0015 name it                                                                                                               |
-| `REVIEWER_TOKEN`                    | Not checked (GitHub listing refused). **Founder:** confirm it exists                                                                                                                              |
+| `REVIEWER_TOKEN`                    | Exists: the review verdict workflow posts with it. **Founder:** confirm its expiry                                                                                                                |
 | `SAFEGUARDING_KEY`                  | Not set on live. As planned: the founder sets it only after agents' Cloudflare access is read-only (go-live condition 6, [safeguarding data rule](../../.claude/rules/safeguarding-data.md))      |
 | `BOT_KEY_K1`, `BOT_KEY_K2`          | Not set. Not due until the bot API (M2a-5)                                                                                                                                                        |
 | `BACKUP_PUBLIC_KEY`                 | Not set. A public variable, due with the backup job (M2c-4)                                                                                                                                       |
@@ -51,7 +51,7 @@ environments.md lists `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_KEY`, `EMAIL_LOG_
 
 ## Founder actions and questions
 
-1. **Confirm `REVIEWER_TOKEN`** is set as a GitHub Actions secret, and say when it expires (14.6: fine-grained, yearly).
+1. **Say when `REVIEWER_TOKEN` expires** (14.6: fine-grained, yearly). It exists, since the review verdict workflow posts with it.
 2. **`SAFEGUARDING_KEY` on Previews.** The safeguarding data rule says staging and Preview keys are generated inside the Cloudflare runtime and never set with `wrangler secret`, and the hook allows key handling only on `platform-staging`, which no longer exists. So there is no agreed way to give Previews a key, and the safeguarding routes on staging answer `503`. Question for the Security Reviewer and the Head of Delivery.
 3. **`CF_TOKEN` on `kinmeet-mail`:** confirm it is scoped to the Kinmeet account and to the one job the mail Worker needs (security rule: one job per token).
 4. **Plan 14.6 names** `DATA_KEY_V1` and `BIDX_KEY`; the code and environments.md use `DATA_KEY` and `BLIND_INDEX_KEY`. Question for the Head of Delivery: update 14.6 to the names in use.
