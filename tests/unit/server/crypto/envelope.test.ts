@@ -96,7 +96,7 @@ describe('known answers', () => {
     // Master key 00 01 .. 1f, data key a0 .. bf, IV 10 .. 1b, made with Node's Web Crypto.
     const r = await dataKeyringFrom('v1.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=', undefined)
     const sealed =
-      'e1.v1.0p-jSLUG-3yN8K2XvSK5Sj7Fqcx0eH-ybrWP_J2ROHkByCtDcDhokQ.EBESExQVFhcYGRob.2dcRa_MyxZL7Fx9m_EGSC9A5X80ia1u-H8dyKaGK1w'
+      'e1.v1.0p-jSLUG-3yN8K2XvSK5Sj7Fqcx0eH-ybrWP_J2ROHkByCtDcDhokQ.EBESExQVFhcYGRob.2dcRa_MyxZL7Fx9m_EGS2KdidvZ21aEeDshbw4JdBQ'
     expect(await open(r!, { table: 'test_table', id: 'row-1', column: 'value' }, sealed)).toBe(
       'Made-up answer.',
     )
@@ -121,6 +121,15 @@ describe('sealing and opening', () => {
     expect(a[2]).not.toBe(b[2])
     expect(a[3]).not.toBe(b[3])
     expect(a[4]).not.toBe(b[4])
+  })
+
+  it('cannot be fooled by moving a separator between parts', async () => {
+    const r = await ring()
+    const sealed = await seal(r, { table: 'forms_answers', id: 'a:b', column: 'c' }, TEXT)
+    await expect(
+      open(r, { table: 'forms_answers', id: 'a', column: 'b:c' }, sealed),
+    ).rejects.toThrow('envelope_open_failed')
+    expect(await open(r, { table: 'forms_answers', id: 'a:b', column: 'c' }, sealed)).toBe(TEXT)
   })
 
   it('refuses a value moved to another table, row or column', async () => {
