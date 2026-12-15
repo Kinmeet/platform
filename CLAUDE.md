@@ -28,7 +28,7 @@ Still needed from the founder each time: other destructive actions, releases to 
 - Live is served at `kinmeet.org.uk`; Previews at `<branch>.preview.kinmeet.org.uk`, staging at `preview.kinmeet.org.uk` ([ADR-0014](docs/adr/0014-serve-on-kinmeet-org-uk.md)). `<worker-name>.kinmeet.workers.dev` still works for now.
 - Environments: `staging` (made-up data only) and `live`.
 - The Discord bot is out of scope. We only specify the API it calls.
-- Repository is public ("coding in the open") but **not licensed for reuse**; see [NOTICE.md](NOTICE.md).
+- Repository is public ("coding in the open") and **open source under `AGPL-3.0-only`** (D-49, 15 December 2026); see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). New dependencies and copied code must have a licence compatible with the AGPL-3.0.
 
 ## Project structure
 
