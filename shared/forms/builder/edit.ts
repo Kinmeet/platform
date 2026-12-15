@@ -111,7 +111,7 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     ]
   if (type === 'rating') q.scale = { max: SCALE_TOP }
   if (type === 'scale') q.scale = { min: 1, max: SCALE_TOP }
-  // Every text answer needs a length limit within the policy's cap; start at a sensible one.
+  // Every text answer has the engine's ceiling; start new questions lower.
   const limit = DEFAULT_LENGTH[type]
   if (limit !== undefined) q.validation = [{ rule: 'maxLength', value: limit }]
   return q

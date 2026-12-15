@@ -301,10 +301,46 @@ describe('every text answer has a length limit (FE-05)', () => {
     const def = form([q('a', 'text.short'), q('b', 'text.long')])
     const run = (a: string, b: string) => evaluate(def, { a, b }, { today: '2026-12-15' })
     expect(run('x'.repeat(200), 'y'.repeat(5000)).valid).toBe(true)
-    const over = run('x'.repeat(201), 'y'.repeat(5001))
-    expect(over.valid).toBe(false)
+    expect(run('x'.repeat(201), 'y'.repeat(5001)).issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 200 } }],
+      b: [{ rule: 'maxLength', params: { max: 5000 } }],
+    })
     // Spaces count too, so padding can't get round the ceiling.
-    expect(run(' '.repeat(150) + 'x'.repeat(60), 'y').valid).toBe(false)
+    expect(run(' '.repeat(150) + 'x'.repeat(60), 'y').issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 200 } }],
+    })
+  })
+  it("names the question's own lower limit, with its words, when an answer is over the ceiling", () => {
+    const def = form([
+      q('a', 'text.long', {
+        validation: [{ rule: 'maxLength', value: 2000, message: 'A few sentences is plenty.' }],
+      }),
+      q('b', 'text.long', { validation: [{ rule: 'maxLength', value: 2000 }] }),
+    ])
+    const issues = evaluate(
+      def,
+      { a: 'y'.repeat(5001), b: 'y'.repeat(5001) },
+      { today: '2026-12-15' },
+    ).issues
+    expect(issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 2000 }, message: 'A few sentences is plenty.' }],
+      b: [{ rule: 'maxLength', params: { max: 2000 } }],
+    })
+  })
+  it('counts a text question inside a group against the ceiling', () => {
+    const def: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [{ kind: 'group', id: 'g', key: 'g', label: 'G', items: [q('a', 'text.short')] }],
+        },
+      ],
+    }
+    const result = evaluate(def, { g: [{ a: 'x'.repeat(201) }] }, { today: '2026-12-15' })
+    expect(result.valid).toBe(false)
+    expect(JSON.stringify(result.issues)).toContain('"max":200')
   })
   it('starts new text questions with a lower limit of their own', () => {
     const empty = form([])
@@ -538,6 +574,10 @@ describe('a second approver', () => {
     expect(changed(scale, { ...scale, scale: { min: 1, max: 10 } })).toBe(true)
     const capped = q('a', 'text.long', { validation: [{ rule: 'maxLength', value: 500 }] })
     expect(changed(capped, { ...capped, validation: [] })).toBe(true)
+    // Lowering a limit collects less, but it still changes what is collected, so it is asked too.
+    expect(changed(capped, { ...capped, validation: [{ rule: 'maxLength', value: 100 }] })).toBe(
+      true,
+    )
     expect(changed(capped, { ...capped, validation: [{ rule: 'maxLength', value: 4000 }] })).toBe(
       true,
     )

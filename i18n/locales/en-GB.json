@@ -589,7 +589,7 @@
         "free-text-not-allowed": "The form's purpose doesn't allow people to write their own words.",
         "special-category": "No purpose allows special category answers yet.",
         "feature-not-supported": "The website can't run this part of the form yet, so it can't be published. Remove it to publish the form.",
-        "length-limit-too-long": "Answers to this question can be {most} characters at most.",
+        "length-limit-too-long": "Set the most characters to {most} or fewer to publish.",
         "class-below-minimum": "This kind of question can't be marked this low. Choose how sensitive the answer is from the list.",
         "reader-not-allowed": "The form's purpose doesn't let this role read the answers.",
         "no-readers": "Choose at least one role to read the answers.",
