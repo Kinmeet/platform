@@ -34,14 +34,16 @@ R2 buckets are named, not numbered: `kinmeet-staging` and `kinmeet-live`. The fo
 
 Secrets are never in the repository. Each environment needs its own values, set by the founder (or another account admin) with Wrangler, never pasted into an issue, pull request or chat:
 
-| Secret                 | Used for                                                                            | How to make it                                 |
-| ---------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `TURNSTILE_SECRET_KEY` | Checking Turnstile tokens on forms (S5)                                             | From the Turnstile widget for that environment |
-| `RATE_LIMIT_HMAC_KEY`  | Keyed hashes for rate-limit keys, so no IP address is stored (P3)                   | `openssl rand -base64 32`                      |
-| `EMAIL_LOG_HMAC_KEY`   | Keyed hashes in the email log (S3). Must be different from `RATE_LIMIT_HMAC_KEY`    | `openssl rand -base64 32`                      |
-| `AUTH_SECRET`          | Sealing the sign-in cookie and stored refresh tokens (#174, ADR-0012)               | `openssl rand -base64 32`                      |
-| `OIDC_CLIENT_SECRET`   | Sign-in through Kinmeet mail (#174, ADR-0012)                                       | From that environment's client in Kinmeet mail |
-| `SAFEGUARDING_KEY`     | Encrypting handed-over safeguarding items (#36, #95). The founder sets the live one | `printf 'v1.%s' "$(openssl rand -base64 32)"`  |
+| Secret                 | Used for                                                                                             | How to make it                                 |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `TURNSTILE_SECRET_KEY` | Checking Turnstile tokens on forms (S5)                                                              | From the Turnstile widget for that environment |
+| `RATE_LIMIT_HMAC_KEY`  | Keyed hashes for rate-limit keys, so no IP address is stored (P3)                                    | `openssl rand -base64 32`                      |
+| `EMAIL_LOG_HMAC_KEY`   | Keyed hashes in the email log (S3). Must be different from `RATE_LIMIT_HMAC_KEY`                     | `openssl rand -base64 32`                      |
+| `AUTH_SECRET`          | Sealing the sign-in cookie and stored refresh tokens (#174, ADR-0012)                                | `openssl rand -base64 32`                      |
+| `OIDC_CLIENT_SECRET`   | Sign-in through Kinmeet mail (#174, ADR-0012)                                                        | From that environment's client in Kinmeet mail |
+| `SAFEGUARDING_KEY`     | Encrypting handed-over safeguarding items (#36, #95). The founder sets the live one                  | `printf 'v1.%s' "$(openssl rand -base64 32)"`  |
+| `DATA_KEY`             | Standard-tier encryption of personal data at rest (plan 22, ADR-0015). The founder sets the live one | `printf 'v1.%s' "$(openssl rand -base64 32)"`  |
+| `BLIND_INDEX_KEY`      | Blind indexes beside sealed values that must be looked up (ADR-0015). The founder sets the live one  | `openssl rand -base64 32`                      |
 
 Every deployed environment is the one `platform` Worker, so every command names it the same way. Checked with Wrangler 4.173.1, with `NAME` standing for the secret:
 
@@ -57,6 +59,8 @@ openssl rand -base64 32 | bunx wrangler preview secret put NAME --name main --en
 `--env live` is there only so Wrangler targets the Worker named `platform`: the `previews` block lives under `env.live` in `wrangler.jsonc`. It does not mean the value goes to live in the Preview commands. `--config wrangler.jsonc` makes Wrangler read the hand-kept file, because after a build it would otherwise read the generated one and ignore `--env` (ADR-0009). There is no `--env staging` any more (#199): it named a Worker, `kinmeet-staging`, that doesn't exist. **If Wrangler ever offers to create a new Worker, answer no**: the command names the wrong Worker, and saying yes leaves a stray Worker in the account.
 
 **`SAFEGUARDING_KEY`** is different from the others (Nadia's condition 3 on #95). The founder generates and sets the live key themselves, with `wrangler secret put SAFEGUARDING_KEY --env live --config wrangler.jsonc` or in the dashboard, and keeps an offline copy in a password manager with MFA or on paper somewhere physically secure. It never goes in `vars`, the repository, a chat, an issue, an email or a cloud document, and no agent is ever asked to handle it. Losing it loses every record it encrypted. Staging and Previews each get their own key, generated the same way, holding made-up data only. The `v1.` prefix is the key version; a rotation adds `SAFEGUARDING_KEY_PREVIOUS` for a while ([runbook](runbooks/rotate-safeguarding-key.md)). It is not in `secrets.required`: without it, the safeguarding routes answer `503` and store nothing.
+
+**`DATA_KEY`** and **`BLIND_INDEX_KEY`** are handled like `SAFEGUARDING_KEY` on live: the founder generates and sets them, keeps offline copies in the sealed record, and no agent handles them. Losing `DATA_KEY` loses every value sealed with it ([ADR-0015](adr/0015-standard-tier-encryption.md)). `DATA_KEY` must never be the same value as `SAFEGUARDING_KEY`. Staging and Previews each get their own made-up keys. A rotation adds `DATA_KEY_PREVIOUS` for a while. Neither is in `secrets.required` yet, because nothing reads them until the forms change in #224. From then, without `DATA_KEY` the routes that store or read sealed data answer `503` and store nothing.
 
 Generate a fresh value for every environment and every secret; never reuse one. `TURNSTILE_SECRET_KEY` must be the real secret of that environment's own widget, never Cloudflare's always-pass test secret; only local runs and CI use the test keys. The public site keys are `NUXT_PUBLIC_TURNSTILE_SITE_KEY` in each environment's `vars`, and each widget's hostname list holds only its own environment's host. Previews get their secrets from the Preview base config (`wrangler preview base-config secret`), which every new Preview starts with, separately from production. `TURNSTILE_SECRET_KEY`, `RATE_LIMIT_HMAC_KEY` and `EMAIL_LOG_HMAC_KEY` are listed in `secrets.required` for local and live, because the form routes and the email sender read them. Live also requires `AUTH_SECRET` and `OIDC_CLIENT_SECRET` (#199): without them sign-in is off and every admin request answers `503`. A live deploy fails until every required secret is set.
 
