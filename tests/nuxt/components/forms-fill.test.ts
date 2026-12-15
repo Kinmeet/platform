@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Definition, Question, Value } from '../../../shared/forms/engine'
+import type { Answers, Definition, Question, Value } from '../../../shared/forms/engine'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -775,13 +775,13 @@ describe('the step list (#316)', () => {
   })
 
   it('starts again from the whole list, also when the answers are bound with v-model', async () => {
-    let bound: Record<string, unknown> = {}
+    let bound: Answers = {}
     const wrapper = await fill({
       definition: routed,
       variant: 'steps',
       modelValue: bound,
       // As a parent does: the new answers come back on a later render, not at once.
-      'onUpdate:modelValue': (value: Record<string, unknown>) => {
+      'onUpdate:modelValue': (value: Answers) => {
         bound = value
         setTimeout(() => void wrapper.setProps({ modelValue: value }))
       },
