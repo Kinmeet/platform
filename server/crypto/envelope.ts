@@ -6,7 +6,8 @@
  * - Every sealed value gets its own random 256-bit data key and a random 96-bit IV, so no key and
  *   IV pair is ever used twice.
  * - The value is encrypted with AES-256-GCM. The additional authenticated data names the table,
- *   the row id, the column and the master key version, so a sealed value cannot be moved to
+ *   the row id, the column and the master key version (as a JSON array, so no part can run into
+ *   the next), so a sealed value cannot be moved to
  *   another row or column, or relabelled with another key version, without failing to open.
  * - The data key is wrapped with AES-KW (RFC 3394) by the current master key, a Worker secret.
  *   Master keys are imported as non-extractable and can only wrap and unwrap.
@@ -46,7 +47,9 @@ export interface Place {
 const KEY_FORMAT = /^v([1-9]\d{0,5})\.([A-Za-z0-9+/]{43}=)$/
 const SEALED_FORMAT =
   /^e1\.v([1-9]\d{0,5})\.([A-Za-z0-9_-]{54})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22,})$/
-const PLACE_PART = /^[A-Za-z0-9_-]{1,128}$/
+// Any printable text up to 256 characters: field ids such as `name:other` are allowed, because
+// the additional data is JSON and so cannot be confused between parts.
+const PLACE_PART = /^[\x21-\x7e]{1,256}$/
 const IV_BYTES = 12
 const DATA_KEY_BYTES = 32
 
@@ -95,7 +98,7 @@ function checkPlace({ table, id, column }: Place): void {
 }
 
 function additionalData({ table, id, column }: Place, version: number): Uint8Array<ArrayBuffer> {
-  return new TextEncoder().encode(`kinmeet:${table}:${id}:${column}:v${version}`)
+  return new TextEncoder().encode(`kinmeet:${JSON.stringify([table, id, column, version])}`)
 }
 
 function toBase64Url(bytes: Uint8Array): string {
