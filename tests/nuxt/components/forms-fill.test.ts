@@ -167,7 +167,7 @@ describe('a repeating group', () => {
       .trigger('click')
     await flushPromises()
     // The focused error summary (it is no longer an alert, APP-14).
-    const summary = wrapper.find('form [tabindex="-1"]:not(h2)')
+    const summary = wrapper.find('[data-testid="error-summary"]')
     expect(document.activeElement).toBe(summary.element)
     expect(summary.findAll('li').map((li) => li.text().replace(/\s+/g, ' '))).toEqual([
       'Entry 1: Enw',
@@ -256,6 +256,11 @@ describe('the form element (#211)', () => {
     const wrapper = await fill({ definition: twoPages })
     const form = wrapper.find('form')
     expect(form.exists()).toBe(true)
+    // Named by the page's heading, so it is a form landmark (Robin, #247).
+    const named = form.attributes('aria-labelledby')
+    expect(named).toBeTruthy()
+    expect(document.getElementById(named!)).toBe(wrapper.find('h2').element)
+    expect(document.getElementById(named!)?.textContent?.trim()).toBe('About you')
     // Our own checks and messages, not the browser's.
     expect((form.element as HTMLFormElement).noValidate).toBe(true)
     // Enter presses the first submit button, so that must be Continue.
@@ -273,7 +278,7 @@ describe('the form element (#211)', () => {
     pressEnterIn(wrapper.find('input').element as HTMLInputElement)
     await flushPromises()
     expect(wrapper.find('h2').text()).toBe('About you')
-    const summary = wrapper.find('form [tabindex="-1"]:not(h2)')
+    const summary = wrapper.find('[data-testid="error-summary"]')
     expect(summary.text()).toContain('One answer on this page needs a look.')
     expect(document.activeElement).toBe(summary.element)
     // Focus already takes a screen reader to it; a live alert as well reads it twice (APP-14).

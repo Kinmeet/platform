@@ -81,6 +81,8 @@ const last = computed(() => {
 })
 const top = useTemplateRef<HTMLElement>('top')
 const heading = useTemplateRef<HTMLElement>('heading')
+// The page's heading names the form, so it is a form landmark (Robin, #247).
+const headingId = useId()
 
 async function go(to: () => void) {
   to()
@@ -250,7 +252,14 @@ const issueText = (path: string) => {
     </div>
     <!-- A real form, so Enter in a field goes on and the page is a form to assistive technology.
          Our own checks and messages, not the browser's (APP-07, #211). -->
-    <form v-else key="asking" class="space-y-6" novalidate @submit.prevent="next">
+    <form
+      v-else
+      key="asking"
+      class="space-y-6"
+      novalidate
+      :aria-labelledby="headingId"
+      @submit.prevent="next"
+    >
       <FormsText
         v-if="at === 0 && definition.presentation?.introduction"
         :lang="textLang"
@@ -261,6 +270,7 @@ const issueText = (path: string) => {
           {{ t('forms.fill.step', { n: at + 1, count: evaluation.route.length }) }}
         </p>
         <h2
+          :id="headingId"
           ref="heading"
           tabindex="-1"
           class="text-xl font-semibold"
@@ -275,6 +285,7 @@ const issueText = (path: string) => {
         v-if="checked && Object.keys(issues).length"
         ref="summary"
         tabindex="-1"
+        data-testid="error-summary"
         class="rounded-md border-2 border-error p-4"
       >
         <p class="font-semibold">

@@ -5,7 +5,7 @@ import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { trusteeApplication } from '../../shared/forms/seeds/trustee-application'
 import { formHomes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
-import { formProblem, waitForApp } from './helpers'
+import { errorSummary, waitForApp } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn } from './turnstile'
 
 // Say hello and the trustee application at their own addresses (ADR-0011 phase 4, #173), drawn
@@ -78,7 +78,7 @@ test.describe('say hello', () => {
   test('asks for what is missing, and sends nothing', async ({ page }) => {
     const bodies = await mockSend(page, 'hello')
     await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
-    const summary = formProblem(page)
+    const summary = errorSummary(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
     await expectNoAxeViolations(page)

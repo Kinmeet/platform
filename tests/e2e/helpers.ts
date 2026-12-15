@@ -92,11 +92,10 @@ export async function waitForApp(page: Page) {
   )
 }
 
-/**
- * A public form's error summary, or the box saying why sending failed. Focus moves to each when
- * it appears, so neither is a live alert as well (APP-14, #211): they are found as the form's
- * focusable boxes instead of by role.
+/*
+ * A public form's error summary, and the box saying why sending failed. Focus moves to each when
+ * it appears, so neither is a live alert as well (APP-14, #211), and both can be on a page at
+ * once, so each has its own hook.
  */
-export function formProblem(page: Page) {
-  return page.locator('form > div[tabindex="-1"]')
-}
+export const errorSummary = (page: Page) => page.getByTestId('error-summary')
+export const sendProblem = (page: Page) => page.getByTestId('send-problem')
