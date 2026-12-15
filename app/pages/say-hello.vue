@@ -15,7 +15,13 @@ const privacyLink = hasPage(PRIVACY_PATH)
 </script>
 
 <template>
-  <FormsPage slug="hello" indexed :contact="HELLO_ADDRESS" layout="card">
+  <FormsPage
+    slug="hello"
+    indexed
+    :contact="HELLO_ADDRESS"
+    layout="card"
+    :sent-title="t('hello.sent.title')"
+  >
     <!-- Both notes come before the questions (plan 6.3, go-live condition 2): danger first, then
          how the message is kept. On a wide screen they sit beside the form, as before the engine
          (#308), but stay first in reading order. That second note is true only of messages

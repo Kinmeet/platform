@@ -24,8 +24,10 @@ const sayHello = hasPage('/say-hello')
     :spam-check-on-load="false"
     layout="steps"
     :eyebrow="t('apply.applying_for', { role: t(`${key}.title`) })"
+    :sent-title="t('apply.sent.title')"
   >
     <template #sent>
+      <p>{{ t('apply.sent.keep_a_note') }}</p>
       <section class="patch forms-next" aria-labelledby="sent-next">
         <h2 id="sent-next">{{ t('apply.sent.next') }}</h2>
         <RoleNextSteps :role="role" />
