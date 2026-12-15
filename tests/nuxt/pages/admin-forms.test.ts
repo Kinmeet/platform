@@ -951,6 +951,20 @@ describe('form builder', () => {
     expect(document.activeElement?.id).toMatch(/-remove-received$/)
   })
 
+  it('names the stage that moved, not the one that took its place (APP-10, #215)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const status = () => wrapper.find('.forms-stages [role="status"]').text()
+    await button(wrapper, 'Move Accepted up').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Accepted.')
+    await button(wrapper, 'Move Received down').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Received.')
+  })
+
   it('keeps every decision asking for a reason, whatever made it one', async () => {
     // Made before the rule: a decision with no flag, and a non-decision with one.
     start.workflow = {
