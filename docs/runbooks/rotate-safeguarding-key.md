@@ -37,7 +37,7 @@ Keep every key value off the screen and out of shell history: never `echo` it, n
 
 ## Check it worked
 
-- The acting lead opens an existing item in the safeguarding view: it opens (read with the previous key).
+- The acting lead opens an existing item at `/admin/safeguarding`: it opens (read with the previous key). If it answers that it can't be opened just now, the previous key is missing or wrong; the log shows `safeguarding_open_failed`.
 - Pass a made-up test message to safeguarding on **staging** and open it: it opens (written with the new key).
 - If the Worker cannot use the keys, "Pass to safeguarding" answers that it is unavailable and nothing moves. That means a key is missing or malformed, or the previous key's version is not lower than the new one.
 
