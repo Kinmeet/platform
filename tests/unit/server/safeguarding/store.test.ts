@@ -72,8 +72,8 @@ describe('the encrypted store', () => {
     expect(await s.open(ids[0]!, ACTOR, RECEIVED + 30)).toEqual(item(ids[0]!, RECEIVED + 10))
     const listed = (await s.list()).filter((summary) => ids.includes(summary.id))
     expect(listed).toEqual([
-      { id: ids[1], handedOverAt: RECEIVED + 20 },
-      { id: ids[0], handedOverAt: RECEIVED + 10 },
+      { id: ids[1], handedOverAt: RECEIVED + 20, opened: false },
+      { id: ids[0], handedOverAt: RECEIVED + 10, opened: true },
     ])
   })
 
@@ -106,13 +106,38 @@ describe('the encrypted store', () => {
     expect(await openAudit(ids[1]!)).toEqual([])
   })
 
-  it('records the opening even when the item cannot be decrypted', async () => {
+  // Changed in #244 (Ezra): an opening used to be recorded before decrypting, so an item that
+  // couldn't be decrypted was marked opened though nobody had read it, and dropped off the lead's
+  // count. Now nothing is recorded until the text is ready to return; the failed attempt is
+  // logged by code and item id instead (server/api/admin/safeguarding/[id].get.ts).
+  it('records no opening when the item cannot be decrypted, so it stays unopened', async () => {
     await (await store()).insert(item(ids[0]!, RECEIVED + 10))
     const other = await store(makeTestKey())
     await expect(other.open(ids[0]!, ACTOR, RECEIVED + 30)).rejects.toThrow(
       /^safeguarding_decrypt_failed$/,
     )
-    expect(await openAudit(ids[0]!)).toHaveLength(1)
+    expect(await openAudit(ids[0]!)).toEqual([])
+    expect((await other.list()).find((summary) => summary.id === ids[0])?.opened).toBe(false)
+  })
+
+  it('returns nothing when the audit entry cannot be written', async () => {
+    const s = await store()
+    await s.insert(item(ids[0]!, RECEIVED + 10))
+    const failingAudit = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('INSERT INTO audit_log')) throw new Error('made_up_outage')
+            return target.prepare(sql)
+          }
+        const value = Reflect.get(target, name) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const guarded = (await storeFromEnv({ DB: failingAudit, SAFEGUARDING_KEY: key }))!
+    await expect(guarded.open(ids[0]!, ACTOR, RECEIVED + 30)).rejects.toThrow(
+      /^safeguarding_audit_failed$/,
+    )
   })
 
   it('answers null for an unknown id', async () => {

@@ -31,13 +31,18 @@ Keep every key value off the screen and out of shell history: never `echo` it, n
 4. **Set the new key** straight from the variable, then forget it:
    `printf '%s' "$key" | bunx wrangler secret put SAFEGUARDING_KEY --env live && unset key`
 5. **Check it worked** (below).
-6. **Re-encrypt the old records under the new key.** The database already allows exactly this change (a record's key version may only go up). The task that does it is not built yet: ask the Tech Lead for it as a reviewed pull request, with the Security Reviewer, before you need it. Until it has run, leave `SAFEGUARDING_KEY_PREVIOUS` set, or the old records cannot be opened.
-7. **Once every record is on the new version**, remove the previous key and destroy its offline copy:
+6. **Re-encrypt the old records under the new key, and finish any hand-over left part-way.** The database already allows exactly this change (a record's key version may only go up, and its id may never change). The task that does it is not built yet: ask the Tech Lead for it as a reviewed pull request, with the Security Reviewer, before you need it. The task must:
+   - keep every record's id as it is (the database refuses a change anyway);
+   - call `finishInterruptedHandovers` (`server/safeguarding/handover.ts`) while both keys are set. Item ids are worked out from the key, so a hand-over that stored its copy but failed before removing the response can only find that copy while the previous key is there. If the previous key goes first, a retry stores a second copy of the same concern, which can never be removed.
+
+   Until the task has run, leave `SAFEGUARDING_KEY_PREVIOUS` set, or the old records cannot be opened and part-way hand-overs cannot be finished.
+
+7. **Once every record is on the new version and no hand-over is left part-way**, remove the previous key and destroy its offline copy:
    `bunx wrangler secret delete SAFEGUARDING_KEY_PREVIOUS --env live`
 
 ## Check it worked
 
-- The acting lead opens an existing item in the safeguarding view: it opens (read with the previous key).
+- The acting lead opens an existing item at `/admin/safeguarding`: it opens (read with the previous key). If it answers that it can't be opened just now, the previous key is missing or wrong; the log shows `safeguarding_open_failed`.
 - Pass a made-up test message to safeguarding on **staging** and open it: it opens (written with the new key).
 - If the Worker cannot use the keys, "Pass to safeguarding" answers that it is unavailable and nothing moves. That means a key is missing or malformed, or the previous key's version is not lower than the new one.
 
