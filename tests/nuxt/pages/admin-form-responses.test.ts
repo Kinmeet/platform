@@ -79,6 +79,7 @@ const definition: Definition = {
 
 let stage: string
 let purpose: string
+let versionBase: string
 let moves: { transition: string; from: string; to: string; reason?: string; at: number }[]
 let answers: Record<string, string>
 let address: string
@@ -89,6 +90,7 @@ let wrappers: { unmount: () => void }[] = []
 beforeEach(() => {
   stage = 'new'
   purpose = 'trustee_application'
+  versionBase = 'outcome_told'
   moves = []
   answers = { 'q-name': 'Sample Group', 'q-adult': 'o-yes', 'q-why': 'A made-up reason.' }
   address = 'test.person@example.com'
@@ -136,7 +138,7 @@ registerEndpoint(`${base}/responses/${RESPONSE_ID}`, {
       answers,
       moves,
     },
-    version: { number: 1, definition },
+    version: { number: 1, definition, retentionBase: versionBase },
   })),
 })
 for (const path of ['move', 'delete', 'safeguarding', 'event']) {
@@ -306,7 +308,9 @@ describe('a form’s responses', () => {
   })
 
   it('records a reply for a purpose kept from the last reply', async () => {
-    purpose = 'say_hello'
+    // The response's own version counts from the last reply, though the form's purpose now
+    // counts from the outcome: the server checks the response's version (Ezra, #182).
+    versionBase = 'replied'
     const wrapper = await mount()
     await openFirst(wrapper)
     await button(wrapper, 'Mark a reply sent').trigger('click')
@@ -316,16 +320,33 @@ describe('a form’s responses', () => {
     expect(button(wrapper, 'Mark a reply sent').exists()).toBe(true)
   })
 
+  it('offers the event of the response’s own version after the form’s purpose changes', async () => {
+    // The form now counts from the last reply, but this response was given on a version that
+    // counts from the outcome being told, which is what the server records against.
+    purpose = 'say_hello'
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    expect(wrapper.text()).not.toContain('Mark a reply sent')
+    await wrapper.find('textarea').setValue('Made-up reason')
+    await button(wrapper, 'Accept').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Mark the outcome told'))
+    expect(wrapper.text()).not.toContain('Mark a reply sent')
+  })
+
   it('moves focus into a check and back out when it is cancelled', async () => {
     const wrapper = await mount()
     await openFirst(wrapper)
     await button(wrapper, 'Delete now').trigger('click')
     await flushPromises()
-    // The warning takes focus first, so it is read before the button that acts on it.
-    expect(document.activeElement?.textContent).toContain("It can't be undone.")
+    // The warning takes focus first, so it is read before the button that acts on it. The
+    // element itself is checked, because the page's body holds the same text (Kit, #182).
+    const warning = wrapper.findAll('p').find((p) => p.text().endsWith("It can't be undone."))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(warning?.element)
     await button(wrapper, 'Cancel').trigger('click')
     await flushPromises()
-    expect(document.activeElement?.textContent).toContain('Delete now')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(button(wrapper, 'Delete now').element)
     await expectNoAxeViolations(wrapper.element)
   })
 })

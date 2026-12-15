@@ -368,8 +368,59 @@ describe('form builder', () => {
     // Removing the second leaves focus on the row now in its place.
     await button(wrapper, 'Remove A made-up follow-up').trigger('click')
     await flushPromises()
-    expect(document.activeElement?.textContent).toContain('A third made-up question')
+    // The element itself is checked, because the body holds the same text (Kit, #182).
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-q-third$/)
     await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('keeps focus on the moved item, on its other arrow at the end of the page', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-first',
+        key: 'first',
+        type: 'text.short',
+        label: 'A first made-up question',
+        dataClass: 'internal',
+      },
+      {
+        kind: 'question',
+        id: 'q-second',
+        key: 'second',
+        type: 'text.short',
+        label: 'A second made-up question',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Move A first made-up question down').trigger('click')
+    await flushPromises()
+    // Now last on the only page, its down arrow is off, so focus is on its up arrow.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-up-q-first$/)
+    // Back at the top, the up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move A first made-up question up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toMatch(/-down-q-first$/)
+  })
+
+  it('names each settings group by its own legend', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // axe has no rule for a group's name, so the legends are checked directly (Kit, #182).
+    const legends = () =>
+      wrapper
+        .findAll('.forms-settings fieldset')
+        .map((set) => set.element.querySelector(':scope > legend')?.textContent?.trim())
+    expect(legends()).toEqual(
+      expect.arrayContaining(['Who reads the answers', 'Who can open the form', 'Languages']),
+    )
+    const role = wrapper
+      .findAll('.forms-settings [role="radio"]')
+      .find((r) => r.attributes('value') === 'role')
+    await role!.trigger('click')
+    await flushPromises()
+    expect(legends()).toContain('Roles who can open it')
   })
 
   it('shows what stops publishing, by where it is', async () => {
@@ -441,6 +492,12 @@ describe('form builder', () => {
     expect(wrapper.find('.forms-details').text()).toContain('Always shown.')
     await button(wrapper, 'Add a condition').trigger('click')
     expect(wrapper.find('.forms-details').text()).toContain('Are you 18 or over? is Yes')
+    // Removing a condition leaves focus on the one now in its place.
+    await button(wrapper, 'Add a condition').trigger('click')
+    await button(wrapper, 'Remove condition 1').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(button(wrapper, 'Remove condition 1').element)
     // The first question has nothing before it to look at.
     await picks[0]!.trigger('click')
     expect(wrapper.find('.forms-details').text()).toContain(

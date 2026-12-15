@@ -53,6 +53,14 @@ function ruleOf(version: StoredVersion): RetentionRule {
 }
 
 /**
+ * The P3 event a response's keeping time counts from. It follows the version the response was
+ * given on, not the form's current one, because recordEvent checks that version (Ezra, #182).
+ */
+export function retentionBaseOf(version: StoredVersion): RetentionRule['base'] {
+  return ruleOf(version).base
+}
+
+/**
  * When a response is deleted if nothing else happens, set as it is stored: its purpose's period
  * (or the form's shorter one) from receipt, or from the form's closing date when the purpose
  * counts from the end of a round, as ADR-0010 did with the round's close.
