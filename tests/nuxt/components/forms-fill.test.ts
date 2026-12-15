@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Definition, Question, Value } from '../../../shared/forms/engine'
+import type { Answers, Definition, Question, Value } from '../../../shared/forms/engine'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -762,5 +762,170 @@ describe("a page's own sent heading (#323)", () => {
     await press(wrapper, 'Continue')
     await press(wrapper, 'Send')
     expect(wrapper.find('h2').text()).toBe('Thank you. Your message has been sent.')
+  })
+})
+
+describe('the step list (#316)', () => {
+  const page = (id: string, title: string, extra: object = {}) => ({
+    id,
+    title,
+    items: [
+      {
+        kind: 'question' as const,
+        id: `${id}q`,
+        key: `${id}q`,
+        type: 'yesno' as const,
+        label: `A made-up question on ${title}`,
+        required: true,
+        dataClass: 'internal' as const,
+      },
+    ],
+    ...extra,
+  })
+  // Page Two skips Three when its answer is yes.
+  const routed: Definition = {
+    format: 1,
+    presentation: { title: 'Sample application', confirmation: 'A made-up thank you.' },
+    pages: [
+      page('p1', 'One'),
+      page('p2', 'Two', {
+        routes: [
+          {
+            when: { left: { answer: 'p2q' }, op: 'is', right: { value: true } },
+            to: { page: 'p4' },
+          },
+        ],
+      }),
+      page('p3', 'Three'),
+      page('p4', 'Four'),
+    ],
+  }
+  const steps = (wrapper: Awaited<ReturnType<typeof fill>>) =>
+    wrapper
+      .find('ol[aria-label="Application steps"]')
+      .findAll('li')
+      .map((li) => li.find('.forms-steps__title').text())
+  const current = (wrapper: Awaited<ReturnType<typeof fill>>) =>
+    wrapper.find('ol [aria-current="step"] .forms-steps__title').text()
+  const choose = async (wrapper: Awaited<ReturnType<typeof fill>>, answer: 0 | 1) => {
+    await wrapper.findAll('[role="radio"]')[answer]!.trigger('click')
+    await flushPromises()
+  }
+
+  it('changes only once the person continues, and stays the same on Back (Robin, #317)', async () => {
+    const wrapper = await fill({ definition: routed, variant: 'steps' })
+    await choose(wrapper, 0)
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Two')
+    // Choosing the answer that skips a page leaves the list as it was.
+    await choose(wrapper, 0)
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Four')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    // Back with no answer changed keeps the list the answers give.
+    await press(wrapper, 'Back')
+    expect(current(wrapper)).toBe('Two')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    // A new answer still waits for Continue.
+    await choose(wrapper, 1)
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Three')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+  })
+
+  it('holds the "Step n of m" line of a plain form still in the same way', async () => {
+    const wrapper = await fill({ definition: routed })
+    const line = () => wrapper.find('.forms-fill__step').text()
+    await choose(wrapper, 0)
+    await press(wrapper, 'Continue')
+    expect(line()).toBe('Step 2 of 4')
+    await choose(wrapper, 0)
+    expect(line()).toBe('Step 2 of 4')
+    await press(wrapper, 'Continue')
+    expect(line()).toBe('Step 3 of 3')
+    await press(wrapper, 'Back')
+    expect(line()).toBe('Step 2 of 3')
+  })
+
+  it('starts again from the whole list, also when the answers are bound with v-model', async () => {
+    let bound: Answers = {}
+    const wrapper = await fill({
+      definition: routed,
+      variant: 'steps',
+      modelValue: bound,
+      // As a parent does: the new answers come back on a later render, not at once.
+      'onUpdate:modelValue': (value: Answers) => {
+        bound = value
+        setTimeout(() => void wrapper.setProps({ modelValue: value }))
+      },
+    })
+    const later = () => new Promise((resolve) => setTimeout(resolve, 10))
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Continue')
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Continue')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await later()
+    await flushPromises()
+    expect(bound).toEqual({})
+    expect(current(wrapper)).toBe('One')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+  })
+
+  it('starts again from the whole list after a kept ending on the first page (Kit, #317)', async () => {
+    // Page One ends the form, keeping the answers, on yes. "Send another" stays on page One.
+    const kept: Definition = {
+      ...routed,
+      pages: [
+        page('p1', 'One', {
+          routes: [
+            {
+              when: { left: { answer: 'p1q' }, op: 'is', right: { value: true } },
+              to: { ending: 'kept' },
+            },
+          ],
+        }),
+        page('p2', 'Two'),
+      ],
+      endings: [{ id: 'kept', title: 'A made-up kept ending', message: 'Kept.', submits: true }],
+    }
+    let bound: Answers = {}
+    const wrapper = await fill({
+      definition: kept,
+      variant: 'steps',
+      send: async () => true,
+      modelValue: bound,
+      'onUpdate:modelValue': (value: Answers) => {
+        bound = value
+        setTimeout(() => void wrapper.setProps({ modelValue: value }))
+      },
+    })
+    const later = () => new Promise((resolve) => setTimeout(resolve, 10))
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Send')
+    await later()
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await later()
+    await flushPromises()
+    expect(bound).toEqual({})
+    expect(steps(wrapper)).toEqual(['One', 'Two'])
+  })
+
+  it('stays while an answer that ends the form is chosen, and is the same after leaving the ending', async () => {
+    const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(steps(wrapper)).toEqual(['About you', 'Last page'])
+    await press(wrapper, 'Continue')
+    expect(wrapper.find('h1').text()).toBe('A made-up stop')
+    await press(wrapper, 'Back')
+    expect(steps(wrapper)).toEqual(['About you', 'Last page'])
   })
 })
