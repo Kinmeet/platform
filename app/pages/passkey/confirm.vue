@@ -3,7 +3,9 @@
 // "Step-up"), for someone signed in with a platform passkey. Screens send
 // people to `CONFIRM_PATH`, which brings platform sessions here with
 // `?next=`; the server checks that address again before going back to it.
-import { PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
+// If the session has ended, the button is swapped for a way to sign in
+// again, and focus moves to it.
+import { AFTER_CEREMONY, PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -24,6 +26,7 @@ async function confirm() {
     failure.value = te(`passkey.problem.${code}`) ? code : 'failed'
   } finally {
     busy.value = false
+    await focusFirst(...AFTER_CEREMONY)
   }
 }
 
@@ -37,7 +40,7 @@ useHead({
   <div class="statement-page">
     <h1>{{ t('passkey.confirm.title') }}</h1>
     <p>{{ t('passkey.confirm.intro') }}</p>
-    <div role="alert" aria-live="assertive">
+    <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
@@ -46,10 +49,15 @@ useHead({
       />
     </div>
     <p v-if="failure === 'signed_out'">
-      <UButton to="/sign-in" :label="t('passkey.enrol.signIn')" />
+      <UButton id="passkey-next" to="/sign-in" :label="t('passkey.enrol.signIn')" />
     </p>
     <p v-else>
-      <UButton :loading="busy" :label="t('passkey.confirm.button')" @click="confirm" />
+      <UButton
+        id="passkey-button"
+        :loading="busy"
+        :label="t('passkey.confirm.button')"
+        @click="confirm"
+      />
     </p>
     <p>
       <NuxtLink :to="back">{{ t('passkey.confirm.back') }}</NuxtLink>

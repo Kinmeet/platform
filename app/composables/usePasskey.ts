@@ -48,6 +48,15 @@ async function browserLibrary() {
   return library
 }
 
+/**
+ * Where focus goes when a ceremony ends, the first that is on the page: the
+ * next step, else the button pressed (enabled again), else the message. The
+ * button is disabled while it loads and may be swapped out after, so focus
+ * would otherwise fall to the page (WCAG 2.4.3, the Accessibility Reviewer,
+ * #232). Each passkey page uses these ids.
+ */
+export const AFTER_CEREMONY = ['passkey-next', 'passkey-button', 'passkey-announcement'] as const
+
 const post = <T>(path: string, body: Record<string, unknown>) =>
   $fetch<T>(path, { method: 'POST', body })
 
@@ -69,17 +78,23 @@ export async function passkeyAssertion(
   }
 }
 
-/** Enrols a new passkey, from an enrolment link or from a Kinmeet mail session. */
+/**
+ * Enrols a new passkey, from an enrolment link or from a Kinmeet mail session.
+ * `onStarted` sees the start's answer (such as an enrolment link's `kind`)
+ * while the browser asks the person, so the page can say what will happen.
+ */
 export async function passkeyEnrolment<T>(
   base: '/api/auth/passkey/enrol' | '/api/auth/passkey/switch-over',
   extra: Record<string, unknown> = {},
+  onStarted: (started: { kind?: unknown }) => void = () => {},
 ): Promise<T> {
   try {
     const { startRegistration } = await browserLibrary()
-    const { options } = await post<{ options: PublicKeyCredentialCreationOptionsJSON }>(
-      `${base}/start`,
-      extra,
-    )
+    const { options, ...started } = await post<{
+      options: PublicKeyCredentialCreationOptionsJSON
+      kind?: unknown
+    }>(`${base}/start`, extra)
+    onStarted(started)
     const response = await startRegistration({ optionsJSON: options })
     return await post<T>(`${base}/finish`, { ...extra, response })
   } catch (error) {

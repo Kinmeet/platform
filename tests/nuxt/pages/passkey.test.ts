@@ -28,6 +28,7 @@ vi.mock('@simplewebauthn/browser', () => ({
 
 let finish: { status: number; body: Record<string, unknown> }
 let sentToken: unknown
+let startKind: 'first' | 'recovery' | undefined
 const TOKEN = 'made-up-enrolment-token-0123456789abcdef'
 
 for (const base of ['sign-in', 'step-up', 'enrol', 'switch-over']) {
@@ -39,7 +40,7 @@ for (const base of ['sign-in', 'step-up', 'enrol', 'switch-over']) {
         setResponseStatus(event, 410)
         return finish.body
       }
-      return { ok: true, options: { challenge: 'made-up' } }
+      return { ok: true, options: { challenge: 'made-up' }, kind: startKind }
     }),
   })
   registerEndpoint(`/api/auth/passkey/${base}/finish`, {
@@ -56,6 +57,7 @@ beforeEach(() => {
   browser.supported = true
   browser.refuse = null
   sentToken = undefined
+  startKind = undefined
   finish = { status: 200, body: { ok: true, next: '/admin', notice: null } }
 })
 afterEach(() => {
@@ -92,6 +94,12 @@ async function press(page: Awaited<ReturnType<typeof mount>>) {
   })
 }
 
+/** Waits for focus to land on `selector`, as a keyboard user would find it. */
+async function expectFocusOn(page: Awaited<ReturnType<typeof mount>>, selector: string) {
+  const target = page.get(selector).element
+  await vi.waitFor(() => expect(document.activeElement).toBe(target))
+}
+
 describe('the sign-in page', () => {
   it('offers a passkey first and Kinmeet mail until the switch-over', async () => {
     const page = await mount(SignIn, '/sign-in?next=/admin/forms')
@@ -125,6 +133,15 @@ describe('the sign-in page', () => {
     await press(page)
     expect(alertText(page)).toContain('replaced using a recovery link')
     expect(page.get('a[href="/admin"]').text()).toBe('Continue')
+    // The button pressed is gone, so focus moves to the next step.
+    await expectFocusOn(page, 'a[href="/admin"]')
+  })
+
+  it('puts focus back on the passkey button after a refusal', async () => {
+    finish = { status: 403, body: { ok: false, error: 'cannot_sign_in' } }
+    const page = await mount(SignIn, '/sign-in')
+    await press(page)
+    await expectFocusOn(page, '#passkey-button')
   })
 })
 
@@ -137,6 +154,7 @@ describe('the enrolment page', () => {
     expect(sentToken).toBe(TOKEN)
     expect(alertText(page)).toContain('Your passkey is ready')
     expect(page.get('a[href="/sign-in"]').text()).toBe('Go to sign in')
+    await expectFocusOn(page, 'a[href="/sign-in"]')
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
@@ -148,6 +166,8 @@ describe('the enrolment page', () => {
       'This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.',
     )
     expect(page.find('button').exists()).toBe(false)
+    // With no button left, focus moves to the message.
+    await expectFocusOn(page, '[role="alert"]')
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
@@ -159,9 +179,32 @@ describe('the enrolment page', () => {
 
   it('says a recovery signed them out everywhere', async () => {
     finish = { status: 200, body: { ok: true, kind: 'recovery' } }
+    startKind = 'recovery'
     const page = await mount(Enrol, `/passkey/enrol#${TOKEN}`)
     await press(page)
     expect(alertText(page)).toContain('signed out everywhere')
+  })
+
+  it('warns that old passkeys stop working only once the link is known to be a recovery link', async () => {
+    browser.refuse = { name: 'NotAllowedError' }
+    startKind = 'recovery'
+    // A different link from the other tests, so the page reads a new address.
+    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}-recovery`)
+    expect(page.text()).not.toContain('stops your old passkeys working')
+    await press(page)
+    expect(alertText(page)).toContain('cancelled')
+    expect(page.text()).toContain('stops your old passkeys working')
+  })
+
+  it('never warns about old passkeys on a first-enrolment link', async () => {
+    finish = { status: 200, body: { ok: true, kind: 'first' } }
+    startKind = 'first'
+    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}-first`)
+    expect(page.text()).not.toContain('stops your old passkeys working')
+    await press(page)
+    expect(alertText(page)).toContain('Your passkey is ready')
+    expect(page.text()).not.toContain('stops your old passkeys working')
+    expect(page.text()).not.toContain('signed out everywhere')
   })
 })
 
@@ -175,6 +218,14 @@ describe('the passkey confirm page', () => {
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
+  it('moves focus to signing in again when the session has ended', async () => {
+    finish = { status: 401, body: { ok: false, error: 'signed_out' } }
+    const page = await mount(Confirm, '/passkey/confirm?next=/admin/forms')
+    await press(page)
+    expect(page.find('#passkey-button').exists()).toBe(false)
+    await expectFocusOn(page, 'a[href="/sign-in"]')
+  })
+
   it('never offers to go back anywhere but an admin page', async () => {
     const page = await mount(Confirm, '/passkey/confirm?next=https://example.com')
     expect(page.find('a[href="https://example.com"]').exists()).toBe(false)
@@ -183,6 +234,15 @@ describe('the passkey confirm page', () => {
 })
 
 describe('setting up a passkey from Kinmeet mail', () => {
+  it('moves focus to the message once the passkey is set up and the button has gone', async () => {
+    finish = { status: 200, body: { ok: true } }
+    const page = await mount(SwitchOver, '/admin/passkey')
+    await press(page)
+    expect(alertText(page)).toContain('Next time, sign in with your passkey')
+    expect(page.find('#passkey-button').exists()).toBe(false)
+    await expectFocusOn(page, '[role="alert"]')
+  })
+
   it('links to confirm with mail first when the mail sign-in is not fresh', async () => {
     finish = { status: 200, body: { ok: true } }
     const page = await mount(SwitchOver, '/admin/passkey')

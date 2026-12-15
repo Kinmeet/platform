@@ -2,8 +2,9 @@
 // Signing in (#174, #232). A passkey on the platform is the way in
 // (ADR-0016); until the switch-over, Kinmeet mail still works too. A mail
 // sign-in that did not work lands here with `?problem=<code>`, and the page
-// says what happened and what to do. Every message is announced.
-import { PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
+// says what happened and what to do. Every message is announced, and when
+// the button pressed is swapped out, focus moves to the next step.
+import { AFTER_CEREMONY, PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -43,6 +44,7 @@ async function signIn() {
     failure.value = te(`passkey.problem.${code}`) ? code : 'failed'
   } finally {
     busy.value = false
+    await focusFirst(...AFTER_CEREMONY)
   }
 }
 
@@ -61,7 +63,7 @@ useHead({
     </template>
     <p v-else>{{ t('signIn.intro') }}</p>
 
-    <div role="alert" aria-live="assertive">
+    <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
@@ -77,11 +79,21 @@ useHead({
     </div>
 
     <p v-if="recoveredNext">
-      <UButton :to="recoveredNext" external :label="t('signIn.passkey.continue')" />
+      <UButton
+        id="passkey-next"
+        :to="recoveredNext"
+        external
+        :label="t('signIn.passkey.continue')"
+      />
     </p>
     <template v-else>
       <p>
-        <UButton :loading="busy" :label="t('signIn.passkey.button')" @click="signIn" />
+        <UButton
+          id="passkey-button"
+          :loading="busy"
+          :label="t('signIn.passkey.button')"
+          @click="signIn"
+        />
       </p>
       <p>{{ t('signIn.passkey.noPasskey') }}</p>
 

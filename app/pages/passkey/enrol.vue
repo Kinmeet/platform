@@ -4,8 +4,11 @@
 // after `#`, which the browser never sends to a server, so it can't reach a
 // request log; the page reads it, takes it out of the address bar, and posts
 // it. An expired or used link says plainly who to ask for a new one, and
-// every message is announced (the Accessibility Reviewer, #232).
-import { PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
+// every message is announced (the Accessibility Reviewer, #232). The
+// warning that a recovery replaces old passkeys shows only once the server
+// says the link is a recovery link. When the button pressed is swapped out,
+// focus moves to the next step, or to the message, never to the page.
+import { AFTER_CEREMONY, PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 
@@ -14,6 +17,7 @@ const ready = ref(false)
 const busy = ref(false)
 const failure = ref<string | null>(null)
 const done = ref<'first' | 'recovery' | null>(null)
+const kind = ref<'first' | 'recovery' | null>(null)
 
 /** The token from `#<token>` or `#token=<token>`. */
 function tokenFrom(hash: string): string | null {
@@ -39,6 +43,9 @@ async function enrol() {
     const result = await passkeyEnrolment<{ kind: 'first' | 'recovery' }>(
       '/api/auth/passkey/enrol',
       { token: token.value },
+      (started) => {
+        kind.value = started.kind === 'recovery' ? 'recovery' : 'first'
+      },
     )
     done.value = result.kind
   } catch (error) {
@@ -46,6 +53,7 @@ async function enrol() {
     failure.value = te(`passkey.problem.${code}`) ? code : 'failed'
   } finally {
     busy.value = false
+    await focusFirst(...AFTER_CEREMONY)
   }
 }
 
@@ -59,9 +67,9 @@ useHead({
   <div class="statement-page">
     <h1>{{ t('passkey.enrol.title') }}</h1>
     <p>{{ t('passkey.enrol.intro') }}</p>
-    <p>{{ t('passkey.enrol.recoveryNote') }}</p>
+    <p v-if="kind === 'recovery' && !done">{{ t('passkey.enrol.recoveryNote') }}</p>
 
-    <div role="alert" aria-live="assertive">
+    <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
@@ -77,10 +85,15 @@ useHead({
     </div>
 
     <p v-if="done">
-      <UButton to="/sign-in" :label="t('passkey.enrol.signIn')" />
+      <UButton id="passkey-next" to="/sign-in" :label="t('passkey.enrol.signIn')" />
     </p>
     <p v-else-if="ready && token && failure !== 'link_expired'">
-      <UButton :loading="busy" :label="t('passkey.enrol.button')" @click="enrol" />
+      <UButton
+        id="passkey-button"
+        :loading="busy"
+        :label="t('passkey.enrol.button')"
+        @click="enrol"
+      />
     </p>
   </div>
 </template>

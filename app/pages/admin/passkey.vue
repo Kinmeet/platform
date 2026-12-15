@@ -3,8 +3,9 @@
 // switch-over (#232, ADR-0016). Only for someone signed in through Kinmeet
 // mail, with two steps, within the last 5 minutes, who has no passkey here
 // yet; the server checks all of it and says which part is missing. This page
-// goes at the switch-over, with Kinmeet mail sign-in.
-import { PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
+// goes at the switch-over, with Kinmeet mail sign-in. Once it is done the
+// button goes, so focus moves to the message rather than to the page.
+import { AFTER_CEREMONY, PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 const busy = ref(false)
@@ -27,6 +28,7 @@ async function enrol() {
     }
   } finally {
     busy.value = false
+    await focusFirst(...AFTER_CEREMONY)
   }
 }
 
@@ -40,7 +42,7 @@ useHead({
   <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold">{{ t('passkey.switchOver.title') }}</h1>
     <p>{{ t('passkey.switchOver.intro') }}</p>
-    <div role="alert" aria-live="assertive">
+    <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
@@ -54,7 +56,12 @@ useHead({
       <UAlert v-if="done" color="success" variant="subtle" :title="t('passkey.switchOver.done')" />
     </div>
     <p v-if="!done">
-      <UButton :loading="busy" :label="t('passkey.switchOver.button')" @click="enrol" />
+      <UButton
+        id="passkey-button"
+        :loading="busy"
+        :label="t('passkey.switchOver.button')"
+        @click="enrol"
+      />
     </p>
   </div>
 </template>
