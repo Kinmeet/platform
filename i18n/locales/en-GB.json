@@ -290,7 +290,8 @@
         "saving": "Saving…",
         "changed": "Someone else saved this form while you were working. Reload the page to see their changes. Your latest change is not saved.",
         "pending": "This version is waiting for approval, so changes can't be saved.",
-        "failed": "Your latest change could not be saved."
+        "failed": "Your latest change could not be saved.",
+        "signed_out": "Your sign-in has ended, so your latest change is not saved. Sign in again in a new tab, then come back here and try again."
       },
       "tabs": {
         "build": "Build",
@@ -511,7 +512,8 @@
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
-        "unauthenticated": "Your sign-in has ended. Sign in again.",
+        "signed_out": "Your sign-in has ended. Sign in again to carry on.",
+        "sign_in_unavailable": "Signing in isn't working at the moment. Try again in a few minutes.",
         "step_up_required": "Publishing needs you to confirm it is you.",
         "not_found": "This form doesn't exist, or it has been removed.",
         "slug_invalid": "Use 2 to 32 lower-case letters, numbers and dashes, starting and ending with a letter or number.",
@@ -902,6 +904,16 @@
     "title": "Admin",
     "forms_link": "Forms",
     "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "bar": {
+      "nav_label": "Admin",
+      "home": "Admin home",
+      "signed_in_as": "Signed in as {name}",
+      "sign_out": "Sign out",
+      "sign_out_failed_title": "Signing out didn't work",
+      "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
+    },
+    "sign_in_again": "Sign in again",
+    "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
     "safeguarding_link": "Safeguarding",
     "safeguarding_help": "Read concerns passed to safeguarding. Only the safeguarding lead and deputy can open them.",
     "safeguarding_waiting": "{n} not yet opened",
