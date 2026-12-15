@@ -7,6 +7,8 @@
 :root {
   --ui-primary: var(--colour-wilder-green);
   --ui-error: var(--colour-error-base);
+  /* A success alert's words; Nuxt UI's own green is too light on cream (#173). */
+  --ui-success: var(--colour-wilder-green);
   --ui-text: var(--colour-text);
   --ui-text-muted: var(--colour-text-muted);
   --ui-text-toned: var(--colour-text);

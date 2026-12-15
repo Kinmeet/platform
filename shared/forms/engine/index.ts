@@ -11,7 +11,8 @@ export {
   publicDefinition,
 } from './definition'
 export type { Fault, Parsed } from './definition'
-export { evaluate, issuesOnPage, nextStep } from './evaluate'
+export { evaluate, issuesOnPage, nextStep, reviewOf } from './evaluate'
+export type { ReviewLine, ReviewPage } from './evaluate'
 export { RULES_FOR, checkDefinition, publishable } from './checks'
 export type { Problem, ProblemCode, CheckOptions } from './checks'
 export { operatorsFor, kindOfQuestion, isEmpty } from './values'
