@@ -370,6 +370,18 @@ export interface Marking {
   show: MarkingShow
 }
 
+/** The languages a form may be offered in. The first is the language its definition is written in. */
+export const LOCALES = ['en-GB', 'cy'] as const
+export type Locale = (typeof LOCALES)[number]
+export const SOURCE_LOCALE = 'en-GB' satisfies Locale
+export type TranslatedLocale = Exclude<Locale, typeof SOURCE_LOCALE>
+
+/**
+ * One language's words for a form, by where each piece sits (see `text.ts`). `source` is the
+ * English the piece was translated from, so a later change to the English shows as outdated.
+ */
+export type Translation = Record<string, { text: string; source: string }>
+
 export interface Definition {
   format: number
   pages: Page[]
@@ -384,6 +396,8 @@ export interface Definition {
     confirmation?: string
     progress?: boolean
   }
+  /** The form's words in each other language it is offered in. */
+  translations?: Partial<Record<TranslatedLocale, Translation>>
 }
 
 // ---- answers and results ----

@@ -9,6 +9,7 @@ import {
   FORMAT,
   FUNCTIONS,
   MARKING_OPERANDS,
+  LOCALES,
   MARKING_SHOWS,
   MOVERS,
   OPERATORS,
@@ -17,9 +18,18 @@ import {
   QUESTION_TYPES,
   REVIEW_MODES,
   RULES,
+  SOURCE_LOCALE,
   STAGE_KINDS,
 } from './types'
-import type { Condition, Definition, Expression, Group, Limits, Question } from './types'
+import type {
+  Condition,
+  Definition,
+  Expression,
+  Group,
+  Limits,
+  Question,
+  TranslatedLocale,
+} from './types'
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
@@ -237,6 +247,15 @@ const definition = z.strictObject({
     .optional(),
   marking: z
     .strictObject({ passMark: z.number().int().min(0).optional(), show: z.enum(MARKING_SHOWS) })
+    .optional(),
+  translations: z
+    .partialRecord(
+      z.enum(LOCALES.filter((l) => l !== SOURCE_LOCALE) as [TranslatedLocale]),
+      z.record(
+        z.string().max(200),
+        z.strictObject({ text: z.string().min(1).max(5000), source: z.string().max(5000) }),
+      ),
+    )
     .optional(),
   presentation: z
     .strictObject({
