@@ -8,7 +8,7 @@
 
 ## Context
 
-ADR-0010 made forms data, built on the site. Phase A (the engine) and part of phase B (the builder's API) were built, then work paused for the platform plan. On 15 December 2026 the founder asked to replace that engine and builder with a fuller design they already own, and licensed its code to Kinmeet for this repository (see [NOTICE.md](../../NOTICE.md); no other licence applies).
+ADR-0010 made forms data, built on the site. Phase A (the engine) and part of phase B (the builder's API) were built, then work paused for the platform plan. On 15 December 2026 the founder asked to replace that engine and builder with a fuller design they already own, and licensed its code to Kinmeet for this repository (see [NOTICE.md](../../NOTICE.md)). Since D-49 (15 December 2026) the whole repository, this code included, is licensed `AGPL-3.0-only`; see [LICENSE](../../LICENSE).
 
 The ADR-0010 engine is deliberately small: six field types, steps of up to ten fields, one level of "show if", fixed stop reasons and a list of statuses. Every form that is coming (start a group, consent, incident, expense claim, volunteer application) needs more than that: real conditions, routing, repeating groups, calculations, versions that never change once published, and a review workflow.
 
