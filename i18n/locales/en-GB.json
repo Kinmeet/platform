@@ -326,6 +326,7 @@
       "roles": {
         "organiser": "Organiser",
         "group_safeguarding_contact": "Group safeguarding contact",
+        "helper": "Helper",
         "central_team": "Central team",
         "secretary": "Secretary",
         "treasurer": "Treasurer",
@@ -1322,6 +1323,7 @@
     "readers": {
       "organiser": "Local group organisers",
       "group_safeguarding_contact": "Group safeguarding contacts",
+      "helper": "Local group helpers",
       "central_team": "The central team",
       "secretary": "The secretary",
       "treasurer": "The treasurer",
