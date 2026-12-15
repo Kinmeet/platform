@@ -4,8 +4,8 @@ import { createGroup } from '../../../../../server/identity/groups'
 import { closePerson, invitePerson, suspendPerson } from '../../../../../server/identity/people'
 import { findClient, setClientDisabled } from '../../../../../server/identity/provider/clients'
 import { discoveryDocument } from '../../../../../server/identity/provider/discovery'
-import { verifyJwt } from '../../../../../server/identity/provider/jwt'
-import { verificationKey } from '../../../../../server/identity/provider/keys'
+import { signJwt, verifyJwt } from '../../../../../server/identity/provider/jwt'
+import { currentSigningKey, verificationKey } from '../../../../../server/identity/provider/keys'
 import {
   authorisationResponseUrl,
   checkAuthorisationRequest,
@@ -39,6 +39,7 @@ import {
   makeStore,
   NOW,
   REDIRECT,
+  subjectOf,
   VERIFIER,
 } from './fixtures'
 
@@ -161,6 +162,33 @@ describe('the authorisation request', () => {
     })
   })
 
+  it('refuses a parameter sent twice (RFC 6749 section 3.1)', () => {
+    const twice = (key: string, value: string) => {
+      const params = query()
+      params.append(key, value)
+      return checkAuthorisationRequest(client, params)
+    }
+    // A repeated client or redirect URL is never redirected to.
+    expect(twice('redirect_uri', REDIRECT)).toMatchObject({
+      ok: false,
+      toClient: false,
+      error: 'invalid_request',
+    })
+    expect(twice('client_id', client.clientId)).toMatchObject({ ok: false, toClient: false })
+    for (const [key, value] of [
+      ['state', 'test-state-2'],
+      ['scope', 'openid'],
+      ['code_challenge', 'b'.repeat(43)],
+      ['response_type', 'code'],
+    ] as const) {
+      expect(twice(key, value), key).toMatchObject({
+        ok: false,
+        toClient: true,
+        error: 'invalid_request',
+      })
+    }
+  })
+
   it('decides on prompt and max_age from auth_time', () => {
     const none = new Set(['none'])
     const login = new Set(['login'])
@@ -183,7 +211,10 @@ describe('the authorisation request', () => {
   })
 
   it('builds the response URL with state and the issuer', () => {
-    const url = new URL(authorisationResponseUrl(REDIRECT, { code: 'abc' }, 'test-state', ISSUER))
+    // A trailing slash on the configured issuer is dropped, as everywhere else.
+    const url = new URL(
+      authorisationResponseUrl(REDIRECT, { code: 'abc' }, 'test-state', `${ISSUER}/`),
+    )
     expect(url.origin + url.pathname).toBe(REDIRECT)
     expect(Object.fromEntries(url.searchParams)).toEqual({
       code: 'abc',
@@ -238,6 +269,29 @@ describe('codes', () => {
     await setClientDisabled(store, client.id, true, NOW - 1)
     expect(await make(person)).toEqual({ ok: false, reason: 'client_disabled' })
     expect(await count('oidc_authorization_codes')).toBe(0)
+  })
+
+  it("refuses a code for one person on another person's live session", async () => {
+    const other = await activePerson(store, 'test.other', 'Test Other')
+    const theirs = await addSession({ mailbox: 'test.other' })
+    const result = await createAuthorizationCode(
+      store,
+      {
+        client,
+        personId: person,
+        sessionId: theirs,
+        redirectUri: REDIRECT,
+        codeChallenge: await challenge(),
+        scope: 'openid',
+        nonce: null,
+      },
+      NOW,
+    )
+    expect(result).toEqual({ ok: false, reason: 'login_required' })
+    expect(await count('oidc_authorization_codes')).toBe(0)
+    // Each on their own session is fine.
+    await issueCode({ personId: other, sessionId: theirs })
+    await issueCode()
   })
 
   it('refuses to store a request the route should not have passed', async () => {
@@ -300,6 +354,43 @@ describe('code exchange', () => {
     // Only a hash of the refresh token is kept.
     const stored = await env.DB.prepare('SELECT * FROM oidc_refresh_tokens').all()
     expect(JSON.stringify(stored.results)).not.toContain(tokens.refresh_token)
+  })
+
+  it('refuses a token signed by the provider unless it is typed at+jwt', async () => {
+    const key = await currentSigningKey(store, NOW)
+    const payload = {
+      iss: ISSUER,
+      sub: person,
+      aud: client.clientId,
+      client_id: client.clientId,
+      scope: 'openid',
+      iat: NOW,
+      exp: NOW + 900,
+    }
+    expect(await verifyAccessToken(store, ISSUER, await signJwt(payload, key), NOW + 5)).toBeNull()
+    // The same claims typed at+jwt pass, so only the type refused it.
+    const typed = await signJwt(payload, key, 'at+jwt')
+    expect(await verifyAccessToken(store, ISSUER, typed, NOW + 5)).toMatchObject({ sub: person })
+  })
+
+  it('names the issuer without a trailing slash, however it was configured', async () => {
+    const tokens = ok(
+      await exchangeAuthorizationCode(
+        store,
+        {
+          issuer: `${ISSUER}/`,
+          client,
+          code: await issueCode(),
+          redirectUri: REDIRECT,
+          codeVerifier: VERIFIER,
+        },
+        NOW + 5,
+      ),
+    )
+    expect((await claims(tokens.id_token)).iss).toBe(ISSUER)
+    expect(
+      await verifyAccessToken(store, `${ISSUER}/`, tokens.access_token, NOW + 5),
+    ).not.toBeNull()
   })
 
   it('leaves out email and name unless the scope asks for them', async () => {
@@ -403,6 +494,15 @@ describe('code exchange', () => {
     expect(await count('oidc_refresh_tokens')).toBe(0)
   })
 
+  it("refuses the exchange when the session is no longer the person's own", async () => {
+    const code = await issueCode()
+    await env.DB.prepare('UPDATE sessions SET subject = ? WHERE id_hash = ?')
+      .bind(subjectOf('test.someone-else'), session)
+      .run()
+    expect(await exchange(code)).toEqual({ error: 'invalid_grant', description: 'login_required' })
+    expect(await count('oidc_refresh_tokens')).toBe(0)
+  })
+
   it('refuses when the session has ended, or the client was switched off', async () => {
     const code = await issueCode()
     await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(session).run()
@@ -454,6 +554,31 @@ describe('refresh', () => {
     })
   })
 
+  it('refuses a refresh token past its own expiry while the session is still live', async () => {
+    const short = await addSession({ expiresAt: NOW + HOUR })
+    const tokens = ok(await exchange(await issueCode({ sessionId: short })))
+    // The session is extended; the refresh token keeps the end it was given.
+    await env.DB.prepare('UPDATE sessions SET expires_at = ? WHERE id_hash = ?')
+      .bind(NOW + 3 * HOUR, short)
+      .run()
+    expect(await refresh(tokens.refresh_token, NOW + HOUR + 60)).toEqual({
+      error: 'invalid_grant',
+      description: 'The refresh token is invalid, expired or already used',
+    })
+  })
+
+  it("refuses a refresh once the session is no longer the person's own, and ends the family", async () => {
+    const tokens = ok(await exchange(await issueCode()))
+    await env.DB.prepare('UPDATE people SET oidc_sub = ? WHERE id = ?')
+      .bind('test-sub-someone-else', person)
+      .run()
+    expect(await refresh(tokens.refresh_token)).toEqual({
+      error: 'invalid_grant',
+      description: 'login_required',
+    })
+    expect(await count('oidc_refresh_tokens')).toBe(0)
+  })
+
   it('refuses a suspended or closed person, and ends the family', async () => {
     const tokens = ok(await exchange(await issueCode()))
     await suspendPerson(store, person, NOW + 60)
@@ -464,7 +589,10 @@ describe('refresh', () => {
     expect(await count('oidc_refresh_tokens')).toBe(0)
 
     const helper = await activePerson(store, 'test.closing', 'Test Closing')
-    const again = ok(await exchange(await issueCode({ personId: helper })))
+    const helperSession = await addSession({ mailbox: 'test.closing' })
+    const again = ok(
+      await exchange(await issueCode({ personId: helper, sessionId: helperSession })),
+    )
     await closePerson(store, helper, NOW + 60)
     expect(await refresh(again.refresh_token)).toMatchObject({ error: 'access_denied' })
   })
@@ -519,12 +647,44 @@ describe('userinfo', () => {
   it('works for an invited person on their first sign-in', async () => {
     const invited = await invitePerson(
       store,
+      {
+        kind: 'managed',
+        callName: 'Test Invited',
+        mailbox: 'test.invited',
+        domain: 'example.org',
+        oidcSub: 'test-sub-test.invited',
+      },
+      ACTOR,
+      NOW - HOUR,
+    )
+    const theirs = await addSession({ mailbox: 'test.invited' })
+    const tokens = ok(await exchange(await issueCode({ personId: invited, sessionId: theirs })))
+    expect((await claims(tokens.id_token)).email).toBe('test.invited@example.org')
+  })
+
+  it('gives an own-email helper no code on a Kinmeet mail session until #232', async () => {
+    // Own-email helpers have no `oidc_sub`, so no mail session is theirs.
+    // #232 adds `sessions.person_id` for their own platform sessions.
+    const helper = await invitePerson(
+      store,
       { kind: 'own_email', callName: 'Test Helper', address: 'test.helper@example.com' },
       ACTOR,
       NOW - HOUR,
     )
-    const tokens = ok(await exchange(await issueCode({ personId: invited })))
-    expect((await claims(tokens.id_token)).email).toBe('test.helper@example.com')
+    const result = await createAuthorizationCode(
+      store,
+      {
+        client,
+        personId: helper,
+        sessionId: session,
+        redirectUri: REDIRECT,
+        codeChallenge: await challenge(),
+        scope: 'openid',
+        nonce: null,
+      },
+      NOW,
+    )
+    expect(result).toEqual({ ok: false, reason: 'login_required' })
   })
 })
 

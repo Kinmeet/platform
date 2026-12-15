@@ -21,8 +21,10 @@
  *   app; here roles are claims and the client decides what they allow.
  * - **A replayed code ends the tokens issued from it** (RFC 6749 section
  *   4.1.2). The fork only refused it.
- * - **The session** is the platform's `sessions` row. Codes and tokens are
- *   deleted with it (ON DELETE CASCADE), and a refresh token never outlives it.
+ * - **The session** is the platform's `sessions` row, and must be the
+ *   person's own: every access check matches its `subject` to the person.
+ *   Codes and tokens are deleted with it (ON DELETE CASCADE), and a refresh
+ *   token never outlives it.
  * - **No globals:** every function takes the `IdentityStore` and the time.
  *
  * Codes and tokens are random 256-bit values and stored only as SHA-256
@@ -67,6 +69,7 @@ const MAX_NONCE_LENGTH = 255
  */
 const sessions = sqliteTable('sessions', {
   idHash: text('id_hash').primaryKey(),
+  subject: text('subject').notNull(),
   amr: text('amr').notNull(),
   authTime: integer('auth_time').notNull(),
   expiresAt: integer('expires_at').notNull(),
@@ -74,9 +77,20 @@ const sessions = sqliteTable('sessions', {
 
 interface SessionFacts {
   id: string
+  /** Who signed in on it (`mail:<sub>`, migration 0009). */
+  subject: string
   amr: string[]
   authTime: number
   expiresAt: number
+}
+
+/**
+ * The issuer as it appears everywhere: in discovery, in `iss` and in the
+ * authorisation response, without a trailing slash. Every use goes through
+ * this, so a configured `https://kinmeet.org.uk/` can't give two issuers.
+ */
+export function normaliseIssuer(issuer: string): string {
+  return issuer.replace(/\/+$/, '')
 }
 
 function random(bytes = 32): string {
@@ -123,10 +137,17 @@ export function checkAuthorisationRequest(
     ({ ok: false, toClient: true, error, description }) as const
 
   if (!client) return stop('unknown_client', 'The client is not registered')
+  // No parameter may be sent twice (RFC 6749 section 3.1). A repeated client
+  // or redirect URL can't be trusted, so that error is never redirected.
+  const repeated = [...new Set(query.keys())].filter((key) => query.getAll(key).length > 1)
+  if (repeated.includes('client_id') || repeated.includes('redirect_uri')) {
+    return stop('invalid_request', 'client_id and redirect_uri must be sent once')
+  }
   const redirectUri = query.get('redirect_uri')
   if (!redirectUri || !isRegisteredRedirectUri(client, redirectUri)) {
     return stop('bad_redirect', 'redirect_uri is not registered for this client')
   }
+  if (repeated.length > 0) return fail('invalid_request', 'Each parameter must be sent once')
   const state = query.get('state')
   if (state !== null && state.length > MAX_STATE_LENGTH) {
     return fail('invalid_request', 'state is too long')
@@ -203,7 +224,7 @@ export function authorisationResponseUrl(
   const target = new URL(redirectUri)
   for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value)
   if (state !== null) target.searchParams.set('state', state)
-  target.searchParams.set('iss', issuer)
+  target.searchParams.set('iss', normaliseIssuer(issuer))
   return target.toString()
 }
 
@@ -231,13 +252,31 @@ async function liveSession(
   } catch {
     amr = []
   }
-  return { id: row.idHash, amr, authTime: row.authTime, expiresAt: row.expiresAt }
+  return {
+    id: row.idHash,
+    subject: row.subject,
+    amr,
+    authTime: row.authTime,
+    expiresAt: row.expiresAt,
+  }
+}
+
+/**
+ * The session subjects that mean this person signed in. Today every session
+ * comes from a Kinmeet mail sign-in, so it is `mail:` and their `oidc_sub`.
+ * When #232 adds `sessions.person_id` (migration 0019, #282), own-email
+ * helpers, who have no `oidc_sub`, sign in on the platform: match that
+ * column to `person.id` here as a second way, rather than in each caller.
+ */
+function sessionIsTheirs(session: SessionFacts, person: Person): boolean {
+  return person.oidcSub !== null && session.subject === `mail:${person.oidcSub}`
 }
 
 /**
  * Everything a sign-in to a client needs: the client switched on, the
- * person able to sign in, and their platform session still live. Read at
- * each step, so a suspension or a sign-out is seen at once.
+ * person able to sign in, and their own platform session still live. Read
+ * at each step, so a suspension or a sign-out is seen at once, and a
+ * session that is someone else's is refused like one that has ended.
  */
 export async function checkAccess(
   store: IdentityStore,
@@ -257,7 +296,7 @@ export async function checkAccess(
   const person = await getPerson(store, personId)
   if (!person || !canSignIn(person)) return { ok: false, reason: 'account_disabled' }
   const session = await liveSession(store, sessionId, now)
-  if (!session) return { ok: false, reason: 'login_required' }
+  if (!session || !sessionIsTheirs(session, person)) return { ok: false, reason: 'login_required' }
   return { ok: true, person, session }
 }
 
@@ -384,7 +423,7 @@ async function issueTokens(
   const key = await currentSigningKey(store, now)
   const claims = roleClaims(await activeGrants(store, input.person.id, now))
   const base = {
-    iss: input.issuer,
+    iss: normaliseIssuer(input.issuer),
     sub: input.person.id,
     aud: input.client.clientId,
     iat: now,
@@ -612,7 +651,7 @@ export async function verifyAccessToken(
   if (!verified || verified.header.typ !== 'at+jwt') return null
   const { payload } = verified
   if (
-    payload.iss !== issuer ||
+    payload.iss !== normaliseIssuer(issuer) ||
     typeof payload.sub !== 'string' ||
     typeof payload.client_id !== 'string'
   ) {

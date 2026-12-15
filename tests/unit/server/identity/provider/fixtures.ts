@@ -45,7 +45,15 @@ export async function emptyTables(): Promise<void> {
   ])
 }
 
-/** An active managed account, as after a first sign-in. */
+/** The made-up Kinmeet mail subject of a fixture person, by mailbox. */
+export function subjectOf(mailbox = 'test.organiser'): string {
+  return `mail:test-sub-${mailbox}`
+}
+
+/**
+ * An active managed account, as after a first sign-in. Its `oidc_sub` is
+ * made up from the mailbox, so `addSession({ mailbox })` is its session.
+ */
 export async function activePerson(
   store: IdentityStore,
   mailbox = 'test.organiser',
@@ -53,7 +61,13 @@ export async function activePerson(
 ): Promise<string> {
   const id = await invitePerson(
     store,
-    { kind: 'managed', callName, mailbox, domain: 'example.org' },
+    {
+      kind: 'managed',
+      callName,
+      mailbox,
+      domain: 'example.org',
+      oidcSub: subjectOf(mailbox).slice('mail:'.length),
+    },
     ACTOR,
     NOW - DAY,
   )
@@ -63,20 +77,24 @@ export async function activePerson(
 
 let sessionCount = 0
 
-/** A platform session row (made-up values), returning its `id_hash`. */
+/**
+ * A platform session row (made-up values), returning its `id_hash`. It is
+ * the session of the fixture person with `mailbox` (`test.organiser` unless set).
+ */
 export async function addSession(
-  options: { expiresAt?: number; authTime?: number; amr?: string[] } = {},
+  options: { expiresAt?: number; authTime?: number; amr?: string[]; mailbox?: string } = {},
 ): Promise<string> {
   const idHash = await sha256Hex(`test-session-${++sessionCount}-${crypto.randomUUID()}`)
   const createdAt = NOW - HOUR
   await env.DB.prepare(
     `INSERT INTO sessions (id_hash, subject, address, display_name, roles, amr, auth_time,
        reasserted_at, refresh_ciphertext, checked_at, created_at, expires_at)
-     VALUES (?, 'mail:test-subject', 'test.organiser@example.org', 'Test Organiser', '[]', ?, ?,
+     VALUES (?, ?, 'test.organiser@example.org', 'Test Organiser', '[]', ?, ?,
        NULL, 'v1.test', ?, ?, ?)`,
   )
     .bind(
       idHash,
+      subjectOf(options.mailbox),
       JSON.stringify(options.amr ?? ['hwk']),
       options.authTime ?? NOW - HOUR,
       createdAt,

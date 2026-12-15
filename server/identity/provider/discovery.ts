@@ -6,7 +6,7 @@
  * onwards) has nothing to decide. The endpoint paths are the fork's, so
  * Kinmeet mail's client needs only the new issuer.
  */
-import { SUPPORTED_SCOPES } from './service'
+import { normaliseIssuer, SUPPORTED_SCOPES } from './service'
 
 export const PROVIDER_PATHS = {
   authorization: '/oauth/authorize',
@@ -18,7 +18,7 @@ export const PROVIDER_PATHS = {
 
 /** The discovery document for an issuer such as `https://kinmeet.org.uk`. */
 export function discoveryDocument(issuer: string) {
-  const base = issuer.replace(/\/+$/, '')
+  const base = normaliseIssuer(issuer)
   return {
     issuer: base,
     authorization_endpoint: `${base}${PROVIDER_PATHS.authorization}`,
