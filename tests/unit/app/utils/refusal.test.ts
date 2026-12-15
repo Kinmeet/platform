@@ -60,8 +60,9 @@ describe('isSignedOut', () => {
 
 describe('signInAgainLink', () => {
   it('signs in and comes back to the page', () => {
-    expect(signInAgainLink('/admin/forms?tab=1')).toBe(
-      '/api/auth/sign-in?next=%2Fadmin%2Fforms%3Ftab%3D1',
+    // A plain path: the server's safeNext refuses a query, so pages pass route.path.
+    expect(signInAgainLink('/admin/forms/sample-id')).toBe(
+      '/api/auth/sign-in?next=%2Fadmin%2Fforms%2Fsample-id',
     )
   })
 })

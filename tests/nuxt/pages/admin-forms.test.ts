@@ -25,7 +25,7 @@ let created: unknown[]
 let saves: { revision: number; definition: Definition }[]
 let saveStatus: number
 let saveRefusal: string
-let listSignedOut: boolean
+let listRefusal: { status: number; error: string } | null
 let publishRefusal: string | null
 let publishCount: (body: { revision?: number }) => void
 let wrappers: { unmount: () => void }[] = []
@@ -36,7 +36,7 @@ beforeEach(() => {
   saves = []
   saveStatus = 200
   saveRefusal = 'changed'
-  listSignedOut = false
+  listRefusal = null
   publishRefusal = null
   publishCount = () => {}
 })
@@ -48,9 +48,9 @@ afterEach(() => {
 registerEndpoint('/api/admin/f', {
   method: 'GET',
   handler: defineEventHandler((event) => {
-    if (listSignedOut) {
-      setResponseStatus(event, 401)
-      return { ok: false, error: 'signed_out', signIn: '/api/auth/sign-in' }
+    if (listRefusal) {
+      setResponseStatus(event, listRefusal.status)
+      return { ok: false, error: listRefusal.error }
     }
     return {
       ok: true,
@@ -180,7 +180,7 @@ describe('forms list', () => {
   })
 
   it('offers to sign in again when the sign-in has ended, not a raw key or a retry', async () => {
-    listSignedOut = true
+    listRefusal = { status: 401, error: 'signed_out' }
     const wrapper = await mount(FormsList, '/admin/forms')
     await vi.waitFor(() =>
       expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
@@ -189,6 +189,16 @@ describe('forms list', () => {
     const link = wrapper.findAll('a').find((a) => a.text() === 'Sign in again')
     expect(link?.attributes('href')).toBe('/api/auth/sign-in?next=%2Fadmin%2Fforms')
     expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(false)
+  })
+
+  it('says when signing in is unavailable, and keeps Try again', async () => {
+    listRefusal = { status: 503, error: 'sign_in_unavailable' }
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("Signing in isn't working at the moment."),
+    )
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(true)
+    expect(wrapper.findAll('a').some((a) => a.text() === 'Sign in again')).toBe(false)
   })
 
   it('asks for a purpose before starting a form', async () => {

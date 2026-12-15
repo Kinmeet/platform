@@ -88,7 +88,7 @@ async function create() {
       >
         <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
         <template v-if="isSignedOut(refusal)" #description>
-          <a :href="signInAgainLink(route.fullPath)">{{ t('admin.sign_in_again') }}</a>
+          <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
         </template>
         <template v-else #actions>
           <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
@@ -150,7 +150,7 @@ async function create() {
           </UFormField>
           <p v-if="createProblem" role="alert" class="forms-problem">
             {{ refusalMessage(createProblem, { t, te }) }}
-            <a v-if="isSignedOut(createProblem)" :href="signInAgainLink(route.fullPath)">
+            <a v-if="isSignedOut(createProblem)" :href="signInAgainLink(route.path)">
               {{ t('admin.sign_in_again') }}
             </a>
           </p>

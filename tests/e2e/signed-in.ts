@@ -13,6 +13,8 @@ export const SESSION_VALUE = 'e2e-made-up-session-value-for-local-runs-only'
  * other tests' session is never touched.
  */
 export const SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-for-local-runs-only'
+/** A third, which the sign-out test with JavaScript off ends (#249). */
+export const NO_JS_SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-without-js-local-only'
 
 /**
  * Made-up sign-in settings, so the admin pages run as they do where sign-in is set up. The

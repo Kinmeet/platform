@@ -51,9 +51,15 @@ async function request(
     method = 'GET',
     cookies = [] as string[],
     origin,
-  }: { method?: string; cookies?: string[]; origin?: string } = {},
+    headers: extra = {},
+  }: {
+    method?: string
+    cookies?: string[]
+    origin?: string
+    headers?: Record<string, string>
+  } = {},
 ) {
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = { ...extra }
   if (cookies.length) headers.Cookie = cookies.join('; ')
   if (origin) headers.Origin = origin
   return app()(new Request(`${ORIGIN}${path}`, { method, headers, redirect: 'manual' }), {
@@ -349,5 +355,62 @@ describe('signing out', () => {
     })
     expect(response.status).toBe(403)
     expect(await sessionCount()).toBe(1)
+  })
+
+  // A plain form post (no JavaScript, or before the page has loaded its scripts): under our
+  // `Referrer-Policy: no-referrer` the browser sends `Origin: null`, but still says the request
+  // came from our own site in `Sec-Fetch-Site`, which a page can't set (#249).
+  const formPost = { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate' }
+
+  it('from a plain form post on our own site, ends the session and goes home', async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      origin: 'null',
+      headers: formPost,
+    })
+    expect(response.status).toBe(303)
+    expect(response.headers.get('Location')).toBe('/')
+    expect(await sessionCount()).toBe(0)
+    expect(setCookie(response, SESSION_COOKIE)).toBe('')
+    expect(response.headers.getSetCookie().join('\n')).toMatch(/Max-Age=0/)
+  })
+
+  it('refuses an `Origin: null` post that is not from our own site', async () => {
+    const token = await signedIn(env.DB)
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      const response = await request('/api/auth/sign-out', {
+        method: 'POST',
+        cookies: [cookie(token)],
+        origin: 'null',
+        headers: { ...formPost, 'Sec-Fetch-Site': site },
+      })
+      // A refused form post goes back to the admin home, which says signing out didn't work.
+      expect(response.status).toBe(303)
+      expect(response.headers.get('Location')).toBe('/admin?sign_out=refused')
+      expect(setCookie(response, SESSION_COOKIE)).toBeNull()
+    }
+    // Without `Sec-Fetch-Site` at all, it is refused too.
+    const bare = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      origin: 'null',
+    })
+    expect(bare.status).toBe(403)
+    expect(await sessionCount()).toBe(1)
+  })
+
+  it('answers a script with JSON, not a redirect', async () => {
+    const token = await signedIn(env.DB)
+    const response = await request('/api/auth/sign-out', {
+      method: 'POST',
+      cookies: [cookie(token)],
+      origin: ORIGIN,
+      headers: { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors' },
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(await sessionCount()).toBe(0)
   })
 })

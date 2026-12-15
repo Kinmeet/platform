@@ -1,8 +1,13 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Response } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage, type PageProblems } from './helpers'
-import { DRAFT_FORM, SESSION_VALUE, SIGN_OUT_SESSION_VALUE } from './signed-in'
+import {
+  DRAFT_FORM,
+  NO_JS_SIGN_OUT_SESSION_VALUE,
+  SESSION_VALUE,
+  SIGN_OUT_SESSION_VALUE,
+} from './signed-in'
 
 // The admin pages as a signed-in secretary sees them (#192), on the second Worker that
 // playwright.config.ts starts with made-up sign-in settings and a seeded session. The same
@@ -67,14 +72,47 @@ test('Sign out ends the session and leaves the admin screens', async ({ page, co
 
   const signedOut = page.waitForResponse('**/api/auth/sign-out')
   await page.getByRole('button', { name: 'Sign out' }).click()
-  expect((await signedOut).status()).toBe(200)
+  const response = await signedOut
+  expect(response.status()).toBe(200)
+  await expectCookieCleared(response)
   await expect(page).toHaveURL((url) => url.pathname === '/')
+  await expectSignInNeeded(page)
+})
 
-  // The same cookie no longer opens the admin screens: they send the browser to sign in.
+test.describe('with JavaScript off', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('Sign out still ends the session, as a plain form post', async ({ page, context }) => {
+    // A third session, so this never races the test above (#249).
+    await context.setExtraHTTPHeaders({
+      Cookie: `__Host-kinmeet_session=${NO_JS_SIGN_OUT_SESSION_VALUE}`,
+    })
+    await open(page, '/admin')
+    const signedOut = page.waitForResponse('**/api/auth/sign-out')
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    const response = await signedOut
+    // A page, not raw JSON: the browser is sent home.
+    expect(response.status()).toBe(303)
+    expect(response.headers().location).toBe('/')
+    await expectCookieCleared(response)
+    await expect(page).toHaveURL((url) => url.pathname === '/')
+    await expect(page.locator('h1')).toBeVisible()
+    await expectSignInNeeded(page)
+  })
+})
+
+/** The sign-out answer tells the browser to forget the session cookie. */
+async function expectCookieCleared(response: Response) {
+  const cookies = (await response.headerValue('set-cookie')) ?? ''
+  expect(cookies).toMatch(/__Host-kinmeet_session=;[^\n]*Max-Age=0/i)
+}
+
+/** The same cookie no longer opens the admin screens: they send the browser to sign in. */
+async function expectSignInNeeded(page: Page) {
   const after = await page.request.get('/admin', { maxRedirects: 0 })
   expect(after.status()).toBe(302)
   expect(after.headers().location).toMatch(/^\/api\/auth\/sign-in\?next=%2Fadmin$/)
-})
+}
 
 /** Opens a builder tab and waits for its colours to settle, so the scan sees the finished page. */
 async function openTab(page: Page, tab: string) {

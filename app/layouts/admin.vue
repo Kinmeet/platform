@@ -3,19 +3,38 @@
 // a way to sign out, so a volunteer on a shared or family computer can end the session rather
 // than leave it running until it expires. The admin pages are never indexed: the server says so
 // in a header too, and this sets it once for every page that uses the layout.
-const { t, te } = useI18n()
+import { footerNav, linkHref, liveLinks } from '#shared/site-nav'
+
+const { t } = useI18n()
+const route = useRoute()
 
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
-// Who is signed in (#174). Read in the browser, like the rest of the admin data; if it can't be
-// read, the bar just leaves it out and Sign out still works.
-const { data: me } = useFetch<{ ok: true; name: string }>('/api/admin/me', {
+// Who is signed in (#174). Read in the browser, like the rest of the admin data, and only the
+// name is kept; if it can't be read, the bar leaves it out and Sign out still works.
+const { data: me } = useFetch<{ name: string }>('/api/admin/me', {
   server: false,
   key: 'admin:me',
+  pick: ['name'],
+})
+
+// The statement and the privacy notice stay in reach on the admin screens too (Robin, #249).
+const footerLinks = liveLinks(footerNav).filter((link) =>
+  ['data', 'accessibility'].includes(link.id),
+)
+const SOURCE_CODE = 'https://github.com/Kinmeet/platform'
+
+// A page (the builder) can ask to finish its work, such as an unsaved change, before signing out.
+const beforeSignOut = new Set<BeforeSignOut>()
+provide(BEFORE_SIGN_OUT, (work) => {
+  beforeSignOut.add(work)
+  return () => beforeSignOut.delete(work)
 })
 
 const signingOut = ref(false)
-const problem = ref<string | null>(null)
+// A form post the server refused comes back to the admin home with `?sign_out=refused`.
+const refused = ref(route.query.sign_out === 'refused')
+const signOutButton = useTemplateRef<{ $el: HTMLElement }>('signOutButton')
 
 /**
  * Signs out with the same post the form makes without JavaScript, then loads the home page
@@ -24,13 +43,18 @@ const problem = ref<string | null>(null)
 async function signOut() {
   if (signingOut.value) return
   signingOut.value = true
-  problem.value = null
+  refused.value = false
   try {
+    for (const work of beforeSignOut) await work()
     await $fetch('/api/auth/sign-out', { method: 'POST' })
     await navigateTo('/', { external: true, replace: true })
-  } catch (failure) {
-    problem.value = refusalMessage(refusalOf(failure), { t, te })
+  } catch {
+    // Whatever the reason, the person must know they are still signed in.
+    refused.value = true
     signingOut.value = false
+    // The button was disabled while busy, so focus fell to the page; put it back (Robin, #249).
+    await nextTick()
+    signOutButton.value?.$el.focus()
   }
 }
 </script>
@@ -43,12 +67,15 @@ async function signOut() {
         <SiteWordmark />
       </NuxtLink>
       <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-        <NuxtLink to="/admin">{{ t('admin.bar.home') }}</NuxtLink>
+        <nav :aria-label="t('admin.bar.nav_label')">
+          <NuxtLink to="/admin">{{ t('admin.bar.home') }}</NuxtLink>
+        </nav>
         <p v-if="me?.name">
           {{ t('admin.bar.signed_in_as', { name: me.name }) }}
         </p>
         <form method="post" action="/api/auth/sign-out" @submit.prevent="signOut">
           <UButton
+            ref="signOutButton"
             type="submit"
             variant="outline"
             :loading="signingOut"
@@ -58,10 +85,18 @@ async function signOut() {
       </div>
     </header>
     <div role="alert">
-      <p v-if="problem" class="px-4 py-2">{{ problem }}</p>
+      <p v-if="refused" class="px-4 py-2">{{ t('admin.bar.sign_out_failed') }}</p>
     </div>
     <main id="main" class="site__main" tabindex="-1">
       <slot />
     </main>
+    <footer class="border-t border-default px-4 py-4">
+      <nav :aria-label="t('site.nav.footer_label')" class="flex flex-wrap gap-x-6 gap-y-2">
+        <NuxtLink v-for="link in footerLinks" :key="link.id" :to="linkHref(link)">
+          {{ t(`site.nav.${link.id}`) }}
+        </NuxtLink>
+        <a :href="SOURCE_CODE">{{ t('site.source_code') }}</a>
+      </nav>
+    </footer>
   </div>
 </template>

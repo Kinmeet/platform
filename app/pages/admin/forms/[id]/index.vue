@@ -85,7 +85,15 @@ const warn = (event: BeforeUnloadEvent) => {
   if (draft.value?.unsaved()) event.preventDefault()
 }
 onMounted(() => window.addEventListener('beforeunload', warn))
+// Signing out from the admin bar sends a waiting change first, while the session still lets it.
+const stopBeforeSignOut = inject(
+  BEFORE_SIGN_OUT,
+  null,
+)?.(async () => {
+  await draft.value?.flush()
+})
 onBeforeUnmount(() => {
+  stopBeforeSignOut?.()
   window.removeEventListener('beforeunload', warn)
   void draft.value?.flush()
   scope.stop()
@@ -250,7 +258,7 @@ function onKey(event: KeyboardEvent) {
     >
       <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
       <template v-if="isSignedOut(refusal)" #description>
-        <a :href="signInAgainLink(route.fullPath)">{{ t('admin.sign_in_again') }}</a>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
       </template>
       <template v-else #actions>
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
@@ -303,7 +311,7 @@ function onKey(event: KeyboardEvent) {
                    can send it afterwards (APP-03). -->
               <a
                 v-if="trouble === 'signed_out'"
-                :href="signInAgainLink(route.fullPath)"
+                :href="signInAgainLink(route.path)"
                 target="_blank"
                 rel="noopener"
               >
