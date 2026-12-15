@@ -14,6 +14,11 @@ import { p4Roles, type P4Role } from '../privacy/roles'
 export const permissions = [
   'forms.create',
   'forms.edit',
+  /**
+   * Reads a form's live version and the version waiting for approval, with its problems and
+   * revision, so a second approver sees what they approve (M0 audit SRV-02). Saves nothing.
+   */
+  'forms.review',
   /** Changes the live site, so it needs a fresh passkey check. */
   'forms.publish',
   /** The second approval; forms checks it is a different person. Fresh. */
@@ -56,6 +61,7 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
   secretary: [
     'forms.create',
     'forms.edit',
+    'forms.review',
     'forms.publish',
     'submissions.read',
     'submissions.move',
@@ -65,9 +71,18 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'safeguarding.hand_over',
   ],
   treasurer: [],
-  safeguarding_lead: ['safeguarding.read', 'safeguarding.hand_over', 'audit.read'],
-  trustee: ['forms.approve_second', 'submissions.decide'],
-  chair: ['audit.read'],
+  // A reader of trustee applications (P4, purposes.ts), so it may read responses.
+  safeguarding_lead: [
+    'submissions.read',
+    'safeguarding.read',
+    'safeguarding.hand_over',
+    'audit.read',
+  ],
+  // Reviews what it approves. Records an outcome only on forms whose readers include one of the
+  // person's roles, such as the chair, which P4 gives to a trustee.
+  trustee: ['forms.review', 'forms.approve_second', 'submissions.decide'],
+  // A reader of trustee applications (P4, purposes.ts).
+  chair: ['submissions.read', 'audit.read'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

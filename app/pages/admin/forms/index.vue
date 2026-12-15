@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Every stored form, and starting a new one (ADR-0011, #173). Signed in through Kinmeet mail;
-// the server checks the permission again on every call.
+// the server checks the permission again on every call. Someone who only reviews (#165) sees the
+// forms waiting for a second approver, and is not offered a new form.
 import { purposes, type PurposeId } from '#shared/privacy/purposes'
 import { RESERVED_SLUGS, SLUG_PATTERN } from '#shared/forms/settings'
 
@@ -18,11 +19,16 @@ useHead({
   meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 })
 
-const { data, status, error, refresh } = useFetch<{ ok: true; forms: FormRow[] }>('/api/admin/f', {
+const { data, status, error, refresh } = useFetch<{
+  ok: true
+  canCreate: boolean
+  forms: FormRow[]
+}>('/api/admin/f', {
   server: false,
   key: 'admin:forms',
 })
 const forms = computed(() => data.value?.forms ?? [])
+const canCreate = computed(() => data.value?.canCreate ?? false)
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 const purposeIds = Object.keys(purposes) as PurposeId[]
@@ -91,7 +97,9 @@ async function create() {
           <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
         </template>
       </UAlert>
-      <p v-else-if="forms.length === 0">{{ t('forms.builder.list.empty') }}</p>
+      <p v-else-if="forms.length === 0">
+        {{ t(canCreate ? 'forms.builder.list.empty' : 'forms.builder.list.empty_review') }}
+      </p>
       <table v-else class="forms-table">
         <thead>
           <tr>
@@ -117,7 +125,7 @@ async function create() {
       </table>
     </section>
 
-    <section aria-labelledby="forms-new">
+    <section v-if="canCreate" aria-labelledby="forms-new">
       <h2 id="forms-new">{{ t('forms.builder.list.new') }}</h2>
       <p>{{ t('forms.builder.list.new_lead') }}</p>
       <!-- Client only: Nuxt UI's select sets inline styles, which our CSP refuses in server HTML. -->

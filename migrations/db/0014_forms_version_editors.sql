@@ -1,0 +1,113 @@
+-- Migration number: 0014
+-- Second approval that means something (#165, M0 audit SRV-03 and SRV-11).
+--
+-- `forms_version_editors`: everyone who saved any revision of a draft, one row per person and
+-- version, written in the same batch as the save (and as the blank draft a new form starts with).
+-- `approve` refuses anyone listed here, not only the latest saver in `forms_versions.edited_by`,
+-- so someone holding two roles cannot have a colleague make a small save and then approve their
+-- own change.
+--
+-- Retention: the same as `forms_versions`, whose `edited_by`, `requested_by`, `approved_by` and
+-- `published_by` already hold these staff ids (`mail:<subject>`, never a name or address). A row
+-- lives as long as its version and goes with it (`ON DELETE CASCADE`). Staff ids on form versions
+-- are an open P3 question (SRV-14); when it is decided, this table follows the same rule.
+--
+-- Existing drafts and pending versions start with their latest saver, the only one on record.
+--
+-- The audit log gains `withdraw_form_version`, naming the form, for taking a pending version
+-- back to draft: that clears who asked for it, so it is recorded with who did it. SQLite cannot
+-- change a CHECK in place, so `audit_log` is rebuilt exactly as in 0012: create the new table,
+-- copy every entry unchanged, drop, rename, then recreate its indexes and append-only triggers.
+-- The old action names stay valid, so every existing entry is kept as it was.
+
+CREATE TABLE forms_version_editors (
+  version_id TEXT NOT NULL REFERENCES forms_versions (id) ON DELETE CASCADE,
+  actor TEXT NOT NULL CHECK (length(actor) BETWEEN 1 AND 128),
+  PRIMARY KEY (version_id, actor)
+) STRICT, WITHOUT ROWID;
+
+INSERT INTO forms_version_editors (version_id, actor)
+SELECT id, edited_by FROM forms_versions WHERE state IN ('draft', 'pending');
+
+CREATE TABLE audit_log_new (
+  id TEXT PRIMARY KEY NOT NULL,
+  at INTEGER NOT NULL,
+  actor TEXT NOT NULL CHECK (length(actor) BETWEEN 1 AND 128),
+  action TEXT NOT NULL CHECK (
+    action IN (
+      'mark_replied',
+      'mark_outcome_told',
+      'view_hello_messages',
+      'view_applications',
+      'view_form_submissions',
+      'pass_to_safeguarding',
+      'open_safeguarding_item',
+      'create_form',
+      'publish_form_version',
+      'open_form',
+      'close_form',
+      'request_second_approval',
+      'approve_form_version',
+      'withdraw_form_version',
+      'view_form_responses',
+      'view_form_response',
+      'move_form_response',
+      'delete_form_response',
+      'export_form_responses'
+    )
+  ),
+  target_table TEXT NOT NULL CHECK (
+    (action = 'mark_replied' AND target_table IN ('hello_messages', 'form_submissions', 'forms_responses'))
+    OR (
+      action = 'mark_outcome_told'
+      AND target_table IN ('applications', 'form_submissions', 'forms_responses')
+    )
+    OR (action = 'view_hello_messages' AND target_table = 'hello_messages')
+    OR (action = 'view_applications' AND target_table = 'applications')
+    OR (
+      action IN ('view_form_submissions', 'create_form', 'publish_form_version', 'open_form', 'close_form')
+      AND target_table IN ('forms', 'forms_forms')
+    )
+    OR (
+      action IN (
+        'request_second_approval',
+        'approve_form_version',
+        'withdraw_form_version',
+        'view_form_responses',
+        'export_form_responses'
+      )
+      AND target_table = 'forms_forms'
+    )
+    OR (
+      action IN ('view_form_response', 'move_form_response', 'delete_form_response')
+      AND target_table = 'forms_responses'
+    )
+    OR (
+      action IN ('pass_to_safeguarding', 'open_safeguarding_item')
+      AND target_table = 'safeguarding_items'
+    )
+  ),
+  target_id TEXT,
+  delete_after INTEGER NOT NULL CHECK (delete_after > at),
+  CHECK ((action IN ('view_hello_messages', 'view_applications')) = (target_id IS NULL))
+) STRICT;
+
+INSERT INTO audit_log_new (id, at, actor, action, target_table, target_id, delete_after)
+SELECT id, at, actor, action, target_table, target_id, delete_after FROM audit_log;
+
+DROP TABLE audit_log;
+ALTER TABLE audit_log_new RENAME TO audit_log;
+
+CREATE INDEX audit_log_at ON audit_log (at);
+CREATE INDEX audit_log_delete_after ON audit_log (delete_after);
+
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log_append_only');
+END;
+
+CREATE TRIGGER audit_log_no_early_delete BEFORE DELETE ON audit_log
+WHEN OLD.delete_after > unixepoch()
+BEGIN
+  SELECT RAISE(ABORT, 'audit_log_append_only');
+END;

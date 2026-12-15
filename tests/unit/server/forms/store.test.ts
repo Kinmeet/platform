@@ -149,6 +149,76 @@ describe('drafts and publishing', () => {
     ).toEqual({ ok: false, error: 'changed' })
   })
 
+  it('records everyone who saved a revision once, and nobody for a refused save (SRV-03)', async () => {
+    const created = await createForm(
+      env.DB,
+      { slug: sampleSlug(), settings: plainSettings },
+      EDITOR,
+    )
+    if (!created.ok) throw new Error('not created')
+    const id = created.id
+    const versionId = (await workingVersion(env.DB, id))!.id
+    const editors = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT actor FROM forms_version_editors WHERE version_id = ? ORDER BY actor`,
+        )
+          .bind(versionId)
+          .all<{ actor: string }>()
+      ).results.map((r) => r.actor)
+    // Whoever started it chose its purpose and readers.
+    expect(await editors()).toEqual([EDITOR])
+    const input = { definition: plain, settings: plainSettings }
+    expect(await saveDraft(env.DB, id, { revision: 1, ...input }, SECOND)).toMatchObject({
+      ok: true,
+    })
+    expect(await saveDraft(env.DB, id, { revision: 2, ...input }, SECOND)).toMatchObject({
+      ok: true,
+    })
+    expect(
+      await saveDraft(env.DB, id, { revision: 1, ...input }, 'mail:usr_testlate'),
+    ).toMatchObject({ ok: false, error: 'changed' })
+    expect(await editors()).toEqual([EDITOR, SECOND].sort())
+    // The rows go with their version.
+    await env.DB.prepare(`DELETE FROM forms_versions WHERE id = ?`).bind(versionId).run()
+    expect(await editors()).toEqual([])
+  })
+
+  it('does not let anyone who saved a revision approve it, and audits a withdrawal', async () => {
+    const created = await createForm(
+      env.DB,
+      { slug: sampleSlug(), settings: plainSettings },
+      EDITOR,
+    )
+    if (!created.ok) throw new Error('not created')
+    const saved = await saveDraft(
+      env.DB,
+      created.id,
+      { revision: 1, definition: plain, settings: plainSettings },
+      SECOND,
+    )
+    if (!saved.ok) throw new Error(saved.error)
+    expect(await requestPublish(env.DB, created.id, saved.revision, SECOND)).toMatchObject({
+      result: 'awaiting_approval',
+    })
+    // EDITOR neither asked nor saved last, but started the draft.
+    expect(await approve(env.DB, created.id, saved.revision, EDITOR)).toEqual({
+      ok: false,
+      error: 'same_person',
+    })
+    expect(await withdraw(env.DB, created.id, EDITOR, NOW)).toBe(true)
+    expect(await withdraw(env.DB, created.id, EDITOR, NOW)).toBe(false)
+    expect(
+      await countOf(
+        `SELECT count(*) AS n FROM audit_log WHERE action = 'withdraw_form_version'
+         AND target_table = 'forms_forms' AND target_id = ? AND actor = ? AND at = ?`,
+        created.id,
+        EDITOR,
+        NOW,
+      ),
+    ).toBe(1)
+  })
+
   it('refuses a save from an editor who loaded the form before it was published', async () => {
     const { id, revision } = await draftOf(plain, plainSettings)
     expect(await requestPublish(env.DB, id, revision, EDITOR)).toMatchObject({ ok: true })
@@ -297,7 +367,7 @@ describe('drafts and publishing', () => {
       result: 'awaiting_approval',
     })
     // Withdrawn, it can be changed again, from a new revision.
-    expect(await withdraw(env.DB, id)).toBe(true)
+    expect(await withdraw(env.DB, id, EDITOR)).toBe(true)
     expect((await workingVersion(env.DB, id))?.state).toBe('draft')
     expect(await approve(env.DB, id, saved.revision, SECOND)).toEqual({
       ok: false,
@@ -510,7 +580,12 @@ describe('responses', () => {
     const id = summary!.id
     expect(await auditCount('view_form_responses', form.id)).toBeGreaterThanOrEqual(1)
 
-    const staff = { id: EDITOR, canDecide: false }
+    // Someone who may only decide cannot make an ordinary move (FE-03).
+    const decideOnly = { id: SECOND, canMove: false, canDecide: true }
+    expect(
+      await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, decideOnly),
+    ).toBe('move_needed')
+    const staff = { id: EDITOR, canMove: true, canDecide: false }
     expect(
       await moveResponse(env.DB, version, id, { transition: 'appoint', reason: null }, staff),
     ).toBe('not_open')
@@ -520,7 +595,7 @@ describe('responses', () => {
     expect(
       await moveResponse(env.DB, version, id, { transition: 'appoint', reason: 'Made-up.' }, staff),
     ).toBe('decide_needed')
-    const decider = { id: SECOND, canDecide: true }
+    const decider = { id: SECOND, canMove: true, canDecide: true }
     expect(
       await moveResponse(env.DB, version, id, { transition: 'appoint', reason: ' ' }, decider),
     ).toBe('reason_needed')
@@ -566,6 +641,7 @@ describe('responses', () => {
       { transition: 'chat', reason: null },
       {
         id: EDITOR,
+        canMove: true,
         canDecide: false,
       },
     )
@@ -606,6 +682,7 @@ describe('retention (deletion job)', () => {
       { transition: 'chat', reason: null },
       {
         id: EDITOR,
+        canMove: true,
         canDecide: false,
       },
     )
@@ -685,7 +762,7 @@ describe('retention restarts from the event the purpose counts from', () => {
     expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, NOW)).toBe('not_counted')
 
     const decided = NOW + 30 * DAY
-    const decider = { id: SECOND, canDecide: true }
+    const decider = { id: SECOND, canMove: true, canDecide: true }
     await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, decider, NOW)
     expect(
       await moveResponse(
@@ -727,7 +804,7 @@ describe('retention restarts from the event the purpose counts from', () => {
         version,
         id,
         { transition: 'decline_early', reason: 'Made-up reason.' },
-        { id: SECOND, canDecide: true },
+        { id: SECOND, canMove: true, canDecide: true },
         NOW + 90 * DAY,
       ),
     ).toBe('moved')

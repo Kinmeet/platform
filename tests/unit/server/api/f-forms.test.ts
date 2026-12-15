@@ -20,14 +20,16 @@ import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]
 import exportHandler from '../../../../server/api/admin/f/[id]/responses/export.get'
 import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
+import { rolePermissions, type Permission } from '../../../../shared/auth/permissions'
 import { findPurpose } from '../../../../shared/privacy/purposes'
+import { p4Roles } from '../../../../shared/privacy/roles'
 import { makeTestKey } from '../safeguarding/test-key'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
 import { trusteeApplicationSettings } from '../../../../shared/forms/seeds/trustee-application'
 import { bodyLimitFor } from '../../../../shared/routes'
 import { openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
-import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
+import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
 
 // The ADR-0011 forms' public and admin routes (#173), behind the real admin middleware.
 // Made-up test data and Cloudflare's documented dummy Turnstile values.
@@ -564,6 +566,131 @@ describe('admin routes', () => {
       status: 409,
       body: { ok: false, error: 'not_pending' },
     })
+    // Taking it back clears who asked, so who took it back is on record, once (SRV-11).
+    const withdrawn = await env.DB.prepare(
+      `SELECT actor FROM audit_log WHERE action = 'withdraw_form_version' AND target_table = 'forms_forms' AND target_id = ?`,
+    )
+      .bind(id)
+      .all<{ actor: string }>()
+    expect(withdrawn.results).toEqual([{ actor: TEST_ACTOR }])
+  })
+
+  it('does not let anyone who saved any revision approve it (SRV-03)', async () => {
+    // A holds both roles and writes the change; B, another secretary, makes a small save and asks.
+    const author = await signedIn(env.DB, { roles: ['secretary', 'trustee'] })
+    const created = await call('POST', '/api/admin/f', {
+      session: author,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: author,
+      body: { revision: 1, definition: plain, settings },
+    })
+    const colleague = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testcolleague' })
+    expect(
+      await call('PUT', `/api/admin/f/${id}/draft`, {
+        session: colleague,
+        body: { revision: 2, definition: plain, settings },
+      }),
+    ).toMatchObject({ status: 200, body: { revision: 3 } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/publish`, {
+        session: colleague,
+        body: { revision: 3 },
+      }),
+    ).toMatchObject({ status: 200, body: { result: 'awaiting_approval' } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: author, body: { revision: 3 } }),
+    ).toMatchObject({ status: 403, body: { error: 'same_person' } })
+    // Withdrawing and asking again does not forget who wrote it.
+    await call('POST', `/api/admin/f/${id}/withdraw`, { session: colleague })
+    await call('POST', `/api/admin/f/${id}/publish`, { session: colleague, body: { revision: 4 } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: author, body: { revision: 4 } }),
+    ).toMatchObject({ status: 403, body: { error: 'same_person' } })
+    const trustee = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testtrustee' })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: trustee, body: { revision: 4 } }),
+    ).toMatchObject({ status: 200, body: { result: 'published' } })
+  })
+
+  it('lets a trustee-only approver see the pending version and approve exactly it (SRV-02)', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary'] })
+    const created = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 1, definition: plain, settings },
+    })
+    // A form with only a draft, which is not the trustee's to see.
+    const other = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const trustee = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testtrustee' })
+    const draftOnly = await call('GET', `/api/admin/f/${id}`, { session: trustee })
+    expect(draftOnly).toMatchObject({ status: 404, body: { data: { error: 'not_found' } } })
+
+    await call('POST', `/api/admin/f/${id}/publish`, { session: editor, body: { revision: 2 } })
+
+    const list = await call('GET', '/api/admin/f', { session: trustee })
+    expect(list.status).toBe(200)
+    expect(list.body.canCreate).toBe(false)
+    const listed = (list.body.forms as { id: string }[]).map((f) => f.id)
+    expect(listed).toContain(id)
+    expect(listed).not.toContain(other.body.id)
+
+    const loaded = await call('GET', `/api/admin/f/${id}`, { session: trustee })
+    expect(loaded).toMatchObject({
+      status: 200,
+      body: {
+        ok: true,
+        working: { state: 'pending', definition: plain },
+        revision: 2,
+        problems: { publishable: true },
+        can: { edit: false, publish: false, approve: true },
+      },
+    })
+
+    // Reading is all the trustee may do to it besides approving.
+    for (const [method, path, body] of [
+      ['PUT', `/api/admin/f/${id}/draft`, { revision: 2, definition: plain, settings }],
+      ['POST', `/api/admin/f/${id}/withdraw`, undefined],
+      ['POST', `/api/admin/f/${id}/status`, { status: 'open' }],
+    ] as const)
+      expect(await call(method, path, { session: trustee, body }), path).toMatchObject({
+        status: 403,
+        body: { data: { error: 'forbidden' } },
+      })
+
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, {
+        session: trustee,
+        body: { revision: loaded.body.revision },
+      }),
+    ).toMatchObject({ status: 200, body: { ok: true, result: 'published', number: 1 } })
+    // Afterwards they still see the live version, read only.
+    expect(await call('GET', `/api/admin/f/${id}`, { session: trustee })).toMatchObject({
+      status: 200,
+      body: { live: { number: 1 }, working: null },
+    })
+    // A later draft stays the editors' until it is asked for.
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 2, definition: plain, settings },
+    })
+    expect(await call('GET', `/api/admin/f/${id}`, { session: trustee })).toMatchObject({
+      status: 200,
+      body: { working: null },
+    })
+    expect(await call('GET', `/api/admin/f/${id}`, { session: editor })).toMatchObject({
+      status: 200,
+      body: { working: { state: 'draft' }, can: { edit: true, publish: true, approve: false } },
+    })
   })
 
   it.each([['treasurer'], ['central_team']] as const)(
@@ -647,6 +774,49 @@ describe('admin routes', () => {
     ).toMatchObject({ status: 200, body: { ok: true } })
     expect(await responseIds(id)).toEqual([])
   })
+})
+
+describe('admin routes for each P4 role (#165)', () => {
+  // The permissions that let someone past each route's first check. A route that then needs more
+  // (a reader role on the form, a second permission) refuses later, with its own code. The ids are
+  // made up, so a person let in meets a 404 or a refusal of the body, never a change.
+  const FORM = '00000000-0000-4000-8000-0000000000f1'
+  const RESPONSE = '00000000-0000-4000-8000-0000000000f2'
+  const gates: [string, string, Permission[]][] = [
+    ['GET', '/api/admin/f', ['forms.edit', 'forms.review']],
+    ['POST', '/api/admin/f', ['forms.create']],
+    ['GET', `/api/admin/f/${FORM}`, ['forms.edit', 'forms.review']],
+    ['PUT', `/api/admin/f/${FORM}/draft`, ['forms.edit']],
+    ['POST', `/api/admin/f/${FORM}/publish`, ['forms.publish']],
+    ['POST', `/api/admin/f/${FORM}/approve`, ['forms.approve_second']],
+    ['POST', `/api/admin/f/${FORM}/status`, ['forms.publish']],
+    ['POST', `/api/admin/f/${FORM}/withdraw`, ['forms.edit']],
+    ['GET', `/api/admin/f/${FORM}/responses`, ['submissions.read']],
+    ['GET', `/api/admin/f/${FORM}/responses/export`, ['submissions.read']],
+    ['GET', `/api/admin/f/${FORM}/responses/${RESPONSE}`, ['submissions.read']],
+    [
+      'POST',
+      `/api/admin/f/${FORM}/responses/${RESPONSE}/move`,
+      ['submissions.move', 'submissions.decide'],
+    ],
+    ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/event`, ['submissions.move']],
+    ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/delete`, ['submissions.read']],
+    ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/safeguarding`, ['submissions.read']],
+  ]
+
+  it.each(p4Roles.map((role) => [role]))(
+    'lets a %s past only the checks its role allows',
+    async (role) => {
+      const session = await signedIn(env.DB, { roles: [role], subject: `usr_test${role}` })
+      const held = new Set<Permission>(rolePermissions[role])
+      for (const [method, path, needs] of gates) {
+        const reply = await call(method, path, { session, body: method === 'GET' ? undefined : {} })
+        const code = (reply.body?.data as { error?: string } | undefined)?.error
+        const refused = reply.status === 403 && code === 'forbidden'
+        expect(refused, `${role}: ${method} ${path}`).toBe(!needs.some((p) => held.has(p)))
+      }
+    },
+  )
 })
 
 describe('admin routes on responses', () => {
@@ -784,6 +954,62 @@ describe('admin routes on responses', () => {
         `${method} ${path}`,
       ).toBe(404)
     expect(await responseIds(a.id)).toEqual([a.rid])
+  })
+
+  it('lets the chair read and a trustee chair record an outcome without the right to move (FE-03)', async () => {
+    const { id, rid } = await answered()
+    // The chair reads trustee applications (P4), so they hold the right to.
+    const chair = await signedIn(env.DB, { roles: ['chair'], subject: 'usr_testchair' })
+    expect((await call('GET', `/api/admin/f/${id}/responses`, { session: chair })).status).toBe(200)
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: chair,
+        body: { transition: 'chat' },
+      }),
+    ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+
+    // A trustee in the chair may decide, but an ordinary move is still for those who move.
+    const decider = await signedIn(env.DB, {
+      roles: ['trustee', 'chair'],
+      subject: 'usr_testdecider',
+    })
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: decider,
+        body: { transition: 'chat' },
+      }),
+    ).toMatchObject({ status: 403, body: { ok: false, error: 'move_needed' } })
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testsec' })
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: secretary,
+        body: { transition: 'chat' },
+      }),
+    ).toMatchObject({ status: 200 })
+
+    // A trustee who is not one of the form's readers reaches nothing.
+    const trustee = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testtrustee' })
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+          session: trustee,
+          body: { transition: 'appoint', reason: 'Made-up reason.' },
+        })
+      ).status,
+    ).toBe(404)
+
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: decider,
+        body: { transition: 'appoint', reason: 'Made-up reason.' },
+      }),
+    ).toMatchObject({ status: 200, body: { ok: true } })
+    const moves = await env.DB.prepare(
+      `SELECT actor, to_stage FROM forms_moves WHERE response_id = ? ORDER BY at, to_stage`,
+    )
+      .bind(rid)
+      .all<{ actor: string; to_stage: string }>()
+    expect(moves.results).toContainEqual({ actor: 'mail:usr_testdecider', to_stage: 'appointed' })
   })
 
   it('refuses a decision to someone who may only move, and a delete to someone who may not', async () => {

@@ -38,6 +38,8 @@ interface Loaded {
   working: (Version & { state: 'draft' | 'pending' }) | null
   /** The revision a save starts from: the draft's, else the live version's (#180). */
   revision: number
+  /** What the person may do here; the server checks again on every call (#165). */
+  can: { edit: boolean; publish: boolean; approve: boolean }
 }
 
 const { t } = useI18n()
@@ -154,7 +156,9 @@ provide(
   new Proxy({} as FormDraft, { get: (_, key) => draft.value?.[key as keyof FormDraft] }),
 )
 
-const locked = computed(() => data.value?.working?.state === 'pending')
+// Someone who reviews without editing (#165) reads the form as if it were locked.
+const readOnly = computed(() => data.value?.can.edit === false)
+const locked = computed(() => data.value?.working?.state === 'pending' || readOnly.value)
 const purpose = computed(() =>
   draft.value ? findPurpose(draft.value.settings.value.purpose) : undefined,
 )
@@ -262,7 +266,7 @@ function onKey(event: KeyboardEvent) {
             {{ t('forms.builder.responses_link') }}
           </NuxtLink>
         </p>
-        <div class="forms-builder__bar">
+        <div v-if="!readOnly" class="forms-builder__bar">
           <p v-if="!trouble" aria-live="off" class="forms-builder__saving">
             {{ t(`forms.builder.save.${draft.state.value}`) }}
           </p>
@@ -305,7 +309,18 @@ function onKey(event: KeyboardEvent) {
             </template>
           </UAlert>
         </div>
-        <UAlert v-if="locked" color="info" variant="subtle" :title="t('forms.builder.locked')" />
+        <UAlert
+          v-if="readOnly"
+          color="info"
+          variant="subtle"
+          :title="t('forms.builder.read_only')"
+        />
+        <UAlert
+          v-else-if="locked"
+          color="info"
+          variant="subtle"
+          :title="t('forms.builder.locked')"
+        />
       </header>
 
       <!-- The chosen tab's colour is set on the tab itself: Nuxt UI draws it on a ::before that
@@ -378,6 +393,7 @@ function onKey(event: KeyboardEvent) {
         <template #publish>
           <FormsBuilderPublish
             :form="data.form"
+            :can="data.can"
             :working="data.working"
             :problems="problems"
             :publishable="canPublish"

@@ -2,8 +2,9 @@
  * Who is acting, and what they may do (#174, plan 5.4).
  *
  * The admin middleware loads the actor for every admin request. Routes then
- * call `requirePermission` for the action they perform; a route that only
- * needs "signed in" calls `requireActor`. Permissions come from P4 roles
+ * call `requirePermission` for the action they perform, or
+ * `requireAnyPermission` where more than one permission leads in; a route that
+ * only needs "signed in" calls `requireActor`. Permissions come from P4 roles
  * granted in Kinmeet mail (shared/auth/permissions.ts).
  */
 import type { H3Event } from 'h3'
@@ -68,11 +69,26 @@ export function requirePermission(
   permission: Permission,
   { fresh = false }: { fresh?: boolean } = {},
 ): Actor {
+  return requireAnyPermission(event, [permission], { fresh })
+}
+
+/**
+ * The actor, if they hold at least one of the permissions; otherwise a 403. The route then looks
+ * at `actor.permissions` for what each one lets them do, such as reading a form to review it
+ * without editing it. A passkey check is needed with `{ fresh: true }`, or when every permission
+ * they hold from the list is a fresh one.
+ */
+export function requireAnyPermission(
+  event: H3Event,
+  anyOf: readonly Permission[],
+  { fresh = false }: { fresh?: boolean } = {},
+): Actor {
   const actor = requireActor(event)
-  if (!actor.permissions.has(permission)) {
+  const held = anyOf.filter((permission) => actor.permissions.has(permission))
+  if (held.length === 0) {
     throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
   }
-  if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) {
+  if ((fresh || held.every((permission) => freshPermissions.has(permission))) && !isFresh(actor)) {
     throw createError({
       statusCode: 403,
       data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },

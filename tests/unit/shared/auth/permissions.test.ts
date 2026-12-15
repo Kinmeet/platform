@@ -6,6 +6,7 @@ import {
   permissionsFor,
   rolePermissions,
 } from '../../../../shared/auth/permissions'
+import { purposes } from '../../../../shared/privacy/purposes'
 import { p4Roles } from '../../../../shared/privacy/roles'
 import { authConfig, issuerAllowed } from '../../../../server/utils/auth/config'
 
@@ -22,6 +23,20 @@ describe('role permissions', () => {
   it('let only the safeguarding lead and deputy read safeguarding (SG6)', () => {
     const readers = p4Roles.filter((role) => rolePermissions[role].includes('safeguarding.read'))
     expect(readers).toEqual(['safeguarding_lead'])
+  })
+
+  it('let whoever may approve a version read it first (SRV-02)', () => {
+    for (const role of p4Roles)
+      if (rolePermissions[role].includes('forms.approve_second'))
+        expect(rolePermissions[role], role).toContain('forms.review')
+  })
+
+  it('let every reader a purpose names read responses (FE-03)', () => {
+    for (const purpose of Object.values(purposes))
+      for (const role of purpose.readers)
+        expect(rolePermissions[role], `${role} reads ${purpose.p3Row}`).toContain(
+          'submissions.read',
+        )
   })
 
   it('give the developer no personal data', () => {

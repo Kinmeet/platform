@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { permissions, rolePermissions, type Permission } from '../../../../shared/auth/permissions'
+
+// Every API route checks who is asking, and every permission a role is given opens something
+// (#122, #165, M0 audit FE-03). Both read the routes' source, so a new route or a new grant is
+// caught here rather than in review.
+const sources = import.meta.glob<string>('../../../../server/api/**/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+const route = (path: string) => path.replace('../../../../', '')
+const routes = Object.entries(sources).map(([path, source]) => ({
+  path: route(path),
+  // Comments may name a check without making it.
+  code: source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''),
+}))
+const adminRoutes = routes.filter((r) => r.path.startsWith('server/api/admin/'))
+
+/**
+ * The calls that check the signed-in person on the server. Each refuses with 401 or 403 before
+ * the route does anything else. `readableForm` (server/forms/access.ts) calls `requirePermission`
+ * and then checks the form's readers. Add a wrapper here only if it does the same.
+ */
+const GUARDS = ['requireActor', 'requirePermission', 'requireAnyPermission', 'readableForm']
+
+/** Routes for people who are not signed in, each with its own checks. */
+const PUBLIC_ROUTES = [
+  // Signing in and out (#174): the flow is checked by state, nonce and origin.
+  'server/api/auth/callback.get.ts',
+  'server/api/auth/sign-in.get.ts',
+  'server/api/auth/sign-out.post.ts',
+  // Public forms (#173): Turnstile, rate limits and the origin checks in server/forms/submit.ts.
+  'server/api/f/[slug].get.ts',
+  'server/api/f/[slug].post.ts',
+]
+
+/**
+ * Permissions a role holds that no route checks yet, each with the issue that will route it.
+ * Remove one from here when its route lands; the test below fails until you do.
+ */
+const NOT_YET_ROUTED: Partial<Record<Permission, string>> = {
+  // TODO(#93): the acting safeguarding lead's read view, being built in parallel.
+  'safeguarding.read': '#93',
+  // TODO(#239): P4 gives the safeguarding lead and the chair the audit log; no screen yet.
+  'audit.read': '#239',
+  // TODO(#240): the developer's health screen (plan 5.6), with no personal data; not built yet.
+  'system.health': '#240',
+}
+
+describe('API route guards', () => {
+  it('finds the routes', () => {
+    expect(adminRoutes.length).toBeGreaterThan(10)
+  })
+
+  it.each(adminRoutes.map((r) => [r.path, r.code]))(
+    '%s checks the signed-in person',
+    (_path, code) => {
+      const calls = GUARDS.filter((guard) => new RegExp(`\\b${guard}\\(`).test(code))
+      expect(calls, 'call one of the guards in GUARDS').not.toEqual([])
+    },
+  )
+
+  it('has no route outside /api/admin that is not on the public list', () => {
+    const others = routes.filter((r) => !r.path.startsWith('server/api/admin/')).map((r) => r.path)
+    expect(others.sort()).toEqual([...PUBLIC_ROUTES].sort())
+  })
+})
+
+describe('role permissions', () => {
+  const granted = new Set(Object.values(rolePermissions).flat())
+  const checked = (permission: Permission) =>
+    adminRoutes.some((r) => r.code.includes(`'${permission}'`))
+
+  it.each([...granted].map((p) => [p]))('%s is checked by a route, or waits on an issue', (p) => {
+    expect(checked(p) || p in NOT_YET_ROUTED, `no route checks ${p}`).toBe(true)
+  })
+
+  it('keeps the waiting list to permissions that are granted and still unrouted', () => {
+    for (const p of Object.keys(NOT_YET_ROUTED) as Permission[]) {
+      expect(granted.has(p), `${p} is not granted to anyone`).toBe(true)
+      expect(checked(p), `${p} is routed now: take it off NOT_YET_ROUTED`).toBe(false)
+    }
+  })
+
+  it('grants nothing that is not a known permission', () => {
+    for (const p of granted) expect(permissions).toContain(p)
+  })
+})

@@ -123,6 +123,21 @@ const publishedAudit = (
     )
     .bind(crypto.randomUUID(), now, actor, action, formId, auditLogDeleteAfter(now), versionId, now)
 
+/**
+ * Records that the actor saved a revision of the version, so `approve` can refuse anyone who
+ * wrote any part of it (SRV-03). Goes in the same batch as the save, and only if the save
+ * happened: the version must now be at `revision` and saved by them.
+ */
+const editorStatement = (db: D1Database, versionId: string, actor: string, revision: number) =>
+  db
+    .prepare(
+      `INSERT INTO forms_version_editors (version_id, actor)
+       SELECT ?, ? WHERE EXISTS (SELECT 1 FROM forms_versions WHERE id = ? AND state = 'draft'
+                                 AND edit_revision = ? AND edited_by = ?)
+       ON CONFLICT (version_id, actor) DO NOTHING`,
+    )
+    .bind(versionId, actor, versionId, revision, actor)
+
 export async function findFormBySlug(db: D1Database, slug: string): Promise<StoredForm | null> {
   const row = await db
     .prepare(`SELECT ${FORM_COLUMNS} FROM forms_forms WHERE slug = ?`)
@@ -139,9 +154,18 @@ export async function findForm(db: D1Database, id: string): Promise<StoredForm |
   return row ? toForm(row) : null
 }
 
-export async function listForms(db: D1Database): Promise<StoredForm[]> {
+/** Every form, or with `pendingOnly` only those with a version waiting for a second approver. */
+export async function listForms(
+  db: D1Database,
+  { pendingOnly = false }: { pendingOnly?: boolean } = {},
+): Promise<StoredForm[]> {
   const { results } = await db
-    .prepare(`SELECT ${FORM_COLUMNS} FROM forms_forms ORDER BY slug`)
+    .prepare(
+      `SELECT ${FORM_COLUMNS} FROM forms_forms f
+       WHERE NOT ? OR EXISTS (SELECT 1 FROM forms_versions v WHERE v.form_id = f.id AND v.state = 'pending')
+       ORDER BY slug`,
+    )
+    .bind(pendingOnly ? 1 : 0)
     .all<FormRow>()
   return results.map(toForm)
 }
@@ -220,6 +244,7 @@ export async function createForm(
   if (!settings.success || !findPurpose(settings.data.purpose))
     return { ok: false, error: 'settings_invalid' }
   const id = crypto.randomUUID()
+  const versionId = crypto.randomUUID()
   const [inserted] = await db.batch([
     db
       .prepare(
@@ -232,15 +257,9 @@ export async function createForm(
         `INSERT INTO forms_versions (id, form_id, state, definition, settings, edited_at, edited_by)
          SELECT ?, ?, 'draft', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_forms WHERE id = ?)`,
       )
-      .bind(
-        crypto.randomUUID(),
-        id,
-        JSON.stringify(BLANK),
-        JSON.stringify(settings.data),
-        now,
-        actor,
-        id,
-      ),
+      .bind(versionId, id, JSON.stringify(BLANK), JSON.stringify(settings.data), now, actor, id),
+    // Whoever started the draft chose its purpose and readers, so they count as an editor.
+    editorStatement(db, versionId, actor, 1),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -295,23 +314,26 @@ export async function saveDraft(
     const live = await liveVersion(db, form)
     const from = live?.editRevision ?? 0
     if (input.revision !== from) return { ok: false, error: 'changed' }
+    const versionId = crypto.randomUUID()
     try {
-      await db
-        .prepare(
-          `INSERT INTO forms_versions (id, form_id, state, definition, settings, edit_revision,
-                                       edited_at, edited_by)
-           VALUES (?, ?, 'draft', ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(),
-          formId,
-          JSON.stringify(parsed.definition),
-          JSON.stringify(settings.data),
-          from + 1,
-          now,
-          actor,
-        )
-        .run()
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO forms_versions (id, form_id, state, definition, settings, edit_revision,
+                                         edited_at, edited_by)
+             VALUES (?, ?, 'draft', ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            versionId,
+            formId,
+            JSON.stringify(parsed.definition),
+            JSON.stringify(settings.data),
+            from + 1,
+            now,
+            actor,
+          ),
+        editorStatement(db, versionId, actor, from + 1),
+      ])
     } catch (error) {
       // Two first saves at once: the one working version per form index lets one through.
       if (String(error).includes('UNIQUE constraint failed')) return { ok: false, error: 'changed' }
@@ -320,22 +342,24 @@ export async function saveDraft(
     return { ok: true, revision: from + 1, problems: problemsOf(parsed.definition, settings.data) }
   }
   if (working.state === 'pending') return { ok: false, error: 'pending' }
-  const { meta } = await db
-    .prepare(
-      `UPDATE forms_versions SET definition = ?, settings = ?, edit_revision = edit_revision + 1,
-              edited_at = ?, edited_by = ?
-       WHERE id = ? AND state = 'draft' AND edit_revision = ?`,
-    )
-    .bind(
-      JSON.stringify(parsed.definition),
-      JSON.stringify(settings.data),
-      now,
-      actor,
-      working.id,
-      input.revision,
-    )
-    .run()
-  if (meta.changes !== 1) return { ok: false, error: 'changed' }
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE forms_versions SET definition = ?, settings = ?, edit_revision = edit_revision + 1,
+                edited_at = ?, edited_by = ?
+         WHERE id = ? AND state = 'draft' AND edit_revision = ?`,
+      )
+      .bind(
+        JSON.stringify(parsed.definition),
+        JSON.stringify(settings.data),
+        now,
+        actor,
+        working.id,
+        input.revision,
+      ),
+    editorStatement(db, working.id, actor, (input.revision as number) + 1),
+  ])
+  if ((updated?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
   return {
     ok: true,
     revision: working.editRevision + 1,
@@ -453,7 +477,8 @@ export async function requestPublish(
 
 /**
  * The second person's approval. They must be someone other than whoever asked to publish and
- * whoever last edited it, and they approve exactly the version they were shown.
+ * whoever saved any revision of it (`forms_version_editors`), and they approve exactly the
+ * version they were shown.
  */
 export async function approve(
   db: D1Database,
@@ -469,6 +494,11 @@ export async function approve(
   if (working.editRevision !== revision) return { ok: false, error: 'changed' }
   if (actor === working.requestedBy || actor === working.editedBy)
     return { ok: false, error: 'same_person' }
+  const edited = await db
+    .prepare(`SELECT 1 FROM forms_version_editors WHERE version_id = ? AND actor = ?`)
+    .bind(working.id, actor)
+    .first()
+  if (edited) return { ok: false, error: 'same_person' }
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }
@@ -482,16 +512,32 @@ export async function approve(
   return { ok: true, result: 'published', number }
 }
 
-/** Sends a pending version back to draft, so it can be changed. Anyone who may edit can. */
-export async function withdraw(db: D1Database, formId: string): Promise<boolean> {
-  const { meta } = await db
-    .prepare(
-      `UPDATE forms_versions SET state = 'draft', requested_by = NULL, edit_revision = edit_revision + 1
-       WHERE form_id = ? AND state = 'pending'`,
-    )
-    .bind(formId)
-    .run()
-  return meta.changes === 1
+/**
+ * Sends a pending version back to draft, so it can be changed. Anyone who may edit can. That
+ * clears who asked for it, so who withdrew it is audited in the same batch (SRV-11). The editors
+ * stay on record: whoever wrote it still may not approve it.
+ */
+export async function withdraw(
+  db: D1Database,
+  formId: string,
+  actor: string,
+  now = nowSeconds(),
+): Promise<boolean> {
+  const [withdrawn] = await db.batch([
+    db
+      .prepare(
+        `UPDATE forms_versions SET state = 'draft', requested_by = NULL, edit_revision = edit_revision + 1
+         WHERE form_id = ? AND state = 'pending'`,
+      )
+      .bind(formId),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'withdraw_form_version', 'forms_forms', ?, ? WHERE changes() = 1`,
+      )
+      .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
+  ])
+  return (withdrawn?.meta.changes ?? 0) === 1
 }
 
 /** Opens or closes a published form. */
