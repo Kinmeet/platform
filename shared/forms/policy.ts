@@ -2,7 +2,9 @@ import { findPurpose, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
 import type { FieldType } from './definition'
 import { conditionsOf, questionsOf } from './engine/definition'
-import type { DataClass, Definition, QuestionType } from './engine/types'
+import { textEntries, translationGaps } from './engine/text'
+import { SOURCE_LOCALE } from './engine/types'
+import type { DataClass, Definition, Locale, QuestionType } from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './publish'
 
 /**
@@ -29,6 +31,11 @@ export interface FormSettings {
   audience: Audience
   /** With `audience: 'role'`: the roles who may open it. */
   audienceRoles?: readonly P4Role[]
+  /**
+   * The languages it is offered in; British English always, and left out means only that. A
+   * language is offered only once every piece of text has a current translation.
+   */
+  locales?: readonly Locale[]
 }
 
 export interface PolicyProblem {
@@ -44,6 +51,9 @@ export interface PolicyProblem {
     | 'reviewer-not-reader'
     | 'audience-roles-missing'
     | 'copy'
+    | 'translation-missing'
+    | 'translation-outdated'
+    | 'translation-unknown'
   /** The id of the question, page or setting at fault, or `form` for the whole form. */
   at: string
   params?: Record<string, string>
@@ -88,51 +98,6 @@ export function retentionMonths(
   settings: Pick<FormSettings, 'retentionMonths'>,
 ): number {
   return Math.min(settings.retentionMonths ?? purpose.retention.months, purpose.retention.months)
-}
-
-/** Every piece of admin-written text on a form, by where it is, for the copy checks. */
-export function textsOf(def: Definition): { at: string; text: string }[] {
-  const out: { at: string; text: string }[] = []
-  const add = (at: string, text: string | undefined) => {
-    if (text !== undefined && text !== '') out.push({ at, text })
-  }
-  for (const page of def.pages) {
-    add(page.id, page.title)
-    add(page.id, page.help)
-    for (const item of page.items) {
-      if (item.kind === 'content') add(item.id, item.text)
-      else if (item.kind === 'group') {
-        add(item.id, item.label)
-        add(item.id, item.help)
-      } else if (item.kind === 'respondent') {
-        add(item.id, item.label)
-        add(item.id, item.help)
-      }
-    }
-  }
-  for (const { question } of questionsOf(def)) {
-    add(question.id, question.label)
-    add(question.id, question.help)
-    for (const option of question.options ?? []) add(question.id, option.label)
-    for (const rule of question.validation ?? []) add(question.id, rule.message)
-    add(question.id, question.scale?.minLabel)
-    add(question.id, question.scale?.maxLabel)
-  }
-  for (const calculation of def.calculations ?? []) add(calculation.id, calculation.label)
-  for (const ending of def.endings ?? []) {
-    add(ending.id, ending.title)
-    add(ending.id, ending.message)
-  }
-  for (const stage of def.workflow?.stages ?? []) {
-    add(stage.key, stage.name)
-    add(stage.key, stage.status)
-  }
-  for (const transition of def.workflow?.transitions ?? []) add(transition.key, transition.label)
-  const p = def.presentation
-  add('form', p?.introduction)
-  add('form', p?.submitLabel)
-  add('form', p?.confirmation)
-  return out
 }
 
 /**
@@ -180,8 +145,22 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
       add('reviewer-not-reader', stage.key, { role })
   }
 
-  for (const { at, text } of textsOf(def)) {
-    for (const code of copyProblems(text)) add('copy', at, { problem: code })
+  for (const { key, text } of textEntries(def)) {
+    for (const code of copyProblems(text)) add('copy', key, { problem: code })
+  }
+  for (const locale of settings.locales ?? []) {
+    if (locale === SOURCE_LOCALE) continue
+    const gaps = translationGaps(def, locale)
+    for (const key of gaps.missing) add('translation-missing', key, { locale })
+    for (const key of gaps.outdated) add('translation-outdated', key, { locale })
+    for (const key of gaps.unknown) add('translation-unknown', key, { locale })
+  }
+  // The words people read in another language follow the same rules, except English spelling.
+  for (const [locale, translation] of Object.entries(def.translations ?? {})) {
+    for (const [key, { text }] of Object.entries(translation ?? {})) {
+      for (const code of copyProblems(text))
+        if (code !== 'us_spelling') add('copy', key, { problem: code, locale })
+    }
   }
   return problems
 }
@@ -220,11 +199,13 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (textsOf(next.definition).some(({ text }) => hasSensitiveTerm({ 'en-GB': { text } })))
+  if (textEntries(next.definition).some(({ text }) => hasSensitiveTerm({ 'en-GB': { text } })))
     return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true
+  // Translations and the languages offered can change without a second person: they say the
+  // same thing in another language, and ids, logic and what is collected stay as they were.
   if ([...a.readers].sort().join() !== [...b.readers].sort().join()) return true
   if ([...(a.audienceRoles ?? [])].sort().join() !== [...(b.audienceRoles ?? [])].sort().join())
     return true

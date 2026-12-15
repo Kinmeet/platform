@@ -2,7 +2,13 @@
 // reads it and for how long; Turnstile is on public forms only; free text means a hand-over; and a
 // second person approves anything that changes what is collected or who sees it.
 import { describe, expect, it } from 'vitest'
-import { checkDefinition, evaluate, parseDefinition } from '../../../shared/forms/engine'
+import {
+  checkDefinition,
+  evaluate,
+  localise,
+  parseDefinition,
+  translate,
+} from '../../../shared/forms/engine'
 import type { Definition, Question } from '../../../shared/forms/engine'
 import {
   hasFreeText,
@@ -117,7 +123,86 @@ describe('admin text follows the copy rules', () => {
     const def = form([
       q('a', 'text.short', { label: 'Which chapter are you in?', help: 'Pick a color' }),
     ])
-    expect(codes(def, hello)).toEqual(['copy@a', 'copy@a'])
+    expect(codes(def, hello)).toEqual(['copy@item:a.label', 'copy@item:a.help'])
+  })
+})
+
+describe('forms in Welsh', () => {
+  const english = form([
+    q('a', 'choice.single', {
+      label: 'How did you hear about us?',
+      options: [
+        { id: 'friend', label: 'A friend' },
+        { id: 'online', label: 'Online' },
+      ],
+    }),
+  ])
+  const welsh = (def: Definition) =>
+    translate(
+      translate(
+        translate(
+          translate(def, 'cy', 'item:a.label', 'Sut glywsoch chi amdanon ni?'),
+          'cy',
+          'item:a.option:friend',
+          'Ffrind',
+        ),
+        'cy',
+        'item:a.option:online',
+        'Ar-lein',
+      ),
+      'cy',
+      'page:p1.title',
+      'Un',
+    )
+  const settings: FormSettings = {
+    purpose: 'trustee_application',
+    readers: ['secretary'],
+    audience: 'anyone',
+    locales: ['en-GB', 'cy'],
+  }
+
+  it('shows each piece in Welsh, keeps every id, and checks answers the same way', () => {
+    const shown = localise(welsh(english), 'cy')
+    const question = shown.pages[0]!.items[0] as Question
+    expect(question.label).toBe('Sut glywsoch chi amdanon ni?')
+    expect(question.options).toEqual([
+      { id: 'friend', label: 'Ffrind' },
+      { id: 'online', label: 'Ar-lein' },
+    ])
+    expect(shown.translations).toBeUndefined()
+    const today = '2026-12-15'
+    expect(evaluate(shown, { a: 'friend' }, { today })).toEqual(
+      evaluate(localise(welsh(english), 'en-GB'), { a: 'friend' }, { today }),
+    )
+  })
+  it('falls back to English for any piece not yet translated', () => {
+    const partial = translate(english, 'cy', 'item:a.label', 'Sut glywsoch chi amdanon ni?')
+    const question = localise(partial, 'cy').pages[0]!.items[0] as Question
+    expect(question.options![0]!.label).toBe('A friend')
+  })
+  it('offers Welsh only once every piece is translated and up to date', () => {
+    const partial = translate(english, 'cy', 'item:a.label', 'Sut glywsoch chi amdanon ni?')
+    expect(codes(partial, settings)).toEqual([
+      'translation-missing@page:p1.title',
+      'translation-missing@item:a.option:friend',
+      'translation-missing@item:a.option:online',
+    ])
+    expect(codes(partial, { ...settings, locales: ['en-GB'] })).toEqual([])
+    expect(codes(welsh(english), settings)).toEqual([])
+    expect(parseDefinition(welsh(english)).ok).toBe(true)
+  })
+  it('marks a translation outdated when the English changes, and refuses keys that no longer exist', () => {
+    const changed = structuredClone(welsh(english))
+    ;(changed.pages[0]!.items[0] as Question).label = 'Where did you hear about us?'
+    ;(changed.pages[0]!.items[0] as Question).options!.pop()
+    expect(codes(changed, settings)).toEqual([
+      'translation-outdated@item:a.label',
+      'translation-unknown@item:a.option:online',
+    ])
+  })
+  it('does not need a second approver for a translation alone', () => {
+    const before = { definition: english, settings }
+    expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
   })
 })
 

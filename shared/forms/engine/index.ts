@@ -60,3 +60,5 @@ export {
   withoutAnswerKey,
 } from './marking'
 export type { Marked, QuestionMark, ShownMarking } from './marking'
+export { textEntries, localise, translationGaps, translate } from './text'
+export type { TextEntry } from './text'
