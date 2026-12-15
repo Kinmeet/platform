@@ -1,6 +1,6 @@
 # Admin page
 
-`/admin` is the admin home: a link to the forms (#173, [ADR-0011](adr/0011-forms-engine-port.md)). Every form, say hello and the role applications included, is built, published and answered through the forms screens at `/admin/forms`. The ADR-0010 lists of say hello messages and applications, and their **Mark replied** and **Mark outcome told** buttons, were removed in phase 4 (#194); each response's screen now records a reply or a told outcome.
+`/admin` is the admin home: a link to the forms (#173, [ADR-0011](adr/0011-forms-engine-port.md)) and, for the safeguarding lead and deputy only, a link to [safeguarding](#safeguarding) with how many handed-over items nobody has opened yet. Every form, say hello and the role applications included, is built, published and answered through the forms screens at `/admin/forms`. The ADR-0010 lists of say hello messages and applications, and their **Mark replied** and **Mark outcome told** buttons, were removed in phase 4 (#194); each response's screen now records a reply or a told outcome.
 
 ## Signing in
 
@@ -32,6 +32,16 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 - Each response's screen shows its answers against the version it was sent on, moves it through the form's stages (a decision needs a reason), records a reply or a told outcome (which moves its deletion date on as P3 says), passes free text to safeguarding, and deletes it early after a passkey check.
 - A trustee application's answer about knowing a founder is shown as the applicant gave it. It is never stored as a flag and never counted or summarised.
 - Every answer is shown as text, never as HTML.
+
+## Safeguarding
+
+`/admin/safeguarding` is the acting safeguarding lead's view (#93, plan 09.4, SG6). It is the only place a concern passed to safeguarding can be read.
+
+- Only `safeguarding.read` reaches it. The `safeguarding_lead` role (the lead and the deputy) is the only role that holds it, and it always needs a passkey check in the last 5 minutes, for the list as well as an item.
+- The list shows when each item was passed on and whether anyone has opened it, newest first, and nothing from inside it. Opening one writes `open_safeguarding_item` to the audit log **before** it is decrypted; if that write fails, nothing is shown. A failed opening is never retried by the page, so one click is one entry.
+- There is no search, copy, export, print, change or delete. Every reply is `Cache-Control: no-store`, and the decrypted text lives only in the page until it is closed.
+- The admin home asks `/api/admin/me` for the count of unopened items (`safeguardingUnopened`). It needs no passkey check and no key, so the lead learns something is waiting even when the key is missing; for anyone else it is `null`.
+- Routes: `GET /api/admin/safeguarding` (`{ ok: true, items: [{ id, handedOverAt, opened }] }`) and `GET /api/admin/safeguarding/<id>` (`{ ok: true, item }`). Without the key the list answers `503 unavailable`; an item that is not there answers `404 not_found` and writes no audit entry; one that cannot be decrypted answers `503 unavailable` with a code-only log.
 
 ## Audit log
 

@@ -6,8 +6,8 @@ import { decryptRecord, encryptRecord, keyringFrom, type SafeguardingKeyring } f
  * The interim safeguarding store (#36), as the founder chose on #95: a table
  * in the main database holding only ciphertext, encrypted and decrypted here
  * in the Worker (./crypto.ts). It sits behind a small interface so the
- * hand-over and the acting lead's view (#93) never touch the table or the
- * key themselves.
+ * hand-over and the acting lead's view (./view.ts, #93) never touch the
+ * table or the key themselves.
  *
  * The rules every caller relies on: insert only, no delete; everything that
  * could identify someone is inside the ciphertext; every opening by a person
@@ -28,8 +28,11 @@ export interface HandedOverItem {
   handedOverAt: number
 }
 
-/** What the database shows in clear: the id and the hand-over time only. */
-export type HandedOverSummary = Pick<HandedOverItem, 'id' | 'handedOverAt'>
+/**
+ * What the lead's list shows: the id and the hand-over time, which the database holds in clear,
+ * and whether anyone has opened the item yet (from the `open_safeguarding_item` audit entries).
+ */
+export type HandedOverSummary = Pick<HandedOverItem, 'id' | 'handedOverAt'> & { opened: boolean }
 
 export interface SafeguardingStore {
   /** Encrypts and adds an item. Does nothing if an item with this id already exists. */
@@ -38,7 +41,7 @@ export interface SafeguardingStore {
   readBack(
     id: string,
   ): Promise<Pick<HandedOverItem, 'sourceForm' | 'content' | 'receivedAt'> | null>
-  /** Ids and hand-over times only, newest first, for the acting lead's list (#93). */
+  /** Ids, hand-over times and whether each was opened, newest first, for the lead's list (#93). */
   list(): Promise<HandedOverSummary[]>
   /**
    * One whole item for a person to read (#93). Writes the audit entry first,
@@ -63,6 +66,16 @@ interface ItemRow {
   ciphertext: ArrayBuffer | number[]
   handed_over_at: number
 }
+
+/**
+ * Whether anyone has opened an item: an `open_safeguarding_item` audit entry names it. Read from
+ * the audit log, so nothing new about who read what is stored.
+ */
+const OPENED = `EXISTS (
+  SELECT 1 FROM audit_log
+  WHERE action = 'open_safeguarding_item' AND target_table = 'safeguarding_items'
+    AND target_id = safeguarding_items.id
+)`
 
 // D1 returns a BLOB as an array of bytes.
 const bytes = (value: ArrayBuffer | number[]) => new Uint8Array(value)
@@ -112,11 +125,17 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
     async list() {
       const { results } = await db
         .prepare(
-          `SELECT id, handed_over_at FROM safeguarding_items ORDER BY handed_over_at DESC, id`,
+          `SELECT id, handed_over_at, ${OPENED} AS opened
+           FROM safeguarding_items ORDER BY handed_over_at DESC, id`,
         )
-        .all<{ id: string; handed_over_at: number }>()
-      return results.map((row) => ({ id: row.id, handedOverAt: row.handed_over_at }))
+        .all<{ id: string; handed_over_at: number; opened: number }>()
+      return results.map((row) => ({
+        id: row.id,
+        handedOverAt: row.handed_over_at,
+        opened: row.opened === 1,
+      }))
     },
+
     async open(id, actor, now = nowSeconds()) {
       const audit = await db
         .prepare(
@@ -130,6 +149,17 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
       return read(id)
     },
   }
+}
+
+/**
+ * How many items nobody has opened yet, for the count the lead sees on the admin home (#93). Needs
+ * no key, so the lead still learns that items are waiting when the key is missing or wrong.
+ */
+export async function unopenedCount(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM safeguarding_items WHERE NOT ${OPENED}`)
+    .first<{ n: number }>()
+  return row?.n ?? 0
 }
 
 interface StoreEnv {
