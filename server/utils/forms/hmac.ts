@@ -9,6 +9,8 @@
  * - `rate`: rate limit keys for a connection's network, keyed with
  *   `RATE_LIMIT_HMAC_KEY`.
  * - `email`: the email log's recipient, keyed with `EMAIL_LOG_HMAC_KEY`.
+ * - `blind`: blind indexes beside sealed values, keyed with `BLIND_INDEX_KEY`
+ *   (`server/crypto/blind-index.ts`, ADR-0015), each with its own purpose after the prefix.
  *
  * Call `purposeHmac` rather than `hmacHex` so the prefix is never forgotten.
  */
@@ -26,7 +28,7 @@ export async function hmacHex(key: string, value: string): Promise<string> {
   return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export type HmacPurpose = 'rate' | 'email'
+export type HmacPurpose = 'rate' | 'email' | 'blind'
 
 /** HMAC of `${purpose}:${value}`, with the purpose's own key (see above). */
 export function purposeHmac(purpose: HmacPurpose, key: string, value: string): Promise<string> {
