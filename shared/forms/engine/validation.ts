@@ -31,6 +31,18 @@ export const OTHER_MAX = 500
  */
 export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
 /**
+ * The longest any typed answer may be, whatever its rules say, in one place: text as `TEXT_MAX`,
+ * an email address as the 254 characters a mail path may hold (RFC 5321), a web address at 2,048,
+ * and each part of a postal address on its own. Counted before trimming, and before any pattern
+ * runs, so a very long value never reaches a regular expression (#265).
+ */
+export const LENGTH_MAX = {
+  ...TEXT_MAX,
+  email: 254,
+  url: 2048,
+  address: { line1: 200, line2: 200, town: 200, county: 200, postcode: 16, country: 200 },
+} as const satisfies Record<string, number | Record<keyof Address, number>>
+/**
  * An answer over the ceiling, told as the lowest limit that applies, with the author's own words
  * for it: the question's own `maxLength` when it is lower, so the person is given the number they
  * must actually meet, not one they would then be told again to cut below.
@@ -69,11 +81,15 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
       if (typeof value !== 'string') return wrong
       return value.length > TEXT_MAX[q.type] ? overCeiling(q, TEXT_MAX[q.type]) : null
     case 'email':
-      return typeof value === 'string' && EMAIL.test(value.trim()) ? null : wrong
+      if (typeof value !== 'string') return wrong
+      if (value.length > LENGTH_MAX.email) return overCeiling(q, LENGTH_MAX.email)
+      return EMAIL.test(value.trim()) ? null : wrong
     case 'phone':
       return typeof value === 'string' && PHONE.test(value.trim()) ? null : wrong
     case 'url':
-      return typeof value === 'string' && isUrl(value.trim()) ? null : wrong
+      if (typeof value !== 'string') return wrong
+      if (value.length > LENGTH_MAX.url) return overCeiling(q, LENGTH_MAX.url)
+      return isUrl(value.trim()) ? null : wrong
     case 'number':
       return typeof value === 'number' && Number.isFinite(value) ? null : wrong
     case 'money':
@@ -115,14 +131,22 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
     case 'address': {
       const a = value as Address
       const filled = (v: unknown) => typeof v === 'string' && v.trim() !== ''
-      return a &&
-        typeof a === 'object' &&
-        !Array.isArray(a) &&
-        filled(a.line1) &&
-        filled(a.town) &&
-        filled(a.postcode)
-        ? null
-        : wrong
+      if (
+        !a ||
+        typeof a !== 'object' ||
+        Array.isArray(a) ||
+        !filled(a.line1) ||
+        !filled(a.town) ||
+        !filled(a.postcode)
+      )
+        return wrong
+      // Each part has its own ceiling; the first one over it is named, so the person knows which.
+      for (const [part, max] of Object.entries(LENGTH_MAX.address)) {
+        const v = a[part as keyof Address]
+        if (typeof v === 'string' && v.length > max)
+          return { rule: 'maxLength', params: { max, part } }
+      }
+      return null
     }
   }
 }
