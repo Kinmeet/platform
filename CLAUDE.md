@@ -25,7 +25,7 @@ Still needed from the founder each time: other destructive actions, releases to 
 ## Fixed facts
 
 - Cloudflare account: **Kinmeet, `0fa695ccf43f64b3eb9fae94520109b4`. The only account you may touch.** Your Cloudflare connection may see other accounts; never read from or write to them. Always pass `account_id` explicitly.
-- Workers are served at `<worker-name>.kinmeet.workers.dev`. No custom domain yet.
+- Live is served at `kinmeet.org.uk`; Previews at `<branch>.preview.kinmeet.org.uk`, staging at `preview.kinmeet.org.uk` ([ADR-0014](docs/adr/0014-serve-on-kinmeet-org-uk.md)). `<worker-name>.kinmeet.workers.dev` still works for now.
 - Environments: `staging` (made-up data only) and `live`.
 - The Discord bot is out of scope. We only specify the API it calls.
 - Repository is public ("coding in the open") but **not licensed for reuse**; see [NOTICE.md](NOTICE.md).

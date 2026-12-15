@@ -24,6 +24,7 @@ interface Level {
   kv_namespaces?: { binding: string; id: string }[]
   r2_buckets?: { binding: string; bucket_name: string; jurisdiction?: string }[]
   ratelimits?: { name: string; namespace_id: string }[]
+  routes?: unknown[]
   previews?: Level
 }
 
@@ -92,24 +93,42 @@ describe('Previews of the platform Worker', () => {
   })
 
   it('accept forms only from their own site, and production only from its own', () => {
-    expect(live.vars?.SITE_ORIGIN).toBe('https://platform.kinmeet.workers.dev')
-    expect(previews.vars?.SITE_ORIGIN).toBe('https://*-platform.kinmeet.workers.dev')
+    expect(live.vars?.SITE_ORIGIN).toBe('https://kinmeet.org.uk')
+    expect(previews.vars?.SITE_ORIGIN).toBe('https://*.preview.kinmeet.org.uk')
     const preview = {
       siteOrigin: previews.vars!.SITE_ORIGIN!,
       environment: previews.vars?.KINMEET_ENV,
     }
     const production = { siteOrigin: live.vars!.SITE_ORIGIN!, environment: live.vars?.KINMEET_ENV }
-    expect(originAllowed('https://main-platform.kinmeet.workers.dev', preview)).toBe(true)
-    expect(originAllowed('https://platform.kinmeet.workers.dev', preview)).toBe(false)
-    expect(originAllowed('https://a.b-platform.kinmeet.workers.dev', preview)).toBe(false)
-    expect(originAllowed('https://platform.kinmeet.workers.dev', production)).toBe(true)
-    expect(originAllowed('https://main-platform.kinmeet.workers.dev', production)).toBe(false)
+    // A Preview, and one deployment of it.
+    expect(originAllowed('https://main.preview.kinmeet.org.uk', preview)).toBe(true)
+    expect(originAllowed('https://6f0d92d3-main.preview.kinmeet.org.uk', preview)).toBe(true)
+    expect(originAllowed('https://kinmeet.org.uk', preview)).toBe(false)
+    expect(originAllowed('https://preview.kinmeet.org.uk', preview)).toBe(false)
+    expect(originAllowed('https://a.b.preview.kinmeet.org.uk', preview)).toBe(false)
+    expect(originAllowed('https://main.preview.kinmeet.org.uk.example.org', preview)).toBe(false)
+    expect(originAllowed('http://main.preview.kinmeet.org.uk', preview)).toBe(false)
+    expect(originAllowed('https://kinmeet.org.uk', production)).toBe(true)
+    expect(originAllowed('https://www.kinmeet.org.uk', production)).toBe(false)
+    expect(originAllowed('https://main.preview.kinmeet.org.uk', production)).toBe(false)
     // The pattern is honoured only because KINMEET_ENV is `preview`.
     expect(
-      originAllowed('https://main-platform.kinmeet.workers.dev', {
+      originAllowed('https://main.preview.kinmeet.org.uk', {
         ...preview,
         environment: 'live',
       }),
     ).toBe(false)
+  })
+
+  it('serve production on kinmeet.org.uk and Previews only under preview.kinmeet.org.uk', () => {
+    expect(live.routes).toEqual([
+      { pattern: 'kinmeet.org.uk', custom_domain: true },
+      {
+        pattern: 'preview.kinmeet.org.uk',
+        custom_domain: true,
+        previews_enabled: true,
+        enabled: false,
+      },
+    ])
   })
 })
