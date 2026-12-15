@@ -1,0 +1,67 @@
+import { defineEventHandler, getQuery, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
+import { localise, publicDefinition, type Definition, type Locale } from '../../../shared/forms/engine'
+import { needsTurnstile } from '../../../shared/forms/policy'
+import { localesOf } from '../../../shared/forms/settings'
+import { isOpen } from '../../forms/responses'
+import { findFormBySlug, liveVersion } from '../../forms/store'
+import { useDb } from '../../utils/db/env'
+import { logFormCode } from '../../utils/forms/handler'
+
+/**
+ * An open form as its page draws it, in the language asked for if the form is offered in it
+ * (#173). Only what the page needs: the definition without correct answers or translations, the
+ * version to send back, the languages offered and whether there is a spam check. Never the
+ * purpose, readers or retention.
+ */
+export default defineEventHandler(
+  async (
+    event,
+  ): Promise<
+    | {
+        ok: true
+        form: {
+          slug: string
+          version: number
+          locale: Locale
+          locales: readonly Locale[]
+          spamCheck: boolean
+          definition: Definition
+        }
+      }
+    | { ok: false; error: 'not_found' | 'closed' | 'unavailable' }
+  > => {
+    setResponseHeader(event, 'Cache-Control', 'no-store')
+    const slug = (getRouterParam(event, 'slug') ?? '').toLowerCase()
+    try {
+      const db = useDb(event)
+      const form = await findFormBySlug(db, slug)
+      const version = form ? await liveVersion(db, form) : null
+      if (!form || !version || version.number === null || form.status === 'draft') {
+        setResponseStatus(event, 404)
+        return { ok: false, error: 'not_found' }
+      }
+      if (!isOpen(form)) {
+        setResponseStatus(event, 409)
+        return { ok: false, error: 'closed' }
+      }
+      const locales = localesOf(version.settings)
+      const asked = getQuery(event).lang
+      const locale = locales.find((l) => l === asked) ?? locales[0]!
+      return {
+        ok: true,
+        form: {
+          slug: form.slug,
+          version: version.number,
+          locale,
+          locales,
+          spamCheck: needsTurnstile(version.settings),
+          definition: publicDefinition(localise(version.definition, locale)),
+        },
+      }
+    } catch {
+      logFormCode('response_form_read_unavailable')
+      setResponseStatus(event, 503)
+      return { ok: false, error: 'unavailable' }
+    }
+  },
+)

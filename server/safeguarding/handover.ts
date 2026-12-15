@@ -26,7 +26,7 @@ import { storeFromEnv, type HandoverStore, type SourceForm } from './store'
  * carries on.
  */
 
-export type HandoverSource = SourceForm
+export type HandoverSource = Exclude<SourceForm, 'form'>
 
 export type HandoverResult = 'handed_over' | 'not_found' | 'unavailable'
 
@@ -176,6 +176,71 @@ export async function handOverFromEvent(
   }
   try {
     return await handOver(env.DB, store, source, id, actor)
+  } catch {
+    console.error(JSON.stringify({ code: 'safeguarding_handover_failed' }))
+    return 'unavailable'
+  }
+}
+
+/**
+ * "Pass to safeguarding" for a response to an ADR-0011 form: the same insert, verify, then
+ * delete as above. `content` is built by the caller from the response it has just read
+ * (server/forms/responses.ts, `handoverContent`); deleting the response removes its answers and
+ * moves with it.
+ */
+export async function handOverResponse(
+  main: D1Database,
+  store: HandoverStore,
+  item: { id: string; content: string; receivedAt: number },
+  actor: string,
+  now = nowSeconds(),
+): Promise<'handed_over' | 'not_found'> {
+  await store.insert({
+    id: item.id,
+    sourceForm: 'form',
+    content: item.content,
+    receivedAt: item.receivedAt,
+    handedOverAt: now,
+  })
+  const copy = await store.readBack(item.id)
+  if (
+    copy === null ||
+    copy.sourceForm !== 'form' ||
+    copy.content !== item.content ||
+    copy.receivedAt !== item.receivedAt
+  ) {
+    throw new Error('handover_copy_mismatch')
+  }
+  const [removed] = await main.batch([
+    main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(item.id),
+    main
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'pass_to_safeguarding', 'safeguarding_items', ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?
+           )`,
+      )
+      .bind(crypto.randomUUID(), now, actor, item.id, auditLogDeleteAfter(now), item.id, item.id),
+  ])
+  return (removed?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
+}
+
+/** The ADR-0011 hand-over for an admin route. Fails closed, as `handOverFromEvent` does. */
+export async function handOverResponseFromEvent(
+  event: H3Event,
+  item: { id: string; content: string; receivedAt: number },
+  actor: string,
+): Promise<HandoverResult> {
+  const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env
+  const store = await storeFromEnv(env)
+  if (!env?.DB || !store) {
+    console.error(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
+    return 'unavailable'
+  }
+  try {
+    return await handOverResponse(env.DB, store, item, actor)
   } catch {
     console.error(JSON.stringify({ code: 'safeguarding_handover_failed' }))
     return 'unavailable'
