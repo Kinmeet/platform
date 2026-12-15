@@ -324,13 +324,19 @@ export async function listResponses(
   }))
 }
 
-/** One response, with the audit entry written before anything is returned. */
+/**
+ * One response, with the audit entry written before anything is returned. `audit: false` is only
+ * for the hand-over, which reads the row to encrypt it rather than to show it to anyone, and is
+ * audited itself as `pass_to_safeguarding`; a `view_form_response` entry in the same second would
+ * link the item's unlinkable id back to the response (Ezra, #264).
+ */
 export async function readResponse(
   db: D1Database,
   formId: string,
   responseId: string,
   actor: string,
   now = nowSeconds(),
+  { audit = true }: { audit?: boolean } = {},
 ): Promise<ResponseDetail | null> {
   const row = await db
     .prepare(
@@ -347,13 +353,17 @@ export async function readResponse(
       address: string | null
     }>()
   if (!row) return null
-  const [, answers, moves] = await db.batch([
-    db
-      .prepare(
-        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-         VALUES (?, ?, ?, 'view_form_response', 'forms_responses', ?, ?)`,
-      )
-      .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now)),
+  const results = await db.batch([
+    ...(audit
+      ? [
+          db
+            .prepare(
+              `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+               VALUES (?, ?, ?, 'view_form_response', 'forms_responses', ?, ?)`,
+            )
+            .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now)),
+        ]
+      : []),
     db.prepare(`SELECT field_id, value FROM forms_answers WHERE response_id = ?`).bind(responseId),
     db
       .prepare(
@@ -362,6 +372,7 @@ export async function readResponse(
       )
       .bind(responseId),
   ])
+  const [answers, moves] = audit ? results.slice(1) : results
   return {
     id: row.id,
     stage: row.stage,

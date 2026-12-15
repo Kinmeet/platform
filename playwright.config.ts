@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { LIVE_PERSIST_DIR, LIVE_PORT, LIVE_VARS } from './tests/e2e/live'
 import { E2E_PERSIST_DIR } from './tests/e2e/local-d1'
 import { SIGNED_IN_PERSIST_DIR, SIGNED_IN_PORT, SIGNED_IN_VARS } from './tests/e2e/signed-in'
 
@@ -14,6 +15,8 @@ const workerSpecs = /(deletion-job|body-limits)\.spec\.ts/
 const signedInSpecs = /admin-signed-in\.spec\.ts/
 // Public pages with scripts off (plan 17.2, "No JS fallback").
 const noJavaScriptSpecs = /no-javascript\.spec\.ts/
+// What search engines see on live runs against its own Worker, with KINMEET_ENV=live (D-14, #198).
+const liveSpecs = /robots-live\.spec\.ts/
 
 /** A fresh local D1 with every migration and the made-up forms, in its own folder. */
 const freshDatabase = (dir: string, ...seeds: string[]) => [
@@ -46,12 +49,12 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs],
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
     },
     {
       name: 'mobile',
       use: { ...devices['Pixel 7'] },
-      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs],
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
     },
     {
       name: 'no-javascript',
@@ -63,6 +66,11 @@ export default defineConfig({
       name: 'signed-in',
       use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${SIGNED_IN_PORT}` },
       testMatch: signedInSpecs,
+    },
+    {
+      name: 'live',
+      use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${LIVE_PORT}` },
+      testMatch: liveSpecs,
     },
   ],
   webServer: [
@@ -91,6 +99,20 @@ export default defineConfig({
         ].join(' '),
       ].join(' && '),
       url: `http://127.0.0.1:${SIGNED_IN_PORT}`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    // The same Worker as live would run it, for what search engines see there (D-14, #198).
+    {
+      command: [
+        ...freshDatabase(LIVE_PERSIST_DIR, 'seed-forms'),
+        [
+          `bunx wrangler dev --ip 127.0.0.1 --port ${LIVE_PORT}`,
+          `--persist-to ${LIVE_PERSIST_DIR}`,
+          ...Object.entries(LIVE_VARS).map(([name, value]) => `--var ${name}:${value}`),
+        ].join(' '),
+      ].join(' && '),
+      url: `http://127.0.0.1:${LIVE_PORT}`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
