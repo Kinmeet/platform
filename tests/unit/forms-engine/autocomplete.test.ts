@@ -1,5 +1,6 @@
 // A short-text question may say which name it asks for, so the browser can offer to fill it in
-// (WCAG 1.3.5, #222). Only the name purposes, and only on short text. Made-up forms only.
+// (WCAG 1.3.5, #222). Only the name purposes, and only on short text: the schema's `.refine`
+// refuses the purpose on any other type. Made-up forms only.
 import { describe, expect, it } from 'vitest'
 import { NAME_AUTOCOMPLETE, parseDefinition } from '../../../shared/forms/engine'
 
