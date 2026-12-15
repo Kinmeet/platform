@@ -153,6 +153,130 @@ describe('a question is never marked less sensitive than its type (FE-02)', () =
   })
 })
 
+describe('engine features the platform does not run are refused (FE-01)', () => {
+  const stages = [
+    { key: 'new', name: 'New', kind: 'pending' as const },
+    { key: 'done', name: 'Done', kind: 'closed' as const },
+  ]
+  const withMove = (move: Record<string, unknown>) =>
+    form([q('a', 'yesno')], {
+      workflow: {
+        stages,
+        transitions: [{ key: 'm', from: 'new', to: 'done', label: 'Done', who: 'staff', ...move }],
+      } as Definition['workflow'],
+    })
+  const refused = (def: Definition) =>
+    policyProblems(def, trusteeApplicationSettings)
+      .filter((p) => p.code === 'feature-not-supported')
+      .map((p) => `${p.params?.feature}@${p.at}`)
+
+  it('refuses quiz marking and answer keys', () => {
+    expect(refused(form([q('a', 'yesno')], { marking: { show: 'score' } }))).toEqual([
+      'marking@form',
+    ])
+    expect(refused(form([q('a', 'yesno', { answer: { correct: true } })]))).toEqual(['marking@a'])
+  })
+  it('refuses a move that happens by itself or for the person who answered', () => {
+    expect(
+      refused(
+        withMove({
+          who: 'system',
+          when: { left: { answer: 'a' }, op: 'is', right: { value: true } },
+        }),
+      ),
+    ).toEqual(['automatic-move@m'])
+    expect(refused(withMove({ who: 'submitter' }))).toEqual(['submitter-move@m'])
+  })
+  it('refuses outcome actions', () => {
+    expect(refused(withMove({ actions: [{ id: 'x', action: 'anything', map: {} }] }))).toEqual([
+      'outcome-action@m',
+    ])
+  })
+  it('refuses facts, attributes and marks in a condition or a calculation', () => {
+    const def = form(
+      [
+        q('a', 'yesno', { visibleWhen: { left: { fact: 'anything' }, op: 'answered' } }),
+        q('b', 'yesno', {
+          required: {
+            any: [{ left: { answer: 'a' }, op: 'is', right: [{ attribute: 'anything' }] }],
+          },
+        }),
+      ],
+      {
+        calculations: [
+          { id: 'c', key: 'c', type: 'number', expression: { marking: 'score' } },
+          {
+            id: 'd',
+            key: 'd',
+            type: 'number',
+            expression: { fn: 'add', args: [{ value: 1 }, { fact: 'anything' }] },
+          },
+        ],
+      },
+    )
+    expect(refused(def)).toEqual(['fact@a', 'attribute@b', 'marking@c', 'fact@d'])
+  })
+  it("finds them in routes, page conditions, chosen values and a move's condition, once each", () => {
+    const fact = { left: { fact: 'anything' }, op: 'answered' as const }
+    const def: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [q('a', 'yesno')],
+          routes: [{ when: { all: [fact, fact] }, to: { page: 'p2' } }],
+        },
+        {
+          id: 'p2',
+          title: 'Two',
+          visibleWhen: { left: { attribute: 'anything' }, op: 'answered' },
+          items: [q('b', 'yesno')],
+        },
+      ],
+      calculations: [
+        {
+          id: 'c',
+          key: 'c',
+          type: 'number',
+          expression: {
+            fn: 'choose',
+            when: fact,
+            then: { attribute: 'anything' },
+            else: { value: 0 },
+          },
+        },
+      ],
+      workflow: {
+        stages,
+        transitions: [
+          {
+            key: 'm',
+            from: 'new',
+            to: 'done',
+            label: 'Done',
+            who: 'system',
+            when: { left: { marking: 'passed' }, op: 'is', right: { value: true } },
+          },
+        ],
+      },
+    }
+    expect(refused(def)).toEqual([
+      'fact@p1',
+      'attribute@p2',
+      'fact@c',
+      'marking@move:m',
+      'attribute@c',
+      'automatic-move@m',
+    ])
+  })
+  it('says nothing of a form that uses only what the platform runs', () => {
+    expect(refused(withMove({}))).toEqual([])
+    expect(refused(trusteeApplication)).toEqual([])
+    expect(refused(sayHello)).toEqual([])
+  })
+})
+
 describe('readers and retention may only narrow', () => {
   it('refuses a reader the purpose does not allow, and a form with no readers', () => {
     expect(codes(form([q('a', 'text.short')]), { ...hello, readers: ['treasurer'] })).toEqual([
