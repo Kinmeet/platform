@@ -50,6 +50,13 @@ useHead({
   ],
 })
 
+// The author's words are marked with their language where the form is shown in another one than
+// the site's, so screen readers read each in the right voice; our own words stay in the site's.
+const { locale: siteLocale } = useI18n()
+const textLang = computed(() =>
+  form.value && form.value.locale !== siteLocale.value ? form.value.locale : undefined,
+)
+
 // The engine reads dates in UK time, as the server does.
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
 const answers = ref<Answers>({})
@@ -64,8 +71,11 @@ async function showProblem(key: string) {
   problemBox.value?.focus()
 }
 
-/** Sends the answers. True only once they are stored. */
-async function send(kept: Answers): Promise<boolean> {
+/**
+ * Sends the answers. True only once they are stored; the server's issues when it found answers
+ * that need another look, so the form can show them against their questions.
+ */
+async function send(kept: Answers): Promise<boolean | { issues: Record<string, unknown[]> }> {
   if (!form.value) return false
   problem.value = null
   let turnstileToken: string | undefined
@@ -90,8 +100,13 @@ async function send(kept: Answers): Promise<boolean> {
         ...(turnstileToken ? { turnstileToken } : {}),
       }),
     })
-    const reply = (await response.json().catch(() => null)) as { error?: string } | null
+    const reply = (await response.json().catch(() => null)) as {
+      error?: string
+      issues?: Record<string, unknown[]>
+    } | null
     if (response.ok) return true
+    if (response.status === 422 && reply?.issues && Object.keys(reply.issues).length)
+      return { issues: reply.issues }
     const key =
       {
         turnstile_failed: 'forms.turnstile.failed',
@@ -122,31 +137,30 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
         :aria-label="t('forms.fill.language')"
         class="flex gap-3 text-sm"
       >
-        <NuxtLink
-          v-for="code in form.locales"
-          :key="code"
-          :to="{ query: { lang: code } }"
-          :lang="code"
-          :aria-current="code === form.locale ? 'true' : undefined"
-          external
-          class="underline"
-        >
-          {{ languageNames[code] }}
-        </NuxtLink>
+        <template v-for="code in form.locales" :key="code">
+          <!-- The language in use is plain bold text, so it shows as well as being announced. -->
+          <span v-if="code === form.locale" :lang="code" aria-current="true" class="font-semibold">
+            {{ languageNames[code] }}
+          </span>
+          <NuxtLink v-else :to="{ query: { lang: code } }" :lang="code" external class="underline">
+            {{ languageNames[code] }}
+          </NuxtLink>
+        </template>
       </nav>
-      <h1 class="text-2xl font-semibold">{{ title }}</h1>
+      <h1 class="text-2xl font-semibold" :lang="textLang">{{ title }}</h1>
       <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses in
            server-rendered HTML but allows from script (P5). Sending needs the browser anyway. -->
       <ClientOnly>
         <template #fallback>
           <p>{{ t('forms.fill.loading') }}</p>
         </template>
-        <div :lang="form.locale">
+        <div>
           <FormsFill
             v-model="answers"
             :definition="form.definition"
             :context="{ today, guest: true }"
             :send="send"
+            :text-lang="textLang"
           >
             <template #before-send>
               <div

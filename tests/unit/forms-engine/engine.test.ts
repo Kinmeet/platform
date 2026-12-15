@@ -560,6 +560,51 @@ describe('answers by type', () => {
       }),
     ).toBeUndefined()
   })
+  it('keeps the words of "Other" only when Other is chosen, as a short string', () => {
+    const colour = q('a', 'choice.single', { options: colours, allowOther: true })
+    const run = (answers: Answers) => evaluate(form([colour]), answers, { today })
+    // Not chosen: whatever was sent beside it is dropped, not stored.
+    const dropped = run({ a: 'r', 'a:other': { nested: ['made-up'], deep: { x: 1 } } as never })
+    expect(dropped.valid).toBe(true)
+    expect(dropped.answers).toEqual({ a: 'r' })
+    // Chosen: it must be words, and not too many of them.
+    expect(run({ a: 'other', 'a:other': { nested: true } as never }).issues.a?.[0]?.rule).toBe(
+      'type',
+    )
+    expect(run({ a: 'other', 'a:other': 'x'.repeat(501) }).issues.a?.[0]?.rule).toBe('maxLength')
+    expect(run({ a: 'other', 'a:other': 'Teal' }).answers).toEqual({
+      a: 'other',
+      'a:other': 'Teal',
+    })
+  })
+  it('refuses more entries than a group allows, and never more than the engine limit', () => {
+    const group = (max?: number): Definition => ({
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [
+            {
+              kind: 'group',
+              id: 'g',
+              key: 'g',
+              label: 'Entry',
+              ...(max === undefined ? {} : { max }),
+              items: [q('a', 'text.short')],
+            },
+          ],
+        },
+      ],
+    })
+    const entries = (n: number) => ({ g: Array.from({ length: n }, () => ({ a: 'x' })) as never })
+    const unlimited = evaluate(group(), entries(50_000), { today })
+    expect(unlimited.valid).toBe(false)
+    expect(unlimited.issues.g).toEqual([{ rule: 'maxEntries', params: { max: 20 } }])
+    expect((unlimited.answers.g as unknown[]).length).toBe(21)
+    expect(evaluate(group(), entries(20), { today }).valid).toBe(true)
+    expect(evaluate(group(3), entries(4), { today }).issues.g?.[0]?.rule).toBe('maxEntries')
+  })
   it('a record, an address and files', () => {
     expect(issue(q('a', 'record', { source: 'people.person' }), 'acc_1')).toBeUndefined()
     expect(

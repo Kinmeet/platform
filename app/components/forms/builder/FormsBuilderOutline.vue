@@ -41,6 +41,11 @@ const { t } = useI18n()
 
 const def = computed(() => draft.definition.value)
 const announcement = ref('')
+/** Why the last Remove did nothing, shown as well as said, until the next change. */
+const blocked = ref('')
+const uid = useId()
+const idOf = (part: string, id: string) => `${uid}-${part}-${id}`
+const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n }, n)
 const adding = ref<Record<string, QuestionType | 'content' | 'group' | undefined>>({})
 
 const questionItems = computed(() =>
@@ -127,7 +132,11 @@ function newPage(after?: string) {
   selected.value = made.id
   announcement.value = t('forms.builder.outline.page_added')
 }
+/** After a move, the same button again, or the other one once the item reaches an end. */
+const keepMoving = (id: string, by: number) =>
+  focusFirst(idOf(by < 0 ? 'up' : 'down', id), idOf(by < 0 ? 'down' : 'up', id), idOf('pick', id))
 function shift(page: Page, item: Item, by: number) {
+  blocked.value = ''
   const pages = def.value.pages
   const at = page.items.indexOf(item)
   const to = at + by
@@ -142,13 +151,16 @@ function shift(page: Page, item: Item, by: number) {
     })
   }
   announcement.value = t('forms.builder.outline.moved', { name: itemName(item) })
+  void keepMoving(item.id, by)
 }
 function shiftPage(page: Page, by: number) {
+  blocked.value = ''
   const at = def.value.pages.indexOf(page)
   const to = at + by
   if (to < 0 || to >= def.value.pages.length) return
   draft.apply({ definition: movePage(def.value, page.id, to) })
   announcement.value = t('forms.builder.outline.moved', { name: pageName(page, at) })
+  void keepMoving(page.id, by)
 }
 function newEnding() {
   const id = freshId(def.value, 'end')
@@ -161,29 +173,69 @@ function newEnding() {
   announcement.value = t('forms.builder.outline.ending_added')
 }
 function removeEnding(id: string, name: string) {
-  const endings = (def.value.endings ?? []).filter((e) => e.id !== id)
+  blocked.value = ''
+  const all = def.value.endings ?? []
+  const at = all.findIndex((e) => e.id === id)
+  const after = [all[at + 1]?.id, all[at - 1]?.id]
+  const endings = all.filter((e) => e.id !== id)
   const next: Definition = { ...def.value }
   if (endings.length) next.endings = endings
   else delete next.endings
   draft.apply({ definition: next })
   if (selected.value === id) selected.value = 'form'
   announcement.value = t('forms.builder.outline.removed', { name })
+  void focusFirst(
+    after[0] && idOf('pick', after[0]),
+    after[1] && idOf('pick', after[1]),
+    `${uid}-add-ending`,
+  )
 }
 const endingName = (title: string) => title || t('forms.fill.untitled')
+/** What else reads this item or page, or for a page, anything on it (Theo, #182). */
+function usedBy(id: string, isPage: boolean): string[] {
+  const page = isPage ? def.value.pages.find((p) => p.id === id) : undefined
+  const inside = new Set<string>([id])
+  for (const item of page?.items ?? []) {
+    inside.add(item.id)
+    if (item.kind === 'row' || item.kind === 'group') for (const q of item.items) inside.add(q.id)
+  }
+  return [...inside].flatMap((one) => dependents(def.value, one)).filter((d) => !inside.has(d))
+}
 function remove(id: string, name: string, isPage = false) {
-  if (dependents(def.value, id).length > 0) {
-    announcement.value = t('forms.builder.outline.used_elsewhere', { name })
+  if (usedBy(id, isPage).length > 0) {
+    blocked.value = t('forms.builder.outline.used_elsewhere', { name })
+    announcement.value = blocked.value
     return
   }
+  blocked.value = ''
+  // Where focus goes once the row is gone: the next row, else the one before, else adding.
+  const page = def.value.pages.find((p) => p.items.some((i) => i.id === id))
+  const pages = def.value.pages
+  const siblings = isPage ? pages.map((p) => p.id) : (page?.items.map((i) => i.id) ?? [])
+  const at = siblings.indexOf(id)
   draft.apply({ definition: isPage ? removePage(def.value, id) : removeItem(def.value, id) })
   if (selected.value === id) selected.value = 'form'
   announcement.value = t('forms.builder.outline.removed', { name })
+  void focusFirst(
+    siblings[at + 1] && idOf('pick', siblings[at + 1]!),
+    siblings[at - 1] && idOf('pick', siblings[at - 1]!),
+    page && `${uid}-add-${page.id}`,
+  )
 }
 </script>
 
 <template>
   <nav class="forms-outline" :aria-label="t('forms.builder.outline.label')">
     <p class="sr-only" role="status">{{ announcement }}</p>
+    <UAlert
+      v-if="blocked"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      :title="blocked"
+      close
+      @update:open="blocked = ''"
+    />
     <button
       type="button"
       class="forms-outline__pick"
@@ -191,12 +243,19 @@ function remove(id: string, name: string, isPage = false) {
       @click="selected = 'form'"
     >
       {{ t('forms.builder.outline.form') }}
-      <UBadge v-if="count('form')" color="error" variant="subtle" :label="String(count('form'))" />
+      <UBadge
+        v-if="count('form')"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :label="problemLabel(count('form')!)"
+      />
     </button>
     <ol class="forms-outline__pages">
       <li v-for="(page, p) in def.pages" :key="page.id" class="forms-outline__page">
         <div class="forms-outline__row">
           <button
+            :id="idOf('pick', page.id)"
             type="button"
             class="forms-outline__pick forms-outline__pick--page"
             :aria-current="selected === page.id ? 'true' : undefined"
@@ -207,11 +266,13 @@ function remove(id: string, name: string, isPage = false) {
               v-if="count(page.id)"
               color="error"
               variant="subtle"
-              :label="String(count(page.id))"
+              icon="i-lucide-circle-alert"
+              :label="problemLabel(count(page.id)!)"
             />
           </button>
           <span v-if="!locked" class="forms-outline__tools">
             <UButton
+              :id="idOf('up', page.id)"
               icon="i-lucide-arrow-up"
               variant="ghost"
               size="xs"
@@ -220,6 +281,7 @@ function remove(id: string, name: string, isPage = false) {
               @click="shiftPage(page, -1)"
             />
             <UButton
+              :id="idOf('down', page.id)"
               icon="i-lucide-arrow-down"
               variant="ghost"
               size="xs"
@@ -241,6 +303,7 @@ function remove(id: string, name: string, isPage = false) {
         <ol class="forms-outline__items">
           <li v-for="(item, i) in page.items" :key="item.id" class="forms-outline__row">
             <button
+              :id="idOf('pick', item.id)"
               type="button"
               class="forms-outline__pick"
               :aria-current="selected === item.id ? 'true' : undefined"
@@ -252,11 +315,13 @@ function remove(id: string, name: string, isPage = false) {
                 v-if="count(item.id)"
                 color="error"
                 variant="subtle"
-                :label="String(count(item.id))"
+                icon="i-lucide-circle-alert"
+                :label="problemLabel(count(item.id)!)"
               />
             </button>
             <span v-if="!locked" class="forms-outline__tools">
               <UButton
+                :id="idOf('up', item.id)"
                 icon="i-lucide-arrow-up"
                 variant="ghost"
                 size="xs"
@@ -265,6 +330,7 @@ function remove(id: string, name: string, isPage = false) {
                 @click="shift(page, item, -1)"
               />
               <UButton
+                :id="idOf('down', item.id)"
                 icon="i-lucide-arrow-down"
                 variant="ghost"
                 size="xs"
@@ -350,6 +416,7 @@ function remove(id: string, name: string, isPage = false) {
         </ol>
         <form v-if="!locked" class="forms-outline__add" @submit.prevent="add(page.id)">
           <USelect
+            :id="`${uid}-add-${page.id}`"
             v-model="adding[page.id]"
             :items="typeItems"
             :placeholder="t('forms.builder.outline.add_what')"
@@ -378,6 +445,7 @@ function remove(id: string, name: string, isPage = false) {
       <ol class="forms-outline__items">
         <li v-for="ending in def.endings ?? []" :key="ending.id" class="forms-outline__row">
           <button
+            :id="idOf('pick', ending.id)"
             type="button"
             class="forms-outline__pick"
             :aria-current="selected === ending.id ? 'true' : undefined"
@@ -388,7 +456,8 @@ function remove(id: string, name: string, isPage = false) {
               v-if="count(ending.id)"
               color="error"
               variant="subtle"
-              :label="String(count(ending.id))"
+              icon="i-lucide-circle-alert"
+              :label="problemLabel(count(ending.id)!)"
             />
           </button>
           <UButton
@@ -404,6 +473,7 @@ function remove(id: string, name: string, isPage = false) {
       </ol>
       <UButton
         v-if="!locked"
+        :id="`${uid}-add-ending`"
         icon="i-lucide-plus"
         variant="outline"
         :label="t('forms.builder.endings.add')"

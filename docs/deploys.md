@@ -4,11 +4,11 @@ How code reaches Cloudflare. The reasoning is in [ADR-0001](adr/0001-deploys-wit
 
 > **Moving to one Worker (#115).** Until the founder has done the steps under [Moving to one Worker](#moving-to-one-worker-the-founder) and both builds are verified, the two old Workers, `platform-staging` and `platform-live`, still deploy as before.
 
-| Where           | Worker                         | URL                                                                  | Built from                 | Data                       |
-| --------------- | ------------------------------ | -------------------------------------------------------------------- | -------------------------- | -------------------------- |
-| Branch Previews | `platform` (Previews)          | `<branch>-platform.kinmeet.workers.dev`, posted on each pull request | Every branch except `live` | `kinmeet-staging`, made-up |
-| Staging         | `platform` (Preview of `main`) | https://main-platform.kinmeet.workers.dev                            | `main`                     | `kinmeet-staging`, made-up |
-| Live            | `platform` (production)        | https://platform.kinmeet.workers.dev                                 | `live`                     | `kinmeet-live`, real       |
+| Where           | Worker                         | URL                                                                         | Built from                 | Data                       |
+| --------------- | ------------------------------ | --------------------------------------------------------------------------- | -------------------------- | -------------------------- |
+| Branch Previews | `platform` (Previews)          | `<branch>.preview.kinmeet.org.uk`, posted on each pull request              | Every branch except `live` | `kinmeet-staging`, made-up |
+| Staging         | `platform` (Preview of `main`) | https://preview.kinmeet.org.uk (redirects to `main.preview.kinmeet.org.uk`) | `main`                     | `kinmeet-staging`, made-up |
+| Live            | `platform` (production)        | https://kinmeet.org.uk                                                      | `live`                     | `kinmeet-live`, real       |
 
 Every Preview, including staging, shares the same made-up-data resources. Migrations are applied to them only by builds of `main`, so a branch that adds a migration runs on `main`'s schema until it merges. Cloudflare does not run scheduled jobs (Cron Triggers) for Previews ([Previews limitations](https://developers.cloudflare.com/workers/previews/resources/#limitations)), so the daily deletion job runs on live only; CI tests it end to end. On the Free plan a Worker can have up to 100 Previews ([Previews limits](https://developers.cloudflare.com/workers/previews/#limits)); delete a Preview when its branch is gone with `bunx wrangler preview delete --name <branch> --env live --config wrangler.jsonc` ([Wrangler commands](https://developers.cloudflare.com/workers/wrangler/commands/workers/#preview-delete)).
 

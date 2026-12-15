@@ -106,8 +106,12 @@
 .forms-outline__pick:hover {
   background: var(--colour-sand);
 }
+/* Selected: a tint, and a solid bar down the left edge that shows against white (3:1 and more,
+   WCAG 1.4.11), so the open item never relies on the faint tint or on bold, which pages have
+   anyway (Robin, #182). */
 .forms-outline__pick[aria-current='true'] {
   background: var(--colour-selected);
+  box-shadow: inset 4px 0 0 var(--colour-wilder-green);
   font-weight: var(--weight-bold);
 }
 .forms-outline__pick--page {

@@ -27,6 +27,8 @@ const props = defineProps<{
   selected: string
   problems: Map<string, AnyProblem[]>
   locked: boolean
+  /** Whether the form has ever been published: from then on a question's export key stays put. */
+  published?: boolean
 }>()
 const draft = inject(FORM_DRAFT)!
 const { t } = useI18n()
@@ -51,6 +53,8 @@ const content = computed(() =>
 )
 const ending = computed(() => def.value.endings?.find((e) => e.id === props.selected) ?? null)
 const shown = computed(() => props.problems.get(props.selected) ?? [])
+const uid = useId()
+const rowId = (part: string, n: number | string) => `${uid}-${part}-${n}`
 
 // ---- logic: when something is shown, and where a page leads ----
 const before = computed(() => (found.value ? earlier(def.value, props.selected) : []))
@@ -160,8 +164,9 @@ function setPresentation(
 function setLabel(value: string) {
   edit<Question>((q) => {
     q.label = value
-    // The export name follows the wording until the form is first published.
-    q.key = keyFrom(def.value, value || q.type.replace(/\W+/g, '_'), q.id)
+    // The export name follows the wording until the form is first published; after that it stays,
+    // so one question keeps one column across versions (Theo, #182).
+    if (!props.published) q.key = keyFrom(def.value, value || q.type.replace(/\W+/g, '_'), q.id)
   }, 'label')
 }
 function setAllowOther(on: boolean) {
@@ -188,12 +193,27 @@ function moveOption(index: number, by: number) {
     if (moved) options.splice(index + by, 0, moved)
     q.options = options
   })
+  const to = index + by
+  const [same, other] = by < 0 ? ['up', 'down'] : ['down', 'up']
+  void focusFirst(rowId(`option-${same}`, to), rowId(`option-${other}`, to))
 }
 function removeOption(id: string) {
+  const at = (question.value?.options ?? []).findIndex((o) => o.id === id)
   edit<Question>((q) => {
     q.options = (q.options ?? []).filter((o) => o.id !== id)
   })
+  // The option now in its place, else the one before, else adding one.
+  void focusFirst(rowId('option', at), rowId('option', at - 1), rowId('option', 'add'))
 }
+function removeRoute(i: number) {
+  setRoutes((page.value?.routes ?? []).filter((_, j) => j !== i))
+  void focusFirst(rowId('route', i), rowId('route', i - 1), rowId('route', 'add'))
+}
+const problemTitle = (problem: AnyProblem) =>
+  t('forms.builder.problem_title', {
+    level: t(`forms.builder.problem_level.${problem.level}`),
+    text: t(problemKey(problem), problem.params ?? {}),
+  })
 </script>
 
 <template>
@@ -202,8 +222,9 @@ function removeOption(id: string) {
       <li v-for="(problem, n) in shown" :key="n">
         <UAlert
           :color="problem.level === 'error' ? 'error' : 'warning'"
+          :icon="problem.level === 'error' ? 'i-lucide-circle-x' : 'i-lucide-triangle-alert'"
           variant="subtle"
-          :title="t(problemKey(problem), problem.params ?? {})"
+          :title="problemTitle(problem)"
         />
       </li>
     </ul>
@@ -291,6 +312,7 @@ function removeOption(id: string) {
           <div v-for="(route, i) in page.routes ?? []" :key="i" class="forms-route">
             <div class="forms-details__option">
               <USelect
+                :id="rowId('route', i)"
                 :model-value="formsTargetOf(route)"
                 :items="targets"
                 class="grow"
@@ -302,7 +324,7 @@ function removeOption(id: string) {
                 variant="ghost"
                 size="xs"
                 :aria-label="t('forms.builder.routes.remove_n', { n: i + 1 })"
-                @click="setRoutes((page.routes ?? []).filter((_, j) => j !== i))"
+                @click="removeRoute(i)"
               />
             </div>
             <p>{{ t('forms.builder.routes.when', { what: sentence(route.when) }) }}</p>
@@ -314,6 +336,7 @@ function removeOption(id: string) {
           </div>
           <UButton
             v-if="targets.length"
+            :id="rowId('route', 'add')"
             icon="i-lucide-plus"
             variant="outline"
             :label="t('forms.builder.routes.add')"
@@ -365,12 +388,14 @@ function removeOption(id: string) {
               class="forms-details__option"
             >
               <UInput
+                :id="rowId('option', n)"
                 :model-value="option.label"
                 :aria-label="t('forms.builder.details.option_n', { n: n + 1 })"
                 class="grow"
                 @update:model-value="setOption(option.id, String($event))"
               />
               <UButton
+                :id="rowId('option-up', n)"
                 icon="i-lucide-arrow-up"
                 variant="ghost"
                 size="xs"
@@ -379,6 +404,7 @@ function removeOption(id: string) {
                 @click="moveOption(n, -1)"
               />
               <UButton
+                :id="rowId('option-down', n)"
                 icon="i-lucide-arrow-down"
                 variant="ghost"
                 size="xs"
@@ -397,6 +423,7 @@ function removeOption(id: string) {
             </li>
           </ol>
           <UButton
+            :id="rowId('option', 'add')"
             icon="i-lucide-plus"
             variant="outline"
             :label="t('forms.builder.details.option_add')"

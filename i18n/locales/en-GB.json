@@ -311,6 +311,7 @@
       "stars": "{count} star | {count} stars",
       "rank_up": "Move {name} up",
       "rank_down": "Move {name} down",
+      "rank_moved": "{name} moved to place {n} of {count}.",
       "entry": "Entry {n}",
       "add_entry": "Add another",
       "remove_entry": "Remove entry {n}",
@@ -361,6 +362,7 @@
       "maxEntries": "You can add up to {max}.",
       "minLength": "Write at least {min} characters.",
       "maxLength": "Keep it to {max} characters or fewer.",
+      "server": "Check this answer and try again.",
       "min": "This must be at least {min}.",
       "max": "This must be no more than {max}.",
       "whole": "Give a whole number.",
@@ -381,6 +383,15 @@
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
+      "undone": "Undone.",
+      "problem_title": "{level}: {text}",
+      "problem_level": {
+        "error": "Must fix",
+        "warning": "Check"
+      },
+      "redone": "Redone.",
+      "reload": "Reload the form",
+      "problem_count": "{count} problem | {count} problems",
       "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it on the Publish tab to change it.",
       "status": {
         "draft": "Not published",
@@ -724,8 +735,10 @@
         "compare_with": "Compare with",
         "add": "Add a condition",
         "add_group": "Add a group of conditions",
-        "remove": "Remove this condition",
-        "remove_group": "Remove this group",
+        "remove_n": "Remove condition {n}",
+        "remove_group_n": "Remove group {n}",
+        "condition_n": "Condition {n}",
+        "group_n": "Group {n}",
         "no_earlier": "There are no earlier questions to look at.",
         "empty": "(nothing yet)",
         "join_all": "and",
@@ -913,6 +926,17 @@
       }
     },
     "responses": {
+      "events": {
+        "heading": "How long it is kept",
+        "replied": "Mark a reply sent",
+        "replied_help": "Each reply starts the time this message is kept again, from the day it was sent.",
+        "replied_done": "Reply recorded. The time it is kept starts again from today.",
+        "replied_history": "{when}: a reply was sent.",
+        "outcome_told": "Mark the outcome told",
+        "outcome_told_help": "Once the person has been told the outcome, the time this response is kept starts again from that day.",
+        "outcome_told_done": "Recorded that the outcome was told. The time it is kept starts again from today.",
+        "outcome_told_history": "{when}: the outcome was told."
+      },
       "title": "Answers to /f/{slug}",
       "back": "Back to the form",
       "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
@@ -942,6 +966,9 @@
       "deleted": "Deleted.",
       "cancel": "Cancel",
       "refusals": {
+        "not_decided": "The outcome can only be told once a decision has been made.",
+        "already_told": "The outcome has already been recorded as told.",
+        "not_counted": "This form does not count its keeping time from that.",
         "reason_needed": "Write a reason for the record first.",
         "decide_needed": "Only someone who can make decisions can do this.",
         "not_open": "This move isn't open from the answer's stage any more. It may have moved on.",

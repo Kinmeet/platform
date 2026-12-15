@@ -8,8 +8,11 @@ import { OTHER, type Address, type Issue, type Question, type Value } from '#sha
 const props = defineProps<{
   question: Question
   required: boolean
-  issues?: Issue[]
+  /** The engine's issues, or `server` for one only the server found. */
+  issues?: (Omit<Issue, 'rule'> & { rule: Issue['rule'] | 'server' })[]
   other?: string
+  /** The language the author's text is in, where it differs from the site's (WCAG 3.1.2). */
+  textLang?: string
 }>()
 const emit = defineEmits<{ 'update:other': [text: string] }>()
 const model = defineModel<Value>()
@@ -30,8 +33,16 @@ const TYPED = [
 ]
 
 const name = computed(() => q.value.label.trim() || t('forms.fill.untitled'))
-// A set of radios or checkboxes is a fieldset named by its legend, so the question names the group.
-const grouped = computed(() => ['choice.single', 'choice.multiple', 'yesno'].includes(q.value.type))
+// The author's words carry their language; ours, and a stand-in name, stay in the site's.
+const nameLang = computed(() => (q.value.label.trim() ? props.textLang : undefined))
+// A set of radios or checkboxes, a scale or an address is a fieldset named by its legend, so the
+// question names the group and every part in it.
+const grouped = computed(() =>
+  ['choice.single', 'choice.multiple', 'yesno', 'rating', 'scale', 'address'].includes(
+    q.value.type,
+  ),
+)
+const uid = useId()
 const error = computed(() => {
   const issue = props.issues?.[0]
   if (!issue) return undefined
@@ -40,10 +51,19 @@ const error = computed(() => {
     return t(`forms.issues.type_${q.value.type}`)
   return issue.message || t(`forms.issues.${issue.rule}`, issue.params ?? {})
 })
+// The author's own message for a rule is in their language; ours are in the site's.
+const errorIsAuthors = computed(() => {
+  const issue = props.issues?.[0]
+  return !!issue?.message && !(issue.rule === 'type' && TYPED.includes(q.value.type))
+})
 const options = computed(() => [
-  ...(q.value.options ?? []).map((o) => ({ value: o.id, label: o.label })),
-  ...(q.value.allowOther ? [{ value: OTHER, label: t('forms.fill.other_option') }] : []),
+  ...(q.value.options ?? []).map((o) => ({ value: o.id, label: o.label, authored: true })),
+  ...(q.value.allowOther
+    ? [{ value: OTHER, label: t('forms.fill.other_option'), authored: false }]
+    : []),
 ])
+const optionLang = (item: unknown) =>
+  (item as { authored?: boolean }).authored ? props.textLang : undefined
 const text = computed({
   get: () => (typeof model.value === 'string' ? model.value : ''),
   set: (v: string) => {
@@ -75,11 +95,24 @@ const pounds = computed({
 const ranking = computed(() =>
   list.value.length ? list.value : (q.value.options ?? []).map((o) => o.id),
 )
-function rank(index: number, by: number) {
+const moved = ref('')
+// After a move the same button keeps focus, or the other one once it reaches an end, and the
+// new place is said (Robin, #181).
+async function rank(index: number, by: number) {
   const next = [...ranking.value]
   const [id] = next.splice(index, 1)
   next.splice(index + by, 0, id!)
   model.value = next
+  const to = index + by
+  moved.value = t('forms.fill.rank_moved', {
+    name: labelOf(id!),
+    n: to + 1,
+    count: next.length,
+  })
+  await nextTick()
+  const end = by < 0 ? to === 0 : to === next.length - 1
+  const which = end ? (by < 0 ? 'down' : 'up') : by < 0 ? 'up' : 'down'
+  document.getElementById(`${uid}-rank-${to}-${which}`)?.focus()
 }
 const labelOf = (id: string) => q.value.options?.find((o) => o.id === id)?.label ?? id
 
@@ -88,6 +121,22 @@ const steps = computed(() => {
   const max = q.value.scale?.max ?? 5
   return Array.from({ length: Math.max(0, max - min + 1) }, (_, i) => min + i)
 })
+// A rating or scale is a real radio group, so arrow keys move along it and the error and help
+// are tied to it; the end labels are the first and last choices' descriptions (Robin, #181).
+const stepItems = computed(() =>
+  steps.value.map((n, i, all) => ({
+    value: String(n),
+    label: q.value.type === 'rating' ? t('forms.fill.stars', { count: n }, n) : String(n),
+    description:
+      q.value.type === 'scale'
+        ? i === 0
+          ? q.value.scale?.minLabel
+          : i === all.length - 1
+            ? q.value.scale?.maxLabel
+            : undefined
+        : undefined,
+  })),
+)
 
 const address = computed(
   () =>
@@ -123,6 +172,15 @@ const setDateTime = (date: string, time: string) => {
     :required="required && q.type !== 'consent' && !grouped"
     :error="error"
   >
+    <template v-if="q.type !== 'consent' && !grouped" #label>
+      <span :lang="nameLang">{{ name }}</span>
+    </template>
+    <template v-if="q.type !== 'consent' && q.help" #help>
+      <span :lang="textLang">{{ q.help }}</span>
+    </template>
+    <template v-if="error" #error>
+      <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
+    </template>
     <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
     <UTextarea
       v-else-if="q.type === 'text.long'"
@@ -185,14 +243,28 @@ const setDateTime = (date: string, time: string) => {
       :model-value="typeof model === 'string' ? model : undefined"
       :items="options"
       @update:model-value="model = $event as string"
-    />
+    >
+      <template #legend>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+      <template #label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </URadioGroup>
     <UCheckboxGroup
       v-else-if="q.type === 'choice.multiple'"
       v-model="list"
       :legend="name"
       :ui="{ legend: required ? 'font-medium forms-required' : 'font-medium' }"
       :items="options"
-    />
+    >
+      <template #legend>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+      <template #label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </UCheckboxGroup>
     <USelectMenu
       v-else-if="q.type === 'choice.dropdown' && q.multiple"
       v-model="list"
@@ -201,7 +273,11 @@ const setDateTime = (date: string, time: string) => {
       :items="options"
       value-key="value"
       :placeholder="t('forms.fill.choose')"
-    />
+    >
+      <template #item-label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </USelectMenu>
     <USelectMenu
       v-else-if="q.type === 'choice.dropdown'"
       class="w-full"
@@ -210,35 +286,46 @@ const setDateTime = (date: string, time: string) => {
       value-key="value"
       :placeholder="t('forms.fill.choose')"
       @update:model-value="model = $event as string"
-    />
-    <ol v-else-if="q.type === 'choice.ranking'" class="space-y-1.5">
-      <li
-        v-for="(id, i) in ranking"
-        :key="id"
-        class="flex items-center gap-2 rounded-md border border-default px-2 py-1"
-      >
-        <span class="w-5 text-sm tabular-nums text-muted">{{ i + 1 }}</span>
-        <span class="min-w-0 flex-1 text-sm">{{ labelOf(id) }}</span>
-        <UButton
-          icon="i-lucide-arrow-up"
-          size="sm"
-          color="neutral"
-          variant="ghost"
-          :aria-label="t('forms.fill.rank_up', { name: labelOf(id) })"
-          :disabled="i === 0"
-          @click="rank(i, -1)"
-        />
-        <UButton
-          icon="i-lucide-arrow-down"
-          size="sm"
-          color="neutral"
-          variant="ghost"
-          :aria-label="t('forms.fill.rank_down', { name: labelOf(id) })"
-          :disabled="i === ranking.length - 1"
-          @click="rank(i, 1)"
-        />
-      </li>
-    </ol>
+    >
+      <template #item-label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </USelectMenu>
+    <div v-else-if="q.type === 'choice.ranking'">
+      <!-- Named by the question, in its own language; the buttons' names are ours. -->
+      <span :id="`${uid}-rank-name`" class="sr-only" :lang="nameLang">{{ name }}</span>
+      <ol :aria-labelledby="`${uid}-rank-name`" class="space-y-1.5">
+        <li
+          v-for="(id, i) in ranking"
+          :key="id"
+          class="flex items-center gap-2 rounded-md border border-default px-2 py-1"
+        >
+          <span class="w-5 text-sm tabular-nums text-muted">{{ i + 1 }}</span>
+          <span class="min-w-0 flex-1 text-sm" :lang="textLang">{{ labelOf(id) }}</span>
+          <UButton
+            :id="`${uid}-rank-${i}-up`"
+            icon="i-lucide-arrow-up"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('forms.fill.rank_up', { name: labelOf(id) })"
+            :disabled="i === 0"
+            @click="rank(i, -1)"
+          />
+          <UButton
+            :id="`${uid}-rank-${i}-down`"
+            icon="i-lucide-arrow-down"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :aria-label="t('forms.fill.rank_down', { name: labelOf(id) })"
+            :disabled="i === ranking.length - 1"
+            @click="rank(i, 1)"
+          />
+        </li>
+      </ol>
+      <p role="status" class="sr-only">{{ moved }}</p>
+    </div>
     <URadioGroup
       v-else-if="q.type === 'yesno'"
       :legend="name"
@@ -250,39 +337,35 @@ const setDateTime = (date: string, time: string) => {
         { value: 'false', label: t('forms.fill.no') },
       ]"
       @update:model-value="model = $event === 'true'"
-    />
-    <div v-else-if="q.type === 'rating' || q.type === 'scale'" class="inline-block max-w-full">
-      <div class="flex flex-wrap gap-1" role="radiogroup" :aria-label="name">
-        <UButton
-          v-for="n in steps"
-          :key="n"
-          :label="q.type === 'scale' ? String(n) : undefined"
-          :icon="q.type === 'rating' ? 'i-lucide-star' : undefined"
-          :aria-label="q.type === 'rating' ? t('forms.fill.stars', { count: n }, n) : undefined"
-          role="radio"
-          :aria-checked="model === n"
-          size="sm"
-          :color="
-            (q.type === 'rating' ? typeof model === 'number' && n <= model : model === n)
-              ? 'primary'
-              : 'neutral'
-          "
-          :variant="
-            (q.type === 'rating' ? typeof model === 'number' && n <= model : model === n)
-              ? 'solid'
-              : 'outline'
-          "
-          @click="model = model === n ? undefined : n"
-        />
-      </div>
-      <p
-        v-if="q.type === 'scale' && (q.scale?.minLabel || q.scale?.maxLabel)"
-        class="mt-1 flex justify-between text-xs text-muted"
-      >
-        <span>{{ q.scale?.minLabel }}</span><span>{{ q.scale?.maxLabel }}</span>
-      </p>
-    </div>
-    <div v-else-if="q.type === 'address'" class="space-y-2">
+    >
+      <template #legend>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+    </URadioGroup>
+    <URadioGroup
+      v-else-if="q.type === 'rating' || q.type === 'scale'"
+      :legend="name"
+      :ui="{
+        legend: required ? 'font-medium forms-required' : 'font-medium',
+        fieldset: 'flex-wrap gap-2',
+      }"
+      orientation="horizontal"
+      variant="card"
+      :model-value="typeof model === 'number' ? String(model) : undefined"
+      :items="stepItems"
+      @update:model-value="model = Number($event)"
+    >
+      <template #legend>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+      <template #description="{ item }">
+        <span :lang="textLang">{{ (item as { description?: string }).description }}</span>
+      </template>
+    </URadioGroup>
+    <fieldset v-else-if="q.type === 'address'" class="space-y-2">
+      <legend class="mb-1 font-medium" :class="required ? 'forms-required' : ''">
+        <span :lang="nameLang">{{ name }}</span>
+      </legend>
       <label v-for="part in ADDRESS" :key="part" class="block space-y-1">
         <span class="text-sm text-muted">{{ t(`forms.fill.address.${part}`) }}</span>
         <UInput
@@ -292,7 +375,7 @@ const setDateTime = (date: string, time: string) => {
           @update:model-value="setAddress(part, String($event))"
         />
       </label>
-    </div>
+    </fieldset>
     <UCheckbox
       v-else-if="q.type === 'consent'"
       :model-value="model === true"
@@ -300,17 +383,30 @@ const setDateTime = (date: string, time: string) => {
       :description="q.help"
       :required="required"
       @update:model-value="model = $event === true ? true : undefined"
-    />
+    >
+      <template #label>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+      <template #description>
+        <span :lang="textLang">{{ q.help }}</span>
+      </template>
+    </UCheckbox>
     <p v-else class="rounded-md border border-dashed border-default px-3 py-2 text-sm text-muted">
       {{ t('forms.fill.not_here') }}
     </p>
-    <UInput
-      v-if="otherChosen"
-      class="mt-2 w-full"
-      :model-value="other ?? ''"
-      :placeholder="t('forms.fill.other')"
-      :aria-label="t('forms.fill.other')"
-      @update:model-value="emit('update:other', String($event))"
-    />
+    <div v-if="otherChosen" class="mt-2 space-y-1">
+      <!-- A label that stays, named with the question too, so two of these on a page differ. -->
+      <label :id="`${uid}-other-label`" :for="`${uid}-other`" class="block text-sm font-medium">
+        {{ t('forms.fill.other') }}
+      </label>
+      <span :id="`${uid}-other-name`" class="sr-only" :lang="nameLang">{{ name }}</span>
+      <UInput
+        :id="`${uid}-other`"
+        class="w-full"
+        :model-value="other ?? ''"
+        :aria-labelledby="`${uid}-other-label ${uid}-other-name`"
+        @update:model-value="emit('update:other', String($event))"
+      />
+    </div>
   </UFormField>
 </template>

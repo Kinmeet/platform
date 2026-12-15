@@ -32,7 +32,8 @@ const warnings = computed(() => props.problems.filter((p) => p.level === 'warnin
 
 async function act(
   path: string,
-  body: Record<string, unknown> | undefined,
+  // Read after the flush, so a publish names the revision that save produced.
+  body: () => Record<string, unknown> | undefined,
   done: (r: Record<string, unknown>) => string,
 ) {
   if (busy.value) return
@@ -41,9 +42,16 @@ async function act(
   stepUp.value = false
   try {
     await draft.flush()
+    // Only what was saved can be published, so a change that did not save stops here, with the
+    // save's own message, rather than publishing the older version under the person's eyes.
+    const state = draft.state.value
+    if (state !== 'saved' && state !== 'pending') {
+      said.value = { tone: 'error', text: t(`forms.builder.save.${state}`) }
+      return
+    }
     const result = await $fetch<Record<string, unknown>>(
       `/api/admin/f/${encodeURIComponent(props.form.id)}/${path}`,
-      { method: 'POST', body },
+      { method: 'POST', body: body() },
     )
     // The page reloads the form, so it says what happened above the tabs.
     emit('changed', done(result))
@@ -56,18 +64,32 @@ async function act(
   }
 }
 const publish = () =>
-  act('publish', { revision: draft.revision.value }, (r) =>
-    r.result === 'awaiting_approval'
-      ? t('forms.builder.publish.awaiting')
-      : t('forms.builder.publish.published', { n: Number(r.number) }),
+  act(
+    'publish',
+    () => ({ revision: draft.revision.value }),
+    (r) =>
+      r.result === 'awaiting_approval'
+        ? t('forms.builder.publish.awaiting')
+        : t('forms.builder.publish.published', { n: Number(r.number) }),
   )
 const approve = () =>
-  act('approve', { revision: props.working?.editRevision }, (r) =>
-    t('forms.builder.publish.published', { n: Number(r.number) }),
+  act(
+    'approve',
+    () => ({ revision: props.working?.editRevision }),
+    (r) => t('forms.builder.publish.published', { n: Number(r.number) }),
   )
-const withdraw = () => act('withdraw', undefined, () => t('forms.builder.publish.withdrawn'))
+const withdraw = () =>
+  act(
+    'withdraw',
+    () => undefined,
+    () => t('forms.builder.publish.withdrawn'),
+  )
 const setStatus = (status: 'open' | 'closed') =>
-  act('status', { status }, () => t(`forms.builder.publish.now_${status}`))
+  act(
+    'status',
+    () => ({ status }),
+    () => t(`forms.builder.publish.now_${status}`),
+  )
 </script>
 
 <template>

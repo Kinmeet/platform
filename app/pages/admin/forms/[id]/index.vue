@@ -32,6 +32,8 @@ interface Loaded {
   }
   live: Version | null
   working: (Version & { state: 'draft' | 'pending' }) | null
+  /** The revision a save starts from: the draft's, else the live version's (#180). */
+  revision: number
 }
 
 const { t } = useI18n()
@@ -66,7 +68,9 @@ watch(
       useFormDraft(loaded.form.id, {
         definition: from.definition,
         settings: from.settings,
-        revision: loaded.working?.editRevision ?? 0,
+        // A first save after a publish carries the live version's revision, or the server
+        // refuses it as changed (Theo, #180).
+        revision: loaded.revision,
       }),
     )!
   },
@@ -82,11 +86,60 @@ onBeforeUnmount(() => {
   void draft.value?.flush()
   scope.stop()
 })
-/** After publishing, approving or withdrawing, the working copy starts again from the server's. */
+/**
+ * After publishing, approving or withdrawing, the working copy starts again from the server's,
+ * unless a change of the person's did not save: then it is kept, and saving says why. The notice
+ * goes into a status region that stays on the page, and focus goes to it, as the button pressed
+ * is gone (Robin, #182).
+ */
 const notice = ref('')
+const noticeBox = useTemplateRef<HTMLElement>('noticeBox')
 async function reload(said: string) {
   notice.value = said
   await draft.value?.flush()
+  if (
+    !draft.value ||
+    draft.value.state.value === 'saved' ||
+    draft.value.state.value === 'pending'
+  ) {
+    scope.stop()
+    scope = effectScope()
+    draft.value = null
+  }
+  await refresh()
+  await nextTick()
+  noticeBox.value?.focus()
+}
+/** Said to screen readers only; routine saving is shown, not spoken, so typing is not talked over. */
+const spoken = ref('')
+function say(text: string) {
+  spoken.value = ''
+  void nextTick(() => (spoken.value = text))
+}
+// Saving is announced once a run of edits has saved, not at each step of it.
+watch(
+  () => draft.value?.state.value,
+  (state, was) => {
+    if (state === 'saved' && was === 'saving') say(t('forms.builder.save.saved'))
+  },
+)
+function undo() {
+  if (!draft.value?.canUndo.value) return
+  draft.value.undo()
+  say(t('forms.builder.undone'))
+}
+function redo() {
+  if (!draft.value?.canRedo.value) return
+  draft.value.redo()
+  say(t('forms.builder.redone'))
+}
+const trouble = computed(() =>
+  draft.value && (draft.value.state.value === 'changed' || draft.value.state.value === 'failed')
+    ? draft.value.state.value
+    : null,
+)
+/** After someone else saved, the only way on is their version: reload the form from the server. */
+async function reloadForm() {
   scope.stop()
   scope = effectScope()
   draft.value = null
@@ -140,7 +193,11 @@ const tabs = computed(() => [
     label: t('forms.builder.tabs.publish'),
     slot: 'publish' as const,
     badge: errorCount.value
-      ? { label: String(errorCount.value), color: 'error' as const }
+      ? {
+          label: t('forms.builder.problem_count', { count: errorCount.value }, errorCount.value),
+          icon: 'i-lucide-circle-alert',
+          color: 'error' as const,
+        }
       : undefined,
   },
 ])
@@ -165,8 +222,8 @@ function onKey(event: KeyboardEvent) {
   // Inside a text box, the browser's own undo comes first.
   if (target?.closest('input, textarea, [contenteditable]')) return
   event.preventDefault()
-  if (event.shiftKey) draft.value.redo()
-  else draft.value.undo()
+  if (event.shiftKey) redo()
+  else undo()
 }
 </script>
 
@@ -175,6 +232,10 @@ function onKey(event: KeyboardEvent) {
     <p>
       <NuxtLink to="/admin/forms">{{ t('forms.builder.back') }}</NuxtLink>
     </p>
+    <p class="sr-only" role="status">{{ spoken }}</p>
+    <div ref="noticeBox" tabindex="-1" role="status">
+      <UAlert v-if="notice" color="success" variant="subtle" :title="notice" />
+    </div>
     <p v-if="status === 'pending' && !data" role="status">{{ t('forms.fill.loading') }}</p>
     <UAlert
       v-else-if="error"
@@ -196,33 +257,49 @@ function onKey(event: KeyboardEvent) {
           </NuxtLink>
         </p>
         <div class="forms-builder__bar">
-          <p role="status" class="forms-builder__saving">
+          <p v-if="!trouble" aria-live="off" class="forms-builder__saving">
             {{ t(`forms.builder.save.${draft.state.value}`) }}
           </p>
-          <UButton
-            v-if="draft.state.value === 'failed'"
-            size="xs"
-            variant="outline"
-            :label="t('forms.fill.try_again')"
-            @click="draft.flush()"
-          />
           <UButton
             icon="i-lucide-undo-2"
             variant="ghost"
             :disabled="!draft.canUndo.value || locked"
             :aria-label="t('forms.builder.undo')"
-            @click="draft.undo()"
+            @click="undo"
           />
           <UButton
             icon="i-lucide-redo-2"
             variant="ghost"
             :disabled="!draft.canRedo.value || locked"
             :aria-label="t('forms.builder.redo')"
-            @click="draft.redo()"
+            @click="redo"
           />
         </div>
+        <div role="alert">
+          <UAlert
+            v-if="trouble"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-x"
+            :title="t(`forms.builder.save.${trouble}`)"
+          >
+            <template #actions>
+              <UButton
+                v-if="trouble === 'changed'"
+                variant="outline"
+                :label="t('forms.builder.reload')"
+                @click="reloadForm"
+              />
+              <UButton
+                v-else
+                variant="outline"
+                :label="t('forms.fill.try_again')"
+                @click="draft.flush()"
+              />
+            </template>
+          </UAlert>
+        </div>
         <UAlert v-if="locked" color="info" variant="subtle" :title="t('forms.builder.locked')" />
-        <UAlert v-if="notice" color="success" variant="subtle" :title="notice" role="status" />
       </header>
 
       <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false" class="forms-builder__tabs">
@@ -234,7 +311,12 @@ function onKey(event: KeyboardEvent) {
               :problems="byTarget"
               :locked="locked"
             />
-            <FormsBuilderDetails :selected="selected" :problems="byTarget" :locked="locked" />
+            <FormsBuilderDetails
+              :selected="selected"
+              :problems="byTarget"
+              :locked="locked"
+              :published="data.form.liveVersion !== null"
+            />
           </div>
         </template>
         <template #settings>
@@ -274,6 +356,7 @@ function onKey(event: KeyboardEvent) {
                 :key="previewKey"
                 :definition="previewed"
                 :context="{ today, guest: true }"
+                :text-lang="previewLocale === SOURCE_LOCALE ? undefined : previewLocale"
               />
             </div>
           </section>
