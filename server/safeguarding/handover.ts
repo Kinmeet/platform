@@ -95,10 +95,10 @@ export async function handOverResponse(
 }
 
 /**
- * Deletes the response, its answers and moves, and writes the audit entry, in one batch. The
+ * Deletes the response, its answers, moves and reviews, and writes the audit entry, in one batch. The
  * entry goes first and only while the response is still there, so there is exactly one entry for
- * each real deletion, whatever item id a racing or retried hand-over used (Nadia, #264). Answers
- * and moves go before the response because D1 counts what a cascade removes in `changes`.
+ * each real deletion, whatever item id a racing or retried hand-over used (Nadia, #264). Answers,
+ * moves and reviews go before the response because D1 counts what a cascade removes in `changes`.
  */
 async function removeHandedOver(
   main: D1Database,
@@ -107,7 +107,7 @@ async function removeHandedOver(
   actorId: string,
   now: number,
 ): Promise<boolean> {
-  const [, , , removed] = await main.batch([
+  const [, , , , , removed] = await main.batch([
     main
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -124,6 +124,10 @@ async function removeHandedOver(
       ),
     main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(responseId),
     main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(responseId),
+    // Reviewers' comments are already in the item's content (`handoverContent`), so the reviews
+    // and their rounds can go too (Ezra, #196).
+    main.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(responseId),
+    main.prepare('DELETE FROM forms_review_rounds WHERE response_id = ?').bind(responseId),
     main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(responseId),
   ])
   return (removed?.meta.changes ?? 0) === 1
@@ -181,6 +185,109 @@ export async function handOverResponseFromEvent(
   }
   try {
     return await handOverResponse(env.DB, store, item, actor)
+  } catch {
+    console.error(JSON.stringify({ code: 'safeguarding_handover_failed' }))
+    return 'unavailable'
+  }
+}
+
+/**
+ * Passes one reviewer comment to safeguarding on its own (SG6, Ezra on #196), on any form: a
+ * reviewer may write something the lead needs to see about a response that has no free text of its
+ * own. The same three steps as a response: encrypt the comment into the store, read it back and
+ * check it, then write the audit entry and blank the comment here in one batch. The review keeps
+ * its vote or marks, so the result still counts it.
+ *
+ * The item's id is an HMAC of the review, the time of the comment and its words (#117), so a retry
+ * of the same hand-over finds the copy it already made, while a new comment written on the same
+ * review after one has been passed on becomes an item of its own (Ezra, #196). The words are only
+ * hashed under the key, never stored in clear. A hand-over that stops after the copy leaves the
+ * comment here, visible and retryable.
+ */
+export async function handOverReviewComment(
+  main: D1Database,
+  store: HandoverStore,
+  item: { id: string; content: string; receivedAt: number; comment: string },
+  actor: { id: string; name: string },
+  now = nowSeconds(),
+): Promise<'handed_over' | 'not_found'> {
+  // Nothing goes into the store, which never deletes, for a comment that is not here any more.
+  const there = await main
+    .prepare('SELECT 1 FROM forms_reviews WHERE id = ? AND comment = ?')
+    .bind(item.id, item.comment)
+    .first()
+  if (!there) return 'not_found'
+  const candidates = await store.idsFor(
+    `forms_reviews:${item.id}:${item.receivedAt}:${item.comment}`,
+  )
+  let itemId = candidates[0]!
+  let copy = null
+  for (const candidate of candidates) {
+    copy = await store.readBack(candidate)
+    if (copy) {
+      itemId = candidate
+      break
+    }
+  }
+  if (!copy) {
+    await store.insert({
+      id: itemId,
+      sourceForm: 'form',
+      content: item.content,
+      receivedAt: item.receivedAt,
+      handedOverAt: now,
+      handedOverBy: { id: actor.id, name: actor.name },
+    })
+    copy = await store.readBack(itemId)
+  }
+  if (
+    copy === null ||
+    copy.sourceForm !== 'form' ||
+    copy.content !== item.content ||
+    copy.receivedAt !== item.receivedAt
+  ) {
+    throw new Error('handover_copy_mismatch')
+  }
+  const [, blanked] = await main.batch([
+    // The entry goes first, and only while the copied comment is still here, so there is exactly
+    // one entry for each comment blanked, as for a response (Nadia, #264).
+    main
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'pass_to_safeguarding', 'safeguarding_items', ?, ?
+         WHERE EXISTS (SELECT 1 FROM forms_reviews WHERE id = ? AND comment = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor.id,
+        itemId,
+        safeguardingAuditDeleteAfter(now),
+        item.id,
+        item.comment,
+      ),
+    // Only the comment that was copied: a new one written meanwhile stays, to be passed on itself.
+    main
+      .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment = ?')
+      .bind(item.id, item.comment),
+  ])
+  return (blanked?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
+}
+
+/** The comment hand-over for an admin route. Fails closed, as the response's does. */
+export async function handOverReviewCommentFromEvent(
+  event: H3Event,
+  item: { id: string; content: string; receivedAt: number; comment: string },
+  actor: { id: string; name: string },
+): Promise<HandoverResult> {
+  const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env
+  const store = await storeFromEnv(env)
+  if (!env?.DB || !store) {
+    console.error(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
+    return 'unavailable'
+  }
+  try {
+    return await handOverReviewComment(env.DB, store, item, actor)
   } catch {
     console.error(JSON.stringify({ code: 'safeguarding_handover_failed' }))
     return 'unavailable'
