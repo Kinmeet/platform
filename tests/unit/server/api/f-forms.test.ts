@@ -736,6 +736,20 @@ describe('admin routes on responses', () => {
     expect((await exports()).results).toHaveLength(1)
   })
 
+  it('leaves out a response past its deletion date that the job has not reached yet', async () => {
+    // The job runs once a day, so a response can be overdue for hours (Ezra, #195).
+    const { id, rid } = await answered()
+    await env.DB.prepare(
+      `UPDATE forms_responses SET received_at = unixepoch() - 100, delete_after = unixepoch() - 50 WHERE id = ?`,
+    )
+      .bind(rid)
+      .run()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const got = await call('GET', `/api/admin/f/${id}/responses/export`, { session: secretary })
+    expect(got).toMatchObject({ status: 200, body: { ok: true, complete: true, responses: [] } })
+    expect(JSON.stringify(got.body)).not.toContain('Sample Fox')
+  })
+
   it('refuses to export to a reader without the right to', async () => {
     const { id } = await answered(
       { definition: withDecision, settings: helloSettings },

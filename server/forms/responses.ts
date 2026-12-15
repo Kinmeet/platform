@@ -422,16 +422,19 @@ export async function exportResponses(
     db
       .prepare(
         `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
-         WHERE form_id = ? ORDER BY received_at DESC, id LIMIT ?`,
+         WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?`,
       )
-      .bind(formId, EXPORT_MAX + 1),
+      .bind(formId, now, EXPORT_MAX + 1),
+    // Only the answers of the responses above: the same filter, order and limit (Theo, #195).
     db
       .prepare(
-        `SELECT a.response_id, a.field_id, a.value FROM forms_answers AS a
-         JOIN forms_responses AS r ON r.id = a.response_id
-         WHERE r.form_id = ?`,
+        `SELECT response_id, field_id, value FROM forms_answers
+         WHERE response_id IN (
+           SELECT id FROM forms_responses
+           WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?
+         )`,
       )
-      .bind(formId),
+      .bind(formId, now, EXPORT_MAX),
   ])
   const found = (rows?.results ?? []) as {
     id: string
