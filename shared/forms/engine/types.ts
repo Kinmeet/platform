@@ -145,6 +145,13 @@ export interface Question {
   validation?: Rule[]
   /** `text.short` only: what it asks for, from `NAME_AUTOCOMPLETE`. */
   autocomplete?: NameAutocomplete
+  /**
+   * A page the person may want to read before answering, such as the rules a consent question
+   * refers to. Always `https:`; shown as a link that opens in a new tab, never as markup.
+   */
+  link?: { href: string; label: string }
+  /** What to say when a required question is left unanswered, in place of the general message. */
+  requiredMessage?: string
   dataClass: DataClass
 }
 /** A repeating group: the questions are answered once per entry. */
@@ -338,6 +345,12 @@ export interface Definition {
     submitLabel?: string
     confirmation?: string
     progress?: boolean
+    /**
+     * Show a "check your answers" step after the last page, where the person reads everything back
+     * and sends from there (`nextStep` with `review`). A route to an ending that doesn't submit
+     * skips it, as there is nothing to send.
+     */
+    review?: boolean
   }
   /** The form's words in each other language it is offered in. */
   translations?: Partial<Record<TranslatedLocale, Translation>>
