@@ -33,7 +33,7 @@ import type {
 
 // Zod compiles object schemas with `new Function` unless told not to, and our security policy
 // forbids eval in the browser (P5), so even its feature test is reported. Set before any schema
-// here is made, as shared/forms/fields.ts does.
+// here is made.
 z.config({ jitless: true })
 
 const id = z.string().regex(/^[\w-]{1,64}$/)

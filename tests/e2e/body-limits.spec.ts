@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DEFAULT_BODY_LIMIT, bodyLimitFor, bodyLimits } from '../../shared/routes'
+import { DEFAULT_BODY_LIMIT, bodyLimitFor } from '../../shared/routes'
 
 // ADR-0008 on the built Worker: the entry in front of Nitro refuses an
 // oversized body with 413 and the P5 headers before anything reads it. Since
@@ -18,12 +18,13 @@ function expectSecurityHeaders(headers: Record<string, string>) {
   expect(headers['cache-control']).toBe('no-store')
 }
 
-const helloLimit = bodyLimits['/api/hello']!
+// Say hello is a form on the engine since phase 4 (#194), so its limit is the form responses'.
+const helloLimit = bodyLimitFor('POST', '/api/f/hello')
 
 test('an oversized say hello body is refused with 413 and the security headers', async ({
   request,
 }) => {
-  const response = await request.post('/api/hello', {
+  const response = await request.post('/api/f/hello', {
     headers: { 'content-type': 'application/json' },
     // A Buffer, so the body is exactly this many bytes.
     data: Buffer.alloc(helloLimit + 1, 'a'),
@@ -44,7 +45,7 @@ test('a body sent without a length is counted as it arrives and refused', async 
       controller.enqueue(chunk)
     },
   })
-  const response = await fetch(new URL('/api/hello', baseURL), {
+  const response = await fetch(new URL('/api/f/hello', baseURL), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body,
@@ -65,7 +66,7 @@ test('any other route takes only a small body', async ({ request }) => {
 test('a body within the limit reaches the route', async ({ request }) => {
   // The route answers itself: 400 for this input, or 503 where the form's
   // secrets aren't set, as in this local server. Only the entry sends 413.
-  const response = await request.post('/api/hello', {
+  const response = await request.post('/api/f/hello', {
     headers: { 'content-type': 'application/json' },
     data: Buffer.alloc(helloLimit, 'a'),
   })

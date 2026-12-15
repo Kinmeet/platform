@@ -1,4 +1,3 @@
-import type { FieldType } from '../forms/definition'
 import type { P4Role } from './roles'
 
 /**
@@ -12,6 +11,20 @@ import type { P4Role } from './roles'
  *
  * Every change here needs the Privacy and Safeguarding Reviewer.
  */
+
+/**
+ * The kinds of answer a purpose may collect. The forms policy (shared/forms/policy.ts) maps each
+ * to the question types that collect it; a new kind is a reviewed change with its own P3 row.
+ */
+export const fieldTypes = [
+  'short_text',
+  'long_text',
+  'email',
+  'call_name',
+  'single_choice',
+  'confirm',
+] as const
+export type FieldType = (typeof fieldTypes)[number]
 
 /** What starts a row's retention period. */
 export type RetentionBase =

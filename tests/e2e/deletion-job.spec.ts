@@ -38,23 +38,21 @@ function d1(sql: string): Record<string, unknown>[] {
   return results.flatMap((result) => result.results)
 }
 
-const hello = (id: string, deleteAfter: number) =>
-  `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-   VALUES ('${id}', '${id}-s', 'Test Fox', 'test.fox@example.com', 'Made-up message.', ${RECEIVED}, ${deleteAfter})`
-const application = (id: string, deleteAfter: number) =>
-  `INSERT INTO applications (id, submission_id, role, connection_to_founders, call_name, email, answers, received_at, delete_after)
-   VALUES ('${id}', '${id}-s', 'trustee', 'no', 'Sample Applicant', 'sample@example.org', '{}', ${RECEIVED}, ${deleteAfter})`
-// A submission on the stored say hello form (ADR-0010, #156).
-const formSubmission = (id: string, deleteAfter: number) =>
-  `INSERT INTO form_submissions (id, submission_id, form_id, version, call_name, email, answers, received_at, delete_after)
-   SELECT '${id}', '${id}-s', id, current_version, 'Test Fox', 'test.fox@example.com', '{"message":"Made-up message."}', ${RECEIVED}, ${deleteAfter}
-   FROM forms WHERE slug = 'hello'`
+// A response to the say hello form, with one answer (ADR-0011, #173). The submission id is a
+// fresh UUID, which is hex and dashes only, so it's safe in the SQL.
+const formResponse = (id: string, deleteAfter: number) =>
+  `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage, received_at, delete_after)
+   SELECT '${id}', '${randomUUID()}', f.id, v.id, 'en-GB', 'test.fox@example.com', 'received', ${RECEIVED}, ${deleteAfter}
+   FROM forms_forms f JOIN forms_versions v ON v.form_id = f.id AND v.number = f.live_version
+   WHERE f.slug = 'hello';
+   INSERT INTO forms_answers (response_id, field_id, data_class, value)
+   VALUES ('${id}', 'message', 'free-text', '"Made-up message."')`
 const emailLog = (id: string, deleteAfter: number) =>
   `INSERT INTO email_log (id, to_hmac, template_id, sent_at, delete_after)
    VALUES ('${id}', '${HMAC}', 'application_receipt', ${RECEIVED}, ${deleteAfter})`
 const auditEntry = (id: string, target: string, deleteAfter: number) =>
   `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-   VALUES ('${id}', ${RECEIVED}, 'test-actor', 'mark_replied', 'hello_messages', '${target}', ${deleteAfter})`
+   VALUES ('${id}', ${RECEIVED}, 'test-actor', 'view_form_response', 'forms_responses', '${target}', ${deleteAfter})`
 
 test('the daily job deletes rows past their date and keeps the rest', async ({ request }) => {
   // Each wrangler d1 call starts its own process, so allow for a slow runner.
@@ -65,16 +63,12 @@ test('the daily job deletes rows past their date and keeps the rest', async ({ r
   const run = `e2e-${randomUUID().slice(0, 8)}`
   d1(
     [
-      hello(`${run}-hello-old`, PAST),
-      hello(`${run}-hello-new`, FUTURE),
-      application(`${run}-app-old`, PAST),
-      application(`${run}-app-new`, FUTURE),
-      formSubmission(`${run}-form-old`, PAST),
-      formSubmission(`${run}-form-new`, FUTURE),
+      formResponse(`${run}-resp-old`, PAST),
+      formResponse(`${run}-resp-new`, FUTURE),
       emailLog(`${run}-log-old`, PAST),
       emailLog(`${run}-log-new`, FUTURE),
-      auditEntry(`${run}-audit-old`, `${run}-hello-old`, PAST),
-      auditEntry(`${run}-audit-new`, `${run}-hello-old`, FUTURE),
+      auditEntry(`${run}-audit-old`, `${run}-resp-old`, PAST),
+      auditEntry(`${run}-audit-new`, `${run}-resp-old`, FUTURE),
     ].join(';\n'),
   )
 
@@ -83,9 +77,8 @@ test('the daily job deletes rows past their date and keeps the rest', async ({ r
 
   const remaining = () =>
     d1(
-      `SELECT id FROM hello_messages WHERE id LIKE '${run}-%'
-       UNION ALL SELECT id FROM applications WHERE id LIKE '${run}-%'
-       UNION ALL SELECT id FROM form_submissions WHERE id LIKE '${run}-%'
+      `SELECT id FROM forms_responses WHERE id LIKE '${run}-%'
+       UNION ALL SELECT 'answer:' || response_id FROM forms_answers WHERE response_id LIKE '${run}-%'
        UNION ALL SELECT id FROM email_log WHERE id LIKE '${run}-%'
        UNION ALL SELECT id FROM audit_log WHERE id LIKE '${run}-%'`,
     )
@@ -93,15 +86,6 @@ test('the daily job deletes rows past their date and keeps the rest', async ({ r
       .sort()
   await expect
     .poll(remaining, { timeout: 20_000 })
-    // Until phase C, a row written to an old table is also copied into
-    // `form_submissions` under the same id, so each kept old row shows twice.
-    .toEqual([
-      `${run}-app-new`,
-      `${run}-app-new`,
-      `${run}-audit-new`,
-      `${run}-form-new`,
-      `${run}-hello-new`,
-      `${run}-hello-new`,
-      `${run}-log-new`,
-    ])
+    // The old response goes with its answer; the new one keeps its answer.
+    .toEqual([`answer:${run}-resp-new`, `${run}-audit-new`, `${run}-log-new`, `${run}-resp-new`])
 })

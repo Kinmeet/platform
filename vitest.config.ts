@@ -20,7 +20,8 @@ export default defineConfig({
             miniflare: {
               compatibilityDate: '2026-10-20',
               compatibilityFlags: ['nodejs_compat', 'no_nodejs_compat_v2'],
-              d1Databases: ['DB'],
+              // STEP_DB starts empty, for tests that apply the migrations one at a time.
+              d1Databases: ['DB', 'STEP_DB'],
               bindings: { TEST_DB_MIGRATIONS: dbMigrations },
             },
           }),

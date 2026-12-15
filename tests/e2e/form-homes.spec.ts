@@ -125,6 +125,8 @@ test.describe('the trustee application', () => {
     await fresh.getByRole('button', { name: fill.continue }).click()
     await expect(fresh.getByRole('heading', { level: 2, name: /Your answers/ })).toBeVisible()
     await expect.poll(() => turnstile.hits(), { message: 'spam check should load' }).toBe(1)
+    // The last page, with its answers read back and the spam check, passes the scan (Kit, #194).
+    await expectNoAxeViolations(fresh)
     await fresh.close()
   })
 
@@ -144,6 +146,7 @@ test.describe('the trustee application', () => {
       trusteeApplication.endings![0]!.title,
     )
     expect(bodies).toHaveLength(0)
+    await expectNoAxeViolations(page)
   })
 })
 

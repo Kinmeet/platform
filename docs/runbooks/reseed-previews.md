@@ -25,12 +25,12 @@ Real data on staging means handbook rule 2 has failed, so it is an incident, not
 
 ## Steps
 
-1. Empty the form tables:
+1. Empty the form responses and the email log (the forms themselves stay):
 
    ```sh
    bunx wrangler d1 execute kinmeet-staging --remote \
      --config wrangler.preview-migrations.jsonc \
-     --command "DELETE FROM hello_messages; DELETE FROM applications; DELETE FROM email_log;"
+     --command "DELETE FROM forms_answers; DELETE FROM forms_moves; DELETE FROM forms_responses; DELETE FROM email_log;"
    ```
 
 2. Add any made-up rows the team needs for testing, using obviously fake data (names like "Test Organiser", emails at `example.com`).
@@ -40,7 +40,7 @@ Real data on staging means handbook rule 2 has failed, so it is an incident, not
 ```sh
 bunx wrangler d1 execute kinmeet-staging --remote \
   --config wrangler.preview-migrations.jsonc \
-  --command "SELECT (SELECT COUNT(*) FROM hello_messages) AS hello, (SELECT COUNT(*) FROM applications) AS applications, (SELECT COUNT(*) FROM email_log) AS email_log;"
+  --command "SELECT (SELECT COUNT(*) FROM forms_responses) AS responses, (SELECT COUNT(*) FROM forms_answers) AS answers, (SELECT COUNT(*) FROM email_log) AS email_log;"
 ```
 
 Each count is 0, or the number of made-up rows you added.
