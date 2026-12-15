@@ -1,10 +1,10 @@
 ---
 name: ui-review
-description: Review Vue pages/components in this Nuxt project against the Kinmeet rules and the scannable-ui, design-judgment, better-accessibility, better-writing and nuxt-app skills, and report prioritized findings with concrete fixes. Use when the user asks to review, audit, critique or polish a UI, or runs /ui-review with a file, folder or route.
+description: Review Vue pages/components in this Nuxt project against the Kinmeet rules and the scannable-ui, design-judgment, better-accessibility, better-writing, nuxt-ui and nuxt-app skills, and report prioritized findings with concrete fixes. Use when the user asks to review, audit, critique or polish a UI, or runs /ui-review with a file, folder or route.
 argument-hint: '[file | folder | route] (defaults to files changed in git)'
 allowed-tools: Read Grep Glob Bash(git diff *) Bash(git status *) Bash(git show *) Bash(git log *)
 metadata:
-  stack: 'Nuxt 4 with our own components and CSS (no Nuxt UI)'
+  stack: 'Nuxt 4.7, @nuxt/ui 4.13'
 ---
 
 # UI review
@@ -13,9 +13,9 @@ Target: `$ARGUMENTS`. If empty, review the `.vue` files changed in `git status` 
 
 ## Steps
 
-1. Read the target files and the components they use. Read `app/assets/css/tokens.css` and the CSS file the page uses for theme context, and the components in `app/components/`.
+1. Read the target files and the components they use. Read `app/app.config.ts` (if present), `app/assets/css/tokens.css` and the CSS file the page uses for theme context, and the components in `app/components/`.
 2. Infer the screen's job: who uses it, the question they arrive with, the next action. State it in one line at the top of the report. If it can't be inferred, say so: that is itself finding #1.
-3. Walk the checklist below. For each issue record: file:line, rule, why it hurts scanning or the user's task, and the fix (component, prop or CSS change).
+3. Walk the checklist below. For each issue record: file:line, rule, why it hurts scanning or the user's task, and the fix (Nuxt UI component or prop, or a class or CSS change).
    When the target is a diff (the default), tag each finding **Introduced** (new in the change), **Regression** (the change removed something that worked) or **Pre-existing** (in a touched file, untouched by the change), and report at most three pre-existing ones. Read the removed lines too: a removed `aria-label`, focus style, `t()` call replaced by a literal, empty state or `motion-reduce` guard is a regression signal. Look one hop out: a changed shared component is reviewed through up to five of the screens that use it.
 4. Prioritise: **Blocking** (broken state handling, hydration risk, accessibility failures, wrong data fetching), **High** (hierarchy/structure problems that slow the main task), **Polish** (alignment, copy, consistency).
 5. Do not edit files unless the user asked for fixes. When asked, fix Blocking and High first, one file at a time.
@@ -27,7 +27,7 @@ Target: `$ARGUMENTS`. If empty, review the `.vue` files changed in `git status` 
 - No tracking, analytics or third-party requests (firm rule 1): no remote fonts, icons, images or scripts; Turnstile on form pages is the only exception
 - Terminology and copy (`.claude/rules/terminology-and-copy.md`, `kinmeet-copy-check`): "all-ages", "local group", "meet"; no other communities named; people in roles by role title and community name only; British English; UK dates
 - Every user-facing string through `t()` with a key in `i18n/locales/en-GB.json`, whole sentences per key; admin-written form text rendered as text, never HTML
-- Our components first (`FormField`, `FormTextField`, `ErrorSummary` and the rest in `app/components/`), then new markup; never `@nuxt/ui` or Tailwind
+- Nuxt UI first for new screens (ADR-0013), then our components in `app/components/`, then new markup; icons only from installed `@iconify-json/*` collections, never the Iconify API
 - Forms ask for as little as possible and say what happens to the answers (`.claude/rules/privacy.md`, `kinmeet-privacy-check`)
 - Server routes follow the existing pattern in `server/api/` and check the admin role, with a denied case tested
 - `bun run lint`, `bun run typecheck` and `bun run check:copy` stay clean after any fix

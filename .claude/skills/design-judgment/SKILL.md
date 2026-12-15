@@ -12,7 +12,7 @@ metadata:
 
 Generated UI is usually recognisable not because a component is wrong but because nobody made the invisible decisions: why this screen exists, who carries the complexity, what a new user sees first, whether the user has to leave their context, and what the product's opinion is. Make those decisions explicitly before writing markup. Pair with `scannable-ui` (layout).
 
-> **In Kinmeet:** the "Nuxt UI tool" column and the examples name components this repository does not use. Keep the decision and build it with our components in `app/components/` and CSS in `app/assets/css/`. Kinmeet's own opinions come first: privacy (ask for as little as possible, no tracking), safeguarding first, and plain words for young people and parents.
+> **In Kinmeet:** new screens use Nuxt UI (ADR-0013), so the "Nuxt UI tool" column applies. Kinmeet's own opinions come first: privacy (ask for as little as possible, no tracking), safeguarding first, and plain words for young people and parents. Pair with `nuxt-ui` for component APIs.
 
 ## 1. Understand the "why" first
 

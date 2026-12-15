@@ -1,0 +1,45 @@
+# ADR-0013: Adopt Nuxt UI, with every icon bundled at build time
+
+- **Status:** Proposed
+- **Date:** 15 December 2026
+- **Author:** Claude, at the founder's request (no persona)
+- **Reviewers:** Tech Lead; Security Reviewer (third-party requests, CSP); Accessibility Reviewer
+- **Related:** ADR-0004 (CSP), ADR-0007 (fonts), ADR-0010 (forms), firm rule 1
+
+## Context
+
+ADR-0010 and `docs/research/form-builders.md` turned Nuxt UI down for rendering forms: it doesn't render from a schema, and it brings Tailwind, `@nuxt/fonts` and `@nuxt/icon`, whose Iconify API fallback is on by default. Since then the admin side has grown (form builder, mailboxes, sign-in), and hand-building accessible menus, dialogs, tables and form controls costs far more than adopting a maintained library. On 15 December 2026 the founder decided to adopt Nuxt UI, on condition that icons never reach a third-party server.
+
+Constraints: no third-party requests (firm rule 1), a strict CSP with nonces only for Nuxt's own inline tags (ADR-0004), fonts served from our origin (ADR-0007), and WCAG 2.2 AA.
+
+## Decision
+
+Use Nuxt UI 4 (`@nuxt/ui` 4.13.2, with Tailwind CSS 4) for new interface work, starting with the admin side. Configure it so that it adds nothing from another origin:
+
+- **Icons:** `@nuxt/icon` with `provider: 'none'`, `fallbackToApi: false` and `serverBundle: false`. Every icon is put into the client bundle at build time from collections installed locally (`@iconify-json/lucide`), found by scanning `app/` and `shared/`. Nothing is fetched at runtime: not from the Iconify API, not from a CDN, and not from our own icon endpoint. An icon name built at runtime must be listed in `icon.clientBundle.icons`, or it won't render. (On Cloudflare the default server bundle is `remote`, which would fetch collections from a CDN; turning it off avoids that too.)
+- **Fonts:** `ui.fonts: false`. Our fonts stay as they are (ADR-0007).
+- **Colour mode:** `ui.colorMode: false`. It adds an inline script, and the site has one theme.
+- **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS is unlayered and wins over Tailwind's layers.
+
+Existing public pages and components are not rewritten in this change. New screens use Nuxt UI; an existing screen moves over when it is next reworked.
+
+## Options considered
+
+| Option                                     | For                                                                                     | Against                                                                                           |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Nuxt UI 4, icons bundled at build (chosen) | Accessible, maintained components (Reka UI); forms, tables, overlays ready; less to own | Tailwind and a larger dependency tree; two styling systems until old screens move over            |
+| Keep hand-built components                 | No new dependencies; one styling system                                                 | Every menu, dialog and table built and tested by us; slower admin work                            |
+| Nuxt UI with `@nuxt/icon`'s defaults       | No set-up                                                                               | Falls back to the Iconify API and, on Workers, fetches collections from a CDN: breaks firm rule 1 |
+
+## Consequences
+
+- New UI work is faster, and accessibility comes from Reka UI's tested patterns; the axe scan still runs on every route.
+- The bundled icon libraries still contain the Iconify API's address as a default. With `provider: 'none'` it is never called, and the CSP's `connect-src 'self'` would block it if it were. The no-third-party e2e test and the CSP keep guarding rule 1. Adding an icon collection means installing its `@iconify-json/*` package; never re-enable the API fallback.
+- Until old screens move over there are two ways to style a page. The `.claude/skills` interface skills now assume Nuxt UI for new work.
+- Turning on colour mode or `@nuxt/fonts` later needs its own ADR (inline script and CSP, font origin).
+- More dependencies to keep pinned and updated (`security.md`).
+
+## Sources
+
+- Nuxt UI installation options and icon integration, ui.nuxt.com, checked 15 December 2026.
+- `@nuxt/icon` 2.6.5 module options (`provider`, `fallbackToApi`, `serverBundle`, `clientBundle`), read from the installed package, 15 December 2026.

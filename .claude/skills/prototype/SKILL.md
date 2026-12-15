@@ -5,7 +5,7 @@ description: Build a throwaway prototype to answer a design question. Use when t
 
 # Prototype
 
-In this repository a UI prototype uses our own components and CSS like the real screen, mounted on the existing page with `?variant=` (read with `useRoute()`). Its strings may skip `t()` because it never reaches `main`. Data in it is made up and obviously fake. Commit it on a throwaway `spike/<name>` branch that is deleted once the answer is captured. Screenshots of each variant at desktop and phone widths are the usual hand-over.
+In this repository a UI prototype uses Nuxt UI and our own components like the real screen, mounted on the existing page with `?variant=` (read with `useRoute()`). Its strings may skip `t()` because it never reaches `main`. Data in it is made up and obviously fake. Commit it on a throwaway `spike/<name>` branch that is deleted once the answer is captured. Screenshots of each variant at desktop and phone widths are the usual hand-over.
 
 A prototype is **throwaway code that answers a question**. The question decides the shape.
 

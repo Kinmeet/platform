@@ -13,7 +13,7 @@ People rarely read a screen top to bottom. They arrive with a question ("which i
 
 This skill decides _where things go and how loud they are_.
 
-> **In Kinmeet:** the examples name Nuxt UI components and Tailwind classes, which this repository does not use. Keep the principle and build it with our components in `app/components/` and the tokens and classes in `app/assets/css/`. Never add `@nuxt/ui` or Tailwind to apply a rule.
+> **In Kinmeet:** new screens use Nuxt UI (ADR-0013), so the examples apply as written. Kinmeet's own colours, type and spacing live in `app/assets/css/tokens.css` and `app.config.ts`; screens built before Nuxt UI use our components in `app/components/` until they are reworked. Implementation rules come from the `nuxt-ui` skill.
 
 ## The 14 rules
 
