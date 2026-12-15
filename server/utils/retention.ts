@@ -38,6 +38,17 @@ export function auditLogDeleteAfter(at: number): number {
 }
 
 /**
+ * Safeguarding entries in the audit log (`pass_to_safeguarding`, `open_safeguarding_item`): 6
+ * years after the action, as long as the records are likely to be needed, until area 2 sets the
+ * rule (#117). They move with the records at the M2c migration.
+ */
+export const SAFEGUARDING_AUDIT_RETENTION_MONTHS = 72
+
+export function safeguardingAuditDeleteAfter(at: number): number {
+  return addMonths(at, SAFEGUARDING_AUDIT_RETENTION_MONTHS)
+}
+
+/**
  * Stored forms (ADR-0010): the rule for a version is its P3 purpose's, with
  * the shorter period if the form sets one. A form can never lengthen it.
  */
