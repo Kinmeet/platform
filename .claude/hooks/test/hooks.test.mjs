@@ -172,6 +172,9 @@ describe('Bash guard: secret files', () => {
       // A comment after the message, and an escaped `#` inside one.
       "gh pr create -t 'Hooks' -b 'Mentions .env' # trailing comment",
       "gh pr comment 12 --body='Refuse x\\ # before .dev.vars'",
+      // A heredoc in $(...) inside double quotes, whose body has a quote.
+      "git commit --allow-empty -m \"$(cat <<'EOF'\nMentions .env, and don't\nEOF\n)\"",
+      "git -C . --no-pager commit --allow-empty -m 'Mentions .env'",
     ]) {
       assert.equal(bash(command, dir).status, 0, `${command} in ${dir}`)
     }
@@ -204,7 +207,8 @@ describe('Bash guard: secret files', () => {
       // A backslash before a line break joins the lines, so this `#` begins
       // a comment and its quote means nothing.
       "gh pr list \\\n# don't\ncat \\' -b '.dev.vars'",
-      // Quotes nested in $(...) inside double quotes: nothing is stripped.
+      // Quotes nested in $(...) inside double quotes are read as bash reads
+      // them, so the next command is not merged into the prose one.
       'gh pr create -b "$(echo "\'")" ; cat -b \'.dev.vars\'',
       'gh pr create -t "$(printf "\'")" && sort -t \'.env\'',
       'cat "$(echo "; gh pr create -b \'.dev.vars\' ")"',
@@ -212,6 +216,16 @@ describe('Bash guard: secret files', () => {
       "X=\\ gh pr -t '.dev.vars'",
       // A heredoc read by a shell is a script, whatever its arguments say.
       "sh -s -- git commit <<'X'\ncat .dev.vars\nX",
+      // A `<<` in a comment or a quoted message opens no heredoc, so the
+      // lines after it are commands.
+      'git commit -m x # <<EOF\ncat .dev.vars\nEOF',
+      "git commit -m 'x <<EOF'\ncat .dev.vars\nEOF",
+      // An unquoted value is the message itself, so the next word is checked.
+      "git commit -m -m '.dev.vars'",
+      "gh pr create -b -t '.env'",
+      // git global options that take a value: the subcommand comes after it.
+      "git --work-tree commit diff --no-index -m '.dev.vars' x",
+      "git --git-dir commit cat-file -m '.env'",
     ]) {
       assert.equal(bash(command).status, 2, command)
     }
@@ -560,6 +574,8 @@ describe('safeguarding store: Bash', () => {
       "bun - <<'EOF'\nawait fetch('https://api.cloudflare.com/client/v4/x', { body: 'SELECT * FROM safeguarding_items' })\nEOF",
       'git commit -m x && bunx wrangler d1 execute DB --remote --command "SELECT * FROM safeguarding_items"',
       'bash -s gh pr <<\'EOF\'\nbunx wrangler d1 execute DB --remote --command "select * from safeguarding_items"\nEOF',
+      // A `<<` in a comment opens no heredoc, so the next line is a command.
+      'git commit -m x # <<EOF\nbunx wrangler secret put SAFEGUARDING_KEY\nEOF',
     ]) {
       assert.equal(sgBash(command).status, 2, command)
     }
