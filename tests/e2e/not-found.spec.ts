@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
-import { publicRoutes } from '../../shared/routes'
+import { accessRoutes, publicRoutes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
 import { waitForApp, watchPage } from './helpers'
 
@@ -93,9 +93,11 @@ test('every internal link on the pre-launch pages goes somewhere that exists', a
   for (const [target, from] of links) {
     const [path, hash] = target.split('#') as [string, string | undefined]
     const where = `${target} (linked from ${[...from].join(', ')})`
-    // No redirects: every link must point straight at a real page.
+    // No redirects: every link must point straight at a real page. A page
+    // behind sign-in (accessRoutes) is real too; locally it refuses with 503,
+    // as access-routes.spec.ts checks, so that is its answer here.
     const response = await request.get(path, { maxRedirects: 0 })
-    expect.soft(response.status(), where).toBe(200)
+    expect.soft(response.status(), where).toBe(accessRoutes.includes(path) ? 503 : 200)
     if (hash) {
       await page.goto(path)
       await expect.soft(page.locator(`[id="${hash}"]`), where).toHaveCount(1)

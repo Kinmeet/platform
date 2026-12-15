@@ -35,6 +35,7 @@ interface Loaded {
   working: { definition: Definition; settings: FormSettings } | null
 }
 
+definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -57,7 +58,6 @@ const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 useHead({
   title: () => t('forms.responses.title', { slug: form.value?.form.slug ?? '' }),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 })
 
 const when = new Intl.DateTimeFormat('en-GB', {
@@ -92,11 +92,8 @@ const confirmLink = computed(
   () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
 )
 
-function refusalText(code: string) {
-  if (te(`forms.responses.refusals.${code}`)) return t(`forms.responses.refusals.${code}`)
-  if (te(`forms.builder.refusals.${code}`)) return t(`forms.builder.refusals.${code}`)
-  return t('forms.builder.refusals.failed')
-}
+const refusalText = (code: string) =>
+  refusalMessage(code, { t, te }, ['forms.responses.refusals', BUILDER_REFUSALS])
 
 async function show(summary: Summary, focus = true) {
   opening.value = summary.id

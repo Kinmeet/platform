@@ -6,9 +6,11 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
       "promise": "Our all-ages promise",
+      "privacy": "Privacy notice",
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
@@ -181,10 +183,16 @@
       "step": "Step {n} of {count}",
       "back": "Back",
       "continue": "Continue",
+      "count_limit": "You can use up to {max} characters.",
+      "count_left": "You have {count} character left | You have {count} characters left",
+      "count_over": "You have {count} character too many | You have {count} characters too many",
       "send": "Send",
       "sending": "Sending",
       "sent": "Thank you. Your answers have been sent.",
-      "fix": "One answer on this page needs a look. | {count} answers on this page need a look.",
+      "sent_label": "Sent",
+      "fix_heading": "There is 1 thing to fix | There are {count} things to fix",
+      "fix_item": "{question}: {message}",
+      "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
       "other": "Please tell us what",
       "other_option": "Something else",
@@ -290,7 +298,8 @@
         "saving": "Saving…",
         "changed": "Someone else saved this form while you were working. Reload the page to see their changes. Your latest change is not saved.",
         "pending": "This version is waiting for approval, so changes can't be saved.",
-        "failed": "Your latest change could not be saved."
+        "failed": "Your latest change could not be saved.",
+        "signed_out": "Your sign-in has ended, so your latest change is not saved. Sign in again in a new tab, then come back here and try again."
       },
       "tabs": {
         "build": "Build",
@@ -511,7 +520,8 @@
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
-        "unauthenticated": "Your sign-in has ended. Sign in again.",
+        "signed_out": "Your sign-in has ended. Sign in again to carry on.",
+        "sign_in_unavailable": "Signing in isn't working at the moment. Try again in a few minutes.",
         "step_up_required": "Publishing needs you to confirm it is you.",
         "not_found": "This form doesn't exist, or it has been removed.",
         "slug_invalid": "Use 2 to 32 lower-case letters, numbers and dashes, starting and ending with a letter or number.",
@@ -1010,6 +1020,28 @@
     "danger": {
       "heading": "If someone is in danger",
       "body": "Call 999 straight away. Messages here aren't read around the clock."
+    },
+    "sent": {
+      "title": "Your message is with us.",
+      "again": "Send another message"
+    }
+  },
+  "apply": {
+    "applying_for": "Applying for: {role}",
+    "steps_label": "Application steps",
+    "step_status": {
+      "done": "Done",
+      "current": "Current step",
+      "todo": "Not started"
+    },
+    "progress": "Step {step} of {count}: {title}",
+    "sent": {
+      "title": "Your application is with us.",
+      "keep_a_note": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
+      "next": "What happens next",
+      "back_to_roles": "Back to the roles",
+      "questions": "Questions in the meantime? You can ask on the say hello page.",
+      "say_hello": "Say hello"
     }
   },
   "admin": {
@@ -1018,6 +1050,18 @@
     "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
     "reviews_link": "Reviews",
     "reviews_help": "Responses waiting for your vote or marks.",
+    "passkey_link": "Set up a passkey",
+    "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
+    "bar": {
+      "nav_label": "Admin",
+      "home": "Admin home",
+      "signed_in_as": "Signed in as {name}",
+      "sign_out": "Sign out",
+      "sign_out_failed_title": "Signing out didn't work",
+      "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
+    },
+    "sign_in_again": "Sign in again",
+    "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
     "safeguarding_link": "Safeguarding",
     "safeguarding_help": "Read concerns passed to safeguarding. Only the safeguarding lead and deputy can open them.",
     "safeguarding_waiting": "{n} not yet opened",
@@ -1086,6 +1130,39 @@
       "adults": {
         "heading": "",
         "blocks": []
+      }
+    }
+  },
+  "about": {
+    "page_title": "About Kinmeet",
+    "title": "About Kinmeet",
+    "lede": "What Kinmeet is, and how it is run.",
+    "sections": {
+      "what": {
+        "heading": "What Kinmeet is",
+        "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
+        "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
+        "never": "Meets will never be paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
+        "where": "We are starting in England and Wales."
+      },
+      "when": {
+        "heading": "When meets start",
+        "charity": "We are registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
+        "no_meets": "There will be no public meets until Kinmeet is a registered charity and has insurance."
+      },
+      "run": {
+        "heading": "Who runs Kinmeet",
+        "board": "A board of 3 to 5 trustees runs Kinmeet. They are adults who are not related to each other.",
+        "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
+        "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
+        "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
+        "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
+      },
+      "open": {
+        "heading": "What we publish",
+        "publish": "We work in the open. We will publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
+        "never": "We never publish safeguarding cases, anything that could identify someone, security details or bank statements.",
+        "names": "Our website names organisers and trustees by their role and community name only, never by their legal name."
       }
     }
   },
@@ -1178,6 +1255,40 @@
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
   },
+  "data_page": {
+    "page_title": "How we handle data",
+    "title": "How we handle data",
+    "intro": "This page lists everything our forms can collect, why we collect it, how long we keep it and who can read it.",
+    "generated": "The website builds this page from the same list it uses to collect and delete information, so the two always match.",
+    "privacy": "Our {link} explains who is responsible for your data and what your rights are.",
+    "privacy_link": "privacy notice",
+    "table": {
+      "heading": "What our forms collect",
+      "what": "What",
+      "why": "Why",
+      "keep": "How long we keep it",
+      "readers": "Who can read it"
+    },
+    "keep": {
+      "replied": "{months} months after our last reply. If we haven't replied, {months} months after you sent it.",
+      "outcome_told": "If we don't take your application forward, {months} months after we tell you.",
+      "round_close": "If we haven't told you the outcome yet: {months} months after applications close, or {months} months after you applied if no closing date was set."
+    },
+    "readers": {
+      "organiser": "Local group organisers",
+      "group_safeguarding_contact": "Group safeguarding contacts",
+      "central_team": "The central team",
+      "secretary": "The secretary",
+      "treasurer": "The treasurer",
+      "safeguarding_lead": "The safeguarding lead and their deputy",
+      "trustee": "The trustees",
+      "chair": "The chair of the trustees",
+      "developer": "The developer"
+    },
+    "founder_roles": "Until the trustees are appointed, the founder holds all of these roles.",
+    "safeguarding": "If a message tells us someone may be at risk, it goes only to our safeguarding lead and their deputy. They keep it separately under our safeguarding policy, and the website does not delete it automatically.",
+    "automatic": "The website deletes everything in the table above automatically when its time is up."
+  },
   "accessibility": {
     "page_title": "Accessibility statement",
     "title": "Accessibility statement",
@@ -1212,6 +1323,7 @@
   },
   "signIn": {
     "title": "Signing in",
+    "intro": "Sign in to the Kinmeet admin pages with your passkey.",
     "lead": "We could not sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
@@ -1222,6 +1334,60 @@
       "refused": "Kinmeet mail did not confirm who you are. Please try again.",
       "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
     },
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "passkey": {
+      "button": "Sign in with your passkey",
+      "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
+      "continue": "Continue",
+      "noPasskey": "No passkey yet? Ask the secretary for an enrolment link."
+    },
+    "mail": {
+      "heading": "Signing in through Kinmeet mail",
+      "intro": "Until everyone has a passkey here, you can still sign in through Kinmeet mail.",
+      "button": "Sign in through Kinmeet mail"
+    }
+  },
+  "passkey": {
+    "problem": {
+      "expired": "That took too long. Please try again.",
+      "cancelled": "That was cancelled. You can try again when you are ready.",
+      "not_supported": "This browser cannot use passkeys. Try an up-to-date browser, or another device.",
+      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+      "unavailable": "Passkeys are not available here just now. Please try again in a few minutes.",
+      "failed": "Something went wrong. Please try again.",
+      "signed_out": "You have been signed out. Please sign in again.",
+      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
+      "passkey_refused": "That passkey does not work here. Try the passkey you set up for Kinmeet, or ask the secretary for an enrolment link.",
+      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "link_missing": "This page needs the whole link you were given. Open the link again, exactly as you received it.",
+      "link_expired": "This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.",
+      "already_on_device": "This device already has a Kinmeet passkey for your account. You can use it to sign in.",
+      "already_enrolled": "You already have a passkey here. Use it to sign in.",
+      "not_fresh": "To keep your account safe, confirm it is you with Kinmeet mail first, then come back to this page.",
+      "not_matched": "Your Kinmeet mail account is not linked to an account here yet. Ask the secretary to link it.",
+      "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
+    },
+    "enrol": {
+      "title": "Set up your passkey",
+      "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There is no password to remember.",
+      "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
+      "button": "Set up a passkey",
+      "done": "Your passkey is ready. Sign in with it now.",
+      "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you have been signed out everywhere. Sign in with the new passkey now.",
+      "signIn": "Go to sign in"
+    },
+    "confirm": {
+      "title": "Confirm it is you",
+      "intro": "To do this, confirm with the passkey you signed in with. It only takes a moment.",
+      "button": "Confirm with your passkey",
+      "back": "Go back without confirming"
+    },
+    "switchOver": {
+      "title": "Set up a passkey",
+      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready.",
+      "button": "Set up a passkey",
+      "confirm": "Confirm with Kinmeet mail",
+      "done": "Your passkey is ready. Next time, sign in with your passkey."
+    }
   }
 }

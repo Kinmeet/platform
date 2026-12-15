@@ -1,8 +1,13 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Response } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage, type PageProblems } from './helpers'
-import { DRAFT_FORM, SESSION_VALUE } from './signed-in'
+import {
+  DRAFT_FORM,
+  NO_JS_SIGN_OUT_SESSION_VALUE,
+  SESSION_VALUE,
+  SIGN_OUT_SESSION_VALUE,
+} from './signed-in'
 
 // The admin pages as a signed-in secretary sees them (#192), on the second Worker that
 // playwright.config.ts starts with made-up sign-in settings and a seeded session. The same
@@ -56,6 +61,57 @@ for (const path of accessRoutes) {
     await open(page, path)
     await expectNoAxeFailures(page)
   })
+}
+
+test('Sign out ends the session and leaves the admin screens', async ({ page, context }) => {
+  // Its own session, so ending it leaves the other tests signed in.
+  await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${SIGN_OUT_SESSION_VALUE}` })
+  await open(page, '/admin')
+  await expect(page.getByText('Signed in as Test Organiser')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  const signedOut = page.waitForResponse('**/api/auth/sign-out')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  const response = await signedOut
+  expect(response.status()).toBe(200)
+  await expectCookieCleared(response)
+  await expect(page).toHaveURL((url) => url.pathname === '/')
+  await expectSignInNeeded(page)
+})
+
+test.describe('with JavaScript off', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('Sign out still ends the session, as a plain form post', async ({ page, context }) => {
+    // A third session, so this never races the test above (#249).
+    await context.setExtraHTTPHeaders({
+      Cookie: `__Host-kinmeet_session=${NO_JS_SIGN_OUT_SESSION_VALUE}`,
+    })
+    await open(page, '/admin')
+    const signedOut = page.waitForResponse('**/api/auth/sign-out')
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    const response = await signedOut
+    // A page, not raw JSON: the browser is sent home.
+    expect(response.status()).toBe(303)
+    expect(response.headers().location).toBe('/')
+    await expectCookieCleared(response)
+    await expect(page).toHaveURL((url) => url.pathname === '/')
+    await expect(page.locator('h1')).toBeVisible()
+    await expectSignInNeeded(page)
+  })
+})
+
+/** The sign-out answer tells the browser to forget the session cookie. */
+async function expectCookieCleared(response: Response) {
+  const cookies = (await response.headerValue('set-cookie')) ?? ''
+  expect(cookies).toMatch(/__Host-kinmeet_session=;[^\n]*Max-Age=0/i)
+}
+
+/** The same cookie no longer opens the admin screens: they send the browser to the sign-in page (#232). */
+async function expectSignInNeeded(page: Page) {
+  const after = await page.request.get('/admin', { maxRedirects: 0 })
+  expect(after.status()).toBe(302)
+  expect(after.headers().location).toMatch(/^\/sign-in\?next=%2Fadmin$/)
 }
 
 /** Opens a builder tab and waits for its colours to settle, so the scan sees the finished page. */
@@ -424,4 +480,22 @@ test('the Stages tab, with a review set up, passes the scan', async ({ page }) =
   await page.getByRole('checkbox', { name: 'Ask for reviews' }).check()
   await expect(page.getByText('How they review')).toBeVisible()
   await expectNoAxeFailures(page)
+})
+
+// The theme sets disabled filled and outlined buttons to the site's disabled colours at full
+// opacity (app.config.ts). Icon-only ghost buttons, such as the first page's "move up", keep Nuxt
+// UI's fade, so people can still see which actions are unavailable (Robin, #315).
+test('a disabled icon button in the builder still looks unavailable', async ({ page }) => {
+  await open(page, FORM)
+  await page.waitForFunction(() => document.getAnimations().length === 0)
+  // Icon buttons are named by aria-label; a disabled tick box (also a button) fades on its tile.
+  const faded = await page
+    .locator('main button[aria-label]:disabled')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => !button.textContent?.trim() && button.querySelector('svg'))
+        .map((button) => Number(getComputedStyle(button).opacity)),
+    )
+  expect(faded.length).toBeGreaterThan(0)
+  for (const opacity of faded) expect(opacity).toBeLessThan(1)
 })

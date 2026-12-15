@@ -15,19 +15,26 @@ const privacyLink = hasPage(PRIVACY_PATH)
 </script>
 
 <template>
-  <FormsPage slug="hello" indexed :contact="HELLO_ADDRESS">
+  <FormsPage
+    slug="hello"
+    indexed
+    :contact="HELLO_ADDRESS"
+    layout="card"
+    :sent-title="t('hello.sent.title')"
+  >
     <!-- Both notes come before the questions (plan 6.3, go-live condition 2): danger first, then
-         how the message is kept. That second note is true only of messages sent through the form,
-         so it shows only where the form can run: not when it can't load, and not with JavaScript
-         off, when the page offers email instead (ADR-0018, #259). -->
+         how the message is kept. On a wide screen they sit beside the form, as before the engine
+         (#308), but stay first in reading order. That second note is true only of messages
+         sent through the form, so it shows only where the form can run: not when it can't load,
+         and not with JavaScript off, when the page offers email instead (ADR-0018, #259). -->
     <template #before="{ hasForm }">
       <div class="note">
-        <h2 class="text-lg font-semibold">{{ t('hello.danger.heading') }}</h2>
+        <h2 class="forms-note__title">{{ t('hello.danger.heading') }}</h2>
         <p>{{ t('hello.danger.body') }}</p>
       </div>
       <ClientOnly v-if="hasForm">
         <div class="note">
-          <h2 class="text-lg font-semibold">{{ t('hello.kept.heading') }}</h2>
+          <h2 class="forms-note__title">{{ t('hello.kept.heading') }}</h2>
           <p>{{ t('hello.kept.body') }}</p>
           <p>{{ t('hello.kept.safety') }}</p>
           <i18n-t v-if="privacyLink" keypath="hello.kept.privacy" tag="p" scope="global">
@@ -37,6 +44,11 @@ const privacyLink = hasPage(PRIVACY_PATH)
           </i18n-t>
         </div>
       </ClientOnly>
+    </template>
+    <template #sent="{ again }">
+      <button type="button" class="button button--secondary self-start" @click="again">
+        {{ t('hello.sent.again') }}
+      </button>
     </template>
   </FormsPage>
 </template>

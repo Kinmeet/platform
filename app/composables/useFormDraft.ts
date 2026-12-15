@@ -6,9 +6,11 @@ import type { FormSettings } from '#shared/forms/policy'
  * The builder's working copy of a form (ADR-0011): its definition and settings, every step for
  * undo and redo, and saving. Each edit replaces the definition with a new one, and a change is
  * saved after a short quiet spell, with no Save button. If someone else saved first, saving stops
- * and says so, so nobody's work is overwritten.
+ * and says so, so nobody's work is overwritten. If the sign-in has ended, the change is kept and
+ * the page says to sign in again (APP-03), rather than offering a retry that can't work alone.
  */
-export type SaveState = 'saved' | 'waiting' | 'saving' | 'changed' | 'pending' | 'failed'
+export type SaveState =
+  'saved' | 'waiting' | 'saving' | 'changed' | 'pending' | 'failed' | 'signed_out'
 
 interface Working {
   definition: Definition
@@ -26,6 +28,9 @@ export function refusalOf(error: unknown): string | null {
   return typeof code === 'string' ? code : null
 }
 
+/** States where the change is still ours to send: Try again, or the next edit, sends it. */
+const retryable = (state: SaveState) => state === 'failed' || state === 'signed_out'
+
 export function useFormDraft(formId: string, start: Working & { revision: number }) {
   const working = shallowRef<Working>({ definition: start.definition, settings: start.settings })
   const revision = ref(start.revision)
@@ -38,7 +43,7 @@ export function useFormDraft(formId: string, start: Working & { revision: number
   let dirty = false
 
   async function save(): Promise<void> {
-    while (dirty && (state.value === 'waiting' || state.value === 'failed')) {
+    while (dirty && (state.value === 'waiting' || retryable(state.value))) {
       dirty = false
       state.value = 'saving'
       try {
@@ -53,9 +58,10 @@ export function useFormDraft(formId: string, start: Working & { revision: number
         state.value = dirty ? 'waiting' : 'saved'
       } catch (error) {
         const code = refusalOf(error)
-        state.value = code === 'changed' ? 'changed' : code === 'pending' ? 'pending' : 'failed'
-        // Still unsaved, so Try again sends it.
-        dirty = state.value === 'failed'
+        state.value =
+          code === 'changed' || code === 'pending' || code === 'signed_out' ? code : 'failed'
+        // Still unsaved, so Try again (after signing in again, if need be) sends it.
+        dirty = retryable(state.value)
         return
       }
     }

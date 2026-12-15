@@ -3,12 +3,11 @@
 // person may do in it is checked again on the server. Today that is the forms and their
 // responses (ADR-0011), the reviews waiting for this person, and, for the safeguarding lead and
 // deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93).
+// The admin layout sets noindex.
+definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
-useHead({
-  title: () => t('admin.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+useHead({ title: () => t('admin.title') })
 
 const { data: me } = useFetch<{
   ok: true
@@ -33,6 +32,10 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
           t('admin.reviews_link')
         }}</NuxtLink>
         <p class="text-sm">{{ t('admin.reviews_help') }}</p>
+      </li>
+      <li>
+        <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.passkey_help') }}</p>
       </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">

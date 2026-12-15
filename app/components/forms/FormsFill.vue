@@ -15,13 +15,13 @@ import {
   type Ending,
   type Entry,
   type Group,
-  type Issue,
   type Item,
   type Question,
   type Respondent,
   type Value,
 } from '#shared/forms/engine'
 import { figureName, figureText } from '#shared/forms/figures'
+import type { SummaryItem } from './FormsErrorSummary.vue'
 
 const props = defineProps<{
   definition: Definition
@@ -33,7 +33,17 @@ const props = defineProps<{
   send?: (answers: Answers) => Promise<boolean | { issues: Record<string, unknown[]> }>
   /** The language the author's text is in, where it differs from the site's (WCAG 3.1.2). */
   textLang?: string
+  /**
+   * How the form is framed (#308). `plain` is the builder's preview. `page` is a form on its own
+   * page, under the page's `h1` and introduction. `steps` is an application: each page's title is
+   * the `h1`, beside a list of the steps and under `eyebrow` ("Applying for: Trustee").
+   */
+  variant?: 'plain' | 'page' | 'steps'
+  eyebrow?: string
+  /** The page's own heading once the answers are sent, in place of the general one (#323). */
+  sentTitle?: string
 }>()
+const emit = defineEmits<{ ended: [ending: Ending | 'sent' | null] }>()
 const answers = defineModel<Answers>({ default: () => ({}) })
 const { t, locale } = useI18n()
 
@@ -42,6 +52,10 @@ const pageId = ref(props.definition.pages[0]!.id)
 const sending = ref(false)
 const checked = ref(false)
 const ended = ref<Ending | 'sent' | null>(null)
+watch(ended, (value) => emit('ended', value))
+const variant = computed(() => props.variant ?? 'plain')
+/** Sent, or ended on a page that keeps the answers: there is nothing to go back to. */
+const stored = computed(() => ended.value === 'sent' || ended.value?.submits === true)
 // An edit in the builder can remove the open page, or the route can stop passing through it.
 watchEffect(() => {
   if (!evaluation.value.route.includes(pageId.value))
@@ -49,8 +63,26 @@ watchEffect(() => {
 })
 const page = computed(() => props.definition.pages.find((p) => p.id === pageId.value)!)
 const at = computed(() => evaluation.value.route.indexOf(pageId.value))
-/** An issue as shown: the engine's, or `server` for one only the server found. */
-type Shown = Omit<Issue, 'rule'> & { rule: Issue['rule'] | 'server' }
+// The step list follows the answers as they stood when the person last moved page, never an
+// answer still being chosen, so an answer that will end the form changes nothing until they
+// continue (#316). Going Back keeps the answers they settled, so the list doesn't change either
+// (Robin, #317).
+const copy = (value: Answers): Answers => JSON.parse(JSON.stringify(value))
+const settled = ref<Answers>(copy(answers.value))
+const settle = () => (settled.value = copy(answers.value))
+// Starting again sets the list itself: under v-model the cleared answers only come back from
+// the parent after this page change, so copying them here would keep the old ones (Theo, #317).
+let restarting = false
+watch(pageId, () => {
+  if (restarting) restarting = false
+  else settle()
+})
+const stepRoute = computed(() => {
+  const route = evaluate(props.definition, settled.value, props.context).route
+  // A builder edit can take the open page off the settled route; the live one always has it.
+  return route.includes(pageId.value) ? route : evaluation.value.route
+})
+type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
 // after midnight, say). Shown against their questions in our own words until anything changes.
 const refused = ref<Record<string, Shown[]>>({})
@@ -129,18 +161,22 @@ async function next() {
   }
   if (await deliver()) go(() => (ended.value = 'sent'))
 }
-const summary = useTemplateRef<HTMLElement>('summary')
+const summary = useTemplateRef<{ focus: () => void }>('summary')
 
 const items = computed(() => props.definition.pages.flatMap((p) => p.items))
-/** The question's name for the error summary, with the entry it is in for a group's answers. */
-const labelOf = (path: string): { entry?: number; label: string; ours?: boolean } => {
+/** The question an answer's path is for, with the entry it is in for a group's answers. */
+const askedAt = (
+  path: string,
+): { entry?: number; label: string; ours?: boolean; question?: Question } => {
   const parts = path.split('.')
   const id = parts.at(-1)!
   const entry = parts.length === 3 ? Number(parts[1]) + 1 : undefined
   for (const item of items.value) {
     if (item.id === path && item.kind === 'group') return { label: item.label }
-    if (item.id === path && item.kind === 'respondent')
-      return { label: asked(item).label, ours: !item.label }
+    if (item.id === path && item.kind === 'respondent') {
+      const question = asked(item)
+      return { label: question.label, ours: !item.label, question }
+    }
     const found = (
       item.kind === 'question'
         ? [item]
@@ -148,10 +184,47 @@ const labelOf = (path: string): { entry?: number; label: string; ours?: boolean 
           ? item.items
           : []
     ).find((q) => q.id === id)
-    if (found) return { entry, label: found.label }
+    if (found) return { entry, label: found.label, question: found }
   }
   return { label: path, ours: true }
 }
+/** Where an answer's question sits on its page, so the summary lists problems in page order. */
+const placeOf = (path: string): number[] => {
+  const [first, entry, inner] = path.split('.')
+  const index = page.value.items.findIndex(
+    (item) => item.id === first || (item.kind === 'row' && item.items.some((q) => q.id === first)),
+  )
+  const item = page.value.items[index]
+  const within =
+    item?.kind === 'row'
+      ? item.items.findIndex((q) => q.id === first)
+      : item?.kind === 'group' && inner
+        ? item.items.findIndex((q) => q.id === inner)
+        : -1
+  return [index, entry === undefined ? -1 : Number(entry), within]
+}
+const byPlace = (a: string, b: string) => {
+  const [x, y] = [placeOf(a), placeOf(b)]
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! - y[i]!
+  return 0
+}
+const summaryItems = computed<SummaryItem[]>(() =>
+  Object.keys(issues.value)
+    .sort(byPlace)
+    .map((path) => {
+      const where = askedAt(path)
+      const issue = issues.value[path]![0]!
+      return {
+        path,
+        entry: where.entry,
+        // "Question: what to do" reads badly after a question's own full stop or question mark.
+        question: where.label.trim().replace(/[.?!:]+$/, ''),
+        questionLang: where.ours ? undefined : props.textLang,
+        message: issueMessage(t, issue, where.question?.type),
+        messageLang: issueIsAuthors(issue, where.question?.type) ? props.textLang : undefined,
+      }
+    }),
+)
 /** Follows a summary link to the control itself, not the box around it (Robin, #181). */
 function toAnswer(path: string) {
   const target = document.getElementById(`answer-${path}`)
@@ -164,12 +237,19 @@ function toAnswer(path: string) {
   ;(control ?? target)?.focus()
 }
 const back = () => go(() => (pageId.value = evaluation.value.route[at.value - 1]!))
+/** Starts again with nothing filled in, as "Send another message" does. */
 function restart() {
-  answers.value = {}
-  ended.value = null
-  pageId.value = props.definition.pages[0]!.id
-  checked.value = false
+  return go(() => {
+    answers.value = {}
+    ended.value = null
+    const first = props.definition.pages[0]!.id
+    restarting = pageId.value !== first
+    pageId.value = first
+    settled.value = {}
+  })
 }
+/** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
+const leaveEnding = () => go(() => (ended.value = null))
 defineExpose({ restart })
 
 const set = (id: string, value: Value | Entry[]) => {
@@ -229,89 +309,127 @@ const asked = (item: Respondent): Question =>
   respondentQuestion(item, { label: t('forms.fill.email'), help: t('forms.fill.email_help') })
 const issueText = (path: string) => {
   const issue = issues.value[path]?.[0]
-  return issue ? issue.message || t(`forms.issues.${issue.rule}`, issue.params ?? {}) : ''
+  return issue ? issueMessage(t, issue) : ''
 }
+// The step list's names for the pages on the person's route.
+const stepTitles = computed(() =>
+  stepRoute.value.map((id) => {
+    const p = props.definition.pages.find((each) => each.id === id)!
+    return p.title || t('forms.fill.page_n', { n: props.definition.pages.indexOf(p) + 1 })
+  }),
+)
+const headingClass = computed(
+  () =>
+    ({
+      plain: 'text-xl font-semibold',
+      page: 'forms-fill__heading',
+      steps: 'forms-fill__title',
+    })[variant.value],
+)
 </script>
 
 <template>
-  <div ref="top" class="forms-fill scroll-mt-24 space-y-6">
-    <div v-if="ended" key="ended" class="space-y-3" role="status">
-      <h2
+  <div
+    ref="top"
+    class="forms-fill scroll-mt-24"
+    :class="[
+      `forms-fill--${variant}`,
+      variant === 'steps' && !stored ? 'forms-fill--with-side' : '',
+      variant === 'plain' ? 'space-y-6' : '',
+    ]"
+  >
+    <!-- An application's side column: what it is for and, while it is being filled in, where
+         the person is. An ending that kept nothing keeps the name only (Robin, #82). -->
+    <div v-if="variant === 'steps' && !stored" class="forms-fill__side">
+      <p v-if="eyebrow" class="forms-eyebrow">{{ eyebrow }}</p>
+      <FormsSteps
+        v-if="!ended && stepRoute.length > 1"
+        :titles="stepTitles"
+        :at="stepRoute.indexOf(pageId)"
+        :text-lang="textLang"
+      />
+    </div>
+    <div v-if="ended" key="ended" class="forms-fill__main forms-ended" role="status">
+      <p v-if="stored && variant !== 'plain'" class="sticker">{{ t('forms.fill.sent_label') }}</p>
+      <component
+        :is="variant === 'steps' ? 'h1' : 'h2'"
         ref="heading"
         tabindex="-1"
-        class="text-xl font-semibold"
+        :class="headingClass"
         :lang="ended === 'sent' ? undefined : textLang"
       >
-        {{ ended === 'sent' ? t('forms.fill.sent') : ended.title }}
-      </h2>
+        {{ ended === 'sent' ? (sentTitle ?? t('forms.fill.sent')) : ended.title }}
+      </component>
       <FormsText
         :lang="textLang"
         :text="ended === 'sent' ? definition.presentation?.confirmation : ended.message"
       />
-      <slot name="ended" :ending="ended" />
+      <slot name="ended" :ending="ended" :stored="stored" :restart="restart" />
+      <!-- An ending that kept nothing may have come from a slip, so the answers are still here
+           to change (#16). -->
+      <UButton
+        v-if="!stored"
+        type="button"
+        class="self-start"
+        :label="t('forms.fill.back')"
+        variant="ghost"
+        @click="leaveEnding"
+      />
     </div>
     <!-- A real form, so Enter in a field goes on and the page is a form to assistive technology.
          Our own checks and messages, not the browser's (APP-07, #211). -->
     <form
       v-else
       key="asking"
-      class="space-y-6"
+      class="forms-fill__main forms-fill__form"
+      :class="variant === 'plain' ? 'space-y-6' : ''"
       novalidate
       :aria-labelledby="headingId"
       @submit.prevent="next"
     >
+      <!-- An application lists its problems above the step's heading, as before (#308). -->
+      <FormsErrorSummary
+        v-if="variant === 'steps' && checked && summaryItems.length"
+        ref="summary"
+        :items="summaryItems"
+        @go="toAnswer"
+      />
       <FormsText
-        v-if="at === 0 && definition.presentation?.introduction"
+        v-if="variant === 'plain' && at === 0 && definition.presentation?.introduction"
         :lang="textLang"
         :text="definition.presentation.introduction"
       />
-      <div>
-        <p v-if="evaluation.route.length > 1" class="text-sm text-muted">
-          {{ t('forms.fill.step', { n: at + 1, count: evaluation.route.length }) }}
+      <div class="forms-fill__heading-block">
+        <p v-if="variant !== 'steps' && stepRoute.length > 1" class="forms-fill__step">
+          {{ t('forms.fill.step', { n: stepRoute.indexOf(pageId) + 1, count: stepRoute.length }) }}
         </p>
-        <h2
+        <component
+          :is="variant === 'steps' ? 'h1' : 'h2'"
           :id="headingId"
           ref="heading"
           tabindex="-1"
-          class="text-xl font-semibold"
+          :class="headingClass"
           :lang="page.title ? textLang : undefined"
         >
           {{ page.title || t('forms.fill.page_n', { n: definition.pages.indexOf(page) + 1 }) }}
-        </h2>
-        <p v-if="page.help" class="text-muted" :lang="textLang">{{ page.help }}</p>
-      </div>
-      <!-- Focused, so not also an alert, which many screen readers would read twice (APP-14). -->
-      <div
-        v-if="checked && Object.keys(issues).length"
-        ref="summary"
-        tabindex="-1"
-        data-testid="error-summary"
-        class="rounded-md border-2 border-error p-4"
-      >
-        <p class="font-semibold">
-          {{
-            t('forms.fill.fix', { count: Object.keys(issues).length }, Object.keys(issues).length)
-          }}
-        </p>
-        <ul class="mt-2 list-disc ps-5">
-          <li v-for="path in Object.keys(issues)" :key="path">
-            <a :href="`#answer-${path}`" class="underline" @click.prevent="toAnswer(path)">
-              <template v-if="labelOf(path).entry">
-                {{ t('forms.fill.entry', { n: labelOf(path).entry }) }}:
-              </template>
-              <span :lang="labelOf(path).ours ? undefined : textLang">{{
-                labelOf(path).label
-              }}</span>
-            </a>
-          </li>
-        </ul>
-      </div>
-      <template v-for="item in page.items" :key="item.id">
+        </component>
         <FormsText
-          v-if="item.kind === 'content' && visible(item.id)"
+          v-if="variant === 'steps' && at === 0 && definition.presentation?.introduction"
           :lang="textLang"
-          :text="item.text"
+          :text="definition.presentation.introduction"
         />
+        <p v-if="page.help" class="forms-fill__help" :lang="textLang">{{ page.help }}</p>
+      </div>
+      <FormsErrorSummary
+        v-if="variant !== 'steps' && checked && summaryItems.length"
+        ref="summary"
+        :items="summaryItems"
+        @go="toAnswer"
+      />
+      <template v-for="item in page.items" :key="item.id">
+        <div v-if="item.kind === 'content' && visible(item.id)" class="note">
+          <FormsText :lang="textLang" :text="item.text" />
+        </div>
         <div
           v-else-if="item.kind === 'question' || item.kind === 'row'"
           :class="item.kind === 'row' ? 'grid gap-6 sm:grid-cols-2' : ''"
@@ -349,19 +467,19 @@ const issueText = (path: string) => {
           tabindex="-1"
           class="scroll-mt-4 space-y-3"
           :aria-describedby="
-            [item.help ? `help-${item.id}` : '', issues[item.id] ? `error-${item.id}` : '']
+            [issues[item.id] ? `error-${item.id}` : '', item.help ? `help-${item.id}` : '']
               .filter(Boolean)
               .join(' ') || undefined
           "
         >
-          <legend class="font-medium" :lang="textLang">{{ item.label }}</legend>
-          <p v-if="item.help" :id="`help-${item.id}`" class="text-sm text-muted" :lang="textLang">
+          <legend class="forms-question__legend" :lang="textLang">{{ item.label }}</legend>
+          <p v-if="item.help" :id="`help-${item.id}`" class="forms-question__hint" :lang="textLang">
             {{ item.help }}
           </p>
           <p
             v-if="issues[item.id]"
             :id="`error-${item.id}`"
-            class="text-sm text-error"
+            class="forms-question__error"
             :lang="issues[item.id]?.[0]?.message ? textLang : undefined"
           >
             {{ issueText(item.id) }}
@@ -427,18 +545,8 @@ const issueText = (path: string) => {
         </div>
       </dl>
       <slot name="before-send" :last="last" />
-      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <UButton
-          v-if="at > 0"
-          type="button"
-          class="justify-center"
-          :label="t('forms.fill.back')"
-          icon="i-lucide-arrow-left"
-          color="neutral"
-          variant="ghost"
-          @click="back"
-        />
-        <span v-else />
+      <!-- Continue first, then Back beside it as a link-like button, as the site's forms were. -->
+      <div class="forms-fill__actions">
         <UButton
           :label="
             last
@@ -446,11 +554,18 @@ const issueText = (path: string) => {
               : t('forms.fill.continue')
           "
           :lang="last && definition.presentation?.submitLabel ? textLang : undefined"
-          :trailing-icon="last ? undefined : 'i-lucide-arrow-right'"
           size="lg"
           class="justify-center"
           type="submit"
           :loading="sending"
+        />
+        <UButton
+          v-if="at > 0"
+          type="button"
+          class="justify-center"
+          :label="t('forms.fill.back')"
+          variant="ghost"
+          @click="back"
         />
       </div>
       <slot name="after-send" :last="last" />

@@ -128,18 +128,13 @@ const untoldRow: OldRow = {
 }
 
 beforeEach(async () => {
-  // An empty STEP_DB for each test, whatever the last one left.
-  const names = await tables()
-  // A table goes before the one it refers to: reviews before their rounds before responses,
-  // which already sort after their answers and moves.
-  const first = ['forms_reviews', 'forms_review_rounds']
-  const drop = names
-    .filter((n) => !n.startsWith('_cf_') && !n.startsWith('sqlite_'))
-    .sort(
-      (a, b) =>
-        Number(first.includes(b)) - Number(first.includes(a)) ||
-        first.indexOf(a) - first.indexOf(b),
-    )
+  // An empty STEP_DB for each test, whatever the last one left. Newest tables first, so a
+  // table is never dropped while a later one still references it.
+  const { results } = await db()
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid DESC`)
+    .all<{ name: string }>()
+  const names = results.map((r) => r.name)
+  const drop = names.filter((n) => !n.startsWith('_cf_') && !n.startsWith('sqlite_'))
   if (drop.length)
     await db().batch([
       db().prepare('PRAGMA defer_foreign_keys = on'),
@@ -316,7 +311,7 @@ describe('moving the old answers (0011)', () => {
   it('deletes a moved response on its old deletion date, with its answers', async () => {
     await oldSubmission(unansweredRow)
     await migrate('0011', true)
-    // Today's code runs on today's schema: the later migrations too (0013 adds reviews).
+    // Today's code runs on today's schema, so apply the later migrations too (0013 adds reviews).
     await migrate('9999', true)
     const due = RECEIVED + 365 * DAY
     expect((await deleteExpiredRows(db(), due - 1)).forms_responses).toBe(0)
