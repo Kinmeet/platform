@@ -107,6 +107,25 @@ Both pages draw their questions from the form's current stored version (ADR-0010
 - On read, the server checks only the purpose and the text's shape (every key the definition needs is there). The copy and editorial rules (banned terms, US spellings, repeated labels, short summaries, vague link text) run when a version is published, so a rule added later never takes down a form that is already open.
 - The page checks answers with the same run-time schema the `POST` route builds from that version, and sends them in the order of sections 1 and 2.
 
+## 4. ADR-0011 forms: `GET` and `POST /api/f/<slug>`
+
+The fuller forms engine's public routes (ADR-0011 phase 2, #173). They sit beside sections 1 to 3 until phase 4 removes the old engine. The shared rules above apply, with these differences.
+
+- **Reading.** `GET /api/f/<slug>?lang=<locale>` replies `{ ok, form: { slug, version, locale, locales, spamCheck, definition } }` with `Cache-Control: no-store`. `definition` is the live version in the language asked for (English when that language is not offered), without translations or correct answers (`publicDefinition`). The purpose, readers, retention and audience never leave the server. `404 not_found` for no such form, a draft, or a form for signed-in people; `409 closed` for one that is closed, not yet open, past its date or full.
+- **Sending.** `POST /api/f/<slug>` takes `{ submissionId, version, locale, answers, turnstileToken }` and nothing else. The order of checks is: origin and content type → the form exists and is for anyone (otherwise `404`) → size cap (160 KB, matched by the Worker entry's limit) → rate limit (`f:<slug>`) → shape → language offered → Turnstile, with the form's slug as its action → a `submissionId` already stored is answered `200` as received → the form is open (`409 closed` or `full`) → version → the engine → store. A repeat of a stored `submissionId` is answered `200` even after the form has closed, filled or moved to a new version, so a retry after a lost reply is never told it failed.
+- **The engine decides what is kept.** The answers are checked against the version they were given on, with the same rules the page runs. Hidden or skipped questions are dropped. Answers that reach an ending that does not submit store nothing.
+- **Forms for signed-in people** are not served or answered here, because this route has no sign-in. They wait for a route that checks it.
+
+| Status              | Body                                                                        | Page should                                                      |
+| ------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `201`               | `{ "ok": true, "result": "received" }`                                      | Show the form's confirmation.                                    |
+| `200`               | The same, for a repeat of a stored `submissionId`                           | Treat as sent.                                                   |
+| `200`               | `{ "ok": true, "result": "ended", "ending": "<id>" }`                       | Show that ending's title and message. Nothing was stored.        |
+| `422`               | `{ "ok": false, "error": "invalid", "issues": { "<path>": [{ "rule" }] } }` | Show its own words for each rule, or the author's; keep answers. |
+| `403`               | `{ "ok": false, "error": "turnstile_failed" }`                              | Reset the widget, ask to try again; keep answers.                |
+| `409`               | `{ "ok": false, "error": "version_changed" \| "closed" \| "full" }`         | Reload the form for `version_changed`; otherwise say so.         |
+| `400`, `429`, `5xx` | As in sections 1 and 2                                                      | As in sections 1 and 2.                                          |
+
 ## For the admin page (later tickets)
 
 Every field in these rows is attacker-controlled text. The admin page renders it as plain text only, never `v-html` (ADR-0004), and strips or shows bidirectional override and control characters so a name can't disguise itself to the reader.

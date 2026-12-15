@@ -153,6 +153,22 @@ export const FORM_DRAFT_BODY_LIMIT = 256 * 1024
 
 /** Routes with an id in the path, which `bodyLimits` can't name one by one. */
 export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limit: number }[] = [
+  // A response to an ADR-0011 form (#173): RESPONSE_BODY_CAP in server/forms/submit.ts.
+  { method: 'POST', pattern: /^\/api\/f\/[a-z0-9-]{1,32}$/, limit: 160 * 1024 },
+  // Saving an ADR-0011 draft: the definition's stored limit is 256 KB of JSON characters.
+  {
+    method: 'PUT',
+    pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/draft$/,
+    limit: 3 * 256 * 1024 + 8 * 1024,
+  },
+  // Moving a response carries a reason of up to 2,000 characters.
+  {
+    method: 'POST',
+    pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}\/move$/,
+    limit: 8 * 1024,
+  },
+  // Creating a form sends its settings.
+  { method: 'POST', pattern: /^\/api\/admin\/f$/, limit: 8 * 1024 },
   {
     method: 'PUT',
     pattern: /^\/api\/admin\/forms\/[0-9a-f-]{36}\/draft$/,

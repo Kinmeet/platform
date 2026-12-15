@@ -15,7 +15,8 @@ import { decryptRecord, encryptRecord, keyringFrom, type SafeguardingKeyring } f
  * content.
  */
 
-export type SourceForm = 'hello' | 'apply'
+/** Where an item came from: the two ADR-0010 lists, or any ADR-0011 form (`form`). */
+export type SourceForm = 'hello' | 'apply' | 'form'
 
 export interface HandedOverItem {
   /** The id of the row in the main database it came from. */

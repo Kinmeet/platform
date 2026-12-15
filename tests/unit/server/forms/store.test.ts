@@ -1,0 +1,740 @@
+import { env } from 'cloudflare:test'
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  deleteResponse,
+  listResponses,
+  moveResponse,
+  readResponse,
+  recordEvent,
+  storeResponse,
+} from '../../../../server/forms/responses'
+import {
+  approve,
+  createForm,
+  findForm,
+  liveVersion,
+  requestPublish,
+  saveDraft,
+  setStatus,
+  withdraw,
+  workingVersion,
+} from '../../../../server/forms/store'
+import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
+import { addMonths } from '../../../../server/utils/retention'
+import type { Definition } from '../../../../shared/forms/engine'
+import type { FormSettings } from '../../../../shared/forms/policy'
+import {
+  trusteeApplication,
+  trusteeApplicationSettings,
+} from '../../../../shared/forms/seeds/trustee-application'
+import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+
+// The ADR-0011 forms store and responses (#173), on the test database the migrations made.
+// Made-up test data only.
+
+const NOW = Math.floor(Date.now() / 1000)
+
+/** A short form with no sensitive wording, so publishing it needs no second person. */
+const plain: Definition = {
+  format: 1,
+  pages: [
+    {
+      id: 'p1',
+      title: 'Your message',
+      items: [
+        {
+          kind: 'question',
+          id: 'name',
+          key: 'name',
+          type: 'text.short',
+          label: 'What should we call you?',
+          required: true,
+          dataClass: 'personal',
+        },
+        {
+          kind: 'question',
+          id: 'message',
+          key: 'message',
+          type: 'text.long',
+          label: 'Your message',
+          required: true,
+          dataClass: 'free-text',
+        },
+      ],
+    },
+  ],
+}
+const plainSettings: FormSettings = {
+  purpose: 'say_hello',
+  readers: ['central_team'],
+  audience: 'anyone',
+}
+
+async function countOf(sql: string, ...binds: unknown[]) {
+  const row = await env.DB.prepare(sql)
+    .bind(...binds)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+const auditCount = (action: string, target: string) =>
+  countOf(`SELECT count(*) AS n FROM audit_log WHERE action = ? AND target_id = ?`, action, target)
+
+beforeEach(async () => {
+  await env.DB.prepare('DELETE FROM forms_responses').run()
+})
+
+describe('creating forms', () => {
+  it('refuses a reserved, malformed or taken address, and bad settings', async () => {
+    expect(await createForm(env.DB, { slug: 'admin', settings: plainSettings }, EDITOR)).toEqual({
+      ok: false,
+      error: 'slug_invalid',
+    })
+    expect(await createForm(env.DB, { slug: 'Bad Slug', settings: plainSettings }, EDITOR)).toEqual(
+      { ok: false, error: 'slug_invalid' },
+    )
+    const slug = sampleSlug()
+    expect((await createForm(env.DB, { slug, settings: plainSettings }, EDITOR)).ok).toBe(true)
+    expect(await createForm(env.DB, { slug, settings: plainSettings }, EDITOR)).toEqual({
+      ok: false,
+      error: 'slug_taken',
+    })
+    expect(
+      await createForm(
+        env.DB,
+        { slug: sampleSlug(), settings: { ...plainSettings, purpose: 'made_up' } },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'settings_invalid' })
+  })
+
+  it('starts with a blank draft and an audit entry', async () => {
+    const created = await createForm(
+      env.DB,
+      { slug: sampleSlug(), settings: plainSettings },
+      EDITOR,
+    )
+    if (!created.ok) throw new Error('not created')
+    const draft = await workingVersion(env.DB, created.id)
+    expect(draft?.state).toBe('draft')
+    expect(draft?.editRevision).toBe(1)
+    expect(await auditCount('create_form', created.id)).toBe(1)
+  })
+})
+
+describe('drafts and publishing', () => {
+  async function draftOf(definition: Definition, settings: FormSettings) {
+    const created = await createForm(env.DB, { slug: sampleSlug(), settings }, EDITOR)
+    if (!created.ok) throw new Error('not created')
+    const saved = await saveDraft(env.DB, created.id, { revision: 1, definition, settings }, EDITOR)
+    if (!saved.ok) throw new Error(saved.error)
+    return { id: created.id, revision: saved.revision }
+  }
+
+  it('refuses a save from a draft someone else has saved since', async () => {
+    const { id, revision } = await draftOf(plain, plainSettings)
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision: revision - 1, definition: plain, settings: plainSettings },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+  })
+
+  it('refuses a save from an editor who loaded the form before it was published', async () => {
+    const { id, revision } = await draftOf(plain, plainSettings)
+    expect(await requestPublish(env.DB, id, revision, EDITOR)).toMatchObject({ ok: true })
+    expect(await approve(env.DB, id, revision, SECOND)).toMatchObject({ result: 'published' })
+    // The editor's page still holds the draft's revision from before the publish.
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision: revision - 1, definition: plain, settings: plainSettings },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+    const live = await liveVersion(env.DB, (await findForm(env.DB, id))!)
+    // Only the first of two editors starting from the published revision gets a draft.
+    const first = await saveDraft(
+      env.DB,
+      id,
+      { revision: live!.editRevision, definition: plain, settings: plainSettings },
+      EDITOR,
+    )
+    expect(first.ok).toBe(true)
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision: live!.editRevision, definition: plain, settings: plainSettings },
+        SECOND,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+  })
+
+  it('refuses a draft that does not parse', async () => {
+    const { id, revision } = await draftOf(plain, plainSettings)
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision, definition: { format: 9 }, settings: plainSettings },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'invalid' })
+  })
+
+  it('keeps a draft that breaks the purpose rules from being published', async () => {
+    const withDate: Definition = {
+      ...plain,
+      pages: [
+        {
+          ...plain.pages[0]!,
+          items: [
+            ...plain.pages[0]!.items,
+            {
+              kind: 'question',
+              id: 'born',
+              key: 'born',
+              type: 'date',
+              label: 'Date of birth',
+              dataClass: 'personal',
+            },
+          ],
+        },
+      ],
+    }
+    const { id, revision } = await draftOf(withDate, plainSettings)
+    const result = await requestPublish(env.DB, id, revision, EDITOR)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.error).toBe('checks_failed')
+    expect((await findForm(env.DB, id))?.liveVersion).toBeNull()
+  })
+
+  it('publishes a new form only with a second person, who cannot be the one who asked', async () => {
+    const { id, revision } = await draftOf(plain, plainSettings)
+    expect(await requestPublish(env.DB, id, revision, EDITOR)).toEqual({
+      ok: true,
+      result: 'awaiting_approval',
+    })
+    expect(await auditCount('request_second_approval', id)).toBe(1)
+    // Frozen while it waits.
+    expect(
+      await saveDraft(env.DB, id, { revision, definition: plain, settings: plainSettings }, EDITOR),
+    ).toEqual({ ok: false, error: 'pending' })
+    expect(await approve(env.DB, id, revision, EDITOR)).toEqual({
+      ok: false,
+      error: 'same_person',
+    })
+    expect(await approve(env.DB, id, revision, SECOND)).toEqual({
+      ok: true,
+      result: 'published',
+      number: 1,
+    })
+    expect(await auditCount('approve_form_version', id)).toBe(1)
+    const form = await findForm(env.DB, id)
+    expect(form?.liveVersion).toBe(1)
+    const row = await env.DB.prepare(
+      `SELECT requested_by, approved_by, published_by FROM forms_versions WHERE form_id = ? AND number = 1`,
+    )
+      .bind(id)
+      .first()
+    // The approver publishes it; the person who asked stays on record as `requested_by`.
+    expect(row).toEqual({ requested_by: EDITOR, approved_by: SECOND, published_by: SECOND })
+  })
+
+  it('publishes a wording change on its own, and a new question only with a second person', async () => {
+    const { id } = await openForm(env.DB, { definition: plain, settings: plainSettings })
+    const live = await liveVersion(env.DB, (await findForm(env.DB, id))!)
+    const reworded: Definition = structuredClone(plain)
+    reworded.pages[0]!.title = 'Say hello'
+    // A first save after a publish starts from the revision that was published.
+    let saved = await saveDraft(
+      env.DB,
+      id,
+      { revision: live!.editRevision, definition: reworded, settings: plainSettings },
+      EDITOR,
+    )
+    if (!saved.ok) throw new Error(saved.error)
+    expect(await requestPublish(env.DB, id, saved.revision, EDITOR)).toEqual({
+      ok: true,
+      result: 'published',
+      number: 2,
+    })
+    expect(
+      await env.DB.prepare(`SELECT state FROM forms_versions WHERE id = ?`).bind(live!.id).first(),
+    ).toEqual({
+      state: 'superseded',
+    })
+
+    const longer: Definition = structuredClone(reworded)
+    longer.pages[0]!.items.push({
+      kind: 'question',
+      id: 'more',
+      key: 'more',
+      type: 'text.short',
+      label: 'Anything else?',
+      dataClass: 'free-text',
+    })
+    saved = await saveDraft(
+      env.DB,
+      id,
+      { revision: saved.revision, definition: longer, settings: plainSettings },
+      EDITOR,
+    )
+    if (!saved.ok) throw new Error(saved.error)
+    expect(await requestPublish(env.DB, id, saved.revision, EDITOR)).toEqual({
+      ok: true,
+      result: 'awaiting_approval',
+    })
+    // Withdrawn, it can be changed again, from a new revision.
+    expect(await withdraw(env.DB, id)).toBe(true)
+    expect((await workingVersion(env.DB, id))?.state).toBe('draft')
+    expect(await approve(env.DB, id, saved.revision, SECOND)).toEqual({
+      ok: false,
+      error: 'not_pending',
+    })
+  })
+
+  it('never lets a published version change, or be deleted', async () => {
+    const { id } = await openForm(env.DB, { definition: plain, settings: plainSettings })
+    const live = await liveVersion(env.DB, (await findForm(env.DB, id))!)
+    await expect(
+      env.DB.prepare(`UPDATE forms_versions SET definition = '{}' WHERE id = ?`)
+        .bind(live!.id)
+        .run(),
+    ).rejects.toThrow(/forms_versions_published/)
+    await expect(
+      env.DB.prepare(`DELETE FROM forms_versions WHERE id = ?`).bind(live!.id).run(),
+    ).rejects.toThrow(/forms_versions_published/)
+  })
+
+  it('opens and closes only a published form', async () => {
+    const created = await createForm(
+      env.DB,
+      { slug: sampleSlug(), settings: plainSettings },
+      EDITOR,
+    )
+    if (!created.ok) throw new Error('not created')
+    expect(await setStatus(env.DB, created.id, 'open', EDITOR)).toBe('not_found')
+    expect(await setStatus(env.DB, created.id, 'gone', EDITOR)).toBe('invalid')
+    const { id } = await openForm(env.DB, { definition: plain, settings: plainSettings })
+    expect(await setStatus(env.DB, id, 'closed', EDITOR)).toBe('ok')
+    expect(await auditCount('close_form', id)).toBe(1)
+  })
+})
+
+describe('responses', () => {
+  async function trustee(extra: { cap?: number; closesAt?: number } = {}) {
+    const made = await openForm(env.DB)
+    if (extra.cap || extra.closesAt)
+      await env.DB.prepare(`UPDATE forms_forms SET response_cap = ?, closes_at = ? WHERE id = ?`)
+        .bind(extra.cap ?? null, extra.closesAt ?? null, made.id)
+        .run()
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    return { form, version }
+  }
+
+  const send = (
+    submissionId = crypto.randomUUID(),
+    answers: Record<string, unknown> = trusteeAnswers(),
+  ) => ({
+    submissionId,
+    locale: 'en-GB' as const,
+    answers: answers as never,
+  })
+
+  it('stores what the engine kept, with each answer’s data class and the address on the response', async () => {
+    const { form, version } = await trustee()
+    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })
+    const row = await env.DB.prepare(
+      `SELECT id, address, stage, locale, received_at, delete_after FROM forms_responses WHERE form_id = ?`,
+    )
+      .bind(form.id)
+      .first<{ id: string; address: string; stage: string; delete_after: number }>()
+    expect(row).toMatchObject({
+      address: 'sample.fox@example.org',
+      stage: 'received',
+      locale: 'en-GB',
+    })
+    // Six months for a trustee application (P3), set as it is stored.
+    expect(row!.delete_after).toBe(addMonths(NOW, 6))
+    const { results } = await env.DB.prepare(
+      `SELECT field_id, data_class FROM forms_answers WHERE response_id = ? ORDER BY field_id`,
+    )
+      .bind(row!.id)
+      .all()
+    expect(results).toEqual([
+      { field_id: 'call_name', data_class: 'personal' },
+      { field_id: 'connection', data_class: 'internal' },
+      { field_id: 'over_18', data_class: 'internal' },
+      { field_id: 'rules', data_class: 'internal' },
+      { field_id: 'why', data_class: 'free-text' },
+    ])
+    expect((await findForm(env.DB, form.id))?.responseCount).toBe(1)
+  })
+
+  it('counts the deletion date from the close of a round when the purpose says so', async () => {
+    const closesAt = NOW + 30 * 24 * 60 * 60
+    const { form, version } = await trustee({ closesAt })
+    await storeResponse(env.DB, form, version, send(), NOW)
+    expect(
+      await countOf(`SELECT delete_after AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(addMonths(closesAt, 6))
+  })
+
+  it('stores a repeat of the same sending once', async () => {
+    const { form, version } = await trustee()
+    const id = crypto.randomUUID()
+    expect(await storeResponse(env.DB, form, version, send(id), NOW)).toEqual({ result: 'stored' })
+    expect(await storeResponse(env.DB, form, version, send(id), NOW)).toEqual({
+      result: 'duplicate',
+    })
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(1)
+    expect((await findForm(env.DB, form.id))?.responseCount).toBe(1)
+  })
+
+  it('keeps nothing when the answers reach an ending that does not submit', async () => {
+    const { form, version } = await trustee()
+    const answers = { ...trusteeAnswers(), over_18: false }
+    expect(await storeResponse(env.DB, form, version, send(undefined, answers), NOW)).toEqual({
+      result: 'ended',
+      ending: 'under_18',
+    })
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(0)
+  })
+
+  it('refuses answers that break the rules, and keeps nothing', async () => {
+    const { form, version } = await trustee()
+    const answers: Record<string, unknown> = { ...trusteeAnswers(), why: 'x'.repeat(2001) }
+    const outcome = await storeResponse(env.DB, form, version, send(undefined, answers), NOW)
+    expect(outcome.result).toBe('invalid')
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(0)
+  })
+
+  it('keeps "Other" text only when Other is chosen', async () => {
+    const withOther: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'About you',
+          items: [
+            {
+              kind: 'question',
+              id: 'heard',
+              key: 'heard',
+              type: 'choice.single',
+              label: 'Where did you hear about this?',
+              required: true,
+              dataClass: 'internal',
+              allowOther: true,
+              options: [
+                { id: 'friend', label: 'A friend' },
+                { id: 'online', label: 'Online' },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const made = await openForm(env.DB, { definition: withOther })
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    const fieldsOf = async () => {
+      const { results } = await env.DB.prepare(
+        `SELECT a.field_id FROM forms_answers a JOIN forms_responses r ON r.id = a.response_id
+         WHERE r.form_id = ? ORDER BY a.field_id`,
+      )
+        .bind(form.id)
+        .all<{ field_id: string }>()
+      return results.map((r) => r.field_id)
+    }
+    const stray = { heard: 'friend', 'heard:other': 'Made-up stray text.' }
+    expect(await storeResponse(env.DB, form, version, send(undefined, stray), NOW)).toEqual({
+      result: 'stored',
+    })
+    expect(await fieldsOf()).toEqual(['heard'])
+  })
+
+  it('answers a database refusal that is not the cap as refused, not full, and keeps nothing', async () => {
+    const { form, version } = await trustee()
+    // A made-up CHECK failure from the database, as a new constraint might give.
+    const failing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async () => {
+            throw new Error('D1_ERROR: CHECK constraint failed: made_up_check')
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    expect(await storeResponse(failing, form, version, send(), NOW)).toEqual({
+      result: 'refused',
+    })
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(0)
+  })
+
+  it('takes the last place once and then refuses', async () => {
+    const { form, version } = await trustee({ cap: 1 })
+    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })
+    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'full' })
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(1)
+  })
+
+  it('moves a response on, and needs a reason and the right to decide for a decision', async () => {
+    const { form, version } = await trustee()
+    await storeResponse(env.DB, form, version, send(), NOW)
+    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    const id = summary!.id
+    expect(await auditCount('view_form_responses', form.id)).toBeGreaterThanOrEqual(1)
+
+    const staff = { id: EDITOR, canDecide: false }
+    expect(
+      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: null }, staff),
+    ).toBe('not_open')
+    expect(
+      await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, staff, NOW),
+    ).toBe('moved')
+    expect(
+      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: 'Made-up.' }, staff),
+    ).toBe('decide_needed')
+    const decider = { id: SECOND, canDecide: true }
+    expect(
+      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: ' ' }, decider),
+    ).toBe('reason_needed')
+    const later = NOW + 100 * 24 * 60 * 60
+    expect(
+      await moveResponse(
+        env.DB,
+        version,
+        id,
+        { transition: 'appoint', reason: 'Made-up reason.' },
+        decider,
+        later,
+      ),
+    ).toBe('moved')
+
+    const detail = await readResponse(env.DB, form.id, id, SECOND, later)
+    expect(detail?.stage).toBe('appointed')
+    expect(detail?.address).toBe('sample.fox@example.org')
+    expect(detail?.answers.why).toBe('A made-up reason for a test.')
+    expect(detail?.moves.map((m) => [m.transition, m.reason])).toEqual([
+      ['chat', null],
+      ['appoint', 'Made-up reason.'],
+    ])
+    expect(await auditCount('view_form_response', id)).toBe(1)
+    expect(await auditCount('move_form_response', id)).toBe(2)
+    const row = await env.DB.prepare(
+      `SELECT decided_at, delete_after FROM forms_responses WHERE id = ?`,
+    )
+      .bind(id)
+      .first()
+    // A decision records when, but does not move the deletion date: telling the outcome does.
+    expect(row).toEqual({ decided_at: later, delete_after: addMonths(NOW, 6) })
+  })
+
+  it('deletes a response with its answers and moves, and audits it once', async () => {
+    const { form, version } = await trustee()
+    await storeResponse(env.DB, form, version, send(), NOW)
+    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    await moveResponse(
+      env.DB,
+      version,
+      summary!.id,
+      { transition: 'chat', reason: null },
+      {
+        id: EDITOR,
+        canDecide: false,
+      },
+    )
+    expect(await deleteResponse(env.DB, form.id, summary!.id, SECOND)).toBe(true)
+    expect(await deleteResponse(env.DB, form.id, summary!.id, SECOND)).toBe(false)
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_answers WHERE response_id = ?`, summary!.id),
+    ).toBe(0)
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_moves WHERE response_id = ?`, summary!.id),
+    ).toBe(0)
+    expect(await auditCount('delete_form_response', summary!.id)).toBe(1)
+    // A made-up id leaves no trace.
+    const unknown = crypto.randomUUID()
+    expect(await deleteResponse(env.DB, form.id, unknown, SECOND)).toBe(false)
+    expect(await auditCount('delete_form_response', unknown)).toBe(0)
+  })
+})
+
+describe('retention (deletion job)', () => {
+  it('deletes a response at its date, with its answers and moves, and leaves the others', async () => {
+    const { id } = await openForm(env.DB)
+    const form = (await findForm(env.DB, id))!
+    const version = (await liveVersion(env.DB, form))!
+    const early = {
+      submissionId: crypto.randomUUID(),
+      locale: 'en-GB' as const,
+      answers: trusteeAnswers() as never,
+    }
+    const late = { ...early, submissionId: crypto.randomUUID() }
+    await storeResponse(env.DB, form, version, early, NOW)
+    await storeResponse(env.DB, form, version, late, NOW + 24 * 60 * 60)
+    const [, older] = await listResponses(env.DB, id, EDITOR, NOW)
+    await moveResponse(
+      env.DB,
+      version,
+      older!.id,
+      { transition: 'chat', reason: null },
+      {
+        id: EDITOR,
+        canDecide: false,
+      },
+    )
+
+    const due = addMonths(NOW, 6)
+    expect((await deleteExpiredRows(env.DB, due - 1)).forms_responses).toBe(0)
+    expect((await deleteExpiredRows(env.DB, due)).forms_responses).toBe(1)
+    expect(await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, id)).toBe(1)
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_answers WHERE response_id = ?`, older!.id),
+    ).toBe(0)
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_moves WHERE response_id = ?`, older!.id),
+    ).toBe(0)
+  })
+})
+
+describe('retention restarts from the event the purpose counts from', () => {
+  const DAY = 24 * 60 * 60
+  const sending = (answers: Record<string, unknown>) => ({
+    submissionId: crypto.randomUUID(),
+    locale: 'en-GB' as const,
+    answers: answers as never,
+  })
+  const deleteAfter = (id: string) =>
+    countOf(`SELECT delete_after AS n FROM forms_responses WHERE id = ?`, id)
+  const remaining = (id: string) =>
+    countOf(`SELECT count(*) AS n FROM forms_responses WHERE id = ?`, id)
+
+  async function stored(definition: Definition, settings: FormSettings, answers: object) {
+    const made = await openForm(env.DB, { definition, settings })
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    expect(await storeResponse(env.DB, form, version, sending({ ...answers }), NOW)).toEqual({
+      result: 'stored',
+    })
+    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    return { form, version, id: summary!.id }
+  }
+
+  it('keeps a say hello message 12 months from each reply, and deletes it once that is due', async () => {
+    const { version, id } = await stored(plain, plainSettings, {
+      name: 'Sample Person',
+      message: 'A made-up message.',
+    })
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 12))
+
+    const first = NOW + 300 * DAY
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, first)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(first, 12))
+    // A later reply restarts it again.
+    const second = first + 60 * DAY
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, second)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(second, 12))
+    expect(await auditCount('mark_replied', id)).toBe(2)
+    // The other event does not count for this purpose.
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, second)).toBe(
+      'not_counted',
+    )
+    expect(await recordEvent(env.DB, version, id, 'anything', EDITOR, second)).toBe('not_counted')
+
+    // Kept past the first 12 months, gone once 12 months from the last reply are up.
+    expect((await deleteExpiredRows(env.DB, addMonths(NOW, 12))).forms_responses).toBe(0)
+    expect(await remaining(id)).toBe(1)
+    expect((await deleteExpiredRows(env.DB, addMonths(second, 12))).forms_responses).toBe(1)
+    expect(await remaining(id)).toBe(0)
+  })
+
+  it('keeps an application 6 months from when the outcome is told, not from the decision', async () => {
+    const { form, version, id } = await stored(
+      trusteeApplication,
+      trusteeApplicationSettings,
+      trusteeAnswers(),
+    )
+    // Not told before a decision.
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, NOW)).toBe('not_decided')
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, NOW)).toBe('not_counted')
+
+    const decided = NOW + 30 * DAY
+    const decider = { id: SECOND, canDecide: true }
+    await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, decider, NOW)
+    expect(
+      await moveResponse(
+        env.DB,
+        version,
+        id,
+        { transition: 'appoint', reason: 'Made-up reason.' },
+        decider,
+        decided,
+      ),
+    ).toBe('moved')
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 6))
+
+    const told = decided + 60 * DAY
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, told)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(told, 6))
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, told + DAY)).toBe(
+      'already_told',
+    )
+    expect(await auditCount('mark_outcome_told', id)).toBe(1)
+    const detail = await readResponse(env.DB, form.id, id, SECOND, told)
+    expect(detail?.moves.map((m) => m.transition)).toEqual(['chat', 'appoint', '@outcome_told'])
+
+    // Six months after the decision it is still kept; six months after telling, it goes.
+    expect((await deleteExpiredRows(env.DB, addMonths(decided, 6))).forms_responses).toBe(0)
+    expect((await deleteExpiredRows(env.DB, addMonths(told, 6))).forms_responses).toBe(1)
+    expect(await remaining(id)).toBe(0)
+  })
+
+  it('does not restart the date on a move into a stage that ends the journey', async () => {
+    const { version, id } = await stored(
+      trusteeApplication,
+      trusteeApplicationSettings,
+      trusteeAnswers(),
+    )
+    expect(
+      await moveResponse(
+        env.DB,
+        version,
+        id,
+        { transition: 'decline_early', reason: 'Made-up reason.' },
+        { id: SECOND, canDecide: true },
+        NOW + 90 * DAY,
+      ),
+    ).toBe('moved')
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 6))
+  })
+})
+
+describe('the trustee application seed', () => {
+  it('publishes under its purpose and opens', async () => {
+    const { id } = await openForm(env.DB, {
+      definition: trusteeApplication,
+      settings: trusteeApplicationSettings,
+    })
+    expect((await findForm(env.DB, id))?.status).toBe('open')
+  })
+})

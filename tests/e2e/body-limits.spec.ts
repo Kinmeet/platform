@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DEFAULT_BODY_LIMIT, bodyLimits } from '../../shared/routes'
+import { DEFAULT_BODY_LIMIT, bodyLimitFor, bodyLimits } from '../../shared/routes'
 
 // ADR-0008 on the built Worker: the entry in front of Nitro refuses an
 // oversized body with 413 and the P5 headers before anything reads it. Since
@@ -71,4 +71,17 @@ test('a body within the limit reaches the route', async ({ request }) => {
   })
   expect(response.status()).not.toBe(413)
   expect([400, 503]).toContain(response.status())
+})
+
+test('an oversized form response is refused with 413 before the route reads it', async ({
+  request,
+}) => {
+  const limit = bodyLimitFor('POST', '/api/f/sample-form')
+  expect(limit).toBe(160 * 1024)
+  const response = await request.post('/api/f/sample-form', {
+    headers: { 'content-type': 'application/json' },
+    data: Buffer.alloc(limit + 1, 'a'),
+  })
+  expect(response.status()).toBe(413)
+  expectSecurityHeaders(response.headers())
 })

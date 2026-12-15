@@ -1,0 +1,526 @@
+import type { D1Database } from '@cloudflare/workers-types'
+import {
+  evaluate,
+  firstStage,
+  isDecision,
+  localise,
+  movesFrom,
+  questionsOf,
+  respondentAddress,
+  withoutRespondent,
+  type Answers,
+  type DataClass,
+  type Definition,
+  type Evaluation,
+  type Locale,
+} from '../../shared/forms/engine'
+import { hasFreeText } from '../../shared/forms/policy'
+import { findPurpose } from '../../shared/privacy/purposes'
+import type { P4Role } from '../../shared/privacy/roles'
+import {
+  auditLogDeleteAfter,
+  deleteAfterEvent,
+  deleteAfterReceipt,
+  nowSeconds,
+  retentionRule,
+  type RetentionRule,
+} from '../utils/retention'
+import type { StoredForm, StoredVersion } from './store'
+
+/**
+ * Responses to the ADR-0011 forms: storing one, reading them, moving one through its stages,
+ * and its retention. The engine decides what is kept; nothing the browser sent is stored without
+ * going through `evaluate` first.
+ */
+
+/** Today in UK time, as the engine reads dates. The engine never reads a clock itself. */
+export function ukToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now)
+}
+
+/** Whether a form is taking responses at this moment. */
+export function isOpen(form: StoredForm, now = nowSeconds()): boolean {
+  if (form.status !== 'open' || form.liveVersion === null) return false
+  if (form.opensAt !== null && now < form.opensAt) return false
+  if (form.closesAt !== null && now >= form.closesAt) return false
+  return form.responseCap === null || form.responseCount < form.responseCap
+}
+
+function ruleOf(version: StoredVersion): RetentionRule {
+  const purpose = findPurpose(version.settings.purpose)
+  if (!purpose) throw new Error('form_purpose_unknown')
+  return retentionRule(purpose, version.settings.retentionMonths)
+}
+
+/**
+ * When a response is deleted if nothing else happens, set as it is stored: its purpose's period
+ * (or the form's shorter one) from receipt, or from the form's closing date when the purpose
+ * counts from the end of a round, as ADR-0010 did with the round's close.
+ */
+export function deleteAfterReceived(form: StoredForm, version: StoredVersion, at: number): number {
+  return deleteAfterReceipt(ruleOf(version), at, form.closesAt ?? at)
+}
+
+/** The P3 events that restart a response's keeping time, each for the purposes that count from it. */
+export const RETENTION_EVENTS = ['replied', 'outcome_told'] as const
+export type RetentionEvent = (typeof RETENTION_EVENTS)[number]
+
+export type EventResult = 'recorded' | 'not_found' | 'not_counted' | 'not_decided' | 'already_told'
+
+/**
+ * Records a reply sent, or the outcome told, and restarts the keeping time from it, as P3 counts
+ * it (the founder's decision of 15 December 2026). Only the event the purpose names restarts the
+ * clock: a say hello message from each reply, an application from when the outcome is told. A move
+ * into a final stage does not restart it by itself. The outcome is told once, after a decision.
+ */
+export async function recordEvent(
+  db: D1Database,
+  version: StoredVersion,
+  responseId: string,
+  name: unknown,
+  actor: string,
+  now = nowSeconds(),
+): Promise<EventResult> {
+  if (!RETENTION_EVENTS.includes(name as RetentionEvent)) return 'not_counted'
+  const rule = ruleOf(version)
+  if (rule.base !== name) return 'not_counted'
+  const row = await db
+    .prepare(
+      `SELECT stage, decided_at, outcome_told_at FROM forms_responses WHERE id = ? AND version_id = ?`,
+    )
+    .bind(responseId, version.id)
+    .first<{ stage: string; decided_at: number | null; outcome_told_at: number | null }>()
+  if (!row) return 'not_found'
+  const told = name === 'outcome_told'
+  if (told && row.decided_at === null) return 'not_decided'
+  if (told && row.outcome_told_at !== null) return 'already_told'
+  // Two fixed statements, never one built from strings. The told guard is in the statement too,
+  // so two clicks at once record it once.
+  const update = told
+    ? `UPDATE forms_responses SET outcome_told_at = ?, delete_after = ?
+       WHERE id = ? AND outcome_told_at IS NULL AND decided_at IS NOT NULL`
+    : `UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?`
+  const [updated] = await db.batch([
+    db.prepare(update).bind(now, deleteAfterEvent(rule, now), responseId),
+    db
+      .prepare(
+        `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
+         SELECT ?, ?, ?, ?, ?, NULL, ?, ? WHERE changes() = 1`,
+      )
+      .bind(crypto.randomUUID(), responseId, `@${name}`, row.stage, row.stage, actor, now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, ?, 'forms_responses', ?, ?
+         WHERE EXISTS (SELECT 1 FROM forms_moves WHERE response_id = ? AND transition = ? AND at = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor,
+        told ? 'mark_outcome_told' : 'mark_replied',
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        `@${name}`,
+        now,
+      ),
+  ])
+  return (updated?.meta.changes ?? 0) === 1 ? 'recorded' : 'already_told'
+}
+
+/** Each kept answer with its question's data class, ready to store. A group is stored as one answer. */
+function answerRows(
+  def: Definition,
+  answers: Answers,
+): { id: string; cls: DataClass; value: string }[] {
+  const classes = new Map<string, DataClass>()
+  for (const { question, group } of questionsOf(def)) {
+    if (group) {
+      const rank = ['public', 'internal', 'personal', 'free-text', 'special'] as const
+      const was = classes.get(group.id)
+      // A group holds the most sensitive class of any question in it.
+      if (!was || rank.indexOf(question.dataClass) > rank.indexOf(was))
+        classes.set(group.id, question.dataClass)
+    } else classes.set(question.id, question.dataClass)
+  }
+  return Object.entries(answers).flatMap(([id, value]) => {
+    // An "Other" answer's text is held under `<question>:other` and has its question's class.
+    const owner = id.endsWith(':other') ? id.slice(0, -':other'.length) : id
+    const cls = classes.get(owner)
+    if (cls === undefined || value === undefined || value === null) return []
+    return [{ id, cls: owner === id ? cls : 'free-text', value: JSON.stringify(value) }]
+  })
+}
+
+/** The most one stored answer may come to, as its column allows (`forms_answers.value`). */
+export const ANSWER_MAX = 65_536
+/** The longest reply address, as its column allows (`forms_responses.address`). */
+export const ADDRESS_MAX = 254
+
+/** Whether this form already holds a response with this id, so a retry is answered as sent. */
+export async function hasSubmission(
+  db: D1Database,
+  formId: string,
+  submissionId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS found FROM forms_responses WHERE submission_id = ? AND form_id = ?`)
+    .bind(submissionId, formId)
+    .first<{ found: number }>()
+  return row !== null
+}
+
+export type StoreOutcome =
+  | { result: 'stored' | 'duplicate' }
+  | { result: 'refused' }
+  | { result: 'ended'; ending: string }
+  | { result: 'invalid'; issues: Evaluation['issues'] }
+  | { result: 'full' }
+
+/**
+ * Checks the answers against the version they were given on, and stores what the engine kept:
+ * the response, its answers and one more on the form's count, in one batch. The count's own
+ * constraint refuses the one past the cap, so the last place is taken once.
+ */
+export async function storeResponse(
+  db: D1Database,
+  form: StoredForm,
+  version: StoredVersion,
+  input: { submissionId: string; locale: Locale; answers: Answers },
+  now = nowSeconds(),
+): Promise<StoreOutcome> {
+  const def = localise(version.definition, input.locale)
+  const result = evaluate(def, input.answers, { today: ukToday(new Date(now * 1000)), guest: true })
+  if (result.ending && !result.ending.submits) return { result: 'ended', ending: result.ending.id }
+  if (!result.valid) return { result: 'invalid', issues: result.issues }
+
+  const id = crypto.randomUUID()
+  const address = respondentAddress(def, result.answers)
+  const answers = answerRows(def, withoutRespondent(def, result.answers))
+  // Answers the engine accepts but the columns could not hold are refused here as too long,
+  // rather than failing in the database and being mistaken for a full form.
+  const tooLong: Evaluation['issues'] = {}
+  for (const a of answers)
+    if (a.value.length > ANSWER_MAX)
+      tooLong[a.id] = [{ rule: 'maxLength', params: { max: ANSWER_MAX } }]
+  if (address !== null && address.length > ADDRESS_MAX)
+    tooLong.respondent = [{ rule: 'maxLength', params: { max: ADDRESS_MAX } }]
+  if (Object.keys(tooLong).length) return { result: 'invalid', issues: tooLong }
+  const stmts = [
+    db
+      .prepare(
+        `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage,
+                                     received_at, delete_after)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING`,
+      )
+      .bind(
+        id,
+        input.submissionId,
+        form.id,
+        version.id,
+        input.locale,
+        address,
+        firstStage(def).key,
+        now,
+        deleteAfterReceived(form, version, now),
+      ),
+    ...answers.map((a) =>
+      db
+        .prepare(
+          `INSERT INTO forms_answers (response_id, field_id, data_class, value)
+           SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)`,
+        )
+        .bind(id, a.id, a.cls, a.value, id),
+    ),
+    db
+      .prepare(
+        `UPDATE forms_forms SET response_count = response_count + 1
+         WHERE id = ? AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)`,
+      )
+      .bind(form.id, id),
+  ]
+  try {
+    const [inserted] = await db.batch(stmts)
+    return { result: (inserted?.meta.changes ?? 0) === 1 ? 'stored' : 'duplicate' }
+  } catch (error) {
+    if (!String(error).includes('CHECK constraint failed')) throw error
+    // The cap's CHECK refuses the count, and with it the whole batch. Any other CHECK is not the
+    // form being full, so it is answered as a fault, not passed off as a closed form.
+    const counts = await db
+      .prepare(`SELECT response_count, response_cap FROM forms_forms WHERE id = ?`)
+      .bind(form.id)
+      .first<{ response_count: number; response_cap: number | null }>()
+    const full =
+      counts !== null &&
+      counts.response_cap !== null &&
+      counts.response_count >= counts.response_cap
+    return { result: full ? 'full' : 'refused' }
+  }
+}
+
+export interface ResponseSummary {
+  id: string
+  stage: string
+  receivedAt: number
+  versionId: string
+  locale: Locale
+}
+
+export interface ResponseDetail extends ResponseSummary {
+  address: string | null
+  answers: Record<string, unknown>
+  moves: { transition: string; from: string; to: string; reason: string | null; at: number }[]
+}
+
+/** Whether a person may read a form's responses: they hold one of the roles its version names as readers. */
+export function mayRead(version: StoredVersion, roles: readonly P4Role[]): boolean {
+  return version.settings.readers.some((reader) => roles.includes(reader))
+}
+
+/** The list of a form's responses, newest first. Opening it is audited, naming the form, never a row. */
+export async function listResponses(
+  db: D1Database,
+  formId: string,
+  actor: string,
+  now = nowSeconds(),
+): Promise<ResponseSummary[]> {
+  const [, rows] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES (?, ?, ?, 'view_form_responses', 'forms_forms', ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
+    db
+      .prepare(
+        `SELECT id, stage, received_at, version_id, locale FROM forms_responses
+         WHERE form_id = ? ORDER BY received_at DESC LIMIT 500`,
+      )
+      .bind(formId),
+  ])
+  return (
+    (rows?.results ?? []) as {
+      id: string
+      stage: string
+      received_at: number
+      version_id: string
+      locale: Locale
+    }[]
+  ).map((r) => ({
+    id: r.id,
+    stage: r.stage,
+    receivedAt: r.received_at,
+    versionId: r.version_id,
+    locale: r.locale,
+  }))
+}
+
+/** One response, with the audit entry written before anything is returned. */
+export async function readResponse(
+  db: D1Database,
+  formId: string,
+  responseId: string,
+  actor: string,
+  now = nowSeconds(),
+): Promise<ResponseDetail | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
+       WHERE id = ? AND form_id = ?`,
+    )
+    .bind(responseId, formId)
+    .first<{
+      id: string
+      stage: string
+      received_at: number
+      version_id: string
+      locale: Locale
+      address: string | null
+    }>()
+  if (!row) return null
+  const [, answers, moves] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES (?, ?, ?, 'view_form_response', 'forms_responses', ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now)),
+    db.prepare(`SELECT field_id, value FROM forms_answers WHERE response_id = ?`).bind(responseId),
+    db
+      .prepare(
+        `SELECT transition, from_stage, to_stage, reason, at FROM forms_moves
+         WHERE response_id = ? ORDER BY at`,
+      )
+      .bind(responseId),
+  ])
+  return {
+    id: row.id,
+    stage: row.stage,
+    receivedAt: row.received_at,
+    versionId: row.version_id,
+    locale: row.locale,
+    address: row.address,
+    answers: Object.fromEntries(
+      ((answers?.results ?? []) as { field_id: string; value: string }[]).map((a) => [
+        a.field_id,
+        JSON.parse(a.value) as unknown,
+      ]),
+    ),
+    moves: (
+      (moves?.results ?? []) as {
+        transition: string
+        from_stage: string
+        to_stage: string
+        reason: string | null
+        at: number
+      }[]
+    ).map((m) => ({
+      transition: m.transition,
+      from: m.from_stage,
+      to: m.to_stage,
+      reason: m.reason,
+      at: m.at,
+    })),
+  }
+}
+
+export type MoveResult =
+  'moved' | 'not_found' | 'not_open' | 'reason_needed' | 'decide_needed' | 'changed'
+
+/**
+ * A staff move from the response's stage. A move to an approved or declined stage is a decision:
+ * it needs `canDecide` and a reason, and records when it was decided. A move never changes the
+ * deletion date: only the event the purpose counts from does (`recordEvent`).
+ */
+export async function moveResponse(
+  db: D1Database,
+  version: StoredVersion,
+  responseId: string,
+  input: { transition: unknown; reason: unknown },
+  actor: { id: string; canDecide: boolean },
+  now = nowSeconds(),
+): Promise<MoveResult> {
+  const row = await db
+    .prepare(`SELECT stage FROM forms_responses WHERE id = ? AND version_id = ?`)
+    .bind(responseId, version.id)
+    .first<{ stage: string }>()
+  if (!row) return 'not_found'
+  const move = movesFrom(version.definition, row.stage, 'staff').find(
+    (t) => t.key === input.transition,
+  )
+  if (!move) return 'not_open'
+  const decision = isDecision(version.definition, move)
+  if (decision && !actor.canDecide) return 'decide_needed'
+  const reason =
+    typeof input.reason === 'string' && input.reason.trim()
+      ? input.reason.trim().slice(0, 2000)
+      : null
+  if ((decision || move.needsReason) && reason === null) return 'reason_needed'
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE forms_responses SET stage = ?,
+                decided_at = CASE WHEN ? AND outcome_told_at IS NULL THEN ? ELSE decided_at END
+         WHERE id = ? AND stage = ?`,
+      )
+      .bind(move.to, decision ? 1 : 0, now, responseId, row.stage),
+    db
+      .prepare(
+        `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        responseId,
+        move.key,
+        row.stage,
+        move.to,
+        reason,
+        actor.id,
+        now,
+        responseId,
+        move.to,
+      ),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'move_form_response', 'forms_responses', ?, ?
+         WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor.id,
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        move.to,
+      ),
+  ])
+  return (updated?.meta.changes ?? 0) === 1 ? 'moved' : 'changed'
+}
+
+/** Deletes a response now, before its date, with its answers and moves. The audit names only its id. */
+export async function deleteResponse(
+  db: D1Database,
+  formId: string,
+  responseId: string,
+  actor: string,
+  now = nowSeconds(),
+): Promise<boolean> {
+  // Only a response that is there gets an audit entry, so a made-up id leaves no trace.
+  const there = await db
+    .prepare(`SELECT 1 FROM forms_responses WHERE id = ? AND form_id = ?`)
+    .bind(responseId, formId)
+    .first()
+  if (!there) return false
+  const [, , removed] = await db.batch([
+    // Answers and moves first: D1 counts what a cascade removes in `changes`.
+    db.prepare(`DELETE FROM forms_answers WHERE response_id = ?`).bind(responseId),
+    db.prepare(`DELETE FROM forms_moves WHERE response_id = ?`).bind(responseId),
+    db.prepare(`DELETE FROM forms_responses WHERE id = ? AND form_id = ?`).bind(responseId, formId),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'delete_form_response', 'forms_responses', ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)
+           AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'delete_form_response' AND target_id = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor,
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        responseId,
+      ),
+  ])
+  return (removed?.meta.changes ?? 0) === 1
+}
+
+/**
+ * What goes into the safeguarding store for a response: the form, the address and each answer
+ * under its English label from the version it was given on, so the lead reads it as it was asked.
+ */
+export function handoverContent(
+  form: StoredForm,
+  version: StoredVersion,
+  detail: Pick<ResponseDetail, 'address' | 'answers'>,
+): string {
+  const labels = new Map(
+    questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
+  )
+  return JSON.stringify({
+    form: form.slug,
+    version: version.number,
+    address: detail.address,
+    answers: Object.keys(detail.answers)
+      .sort()
+      .map((id) => ({ question: labels.get(id) ?? id, answer: detail.answers[id] })),
+  })
+}
+
+/** Whether a form's responses can be passed to safeguarding: any with free text can (SG6). */
+export const canHandOver = (version: StoredVersion) => hasFreeText(version.definition)
