@@ -8,6 +8,15 @@
 @import '@fontsource/atkinson-hyperlegible-next/400.css';
 @import '@fontsource/atkinson-hyperlegible-next/700.css';
 
+/*
+ * Tailwind and Nuxt UI (ADR-0011). Tailwind's preflight reset is left out,
+ * so the pages built before Nuxt UI keep their look. Our own files below are
+ * not in a cascade layer, so they win over Tailwind's layered rules.
+ */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@nuxt/ui';
+
 @import './tokens.css';
 @import './base.css';
 @import './components.css';
