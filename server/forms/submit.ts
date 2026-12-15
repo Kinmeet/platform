@@ -11,6 +11,7 @@ import { withinRateLimit } from '../utils/forms/rate-limit'
 import { hostnameAllowed, originAllowed } from '../utils/forms/site-origin'
 import { verifyTurnstile } from '../utils/forms/turnstile'
 import { hasSubmission, isOpen, storeResponse } from './responses'
+import { sealedDbFromEvent } from './sealing'
 import { findFormBySlug, usableLiveVersion } from './store'
 
 /**
@@ -137,7 +138,13 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
       )
     if (input.version !== version.number) return fail(409, 'version_changed')
 
-    const outcome = await storeResponse(db, form, version, {
+    // Without the standard-tier keys nothing is stored (ADR-0015).
+    const sdb = await sealedDbFromEvent(event, db)
+    if (!sdb) {
+      logFormCode('response_keys_missing')
+      return fail(503, 'unavailable')
+    }
+    const outcome = await storeResponse(sdb, form, version, {
       submissionId: input.submissionId,
       locale: input.locale,
       answers: input.answers as never,

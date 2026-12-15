@@ -222,13 +222,20 @@ interface WranglerLevel {
 }
 
 describe('deletion schedule', () => {
-  const cron = /'([^']+)': \['retention:delete-expired'\]/.exec(nuxtConfig)?.[1]
+  // The deletion job runs first; the re-sealing job (ADR-0015) shares its cron and runs after it.
+  const cron = /'([^']+)': \['retention:delete-expired'(?:, 'crypto:reseal-forms')?\]/.exec(
+    nuxtConfig,
+  )?.[1]
   const config = parseJsonc(wranglerConfig) as WranglerLevel & {
     env: Record<string, WranglerLevel>
   }
 
   it('runs daily at 03:17 UTC, as set in nuxt.config.ts', () => {
     expect(cron).toBe('17 3 * * *')
+  })
+
+  it('seals form data left in clear in the same run, after deleting', () => {
+    expect(nuxtConfig).toContain(`'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`)
   })
 
   it('has the same cron at the top level (local) and in staging and live, by name', () => {

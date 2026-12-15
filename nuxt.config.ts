@@ -113,8 +113,9 @@ export default defineNuxtConfig({
     // listed under `triggers.crons` in wrangler.jsonc, which is kept by hand.
     experimental: { tasks: true },
     scheduledTasks: {
-      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31).
-      '17 3 * * *': ['retention:delete-expired'],
+      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31), then seal
+      // form data left in clear or under an older key (ADR-0015, #224).
+      '17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms'],
     },
     cloudflare: {
       // NuxtHub turns deployConfig on: the build writes .output/server/wrangler.json

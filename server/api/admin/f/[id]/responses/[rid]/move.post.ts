@@ -1,7 +1,6 @@
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
-import { readableForm, responseOf } from '../../../../../../forms/access'
+import { readableForm, responseOf, useSealedDb } from '../../../../../../forms/access'
 import { moveResponse } from '../../../../../../forms/responses'
-import { useDb } from '../../../../../../utils/db/env'
 
 /**
  * Moves a response on through its form's stages: `{ transition, reason? }` (#173). Somebody with a
@@ -12,7 +11,7 @@ export default defineEventHandler(async (event) => {
   const { id, version } = await responseOf(event, form, actor)
   const body = ((await readBody(event)) ?? {}) as Record<string, unknown>
   const result = await moveResponse(
-    useDb(event),
+    await useSealedDb(event),
     version,
     id,
     { transition: body.transition, reason: body.reason },

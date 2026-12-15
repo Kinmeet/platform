@@ -1,5 +1,5 @@
 import { defineEventHandler, getRouterParam, setResponseStatus } from 'h3'
-import { readableForm, refuse } from '../../../../../../forms/access'
+import { readableForm, refuse, useSealedDb } from '../../../../../../forms/access'
 import { canHandOver, handoverContent, readResponse } from '../../../../../../forms/responses'
 import { versionById } from '../../../../../../forms/store'
 import { handOverResponseFromEvent } from '../../../../../../safeguarding/handover'
@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'safeguarding.hand_over')
   const db = useDb(event)
   const id = getRouterParam(event, 'rid') ?? ''
-  const detail = await readResponse(db, form.id, id, actor.id)
+  const detail = await readResponse(await useSealedDb(event), form.id, id, actor.id)
   const version = detail ? await versionById(db, detail.versionId) : null
   if (!detail || !version) refuse(404, 'not_found')
   if (!canHandOver(version)) refuse(409, 'no_free_text')

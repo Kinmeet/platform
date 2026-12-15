@@ -13,7 +13,9 @@ import type { Permission } from '../../shared/auth/permissions'
 import type { RoundView } from '../../shared/forms/reviews'
 import type { P4Role } from '../../shared/privacy/roles'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import { seal } from '../crypto/envelope'
 import { mayRead } from './responses'
+import { openStored, openStoredOptional, reviewPlace, type SealedDb } from './sealing'
 import {
   listForms,
   publishedVersions,
@@ -176,21 +178,46 @@ const parseScores = (text: string | null): Record<string, number> =>
  * who may decide, and to nobody when the vote is secret. A reader who is neither sees the counts.
  */
 export async function roundView(
-  db: D1Database,
+  sdb: SealedDb,
   def: Definition,
   responseId: string,
   viewer: Viewer,
 ): Promise<RoundView | null> {
+  const { db, keys } = sdb
   const round = await latestRound(db, responseId)
   const review = round ? reviewAt(def, round.stage) : undefined
   if (!round || !review) return null
-  const { results } = await db
+  const stored = await db
     .prepare(
-      `SELECT reviewer, reviewer_name, status, vote, scores, comment, at FROM forms_reviews
-       WHERE round_id = ? ORDER BY reviewer_name, id`,
+      `SELECT id, reviewer, reviewer_name, status, vote, scores, comment, at FROM forms_reviews
+       WHERE round_id = ?`,
     )
     .bind(round.id)
-    .all<ReviewRow>()
+    .all<ReviewRow & { id: string }>()
+  // Names and comments are sealed (ADR-0015), so the order by name is made after opening them.
+  const results = (
+    await Promise.all(
+      stored.results.map(async (r) => ({
+        ...r,
+        reviewer_name: await openStored(
+          keys,
+          reviewPlace(round.id, r.reviewer, 'reviewer_name'),
+          r.reviewer_name,
+        ),
+        comment: await openStoredOptional(
+          keys,
+          reviewPlace(round.id, r.reviewer, 'comment'),
+          r.comment,
+        ),
+      })),
+    )
+  ).sort((a, b) =>
+    a.reviewer_name === b.reviewer_name
+      ? a.id.localeCompare(b.id)
+      : a.reviewer_name < b.reviewer_name
+        ? -1
+        : 1,
+  )
   const done = results.filter((r) => r.status === 'submitted')
   const reviewer = reviews(viewer, review)
   const decider = decides(viewer)
@@ -313,13 +340,14 @@ async function openFor(
  * range. The comment is optional.
  */
 export async function saveReview(
-  db: D1Database,
+  sdb: SealedDb,
   def: Definition,
   responseId: string,
   viewer: Viewer,
   input: { vote?: unknown; scores?: unknown; comment?: unknown },
   now = nowSeconds(),
 ): Promise<ReviewResult> {
+  const { db, keys } = sdb
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
   const { round, review } = open
@@ -338,6 +366,14 @@ export async function saveReview(
   }
   const comment = typeof input.comment === 'string' ? input.comment.trim() : ''
   if (comment.length > COMMENT_MAX) return 'too_long'
+  const name = await seal(
+    keys,
+    reviewPlace(round.id, viewer.id, 'reviewer_name'),
+    viewer.name.slice(0, 200) || '-',
+  )
+  const sealedComment = comment
+    ? await seal(keys, reviewPlace(round.id, viewer.id, 'comment'), comment)
+    : null
   const [written] = await db.batch([
     db
       .prepare(
@@ -353,10 +389,10 @@ export async function saveReview(
         round.id,
         responseId,
         viewer.id,
-        viewer.name.slice(0, 200) || '-',
+        name,
         vote,
         scores,
-        comment || null,
+        sealedComment,
         now,
         round.id,
       ),
@@ -373,15 +409,21 @@ export async function saveReview(
  * on they are refused the response and its reviews.
  */
 export async function declareConflict(
-  db: D1Database,
+  sdb: SealedDb,
   def: Definition,
   responseId: string,
   viewer: Viewer,
   now = nowSeconds(),
 ): Promise<ReviewResult> {
+  const { db, keys } = sdb
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
   const { round } = open
+  const name = await seal(
+    keys,
+    reviewPlace(round.id, viewer.id, 'reviewer_name'),
+    viewer.name.slice(0, 200) || '-',
+  )
   const [written] = await db.batch([
     db
       .prepare(
@@ -396,7 +438,7 @@ export async function declareConflict(
         round.id,
         responseId,
         viewer.id,
-        viewer.name.slice(0, 200) || '-',
+        name,
         now,
         round.id,
       ),
