@@ -39,6 +39,7 @@
     "@nuxthub/core": "0.10.15",
     "@nuxtjs/i18n": "10.8.0",
     "@nuxtjs/robots": "7.3.0",
+    "@simplewebauthn/server": "14.2.0",
     "drizzle-orm": "0.45.4",
     "nuxt": "4.7.1",
     "tailwindcss": "4.3.5",
