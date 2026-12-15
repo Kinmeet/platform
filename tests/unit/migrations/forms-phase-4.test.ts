@@ -12,6 +12,7 @@ import {
   trusteeApplicationSettings,
 } from '../../../shared/forms/seeds/trustee-application'
 import { makeTestKey } from '../server/safeguarding/test-key'
+import { sealedDb } from '../helpers/sealed-db'
 
 // ADR-0011 phase 4 (#173): migration 0011 moves say hello and the trustee application onto the
 // fuller engine, with every answer the old engine stored, and removes the old tables. The move
@@ -331,7 +332,13 @@ describe('moving the old answers (0011)', () => {
     await migrate('9999', true)
     const form = (await findForm(db(), HELLO))!
     const version = (await liveVersion(db(), form))!
-    const detail = (await readResponse(db(), HELLO, unansweredRow.id, 'test-actor', RECEIVED))!
+    const detail = (await readResponse(
+      await sealedDb(db()),
+      HELLO,
+      unansweredRow.id,
+      'test-actor',
+      RECEIVED,
+    ))!
     const content = handoverContent(form, version, detail)
     expect(content).toContain('A made-up question.')
     const store = (await storeFromEnv({ DB: db(), SAFEGUARDING_KEY: makeTestKey() }))!

@@ -1,4 +1,4 @@
--- Migration number: 0014
+-- Migration number: 0016
 -- Standard-tier encryption for the forms (plan 22, D-43, ADR-0015, #224).
 --
 -- From this migration the platform stores form answers, the reply address, a move's reason and a
@@ -6,10 +6,11 @@
 -- Worker with `DATA_KEY`. Ids, times, stages and deletion dates stay in clear.
 --
 -- SQL cannot encrypt, so rows stored before this migration stay in clear until the daily job seals
--- them (`resealForms`, the same run as the deletion job). Each CHECK below therefore accepts a
--- sealed value, or the value in clear exactly as the old CHECK allowed it. No new value is ever
--- written in clear. A later migration can drop the clear-text branches once every environment has
--- run the job.
+-- them (`resealForms`, the same run as the deletion job). This migration marks each of them with
+-- `p0.` in front, so the code tells clear from sealed by that mark and never guesses from the
+-- shape of the text (review of #238). Each CHECK below accepts a sealed value, or a marked value
+-- in clear exactly as the old CHECK allowed it. No new value is ever written in clear. A later
+-- migration can drop the clear-text branches once every environment has run the job.
 --
 -- Sealed text is longer than what it seals (about 4/3 of its UTF-8 bytes, plus about 80
 -- characters), so the sealed limits allow for that: the plain-text limits are still enforced in
@@ -29,13 +30,13 @@ CREATE TABLE forms_answers_new (
   ),
   value TEXT NOT NULL CHECK (
     (value GLOB 'e1.v[1-9]*' AND length(value) <= 270000)
-    OR (json_valid(value) AND length(value) <= 65536)
+    OR (value GLOB 'p0.*' AND json_valid(substr(value, 4)) AND length(value) <= 65539)
   ),
   PRIMARY KEY (response_id, field_id)
 ) STRICT;
 
 INSERT INTO forms_answers_new (response_id, field_id, data_class, value)
-SELECT response_id, field_id, data_class, value FROM forms_answers;
+SELECT response_id, field_id, data_class, 'p0.' || value FROM forms_answers;
 
 DROP TABLE forms_answers;
 ALTER TABLE forms_answers_new RENAME TO forms_answers;
@@ -61,14 +62,16 @@ CREATE TABLE forms_moves_new (
   reason TEXT CHECK (
     reason IS NULL
     OR (reason GLOB 'e1.v[1-9]*' AND length(reason) <= 12000)
-    OR length(reason) BETWEEN 1 AND 2000
+    OR (reason GLOB 'p0.*' AND length(reason) BETWEEN 4 AND 2003)
   ),
   actor TEXT NOT NULL CHECK (length(actor) BETWEEN 1 AND 128),
   at INTEGER NOT NULL
 ) STRICT;
 
 INSERT INTO forms_moves_new (id, response_id, transition, from_stage, to_stage, reason, actor, at)
-SELECT id, response_id, transition, from_stage, to_stage, reason, actor, at FROM forms_moves;
+SELECT id, response_id, transition, from_stage, to_stage,
+  CASE WHEN reason IS NULL THEN NULL ELSE 'p0.' || reason END, actor, at
+FROM forms_moves;
 
 DROP TABLE forms_moves;
 ALTER TABLE forms_moves_new RENAME TO forms_moves;
@@ -83,7 +86,7 @@ CREATE TABLE forms_reviews_new (
   reviewer TEXT NOT NULL CHECK (length(reviewer) BETWEEN 1 AND 128),
   reviewer_name TEXT NOT NULL CHECK (
     (reviewer_name GLOB 'e1.v[1-9]*' AND length(reviewer_name) <= 1500)
-    OR length(reviewer_name) BETWEEN 1 AND 200
+    OR (reviewer_name GLOB 'p0.*' AND length(reviewer_name) BETWEEN 4 AND 203)
   ),
   status TEXT NOT NULL CHECK (status IN ('submitted', 'conflicted')),
   vote TEXT CHECK (vote IS NULL OR vote IN ('for', 'against', 'abstain')),
@@ -91,7 +94,7 @@ CREATE TABLE forms_reviews_new (
   comment TEXT CHECK (
     comment IS NULL
     OR (comment GLOB 'e1.v[1-9]*' AND length(comment) <= 12000)
-    OR length(comment) BETWEEN 1 AND 2000
+    OR (comment GLOB 'p0.*' AND length(comment) BETWEEN 4 AND 2003)
   ),
   at INTEGER NOT NULL,
   CHECK (status = 'submitted' OR (vote IS NULL AND scores IS NULL AND comment IS NULL)),
@@ -101,7 +104,8 @@ CREATE TABLE forms_reviews_new (
 
 INSERT INTO forms_reviews_new
   (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
-SELECT id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at
+SELECT id, round_id, response_id, reviewer, 'p0.' || reviewer_name, status, vote, scores,
+  CASE WHEN comment IS NULL THEN NULL ELSE 'p0.' || comment END, at
 FROM forms_reviews;
 
 DROP TABLE forms_reviews;

@@ -6,6 +6,7 @@ import { handOverResponse } from '../../../../server/safeguarding/handover'
 import { storeFromEnv } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // "Pass to safeguarding" for an ADR-0011 response (SG6, #173). Made-up test data only.
 const NOW = Math.floor(Date.now() / 1000)
@@ -22,7 +23,7 @@ async function oneResponse() {
   const form = (await findForm(env.DB, id))!
   const version = (await liveVersion(env.DB, form))!
   await storeResponse(
-    env.DB,
+    await sealedDb(env.DB),
     form,
     version,
     { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
@@ -31,7 +32,7 @@ async function oneResponse() {
   const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
     .bind(id)
     .first<{ id: string }>()
-  const detail = (await readResponse(env.DB, id, row!.id, EDITOR, NOW))!
+  const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
   return { form, version, detail }
 }
 

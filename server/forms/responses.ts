@@ -351,7 +351,7 @@ export async function listResponses(
   }))
 }
 
-/** A response's reply address: sealed, or in clear if stored before migration 0014. */
+/** A response's reply address: sealed, or in clear if stored before migration 0016. */
 function openAddress(
   sdb: SealedDb,
   responseId: string,

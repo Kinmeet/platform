@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { findForm, liveVersion } from '../../../../server/forms/store'
 import { storeResponse } from '../../../../server/forms/responses'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // Migration 0013's constraints on reviews (#173). Made-up data only.
 async function round() {
   const { id } = await openForm(env.DB)
   const form = (await findForm(env.DB, id))!
   const version = (await liveVersion(env.DB, form))!
-  await storeResponse(env.DB, form, version, {
+  await storeResponse(await sealedDb(env.DB), form, version, {
     submissionId: crypto.randomUUID(),
     locale: 'en-GB',
     answers: trusteeAnswers() as never,

@@ -235,7 +235,9 @@ describe('deletion schedule', () => {
   })
 
   it('seals form data left in clear in the same run, after deleting', () => {
-    expect(nuxtConfig).toContain(`'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`)
+    expect(nuxtConfig).toContain(
+      `'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`,
+    )
   })
 
   it('has the same cron at the top level (local) and in staging and live, by name', () => {

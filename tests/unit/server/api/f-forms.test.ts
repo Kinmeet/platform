@@ -33,6 +33,7 @@ import { trusteeApplicationSettings } from '../../../../shared/forms/seeds/trust
 import { bodyLimitFor } from '../../../../shared/routes'
 import { openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
+import { SEALING_ENV } from '../../helpers/sealed-db'
 
 // The ADR-0011 forms' public and admin routes (#173), behind the real admin middleware.
 // Made-up test data and Cloudflare's documented dummy Turnstile values.
@@ -139,6 +140,7 @@ async function call(
           RATE_LIMIT_HMAC_KEY: 'test-only-hmac-key',
           FORM_RATE_LIMITER: limiter,
           FORM_GLOBAL_RATE_LIMITER: allow,
+          ...SEALING_ENV,
           ...AUTH_ENV,
           ...more,
         },

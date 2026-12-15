@@ -3,7 +3,7 @@ import { resealForms, sealedDbFromEnv, type ResealCounts } from '../../forms/sea
 
 /**
  * Daily re-sealing job (ADR-0015, #224), on the same cron as the deletion job. Seals form data
- * stored in clear before migration 0014, and data sealed with an older key during a rotation, a
+ * stored in clear before migration 0016, and data sealed with an older key during a rotation, a
  * batch at a time. Logs counts only.
  *
  * Without the keys it logs a code and throws, so the cron run shows as an exception rather than a

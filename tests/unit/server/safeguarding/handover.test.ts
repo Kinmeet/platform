@@ -22,6 +22,7 @@ import {
 } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // The safety of "Pass to safeguarding" (#36, SG6, Nadia's condition 5 on #95): insert, verify,
 // then delete, so a failure part-way leaves the response where it was and a retry finishes it.
@@ -40,7 +41,7 @@ beforeEach(async () => {
   const form = (await findForm(env.DB, id))!
   version = (await liveVersion(env.DB, form))!
   await storeResponse(
-    env.DB,
+    await sealedDb(env.DB),
     form,
     version,
     { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
@@ -49,7 +50,7 @@ beforeEach(async () => {
   const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
     .bind(id)
     .first<{ id: string }>()
-  const detail = (await readResponse(env.DB, id, row!.id, EDITOR, NOW))!
+  const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
   item = { id: detail.id, content: handoverContent(form, version, detail), receivedAt: NOW }
 })
 
@@ -109,7 +110,7 @@ describe('pass to safeguarding', () => {
     )
     expect(
       await moveResponse(
-        env.DB,
+        await sealedDb(env.DB),
         version,
         item.id,
         { transition: 'chat', reason: null },

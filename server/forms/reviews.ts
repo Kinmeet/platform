@@ -433,15 +433,7 @@ export async function declareConflict(
            status = 'conflicted', vote = NULL, scores = NULL, comment = NULL, at = excluded.at
          WHERE forms_reviews.status = 'submitted'`,
       )
-      .bind(
-        crypto.randomUUID(),
-        round.id,
-        responseId,
-        viewer.id,
-        name,
-        now,
-        round.id,
-      ),
+      .bind(crypto.randomUUID(), round.id, responseId, viewer.id, name, now, round.id),
     reviewAudit(db, 'declare_review_conflict', viewer.id, responseId, now, {
       sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'conflicted' AND at = ?`,
       params: [round.id, viewer.id, now],

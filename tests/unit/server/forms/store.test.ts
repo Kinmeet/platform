@@ -29,6 +29,7 @@ import {
   trusteeApplicationSettings,
 } from '../../../../shared/forms/seeds/trustee-application'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // The ADR-0011 forms store and responses (#173), on the test database the migrations made.
 // Made-up test data only.
@@ -356,7 +357,9 @@ describe('responses', () => {
 
   it('stores what the engine kept, with each answer’s data class and the address on the response', async () => {
     const { form, version } = await trustee()
-    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })
+    expect(await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)).toEqual({
+      result: 'stored',
+    })
     const row = await env.DB.prepare(
       `SELECT id, address, stage, locale, received_at, delete_after FROM forms_responses WHERE form_id = ?`,
     )
@@ -387,7 +390,7 @@ describe('responses', () => {
   it('counts the deletion date from the close of a round when the purpose says so', async () => {
     const closesAt = NOW + 30 * 24 * 60 * 60
     const { form, version } = await trustee({ closesAt })
-    await storeResponse(env.DB, form, version, send(), NOW)
+    await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)
     expect(
       await countOf(`SELECT delete_after AS n FROM forms_responses WHERE form_id = ?`, form.id),
     ).toBe(addMonths(closesAt, 6))
@@ -396,8 +399,10 @@ describe('responses', () => {
   it('stores a repeat of the same sending once', async () => {
     const { form, version } = await trustee()
     const id = crypto.randomUUID()
-    expect(await storeResponse(env.DB, form, version, send(id), NOW)).toEqual({ result: 'stored' })
-    expect(await storeResponse(env.DB, form, version, send(id), NOW)).toEqual({
+    expect(await storeResponse(await sealedDb(env.DB), form, version, send(id), NOW)).toEqual({
+      result: 'stored',
+    })
+    expect(await storeResponse(await sealedDb(env.DB), form, version, send(id), NOW)).toEqual({
       result: 'duplicate',
     })
     expect(
@@ -409,7 +414,9 @@ describe('responses', () => {
   it('keeps nothing when the answers reach an ending that does not submit', async () => {
     const { form, version } = await trustee()
     const answers = { ...trusteeAnswers(), over_18: false }
-    expect(await storeResponse(env.DB, form, version, send(undefined, answers), NOW)).toEqual({
+    expect(
+      await storeResponse(await sealedDb(env.DB), form, version, send(undefined, answers), NOW),
+    ).toEqual({
       result: 'ended',
       ending: 'under_18',
     })
@@ -421,7 +428,13 @@ describe('responses', () => {
   it('refuses answers that break the rules, and keeps nothing', async () => {
     const { form, version } = await trustee()
     const answers: Record<string, unknown> = { ...trusteeAnswers(), why: 'x'.repeat(2001) }
-    const outcome = await storeResponse(env.DB, form, version, send(undefined, answers), NOW)
+    const outcome = await storeResponse(
+      await sealedDb(env.DB),
+      form,
+      version,
+      send(undefined, answers),
+      NOW,
+    )
     expect(outcome.result).toBe('invalid')
     expect(
       await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
@@ -467,7 +480,9 @@ describe('responses', () => {
       return results.map((r) => r.field_id)
     }
     const stray = { heard: 'friend', 'heard:other': 'Made-up stray text.' }
-    expect(await storeResponse(env.DB, form, version, send(undefined, stray), NOW)).toEqual({
+    expect(
+      await storeResponse(await sealedDb(env.DB), form, version, send(undefined, stray), NOW),
+    ).toEqual({
       result: 'stored',
     })
     expect(await fieldsOf()).toEqual(['heard'])
@@ -486,7 +501,7 @@ describe('responses', () => {
         return typeof value === 'function' ? value.bind(target) : value
       },
     })
-    expect(await storeResponse(failing, form, version, send(), NOW)).toEqual({
+    expect(await storeResponse(await sealedDb(failing), form, version, send(), NOW)).toEqual({
       result: 'refused',
     })
     expect(
@@ -496,8 +511,12 @@ describe('responses', () => {
 
   it('takes the last place once and then refuses', async () => {
     const { form, version } = await trustee({ cap: 1 })
-    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })
-    expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'full' })
+    expect(await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)).toEqual({
+      result: 'stored',
+    })
+    expect(await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)).toEqual({
+      result: 'full',
+    })
     expect(
       await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
     ).toBe(1)
@@ -505,29 +524,54 @@ describe('responses', () => {
 
   it('moves a response on, and needs a reason and the right to decide for a decision', async () => {
     const { form, version } = await trustee()
-    await storeResponse(env.DB, form, version, send(), NOW)
+    await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)
     const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
     const id = summary!.id
     expect(await auditCount('view_form_responses', form.id)).toBeGreaterThanOrEqual(1)
 
     const staff = { id: EDITOR, canDecide: false }
     expect(
-      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: null }, staff),
+      await moveResponse(
+        await sealedDb(env.DB),
+        version,
+        id,
+        { transition: 'appoint', reason: null },
+        staff,
+      ),
     ).toBe('not_open')
     expect(
-      await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, staff, NOW),
+      await moveResponse(
+        await sealedDb(env.DB),
+        version,
+        id,
+        { transition: 'chat', reason: null },
+        staff,
+        NOW,
+      ),
     ).toBe('moved')
     expect(
-      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: 'Made-up.' }, staff),
+      await moveResponse(
+        await sealedDb(env.DB),
+        version,
+        id,
+        { transition: 'appoint', reason: 'Made-up.' },
+        staff,
+      ),
     ).toBe('decide_needed')
     const decider = { id: SECOND, canDecide: true }
     expect(
-      await moveResponse(env.DB, version, id, { transition: 'appoint', reason: ' ' }, decider),
+      await moveResponse(
+        await sealedDb(env.DB),
+        version,
+        id,
+        { transition: 'appoint', reason: ' ' },
+        decider,
+      ),
     ).toBe('reason_needed')
     const later = NOW + 100 * 24 * 60 * 60
     expect(
       await moveResponse(
-        env.DB,
+        await sealedDb(env.DB),
         version,
         id,
         { transition: 'appoint', reason: 'Made-up reason.' },
@@ -536,7 +580,7 @@ describe('responses', () => {
       ),
     ).toBe('moved')
 
-    const detail = await readResponse(env.DB, form.id, id, SECOND, later)
+    const detail = await readResponse(await sealedDb(env.DB), form.id, id, SECOND, later)
     expect(detail?.stage).toBe('appointed')
     expect(detail?.address).toBe('sample.fox@example.org')
     expect(detail?.answers.why).toBe('A made-up reason for a test.')
@@ -557,10 +601,10 @@ describe('responses', () => {
 
   it('deletes a response with its answers and moves, and audits it once', async () => {
     const { form, version } = await trustee()
-    await storeResponse(env.DB, form, version, send(), NOW)
+    await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)
     const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
     await moveResponse(
-      env.DB,
+      await sealedDb(env.DB),
       version,
       summary!.id,
       { transition: 'chat', reason: null },
@@ -596,11 +640,11 @@ describe('retention (deletion job)', () => {
       answers: trusteeAnswers() as never,
     }
     const late = { ...early, submissionId: crypto.randomUUID() }
-    await storeResponse(env.DB, form, version, early, NOW)
-    await storeResponse(env.DB, form, version, late, NOW + 24 * 60 * 60)
+    await storeResponse(await sealedDb(env.DB), form, version, early, NOW)
+    await storeResponse(await sealedDb(env.DB), form, version, late, NOW + 24 * 60 * 60)
     const [, older] = await listResponses(env.DB, id, EDITOR, NOW)
     await moveResponse(
-      env.DB,
+      await sealedDb(env.DB),
       version,
       older!.id,
       { transition: 'chat', reason: null },
@@ -639,7 +683,9 @@ describe('retention restarts from the event the purpose counts from', () => {
     const made = await openForm(env.DB, { definition, settings })
     const form = (await findForm(env.DB, made.id))!
     const version = (await liveVersion(env.DB, form))!
-    expect(await storeResponse(env.DB, form, version, sending({ ...answers }), NOW)).toEqual({
+    expect(
+      await storeResponse(await sealedDb(env.DB), form, version, sending({ ...answers }), NOW),
+    ).toEqual({
       result: 'stored',
     })
     const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
@@ -686,10 +732,17 @@ describe('retention restarts from the event the purpose counts from', () => {
 
     const decided = NOW + 30 * DAY
     const decider = { id: SECOND, canDecide: true }
-    await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, decider, NOW)
+    await moveResponse(
+      await sealedDb(env.DB),
+      version,
+      id,
+      { transition: 'chat', reason: null },
+      decider,
+      NOW,
+    )
     expect(
       await moveResponse(
-        env.DB,
+        await sealedDb(env.DB),
         version,
         id,
         { transition: 'appoint', reason: 'Made-up reason.' },
@@ -706,7 +759,7 @@ describe('retention restarts from the event the purpose counts from', () => {
       'already_told',
     )
     expect(await auditCount('mark_outcome_told', id)).toBe(1)
-    const detail = await readResponse(env.DB, form.id, id, SECOND, told)
+    const detail = await readResponse(await sealedDb(env.DB), form.id, id, SECOND, told)
     expect(detail?.moves.map((m) => m.transition)).toEqual(['chat', 'appoint', '@outcome_told'])
 
     // Six months after the decision it is still kept; six months after telling, it goes.
@@ -723,7 +776,7 @@ describe('retention restarts from the event the purpose counts from', () => {
     )
     expect(
       await moveResponse(
-        env.DB,
+        await sealedDb(env.DB),
         version,
         id,
         { transition: 'decline_early', reason: 'Made-up reason.' },

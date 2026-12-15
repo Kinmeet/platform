@@ -3,13 +3,13 @@ import type { H3Event } from 'h3'
 import { blindIndex, normaliseAddress } from '../crypto/blind-index'
 import {
   dataKeyringFromEnv,
-  isSealed,
-  needsResealing,
   open,
+  rotate,
   seal,
   type DataKeyring,
   type Place,
 } from '../crypto/envelope'
+import { blindIndexKeyUsable } from '../crypto/blind-index'
 
 /**
  * Where the forms keep personal data in the standard tier (plan 22, ADR-0015, #224), and the keys
@@ -17,8 +17,10 @@ import {
  * (with a blind index for rights requests), a move's reason, and a review's comment and the
  * reviewer's name. Ids, times, stages and deletion dates stay in clear.
  *
- * A value stored before migration 0014 is still in clear until the daily job seals it
- * (`resealForms`), so reading accepts both. Nothing new is ever written in clear.
+ * A value stored before migration 0016 is still in clear until the daily job seals it
+ * (`resealForms`). The migration marks each one with `p0.` in front, so reading tells the two
+ * apart by that mark, never by guessing from the shape of the text: anything not marked must open
+ * as sealed, or reading fails. Nothing new is ever written in clear.
  */
 
 /** The database with the keys for its sealed columns. */
@@ -32,7 +34,7 @@ export interface SealedDb {
 export async function sealedDbFromEnv(env: unknown, db: D1Database): Promise<SealedDb | null> {
   const keys = await dataKeyringFromEnv(env)
   const indexKey = (env as { BLIND_INDEX_KEY?: string } | undefined)?.BLIND_INDEX_KEY
-  if (!keys || !indexKey || indexKey.length < 32) return null
+  if (!keys || !blindIndexKeyUsable(indexKey)) return null
   return { db, keys, indexKey }
 }
 
@@ -63,9 +65,24 @@ export const reviewPlace = (
   column: 'comment' | 'reviewer_name',
 ): Place => ({ table: 'forms_reviews', id: `${roundId}:${reviewer}`, column })
 
-/** Opens a stored value, or returns it as it is if it was stored in clear before 0014. */
+/** What migration 0016 puts in front of a value it leaves in clear. */
+export const CLEAR_MARK = 'p0.'
+
+/** Opens a stored value: sealed, or marked as left in clear by migration 0016. */
 export function openStored(keys: DataKeyring, place: Place, stored: string): Promise<string> {
-  return isSealed(stored) ? open(keys, place, stored) : Promise.resolve(stored)
+  return stored.startsWith(CLEAR_MARK)
+    ? Promise.resolve(stored.slice(CLEAR_MARK.length))
+    : open(keys, place, stored)
+}
+
+/**
+ * A stored value sealed with the current key: a value marked as in clear is sealed, a sealed one
+ * is rotated (and must open). Returns the same text when there is nothing to do.
+ */
+export function resealStored(keys: DataKeyring, place: Place, stored: string): Promise<string> {
+  return stored.startsWith(CLEAR_MARK)
+    ? seal(keys, place, stored.slice(CLEAR_MARK.length))
+    : rotate(keys, place, stored)
 }
 
 export async function openStoredOptional(
@@ -81,10 +98,6 @@ export function addressIndex(sdb: SealedDb, address: string): Promise<string> {
   return blindIndex(sdb.indexKey, 'respondent_address', normaliseAddress(address))
 }
 
-/** A value in clear or sealed with an older key: what the daily job seals again. */
-const stale = (keys: DataKeyring, stored: string | null) =>
-  stored !== null && needsResealing(keys, stored)
-
 /** The most rows of each kind the daily job seals in one run, so a run stays short. */
 export const RESEAL_BATCH = 500
 
@@ -96,7 +109,7 @@ export interface ResealCounts {
 }
 
 /**
- * Seals what migration 0014 left in clear, and what an older key sealed during a rotation, with
+ * Seals what migration 0016 left in clear, and what an older key sealed during a rotation, with
  * the current key. Each row is written only if it still holds what was read, so a change made
  * meanwhile is never overwritten. Runs from the daily job; returns counts only.
  */
@@ -113,9 +126,8 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     .bind(current, RESEAL_BATCH)
     .all<{ response_id: string; field_id: string; value: string }>()
   for (const a of answers.results) {
-    if (!stale(keys, a.value)) continue
-    const place = answerPlace(a.response_id, a.field_id)
-    const sealed = await seal(keys, place, await openStored(keys, place, a.value))
+    const sealed = await resealStored(keys, answerPlace(a.response_id, a.field_id), a.value)
+    if (sealed === a.value) continue
     const { meta } = await db
       .prepare(
         `UPDATE forms_answers SET value = ? WHERE response_id = ? AND field_id = ? AND value = ?`,
@@ -135,7 +147,8 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     .all<{ id: string; address: string | null; address_ciphertext: string | null }>()
   for (const r of addresses.results) {
     const place = addressPlace(r.id)
-    const plain = r.address ?? (await openStored(keys, place, r.address_ciphertext!))
+    // The old column is in clear; otherwise the address was sealed with an older key.
+    const plain = r.address ?? (await open(keys, place, r.address_ciphertext!))
     const { meta } = await db
       .prepare(
         `UPDATE forms_responses SET address = NULL, address_ciphertext = ?, address_index = ?
@@ -159,11 +172,11 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     .bind(current, RESEAL_BATCH)
     .all<{ id: string; reason: string }>()
   for (const m of reasons.results) {
-    if (!stale(keys, m.reason)) continue
-    const place = reasonPlace(m.id)
+    const sealed = await resealStored(keys, reasonPlace(m.id), m.reason)
+    if (sealed === m.reason) continue
     const { meta } = await db
       .prepare(`UPDATE forms_moves SET reason = ? WHERE id = ? AND reason = ?`)
-      .bind(await seal(keys, place, await openStored(keys, place, m.reason)), m.id, m.reason)
+      .bind(sealed, m.id, m.reason)
       .run()
     counts.reasons += meta.changes ?? 0
   }
@@ -184,13 +197,9 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   for (const r of reviews.results) {
     const namePlace = reviewPlace(r.round_id, r.reviewer, 'reviewer_name')
     const commentPlace = reviewPlace(r.round_id, r.reviewer, 'comment')
-    const name = stale(keys, r.reviewer_name)
-      ? await seal(keys, namePlace, await openStored(keys, namePlace, r.reviewer_name))
-      : r.reviewer_name
-    const comment =
-      r.comment !== null && stale(keys, r.comment)
-        ? await seal(keys, commentPlace, await openStored(keys, commentPlace, r.comment))
-        : r.comment
+    const name = await resealStored(keys, namePlace, r.reviewer_name)
+    const comment = r.comment === null ? null : await resealStored(keys, commentPlace, r.comment)
+    if (name === r.reviewer_name && comment === r.comment) continue
     const { meta } = await db
       .prepare(
         `UPDATE forms_reviews SET reviewer_name = ?, comment = ?
@@ -202,4 +211,3 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   }
   return counts
 }
-
