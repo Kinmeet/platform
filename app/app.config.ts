@@ -162,6 +162,8 @@ export default defineAppConfig({
       variants: {
         size: {
           md: {
+            // Nuxt UI's sizes set a 4px row gap; stacked tiles keep the theme's 12px (#319).
+            fieldset: 'gap-y-3',
             legend: legendSize,
             base: 'size-6',
             item: fieldText,
@@ -169,6 +171,7 @@ export default defineAppConfig({
             indicator: 'after:size-2.5',
           },
           lg: {
+            fieldset: 'gap-y-3',
             legend: legendSize,
             base: 'size-6',
             item: fieldText,
@@ -207,7 +210,12 @@ export default defineAppConfig({
 
     checkboxGroup: {
       slots: { fieldset: 'gap-3', legend },
-      variants: { size: { md: { legend: legendSize }, lg: { legend: legendSize } } },
+      variants: {
+        size: {
+          md: { fieldset: 'gap-y-3', legend: legendSize },
+          lg: { fieldset: 'gap-y-3', legend: legendSize },
+        },
+      },
       defaultVariants: { variant: 'card' },
     },
   },

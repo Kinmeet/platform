@@ -46,8 +46,8 @@ test.describe('say hello', () => {
     expect(px(label['font-size'])).toBeGreaterThanOrEqual(16)
     expect(Number(label['font-weight'])).toBeGreaterThanOrEqual(600)
 
-    // The site's --text-small, 15px.
-    const help = await styleOf(page.locator('main [data-slot="help"]').first())
+    // The site's --text-small, 15px. The hint sits above the field, in its description (#313).
+    const help = await styleOf(page.locator('main [data-slot="description"]').first())
     expect(px(help['font-size'])).toBeGreaterThanOrEqual(15)
 
     // The site's body size, 17px (--text-body): 16px or more also stops iOS Safari zooming in.
