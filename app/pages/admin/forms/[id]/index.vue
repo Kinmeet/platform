@@ -14,6 +14,10 @@ import {
 import { allowedTypes, policyProblems, type FormSettings } from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
 
+/** The builder's tabs: plain when not chosen, white on the site's green when chosen. */
+const TAB_TRIGGER =
+  'border-0 bg-transparent data-[state=active]:bg-primary data-[state=active]:text-inverted'
+
 interface Version {
   id: string
   state: 'draft' | 'pending' | 'published' | 'superseded'
@@ -197,6 +201,8 @@ const tabs = computed(() => [
           label: t('forms.builder.problem_count', { count: errorCount.value }, errorCount.value),
           icon: 'i-lucide-circle-alert',
           color: 'error' as const,
+          // Solid, so its words stay readable on the chosen tab's green as well as off it (#192).
+          variant: 'solid' as const,
         }
       : undefined,
   },
@@ -302,7 +308,15 @@ function onKey(event: KeyboardEvent) {
         <UAlert v-if="locked" color="info" variant="subtle" :title="t('forms.builder.locked')" />
       </header>
 
-      <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false" class="forms-builder__tabs">
+      <!-- The chosen tab's colour is set on the tab itself: Nuxt UI draws it on a ::before that
+           our CSS doesn't build, which left white words on the browser's grey button (#192). -->
+      <UTabs
+        v-model="tab"
+        :items="tabs"
+        :unmount-on-hide="false"
+        :ui="{ trigger: TAB_TRIGGER }"
+        class="forms-builder__tabs"
+      >
         <template #build>
           <div class="forms-builder__build">
             <FormsBuilderOutline

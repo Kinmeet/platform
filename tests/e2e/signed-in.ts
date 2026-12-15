@@ -1,0 +1,25 @@
+/**
+ * The made-up signed-in person for the admin scan (#192). Local end-to-end runs only: the
+ * second `wrangler dev` in playwright.config.ts gets made-up sign-in settings, and
+ * seed-admin.ts stores a session for this cookie value. Nothing here is a real account,
+ * secret or address.
+ */
+export const SIGNED_IN_PORT = Number(process.env.E2E_SIGNED_IN_PORT ?? 8788)
+export const SIGNED_IN_PERSIST_DIR = '.wrangler/e2e-signed-in-state'
+/** The cookie value; the database holds only its SHA-256, as for a real session. */
+export const SESSION_VALUE = 'e2e-made-up-session-value-for-local-runs-only'
+
+/**
+ * Made-up sign-in settings, so the admin pages run as they do where sign-in is set up. The
+ * provider is never asked: the seeded session is marked as checked, so it is not due a check.
+ */
+export const SIGNED_IN_VARS: Record<string, string> = {
+  OIDC_ISSUER: 'https://mail.example.org',
+  OIDC_CLIENT_ID: 'e2e-made-up-client',
+  OIDC_CLIENT_SECRET: 'e2e-made-up-value',
+  OIDC_ADDRESS_DOMAIN: 'example.org',
+  AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
+}
+
+/** A made-up draft form whose settings keep answers too long, so it has a problem to show. */
+export const DRAFT_FORM = '00000000-0000-4000-8000-0000000f0005'
