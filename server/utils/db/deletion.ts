@@ -16,6 +16,8 @@ export interface DeletionCounts {
   sessions: number
   /** ADR-0011 responses, with their answers and moves (#173). */
   forms_responses: number
+  /** People whose account was closed, never accepted or left idle (ADR-0016); roles and memberships go with them. */
+  people: number
 }
 
 export async function deleteExpiredRows(
@@ -23,7 +25,7 @@ export async function deleteExpiredRows(
   now: number = nowSeconds(),
 ): Promise<DeletionCounts> {
   // Fixed statements with a bound time; one batch, so it runs as a single transaction.
-  const [emailLog, auditLog, sessions, , , responses] = await db.batch([
+  const [emailLog, auditLog, sessions, , , responses, , , people] = await db.batch([
     db.prepare('DELETE FROM email_log WHERE delete_after <= ?').bind(now),
     // The audit log's trigger refuses to delete an entry before its date by
     // the database's own clock, which would abort the whole batch. Checking
@@ -47,11 +49,24 @@ export async function deleteExpiredRows(
       )
       .bind(now),
     db.prepare('DELETE FROM forms_responses WHERE delete_after <= ?').bind(now),
+    // Memberships and role history first, so `people` counts people only (the cascade is the safety net).
+    db
+      .prepare(
+        'DELETE FROM group_members WHERE person_id IN (SELECT id FROM people WHERE delete_after <= ?)',
+      )
+      .bind(now),
+    db
+      .prepare(
+        'DELETE FROM role_assignments WHERE person_id IN (SELECT id FROM people WHERE delete_after <= ?)',
+      )
+      .bind(now),
+    db.prepare('DELETE FROM people WHERE delete_after <= ?').bind(now),
   ])
   return {
     email_log: emailLog?.meta.changes ?? 0,
     audit_log: auditLog?.meta.changes ?? 0,
     sessions: sessions?.meta.changes ?? 0,
     forms_responses: responses?.meta.changes ?? 0,
+    people: people?.meta.changes ?? 0,
   }
 }

@@ -39,3 +39,4 @@ Do not write one for choices already made in the F, SG, S and P documents. Link 
 | [0013](0013-adopt-nuxt-ui.md)                  | Adopt Nuxt UI, with every icon bundled at build time                             | Proposed |
 | [0014](0014-serve-on-kinmeet-org-uk.md)        | Serve the platform on kinmeet.org.uk, with Previews under preview.kinmeet.org.uk | Proposed |
 | [0015](0015-standard-tier-encryption.md)       | Standard-tier encryption at rest, with envelope keys in the Worker               | Proposed |
+| [0017](0017-drizzle-schemas.md)                | Where Drizzle schemas live, and how they stay true                               | Proposed |
