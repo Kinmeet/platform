@@ -936,7 +936,7 @@
         },
         "mark": "{label} (0 to {max})",
         "comment": "Comment (optional)",
-        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response. If it says anything about someone's safety, hand it in and then pass it to the safeguarding lead.",
+        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response. Don't write a worry about someone's safety here: pass it to the safeguarding lead.",
         "no_comment_secret": "A secret vote takes no comment, so nothing you write can show how you voted.",
         "your_comment": "Your comment: {comment}",
         "pass_own": "Pass your comment to safeguarding",

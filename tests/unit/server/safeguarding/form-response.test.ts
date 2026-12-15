@@ -86,7 +86,7 @@ describe('passing a form response to safeguarding', () => {
     }
     expect(parsed.address).toBe('sample.fox@example.org')
     expect(parsed.review_comments).toEqual([
-      { reviewer: 'Test Organiser', comment: 'A made-up worry.' },
+      { reviewer: 'Test Organiser', stage: 'chatting', comment: 'A made-up worry.' },
     ])
     expect(parsed.answers).toContainEqual({
       question: 'Why would you like to be a trustee?',
@@ -142,6 +142,7 @@ describe('passing a form response to safeguarding', () => {
     ])
     const content = reviewCommentContent(form, detail.id, {
       reviewer: 'Test Organiser',
+      stage: 'chatting',
       comment: 'A made-up worry.',
     })
     const s = await store()
@@ -151,7 +152,11 @@ describe('passing a form response to safeguarding', () => {
     expect(JSON.parse(content)).toEqual({
       form: form.slug,
       response: detail.id,
-      review_comment: { reviewer: 'Test Organiser', comment: 'A made-up worry.' },
+      review_comment: {
+        reviewer: 'Test Organiser',
+        stage: 'chatting',
+        comment: 'A made-up worry.',
+      },
     })
     const row = await env.DB.prepare(`SELECT status, vote, comment FROM forms_reviews WHERE id = ?`)
       .bind(review)

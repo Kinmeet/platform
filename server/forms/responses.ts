@@ -617,7 +617,7 @@ export function handoverContent(
   form: StoredForm,
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
-  reviewComments: readonly { reviewer: string; comment: string }[] = [],
+  reviewComments: readonly { reviewer: string; stage: string; comment: string }[] = [],
 ): string {
   const labels = new Map(
     questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
@@ -641,12 +641,12 @@ export function handoverContent(
 export function reviewCommentContent(
   form: StoredForm,
   responseId: string,
-  comment: { reviewer: string; comment: string },
+  comment: { reviewer: string; stage: string; comment: string },
 ): string {
   return JSON.stringify({
     form: form.slug,
     response: responseId,
-    review_comment: { reviewer: comment.reviewer, comment: comment.comment },
+    review_comment: { reviewer: comment.reviewer, stage: comment.stage, comment: comment.comment },
   })
 }
 

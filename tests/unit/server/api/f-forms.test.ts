@@ -1417,10 +1417,21 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       tally: { for: 1, passed: true },
       reviews: null,
     })
-    // Released, the vote still counts but no longer says whose it was (Nadia, #196).
+    // Released, the vote still counts but no longer says whose it was (Nadia, #196): a random
+    // token for the reviewer, and the release time for when it was cast.
     const [cast] = await castBy(rid)
     expect(cast).toMatchObject({ reviewer_name: '-', status: 'submitted', vote: 'for' })
-    expect(cast!.reviewer).toMatch(/^secret:/)
+    expect(cast!.reviewer).toMatch(/^secret:[0-9a-f]{32}$/)
+    const linked = await env.DB.prepare(
+      `SELECT count(*) AS n FROM forms_reviews w
+       JOIN forms_review_rounds n ON n.id = w.round_id
+       WHERE w.response_id = ? AND w.status = 'submitted'
+         AND (w.at <> n.released_at OR w.reviewer IN (SELECT actor FROM audit_log)
+              OR w.id IN (SELECT target_id FROM audit_log))`,
+    )
+      .bind(rid)
+      .first<{ n: number }>()
+    expect(linked?.n).toBe(0)
     expect((await call('GET', at, { session: a })).body.review).toMatchObject({
       submitted: 1,
       mine: null,
@@ -1491,8 +1502,11 @@ describe('reviewing responses with a vote or marks (#173)', () => {
         status: 404,
         body: { data: { error: 'not_found' } },
       })
-      // Not signed in, or no key to encrypt with.
+      // Not signed in, or without the hand-over permission (every role that reads responses holds
+      // it in P4, so a trustee stands in), or no key to encrypt with.
       expect((await call('POST', path, { env: key })).status).toBe(401)
+      const trustee = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testtrustee' })
+      expect((await call('POST', path, { session: trustee, env: key })).status).toBe(403)
       expect((await call('POST', path, { session: a })).status).toBe(503)
 
       const passed = await call('POST', path, { session: a, env: key })

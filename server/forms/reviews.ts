@@ -128,8 +128,9 @@ export function deleteReviewsStatements(db: D1Database, responseId: string): D1P
 
 /**
  * Unlinks a secret vote from the people who cast it, once its round is released or closed (Nadia,
- * #196): each vote keeps its place in the count but loses its reviewer, their name and when it was
- * cast. Goes in the same batch as the release or the move, after it, and only touches rounds that
+ * #196): each vote keeps its place in the count but loses its reviewer (for a random token), their
+ * name and when it was cast (for the time of the release or the move), so it can't be joined to
+ * the audit entry written when it was cast. Goes in the same batch as the release or the move, after it, and only touches rounds that
  * are released or closed by then. Declared conflicts keep their reviewer, so they are still
  * refused the response. Until then the server knows who voted which way; nobody is shown it.
  */
@@ -141,7 +142,7 @@ export function unlinkSecretStatement(
 ): D1PreparedStatement {
   return db
     .prepare(
-      `UPDATE forms_reviews SET reviewer = 'secret:' || id, reviewer_name = '-', at = ?
+      `UPDATE forms_reviews SET reviewer = 'secret:' || lower(hex(randomblob(16))), reviewer_name = '-', at = ?
        WHERE response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
          AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
                           AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`,
@@ -568,15 +569,16 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
 export async function reviewCommentsFor(
   db: D1Database,
   responseId: string,
-): Promise<{ reviewer: string; comment: string }[]> {
+): Promise<{ reviewer: string; stage: string; comment: string }[]> {
   const { results } = await db
     .prepare(
-      `SELECT reviewer_name, comment FROM forms_reviews
-       WHERE response_id = ? AND comment IS NOT NULL ORDER BY at, id`,
+      `SELECT w.reviewer_name, n.stage, w.comment
+       FROM forms_reviews w JOIN forms_review_rounds n ON n.id = w.round_id
+       WHERE w.response_id = ? AND w.comment IS NOT NULL ORDER BY w.at, w.id`,
     )
     .bind(responseId)
-    .all<{ reviewer_name: string; comment: string }>()
-  return results.map((r) => ({ reviewer: r.reviewer_name, comment: r.comment }))
+    .all<{ reviewer_name: string; stage: string; comment: string }>()
+  return results.map((r) => ({ reviewer: r.reviewer_name, stage: r.stage, comment: r.comment }))
 }
 
 /**
@@ -589,7 +591,7 @@ export async function visibleComment(
   responseId: string,
   reviewId: string,
   viewer: Viewer,
-): Promise<{ id: string; reviewer: string; comment: string; at: number } | null> {
+): Promise<{ id: string; reviewer: string; stage: string; comment: string; at: number } | null> {
   const view = await roundView(db, def, responseId, viewer)
   const seen =
     !!view && (view.mine?.id === reviewId || !!view.reviews?.some((r) => r.id === reviewId))
@@ -601,5 +603,13 @@ export async function visibleComment(
     )
     .bind(reviewId, responseId)
     .first<{ id: string; reviewer_name: string; comment: string; at: number }>()
-  return row ? { id: row.id, reviewer: row.reviewer_name, comment: row.comment, at: row.at } : null
+  return row
+    ? {
+        id: row.id,
+        reviewer: row.reviewer_name,
+        stage: view!.stageKey,
+        comment: row.comment,
+        at: row.at,
+      }
+    : null
 }
