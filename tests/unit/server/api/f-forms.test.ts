@@ -454,6 +454,15 @@ describe('admin routes', () => {
     expect(
       await call('POST', `/api/admin/f/${id}/approve`, { session: other, body: { revision: 2 } }),
     ).toMatchObject({ status: 200, body: { ok: true, result: 'published', number: 1 } })
+    // With no draft left, the builder starts its next save from the live version's revision.
+    const loaded = await call('GET', `/api/admin/f/${id}`, { session: editor })
+    expect(loaded.body).toMatchObject({ working: null, revision: 2 })
+    expect(
+      await call('PUT', `/api/admin/f/${id}/draft`, {
+        session: editor,
+        body: { revision: loaded.body.revision, definition: plain, settings },
+      }),
+    ).toMatchObject({ status: 200, body: { ok: true, revision: 3 } })
     expect(
       await call('POST', `/api/admin/f/${id}/status`, {
         session: editor,
@@ -716,6 +725,138 @@ describe('admin routes on responses', () => {
         ).status,
       ).toBe(404)
     expect(await responseIds(id)).toEqual([rid])
+  })
+
+  it('refuses an answer or an address longer than the columns hold, and keeps nothing', async () => {
+    // No length rule on the question, so only the store's own cap stands between it and the row.
+    const { id, slug } = await openForm(env.DB, {
+      definition: withDecision,
+      settings: helloSettings,
+    })
+    siteverify.action = slug
+    const long = await call('POST', `/api/f/${slug}`, {
+      body: envelope(1, { message: 'x'.repeat(70_000) }),
+    })
+    expect(long.status).toBe(422)
+    expect(long.body.issues).toEqual({ message: [{ rule: 'maxLength' }] })
+    expect(await responseIds(id)).toEqual([])
+
+    const trustee = await openForm(env.DB)
+    siteverify.action = trustee.slug
+    const address = `${'a'.repeat(243)}@example.org`
+    expect(address.length).toBe(255)
+    const far = await call('POST', `/api/f/${trustee.slug}`, {
+      body: envelope(1, { ...trusteeAnswers(), respondent: address }),
+    })
+    expect(far.status).toBe(422)
+    expect(far.body.issues).toEqual({ respondent: [{ rule: 'maxLength' }] })
+    expect(await responseIds(trustee.id)).toEqual([])
+  })
+
+  it('answers a database refusal with 503 and a code only', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    // A made-up trigger refuses every answer row, as a CHECK constraint would.
+    await env.DB.prepare(
+      `CREATE TRIGGER e2e_made_up_refusal BEFORE INSERT ON forms_answers
+       BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: made_up_check'); END`,
+    ).run()
+    try {
+      const reply = await call('POST', `/api/f/${slug}`, { body: envelope() })
+      expect(reply).toMatchObject({ status: 503, body: { ok: false, error: 'unavailable' } })
+    } finally {
+      await env.DB.prepare(`DROP TRIGGER e2e_made_up_refusal`).run()
+    }
+    expect(await responseIds(id)).toEqual([])
+    expect(logs.some((line) => line.includes('response_store_refused'))).toBe(true)
+    expect(logs.join('\n')).not.toContain('A made-up reason')
+  })
+
+  it('refuses an event to someone who may not move responses, and leaves the date alone', async () => {
+    const { id, rid } = await answered(
+      { definition: withDecision, settings: helloSettings },
+      { message: 'A made-up message.' },
+    )
+    const dateOf = async () =>
+      (await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ delete_after: number }>())!.delete_after
+    const before = await dateOf()
+    for (const role of ['treasurer', 'trustee'] as const) {
+      const session = await signedIn(env.DB, { roles: [role], subject: `usr_test${role}` })
+      expect(
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/event`, {
+          session,
+          body: { event: 'replied' },
+        }),
+        role,
+      ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+    }
+    expect(await dateOf()).toBe(before)
+  })
+
+  it('tells the outcome once, and only after a decision', async () => {
+    const { id, rid } = await answered()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const at = `/api/admin/f/${id}/responses/${rid}/event`
+    const told = { session: secretary, body: { event: 'outcome_told' } }
+    expect(await call('POST', at, told)).toMatchObject({
+      status: 409,
+      body: { ok: false, error: 'not_decided' },
+    })
+    for (const [transition, reason] of [
+      ['chat', undefined],
+      ['appoint', 'Made-up reason.'],
+    ])
+      expect(
+        (
+          await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+            session: secretary,
+            body: { transition, reason },
+          })
+        ).status,
+      ).toBe(200)
+    expect(await call('POST', at, told)).toMatchObject({ status: 200, body: { ok: true } })
+    expect(await call('POST', at, told)).toMatchObject({
+      status: 409,
+      body: { ok: false, error: 'already_told' },
+    })
+  })
+
+  it('still lets a reader pass on or delete a response once its purpose has changed', async () => {
+    const { id, rid } = await answered()
+    const secretary = await signedIn(env.DB, { roles: ['secretary', 'chair'] })
+    // As if a reviewed change to the purposes had taken the secretary off this purpose's readers.
+    const purpose = findPurpose('trustee_application') as { readers: readonly string[] }
+    const readers = purpose.readers
+    purpose.readers = ['chair', 'safeguarding_lead']
+    try {
+      // Reading is closed until the form is published again...
+      expect(
+        (await call('GET', `/api/admin/f/${id}/responses/${rid}`, { session: secretary })).status,
+      ).toBe(404)
+      // ...but a reader the purpose still allows may pass it on or delete it.
+      const onlySecretary = await signedIn(env.DB, {
+        roles: ['secretary'],
+        subject: 'usr_testonlysec',
+      })
+      expect(
+        (
+          await call('POST', `/api/admin/f/${id}/responses/${rid}/delete`, {
+            session: onlySecretary,
+          })
+        ).status,
+      ).toBe(404)
+      expect(
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/safeguarding`, {
+          session: secretary,
+          env: { SAFEGUARDING_KEY: makeTestKey() },
+        }),
+      ).toMatchObject({ status: 200, body: { ok: true } })
+    } finally {
+      purpose.readers = readers
+    }
+    expect(await responseIds(id)).toEqual([])
   })
 
   it('records a reply on a say hello message, and only the event its purpose counts from', async () => {

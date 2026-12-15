@@ -467,6 +467,27 @@ describe('responses', () => {
     expect(await fieldsOf()).toEqual(['heard'])
   })
 
+  it('answers a database refusal that is not the cap as refused, not full, and keeps nothing', async () => {
+    const { form, version } = await trustee()
+    // A made-up CHECK failure from the database, as a new constraint might give.
+    const failing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async () => {
+            throw new Error('D1_ERROR: CHECK constraint failed: made_up_check')
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    expect(await storeResponse(failing, form, version, send(), NOW)).toEqual({
+      result: 'refused',
+    })
+    expect(
+      await countOf(`SELECT count(*) AS n FROM forms_responses WHERE form_id = ?`, form.id),
+    ).toBe(0)
+  })
+
   it('takes the last place once and then refuses', async () => {
     const { form, version } = await trustee({ cap: 1 })
     expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })

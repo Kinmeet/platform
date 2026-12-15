@@ -6,7 +6,7 @@ import { useDb } from '../../../../../../utils/db/env'
 
 /** Deletes a response now, before its date (#173). Needs a fresh passkey check. Audited. */
 export default defineEventHandler(async (event) => {
-  const { form } = await readableForm(event, 'submissions.read')
+  const { form } = await readableForm(event, 'submissions.read', { stillAllowed: true })
   const actor = requirePermission(event, 'submissions.delete', { fresh: true })
   const done = await deleteResponse(
     useDb(event),
