@@ -79,12 +79,10 @@ const said = (field: string) =>
         </p>
       </div>
 
-      <UFormField
-        :label="t('forms.builder.settings.readers')"
-        :help="t('forms.builder.settings.readers_help')"
-        :error="said('readers')"
-      >
+      <UFormField :help="t('forms.builder.settings.readers_help')" :error="said('readers')">
         <UCheckboxGroup
+          :legend="t('forms.builder.settings.readers')"
+          :ui="{ legend: 'font-medium' }"
           :model-value="[...settings.readers]"
           :items="readerItems"
           @update:model-value="set({ readers: $event as P4Role[] })"
@@ -107,29 +105,29 @@ const said = (field: string) =>
         />
       </UFormField>
 
-      <UFormField :label="t('forms.builder.settings.audience')" :error="said('audience')">
+      <UFormField :error="said('audience')">
         <URadioGroup
+          :legend="t('forms.builder.settings.audience')"
+          :ui="{ legend: 'font-medium' }"
           :model-value="settings.audience"
           :items="audienceItems"
           @update:model-value="setAudience($event as Audience)"
         />
       </UFormField>
-      <UFormField
-        v-if="settings.audience === 'role'"
-        :label="t('forms.builder.settings.audience_roles')"
-      >
+      <UFormField v-if="settings.audience === 'role'">
         <UCheckboxGroup
+          :legend="t('forms.builder.settings.audience_roles')"
+          :ui="{ legend: 'font-medium' }"
           :model-value="[...(settings.audienceRoles ?? [])]"
           :items="roleItems"
           @update:model-value="set({ audienceRoles: $event as P4Role[] })"
         />
       </UFormField>
 
-      <UFormField
-        :label="t('forms.builder.settings.languages')"
-        :help="t('forms.builder.settings.languages_help')"
-      >
+      <UFormField :help="t('forms.builder.settings.languages_help')">
         <UCheckboxGroup
+          :legend="t('forms.builder.settings.languages')"
+          :ui="{ legend: 'font-medium' }"
           :model-value="[...(settings.locales ?? [SOURCE_LOCALE])]"
           :items="localeItems"
           @update:model-value="setLocales($event as Locale[])"

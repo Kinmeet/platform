@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axe from 'axe-core'
 import Responses from '../../../app/pages/admin/forms/[id]/responses.vue'
 import type { Definition } from '../../../shared/forms/engine'
 
@@ -64,24 +65,33 @@ const definition: Definition = {
         needsReason: true,
       },
       {
+        // A decision always needs a reason, even where the flag is off (Ezra, #182).
         key: 'decline',
         from: 'new',
         to: 'declined',
         label: 'Decline',
         who: 'staff',
-        needsReason: true,
+        needsReason: false,
       },
     ],
   },
 } as Definition
 
 let stage: string
+let purpose: string
+let moves: { transition: string; from: string; to: string; reason?: string; at: number }[]
+let answers: Record<string, string>
+let address: string
 let posts: { path: string; body: unknown }[]
 let refusal: { status: number; error: string } | null
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
   stage = 'new'
+  purpose = 'trustee_application'
+  moves = []
+  answers = { 'q-name': 'Sample Group', 'q-adult': 'o-yes', 'q-why': 'A made-up reason.' }
+  address = 'test.person@example.com'
   posts = []
   refusal = null
 })
@@ -95,7 +105,13 @@ registerEndpoint(base, {
   handler: defineEventHandler(() => ({
     ok: true,
     form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
-    live: { id: 'version-1', state: 'live', number: 1, definition },
+    live: {
+      id: 'version-1',
+      state: 'live',
+      number: 1,
+      definition,
+      settings: { purpose, readers: ['secretary'], audience: 'anyone' },
+    },
     working: null,
   })),
 })
@@ -116,35 +132,41 @@ registerEndpoint(`${base}/responses/${RESPONSE_ID}`, {
       receivedAt: 1_798_000_000,
       versionId: 'version-1',
       locale: 'en-GB',
-      address: 'test.person@example.com',
-      answers: { 'q-name': 'Sample Group', 'q-adult': 'o-yes', 'q-why': 'A made-up reason.' },
-      moves:
-        stage === 'new'
-          ? []
-          : [
-              {
-                transition: 'accept',
-                from: 'new',
-                to: stage,
-                reason: 'Made-up reason',
-                at: 1_798_100_000,
-              },
-            ],
+      address,
+      answers,
+      moves,
     },
     version: { number: 1, definition },
   })),
 })
-for (const path of ['move', 'delete', 'safeguarding']) {
+for (const path of ['move', 'delete', 'safeguarding', 'event']) {
   registerEndpoint(`${base}/responses/${RESPONSE_ID}/${path}`, {
     method: 'POST',
     handler: defineEventHandler(async (event) => {
-      const body = path === 'move' ? await readBody(event) : undefined
+      const body = path === 'move' || path === 'event' ? await readBody(event) : undefined
       posts.push({ path, body })
       if (refusal) {
         setResponseStatus(event, refusal.status)
         return { ok: false, error: refusal.error }
       }
-      if (path === 'move') stage = 'approved'
+      if (path === 'move') {
+        const move = body as { transition: string; reason?: string }
+        stage = move.transition === 'accept' ? 'approved' : 'declined'
+        moves = [
+          ...moves,
+          {
+            transition: move.transition,
+            from: 'new',
+            to: stage,
+            reason: move.reason,
+            at: 1_798_100_000,
+          },
+        ]
+      }
+      if (path === 'event') {
+        const name = (body as { event: string }).event
+        moves = [...moves, { transition: `@${name}`, from: stage, to: stage, at: 1_798_200_000 }]
+      }
       return { ok: true }
     }),
   })
@@ -168,6 +190,14 @@ const button = (wrapper: Wrapper, text: string) => {
     .find((b: { text: () => string }) => b.text() === text || b.text().startsWith(text))
   if (!found) throw new Error(`No button "${text}"`)
   return found
+}
+/** axe on the mounted screen; colour contrast needs real layout, so the e2e scan covers it. */
+async function expectNoAxeViolations(element: Element) {
+  const results = await axe.run(element, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    rules: { 'color-contrast': { enabled: false } },
+  })
+  expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
 }
 async function openFirst(wrapper: Wrapper) {
   await wrapper.find('.forms-responses__list button').trigger('click')
@@ -238,5 +268,64 @@ describe('a form’s responses', () => {
     )
     expect(posts.map((p) => p.path)).toEqual(['safeguarding'])
     expect(wrapper.find('.forms-responses__detail').exists()).toBe(false)
+  })
+
+  it('asks for a reason before any decision, even where the step does not say so', async () => {
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    await button(wrapper, 'Decline').trigger('click')
+    await flushPromises()
+    expect(posts).toHaveLength(0)
+    expect(wrapper.text()).toContain('Write a reason for the record first.')
+    expect(document.activeElement?.tagName).toBe('TEXTAREA')
+  })
+
+  it('shows hidden characters in answers and the address rather than hiding them', async () => {
+    answers = { ...answers, 'q-why': 'A made-up\u202Ereason' }
+    address = 'test.person\u200B@example.com'
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    const detail = wrapper.find('.forms-responses__detail').text()
+    expect(detail).toContain('A made-up[U+202E]reason')
+    expect(detail).toContain('test.person[U+200B]@example.com')
+    expect(detail).not.toContain('\u202E')
+  })
+
+  it('records the outcome being told only once a decision is made, and only once', async () => {
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    expect(wrapper.text()).not.toContain('Mark the outcome told')
+    await wrapper.find('textarea').setValue('Made-up reason')
+    await button(wrapper, 'Accept').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Mark the outcome told'))
+    await button(wrapper, 'Mark the outcome told').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Recorded that the outcome was told.'))
+    expect(posts.at(-1)).toEqual({ path: 'event', body: { event: 'outcome_told' } })
+    expect(wrapper.text()).not.toContain('Mark the outcome told')
+    expect(wrapper.find('.forms-responses__detail').text()).toContain('the outcome was told.')
+  })
+
+  it('records a reply for a purpose kept from the last reply', async () => {
+    purpose = 'say_hello'
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    await button(wrapper, 'Mark a reply sent').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Reply recorded.'))
+    expect(posts).toEqual([{ path: 'event', body: { event: 'replied' } }])
+    // Each reply starts the time again, so the button stays.
+    expect(button(wrapper, 'Mark a reply sent').exists()).toBe(true)
+  })
+
+  it('moves focus into a check and back out when it is cancelled', async () => {
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    await button(wrapper, 'Delete now').trigger('click')
+    await flushPromises()
+    // The warning takes focus first, so it is read before the button that acts on it.
+    expect(document.activeElement?.textContent).toContain("It can't be undone.")
+    await button(wrapper, 'Cancel').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.textContent).toContain('Delete now')
+    await expectNoAxeViolations(wrapper.element)
   })
 })

@@ -37,6 +37,12 @@ const parts = computed<Condition[]>(() => {
   return [c]
 })
 const isGroup = (c: Condition) => 'all' in c || 'any' in c || 'none' in c
+const uid = useId()
+/** Removes one part; focus goes to the part now in its place, else the one before, else Add. */
+function removePart(i: number) {
+  setPart(i, undefined)
+  void focusFirst(`${uid}-remove-${i}`, `${uid}-remove-${i - 1}`, `${uid}-add`)
+}
 function write(next: Condition[], as: Mode = mode.value) {
   model.value = !next.length && props.depth === 1 ? undefined : ({ [as]: next } as Condition)
 }
@@ -139,7 +145,17 @@ const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefi
       class="forms-condition__mode"
       @update:model-value="write(parts, $event as Mode)"
     />
-    <div v-for="(part, i) in parts" :key="i" class="forms-condition__part">
+    <div
+      v-for="(part, i) in parts"
+      :key="i"
+      class="forms-condition__part"
+      role="group"
+      :aria-label="
+        t(isGroup(part) ? 'forms.builder.logic.group_n' : 'forms.builder.logic.condition_n', {
+          n: i + 1,
+        })
+      "
+    >
       <div v-if="isGroup(part)" class="forms-condition__row">
         <FormsBuilderCondition
           class="grow"
@@ -149,11 +165,12 @@ const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefi
           @update:model-value="setPart(i, $event)"
         />
         <UButton
+          :id="`${uid}-remove-${i}`"
           icon="i-lucide-x"
           variant="ghost"
           size="xs"
-          :aria-label="t('forms.builder.logic.remove_group')"
-          @click="setPart(i, undefined)"
+          :aria-label="t('forms.builder.logic.remove_group_n', { n: i + 1 })"
+          @click="removePart(i)"
         />
       </div>
       <div v-else class="forms-condition__row">
@@ -275,17 +292,19 @@ const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefi
           "
         />
         <UButton
+          :id="`${uid}-remove-${i}`"
           icon="i-lucide-x"
           variant="ghost"
           size="xs"
-          :aria-label="t('forms.builder.logic.remove')"
-          @click="setPart(i, undefined)"
+          :aria-label="t('forms.builder.logic.remove_n', { n: i + 1 })"
+          @click="removePart(i)"
         />
       </div>
     </div>
     <div class="forms-condition__actions">
       <UButton
         v-if="questions.length"
+        :id="`${uid}-add`"
         icon="i-lucide-plus"
         size="sm"
         variant="outline"

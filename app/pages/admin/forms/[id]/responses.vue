@@ -5,12 +5,14 @@
 // to safeguarding (SG6) or is deleted before its date.
 import {
   RECEIVED,
+  isDecision,
   movesFrom,
   stageOf,
   type Definition,
   type Transition,
 } from '#shared/forms/engine'
-import { hasFreeText } from '#shared/forms/policy'
+import { hasFreeText, type FormSettings } from '#shared/forms/policy'
+import { findPurpose } from '#shared/privacy/purposes'
 
 interface Summary {
   id: string
@@ -26,8 +28,8 @@ interface Detail extends Summary {
 interface Loaded {
   ok: true
   form: { id: string; slug: string }
-  live: { definition: Definition } | null
-  working: { definition: Definition } | null
+  live: { definition: Definition; settings: FormSettings } | null
+  working: { definition: Definition; settings: FormSettings } | null
 }
 
 const { t, te } = useI18n()
@@ -124,7 +126,53 @@ const moves = computed<Transition[]>(() =>
   open.value ? movesFrom(open.value.definition, open.value.response.stage, 'staff') : [],
 )
 const canPass = computed(() => (open.value ? hasFreeText(open.value.definition) : false))
-const needsReason = computed(() => moves.value.some((m) => m.needsReason))
+// Every decision needs a reason on the server, whatever its move says (Ezra, #182).
+const asksReason = (m: Transition) =>
+  !!open.value && (isDecision(open.value.definition, m) || m.needsReason === true)
+const needsReason = computed(() => moves.value.some(asksReason))
+const reasonError = ref('')
+const reasonId = useId()
+
+// The P3 event this form's purpose counts its keeping time from, which staff record here.
+const retentionBase = computed(() => {
+  const settings = form.value?.live?.settings ?? form.value?.working?.settings
+  return settings ? findPurpose(settings.purpose)?.retention.base : undefined
+})
+const decided = computed(
+  () =>
+    !!open.value &&
+    open.value.response.moves.some((m) => {
+      const kind = stageOf(open.value!.definition, m.to)?.kind
+      return kind === 'approved' || kind === 'declined'
+    }),
+)
+const told = computed(
+  () => !!open.value?.response.moves.some((m) => m.transition === '@outcome_told'),
+)
+function record(name: 'replied' | 'outcome_told') {
+  void act('event', { event: name }, t(`forms.responses.events.${name}_done`), false)
+}
+const historyText = (m: Detail['moves'][number]) =>
+  m.transition.startsWith('@')
+    ? t(`forms.responses.events.${m.transition.slice(1)}_history`, { when: at(m.at) })
+    : t('forms.responses.history_item', {
+        when: at(m.at),
+        stage: stageName(open.value?.definition, m.to),
+      })
+
+// The checks before deleting or handing over take focus when they open and give it back when
+// cancelled, and after either is done focus goes to the list (Robin, #182).
+const uid = useId()
+async function ask(which: 'delete' | 'hand_over') {
+  if (which === 'delete') confirmDelete.value = true
+  else confirmHandOver.value = true
+  await focusFirst(`${uid}-${which}-check`)
+}
+async function cancel(which: 'delete' | 'hand_over') {
+  if (which === 'delete') confirmDelete.value = false
+  else confirmHandOver.value = false
+  await focusFirst(`${uid}-${which}`)
+}
 
 async function act(
   path: string,
@@ -142,8 +190,10 @@ async function act(
     })
     const was = open.value.response
     await refresh()
-    if (closes) open.value = null
-    else {
+    if (closes) {
+      open.value = null
+      await focusFirst('responses-list')
+    } else {
       const summary = list.value?.responses.find((r) => r.id === was.id)
       if (summary) await show(summary)
     }
@@ -159,16 +209,19 @@ async function act(
     busy.value = false
   }
 }
-function move(transition: Transition) {
-  if (transition.needsReason && reason.value.trim() === '') {
-    said.value = { tone: 'error', text: t('forms.responses.refusals.reason_needed') }
+async function move(transition: Transition) {
+  const asks = asksReason(transition)
+  reasonError.value = ''
+  if (asks && reason.value.trim() === '') {
+    reasonError.value = t('forms.responses.refusals.reason_needed')
+    await focusFirst(reasonId)
     return
   }
   void act(
     'move',
     {
       transition: transition.key,
-      ...(transition.needsReason ? { reason: reason.value.trim() } : {}),
+      ...(asks ? { reason: reason.value.trim() } : {}),
     },
     t('forms.responses.moved', { stage: stageName(open.value?.definition, transition.to) }),
     false,
@@ -207,7 +260,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
     </UAlert>
     <div v-else class="forms-responses__layout">
       <section aria-labelledby="responses-list">
-        <h2 id="responses-list">{{ t('forms.responses.list') }}</h2>
+        <h2 id="responses-list" tabindex="-1">{{ t('forms.responses.list') }}</h2>
         <p v-if="(list?.responses.length ?? 0) === 0">{{ t('forms.responses.none') }}</p>
         <ol v-else class="forms-responses__list">
           <li v-for="(summary, n) in list?.responses ?? []" :key="summary.id">
@@ -239,7 +292,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           <dd>{{ open.number === null ? '' : t('forms.builder.version', { n: open.number }) }}</dd>
           <template v-if="open.response.address">
             <dt>{{ t('forms.responses.address') }}</dt>
-            <dd>{{ open.response.address }}</dd>
+            <dd>{{ visibleText(open.response.address) }}</dd>
           </template>
         </dl>
 
@@ -251,7 +304,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               <dt>
                 <template v-if="row.entry">{{ row.entry.name }}: </template>{{ row.label }}
               </dt>
-              <dd>{{ row.text }}</dd>
+              <dd>{{ visibleText(row.text) }}</dd>
             </template>
           </dl>
         </div>
@@ -260,14 +313,9 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           <h3>{{ t('forms.responses.history') }}</h3>
           <ol class="forms-publish__problems">
             <li v-for="(m, n) in open.response.moves" :key="n">
-              {{
-                t('forms.responses.history_item', {
-                  when: at(m.at),
-                  stage: stageName(open.definition, m.to),
-                })
-              }}
+              {{ historyText(m) }}
               <template v-if="m.reason">
-                {{ t('forms.responses.history_reason', { reason: m.reason }) }}
+                {{ t('forms.responses.history_reason', { reason: visibleText(m.reason) }) }}
               </template>
             </li>
           </ol>
@@ -279,8 +327,15 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
             v-if="needsReason"
             :label="t('forms.responses.reason')"
             :help="t('forms.responses.reason_help')"
+            :error="reasonError || undefined"
           >
-            <UTextarea v-model="reason" autoresize class="w-full" />
+            <UTextarea
+              :id="reasonId"
+              v-model="reason"
+              autoresize
+              class="w-full"
+              @update:model-value="reasonError = ''"
+            />
           </UFormField>
           <div class="forms-publish__actions">
             <UButton
@@ -294,18 +349,40 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           </div>
         </template>
 
+        <template
+          v-if="
+            retentionBase === 'replied' || (retentionBase === 'outcome_told' && decided && !told)
+          "
+        >
+          <h3>{{ t('forms.responses.events.heading') }}</h3>
+          <p class="forms-settings__note">
+            {{ t(`forms.responses.events.${retentionBase}_help`) }}
+          </p>
+          <div class="forms-publish__actions">
+            <UButton
+              variant="outline"
+              :disabled="busy"
+              :label="t(`forms.responses.events.${retentionBase}`)"
+              @click="record(retentionBase)"
+            />
+          </div>
+        </template>
+
         <h3>{{ t('forms.responses.other_actions') }}</h3>
         <div class="forms-publish__actions">
           <template v-if="canPass">
             <UButton
               v-if="!confirmHandOver"
+              :id="`${uid}-hand_over`"
               variant="outline"
               :disabled="busy"
               :label="t('forms.responses.hand_over')"
-              @click="confirmHandOver = true"
+              @click="ask('hand_over')"
             />
-            <template v-else>
-              <p>{{ t('forms.responses.hand_over_check') }}</p>
+            <div v-else role="group" :aria-labelledby="`${uid}-hand_over-check`">
+              <p :id="`${uid}-hand_over-check`" tabindex="-1">
+                {{ t('forms.responses.hand_over_check') }}
+              </p>
               <UButton
                 :loading="busy"
                 :label="t('forms.responses.hand_over_yes')"
@@ -314,20 +391,21 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               <UButton
                 variant="ghost"
                 :label="t('forms.responses.cancel')"
-                @click="confirmHandOver = false"
+                @click="cancel('hand_over')"
               />
-            </template>
+            </div>
           </template>
           <UButton
             v-if="!confirmDelete"
+            :id="`${uid}-delete`"
             variant="outline"
             color="error"
             :disabled="busy"
             :label="t('forms.responses.delete')"
-            @click="confirmDelete = true"
+            @click="ask('delete')"
           />
-          <template v-else>
-            <p>{{ t('forms.responses.delete_check') }}</p>
+          <div v-else role="group" :aria-labelledby="`${uid}-delete-check`">
+            <p :id="`${uid}-delete-check`" tabindex="-1">{{ t('forms.responses.delete_check') }}</p>
             <UButton
               color="error"
               :loading="busy"
@@ -337,9 +415,9 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
             <UButton
               variant="ghost"
               :label="t('forms.responses.cancel')"
-              @click="confirmDelete = false"
+              @click="cancel('delete')"
             />
-          </template>
+          </div>
         </div>
       </section>
     </div>
