@@ -184,11 +184,13 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
             :text-lang="textLang"
           >
             <template #before-send>
+              <!-- Always focused when it appears (showProblem), so not also role="alert": many
+                   screen readers would read it twice (APP-14, #211). -->
               <div
                 v-if="problem"
                 ref="problemBox"
                 tabindex="-1"
-                role="alert"
+                data-testid="send-problem"
                 class="rounded-md border-2 border-error p-4"
               >
                 <p>{{ t(problem) }}</p>
