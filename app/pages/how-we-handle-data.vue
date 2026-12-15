@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { privacyPage } from '#shared/pages/privacy'
+import { purposes, type PurposeId } from '#shared/privacy/purposes'
 
 // The privacy notice (#144), in P9's own words. It's a 404 until the
 // founder's M1 review publishes it. Until then, P9's gaps are left out rather
@@ -36,16 +37,27 @@ const pick = (key: string, draftName?: string) => {
   return { key: found ?? key, draft: found !== undefined }
 }
 
-const rows = ['hello', 'trustee', 'turnstile'] as const
+// One row per P3 purpose in the registry (plan 6.3, #214): a form built in the builder can only
+// collect for a purpose listed there, so the notice covers it as soon as it exists. Each purpose's
+// words are under its id, and how long it is kept comes from the registry, so neither can drift
+// from what the code does. The Turnstile check is not a purpose, so its row is fixed.
+const purposeIds = Object.keys(purposes) as PurposeId[]
+const rows = [...purposeIds, 'turnstile'] as const
 const rowWhat = (row: (typeof rows)[number]) =>
   (row === 'turnstile' && draft('turnstile_what')) || t(`privacy.why.${row}.what`)
 
 const collected = [
-  { item: 'hello', ...pick('privacy.collect.hello') },
-  { item: 'trustee', ...pick('privacy.collect.trustee', 'collect_trustee') },
+  ...purposeIds.map((id) => ({
+    item: id as string,
+    ...pick(`privacy.collect.${id}`, `collect_${id}`),
+  })),
   { item: 'form', ...pick('privacy.collect.form') },
-] as const
-const keepHello = pick('privacy.keep.hello', 'keep_hello')
+]
+const kept = purposeIds.map((id) => ({
+  id,
+  months: purposes[id].retention.months,
+  ...pick(`privacy.keep.${id}`, `keep_${id}`),
+}))
 const underPrivate = pick('privacy.under_18.private', 'under_18_private')
 const neverCollected = ['analytics', 'cookies', 'ip', 'other_sites'] as const
 
@@ -145,8 +157,9 @@ useHead({
       <section class="patch">
         <h2 id="how-long-we-keep-it">{{ t('privacy.keep.heading') }}</h2>
         <ul>
-          <li :class="{ 'privacy-draft': keepHello.draft }">{{ t(keepHello.key) }}</li>
-          <li>{{ t('privacy.keep.trustee') }}</li>
+          <li v-for="entry in kept" :key="entry.id" :class="{ 'privacy-draft': entry.draft }">
+            {{ t(entry.key, { months: entry.months }) }}
+          </li>
           <li>{{ t('privacy.keep.trustee_record') }}</li>
           <li v-if="draft('keep_email_log')" class="privacy-draft">
             {{ draft('keep_email_log') }}
