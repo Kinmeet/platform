@@ -23,6 +23,36 @@ describe('safeguardingContent', () => {
         { label: 'Which days?', text: 'Saturday, Sunday' },
         { label: 'Over 18?', text: 'true' },
       ],
+      comments: [],
+      raw: null,
+    })
+  })
+
+  it("shows reviewers' comments that came with a response (#196)", () => {
+    const content = JSON.stringify({
+      form: 'sample-form',
+      version: 1,
+      address: 'test.fox@example.org',
+      answers: [{ question: 'Anything else?', answer: 'A made-up answer.' }],
+      review_comments: [{ reviewer: 'Test Organiser', stage: 'vote', comment: 'A made-up worry.' }],
+    })
+    expect(safeguardingContent(content).comments).toEqual([
+      { reviewer: 'Test Organiser', stage: 'vote', comment: 'A made-up worry.' },
+    ])
+  })
+
+  it('reads a reviewer comment passed on by itself (#196)', () => {
+    const content = JSON.stringify({
+      form: 'sample-form',
+      response: '00000000-0000-4000-8000-000000000001',
+      review_comment: { reviewer: 'Test Organiser', stage: 'vote', comment: 'A made-up worry.' },
+    })
+    expect(safeguardingContent(content)).toEqual({
+      form: 'sample-form',
+      version: null,
+      address: null,
+      rows: [],
+      comments: [{ reviewer: 'Test Organiser', stage: 'vote', comment: 'A made-up worry.' }],
       raw: null,
     })
   })

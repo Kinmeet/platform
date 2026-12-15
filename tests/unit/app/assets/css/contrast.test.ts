@@ -123,6 +123,7 @@ const fixedPairings: { what: string; text: string; background: string; minimum: 
     background: 'elevated',
     minimum: TEXT,
   },
+  { what: 'success alert text', text: 'wilder-green', background: 'cream', minimum: TEXT },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be
