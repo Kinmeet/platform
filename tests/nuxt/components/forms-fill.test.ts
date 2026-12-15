@@ -802,6 +802,46 @@ describe('the step list (#316)', () => {
     expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
   })
 
+  it('starts again from the whole list after a kept ending on the first page (Kit, #317)', async () => {
+    // Page One ends the form, keeping the answers, on yes. "Send another" stays on page One.
+    const kept: Definition = {
+      ...routed,
+      pages: [
+        page('p1', 'One', {
+          routes: [
+            {
+              when: { left: { answer: 'p1q' }, op: 'is', right: { value: true } },
+              to: { ending: 'kept' },
+            },
+          ],
+        }),
+        page('p2', 'Two'),
+      ],
+      endings: [{ id: 'kept', title: 'A made-up kept ending', message: 'Kept.', submits: true }],
+    }
+    let bound: Answers = {}
+    const wrapper = await fill({
+      definition: kept,
+      variant: 'steps',
+      send: async () => true,
+      modelValue: bound,
+      'onUpdate:modelValue': (value: Answers) => {
+        bound = value
+        setTimeout(() => void wrapper.setProps({ modelValue: value }))
+      },
+    })
+    const later = () => new Promise((resolve) => setTimeout(resolve, 10))
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Send')
+    await later()
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await later()
+    await flushPromises()
+    expect(bound).toEqual({})
+    expect(steps(wrapper)).toEqual(['One', 'Two'])
+  })
+
   it('stays while an answer that ends the form is chosen, and is the same after leaving the ending', async () => {
     const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
     await wrapper.find('input').setValue('Sample Fox')
