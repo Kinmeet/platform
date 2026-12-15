@@ -1,4 +1,4 @@
-# ADR-0015: The platform signs people in itself
+# ADR-0016: The platform signs people in itself
 
 - **Status:** Proposed
 - **Date:** 15 December 2026
