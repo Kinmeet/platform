@@ -1,0 +1,71 @@
+# ADR-0011: A fuller forms engine and builder, under Kinmeet's purpose rules
+
+- **Status:** Proposed
+- **Date:** 15 December 2026
+- **Author:** Forms port (agent working for the founder)
+- **Reviewers:** the founder; security, privacy and safeguarding review before phase 2 merges
+- **Related:** issue #173; ADR-0010 (forms part superseded once phase 4 lands); plan section 07; F8, SG6, P3, P4, P5
+
+## Context
+
+ADR-0010 made forms data, built on the site. Phase A (the engine) and part of phase B (the builder's API) were built, then work paused for the platform plan. On 15 December 2026 the founder asked to replace that engine and builder with a fuller design they already own, and licensed its code to Kinmeet for this repository (see [NOTICE.md](../../NOTICE.md); no other licence applies).
+
+The ADR-0010 engine is deliberately small: six field types, steps of up to ten fields, one level of "show if", fixed stop reasons and a list of statuses. Every form that is coming (start a group, consent, incident, expense claim, volunteer application) needs more than that: real conditions, routing, repeating groups, calculations, versions that never change once published, and a review workflow.
+
+The forces from ADR-0010 still hold: no tracking or third-party requests except Turnstile on public form pages; every field maps to a P3 purpose; access follows P4; SG6 hand-over on every free-text route; plain-text admin copy that passes the copy checks; bound SQL; no `v-html`.
+
+## Decision
+
+Adopt the fuller engine as `shared/forms/engine/` and its pure editing helpers as `shared/forms/builder/`, unchanged in behaviour, and put Kinmeet's own rules in a separate layer, `shared/forms/policy.ts`, that every publish and every read runs beside the engine's own checks.
+
+- **One engine in two places.** The engine imports nothing from the platform (only Zod), so the builder's preview, the public page and the Worker run the same files. A shared case set (`engine/cases.ts`) is the contract and runs in workerd in CI.
+- **A version is one immutable definition.** Editing happens in a draft version; Publish freezes it. A response keeps the version it answered.
+- **Logic is data.** Conditions (all, any, none, nested to a set depth), routes to a page or an ending, and calculations from a fixed list of functions. Never script.
+- **Each question carries a data class** (`public`, `internal`, `personal`, `free-text`, `special`), so retention, erasure and access can work per answer in phase 2.
+- **The purpose still decides.** `policy.ts` maps each P3 field type in `shared/privacy/purposes.ts` to the engine's question types, and refuses anything a purpose does not cover; refuses `special` data outright until a purpose allows it; lets a form only narrow readers and shorten retention; refuses a reviewer who is not a reader; and runs the existing copy checks on every piece of admin text. `purposes.ts` itself is unchanged.
+- **Turnstile** only where anyone can open the form (`needsTurnstile`).
+- **Hand-over:** any form with free text (short or long text, or an "Other" answer) has "pass to safeguarding" (`hasFreeText`), into the interim store, as today.
+- **Second approver:** needed for a new form; a change of purpose, readers or audience; a question added or changed in what it collects; a change of logic; and always when a question is `special` or any text has a sensitive term (children, health, criminal records and the like). Wording changes alone do not need one.
+- **The first form** is the founding-trustee application (`shared/forms/seeds/trustee-application.ts`): the reviewed version 1 wording, a community name and a reply address as the only personal data, and the two stop answers routed to endings that store nothing.
+
+## What changes from plan section 07 and ADR-0010
+
+For the founder to confirm; each is a consequence of the fuller engine, not a new rule.
+
+| Plan 07 / ADR-0010                                 | Now                                                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Six field types, five more later                   | 21 question types in the engine, but a form may use only those its purpose covers, so the effect is the same        |
+| "Show if" one level deep                           | Full conditions to a depth of 3, page routing and calculations                                                      |
+| Stop reasons (`under_18`, `not_independent`)       | Endings that do not submit: nothing is stored, as before, and the author writes the message                         |
+| A list of statuses                                 | Workflow stages of six fixed kinds, with moves, required reasons on decisions, and optional review by score or vote |
+| Sinks to typed tables                              | Outcome actions on a move: same idea, declared by the module that owns the table                                    |
+| Rounds                                             | Where a form is offered (phase 2): open and close dates and an optional cap per placement                           |
+| Answers in one JSON blob                           | One row per answer with its data class (phase 2)                                                                    |
+| Admin text per locale in `text_json`               | Admin text inside the definition, in `en-GB`. A per-locale overlay comes with the first second language             |
+| Second approval on field, purpose or reader change | The same, plus audience and logic changes, and always for `special` data or sensitive terms                         |
+
+## Phases
+
+1. **Engine (this PR).** Engine, builder helpers, policy and the trustee seed, with tests. No running code changes; the ADR-0010 engine stays in place.
+2. **Server.** D1 tables (`forms`, `form_versions`, `form_fields`, `form_placements`, `form_responses`, `form_answers`, `form_moves`, `form_reviews`), publish with step-up and the second approver, public submission (Turnstile, rate limit, idempotency, body cap), the review queue, the retention job and the hand-over. Built on the in-app sign-in's `requireActor` and `requirePermission` (`forms.create`, `forms.edit`, `forms.publish`, `forms.approve_second`, `submissions.read`, `submissions.move`, `submissions.decide`, `submissions.export`, `submissions.delete`, `safeguarding.hand_over`). Adds a check that no route sends a definition with its answer key. Staging holds made-up data only, so existing rows are migrated where simple and otherwise retired with a reviewed migration.
+3. **Screens.** The builder (canvas, question set-up, conditions, calculations, stages, preview, problems list, publish), the public page and the review queue, on Nuxt UI with icons served from our own origin.
+4. **Remove the ADR-0010 engine.** Move the copy helpers `policy.ts` uses out of `shared/forms/publish.ts`, then delete the old definition, runtime and routes.
+
+## Options considered
+
+| Option                                       | For                                                                | Against                                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Adopt the fuller engine, with a policy layer | Already designed, tested and in use; covers every form on the plan | More code than today; a large builder UI to port; needs Nuxt UI                      |
+| Extend the ADR-0010 engine                   | Smaller, already reviewed                                          | Would rebuild most of the fuller engine by hand, more slowly, and drift from it      |
+| A form-builder module or service             | Least code                                                         | None found that runs on Workers with no third-party requests and our P3 and P4 rules |
+
+## Consequences
+
+- Easier: every planned form fits without new code; old answers keep their meaning when a form changes; the same checks run in the browser and on the server.
+- Harder: more to review in phase 2 (per-answer retention and erasure) and phase 3 (a large builder).
+- Kept doing: every change to `purposes.ts` needs the Privacy and Safeguarding Reviewer; `policy.ts` changes need the same review.
+- Quizzes (marking) come with the engine. No purpose needs them yet, so the builder will not offer them until one does.
+
+## Sources
+
+- Repository code and tests in this PR; plan section 07; ADR-0010. Checked 15 December 2026.
