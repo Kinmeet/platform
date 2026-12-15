@@ -15,6 +15,7 @@
 //   personal data; live D1 metadata stays readable (#111).
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import {
   LIVE_CLOUDFLARE_ENV,
@@ -38,36 +39,54 @@ const MAX_SCAN_BYTES = 1024 * 1024
 
 // Message text (commit messages, PR and issue titles and bodies) may mention
 // `.env` or `--no-verify` in prose, so it is removed before the command is
-// checked, but only within the command it belongs to (#200): `-b` or `-t`
+// checked, but only from the command it belongs to (#200): `-b` or `-t`
 // before a quoted path is an ordinary flag in `cat`, `sort` or `head`.
 // Content is still scanned for secrets before a commit or push.
-const GIT_COMMIT = /\bgit\b[^;&|\n]*\bcommit\b/
-const GH_TEXT = /\bgh\s+(pr|issue)\b/
-const GH_API = /\bgh\s+api\b/
-const PROSE_COMMAND = new RegExp(`${GIT_COMMIT.source}|${GH_TEXT.source}|${GH_API.source}`)
+
+// The start of a command: operators and space, then subshell or group
+// openers, then environment assignments and wrappers such as `env`. A prose
+// command is recognised only as the command word, never as a later argument
+// or in a comment (Security Reviewer, #251).
+const COMMAND_START = String.raw`^[\s;&|]*(?:[({!]\s*)*(?:(?:\w+=\S*|command|env|exec|nohup|time)\s+)*`
+const GIT_OPTIONS = String.raw`(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*`
+const GH_OPTIONS = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)\S+)?`
+const GIT_COMMIT = new RegExp(String.raw`${COMMAND_START}git${GIT_OPTIONS}\s+commit\b`)
+const GH_TEXT = new RegExp(String.raw`${COMMAND_START}gh${GH_OPTIONS}\s+(?:pr|issue)\b`)
+const GH_API = new RegExp(String.raw`${COMMAND_START}gh${GH_OPTIONS}\s+api\b`)
 
 // A quoted value, unless it is double-quoted and runs a command: `$(...)` and
 // backticks inside double quotes are run, so that text is checked.
-const QUOTED = `("(?:[^"\\\\$\`]|\\\\.|\\$(?!\\())*"|'[^']*')`
+const QUOTED = String.raw`("(?:[^"\\$` + '`' + String.raw`]|\\.|\$(?!\())*"|'[^']*')`
 
+// The message flags of one command: `flag` is the option, `joiner` what
+// comes between it and the quoted value.
 function messageFlags(segment) {
   // `git commit -t` is a template file, so only -m and --message are text.
-  if (GIT_COMMIT.test(segment)) return '-m|--message'
-  if (GH_TEXT.test(segment)) return '-b|--body|-t|--title'
-  if (GH_API.test(segment)) return '(?:-[fF]|--field|--raw-field)\\s+(?:title|body)='
+  if (GIT_COMMIT.test(segment)) return { flag: '-m|--message', joiner: String.raw`(?:\s+|=)` }
+  if (GH_TEXT.test(segment)) return { flag: '-b|--body|-t|--title', joiner: String.raw`(?:\s+|=)` }
+  // `-F` and `--field` read a file when the value starts with `@`, so only
+  // the raw fields are text.
+  if (GH_API.test(segment))
+    return { flag: '-f|--raw-field', joiner: String.raw`\s+(?:title|body)=` }
   return null
 }
 
+function isProseCommand(segment) {
+  return messageFlags(segment) !== null
+}
+
 function withoutMessages(segment) {
-  const flags = messageFlags(segment)
-  if (!flags) return segment
-  const flag = flags.endsWith('=') ? `(${flags})()` : `(${flags})(\\s+|=)`
-  return segment.replace(new RegExp(`(^|\\s)${flag}${QUOTED}`, 'g'), '$1')
+  const message = messageFlags(segment)
+  if (!message) return segment
+  const pattern = new RegExp(String.raw`(^|\s)(?:${message.flag})${message.joiner}${QUOTED}`, 'g')
+  return segment.replace(pattern, '$1')
 }
 
 // Splits a command into the commands it runs, at `;`, `&`, `&&`, `|`, `||`
 // and line breaks outside quotes, so a quoted message may hold any of them.
-// The parts join back to the original text.
+// `$'...'` is a quote in which `\'` is escaped. A `#` at the start of a word
+// begins a comment, whose quotes mean nothing. The parts join back to the
+// original text.
 function segments(text) {
   const parts = []
   let start = 0
@@ -75,13 +94,19 @@ function segments(text) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     if (quote) {
-      if (c === '\\' && quote === '"') i++
-      else if (c === quote) quote = null
+      if (c === '\\' && quote !== "'") i++
+      else if (c === quote[quote.length - 1]) quote = null
       continue
     }
     if (c === '\\') i++
-    else if (c === '"' || c === "'") quote = c
-    else if (c === ';' || c === '&' || c === '|' || c === '\n') {
+    else if (c === '$' && text[i + 1] === "'") {
+      quote = "$'"
+      i++
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+      const end = text.indexOf('\n', i)
+      i = (end === -1 ? text.length : end) - 1
+    } else if (c === ';' || c === '&' || c === '|' || c === '\n') {
       if (i > start) parts.push(text.slice(start, i))
       start = i
       while (text[i + 1] === c) i++
@@ -91,31 +116,52 @@ function segments(text) {
   return parts
 }
 
+// A heredoc: the line that opens it, and its body up to the delimiter line.
+const HEREDOC = new RegExp(
+  [
+    String.raw`(?<start>^|\n)`,
+    String.raw`(?<opener>[^\n]*?)`, // the command line up to `<<`
+    String.raw`(?<marker><<-?\s*(?<quote>['"]?)(?<word>\w+)\k<quote>)`, // <<EOF, <<'EOF', <<-"EOF"
+    String.raw`(?<after>[^\n]*)`, // the rest of the opening line
+    String.raw`(?<body>(?:\n[\s\S]*?)?\n\t*\k<word>)(?=\s|$)`, // the body and the delimiter line
+  ].join(''),
+  'g',
+)
+
+// True when a heredoc opened by this line is read by a prose command: the
+// command it is fed to is `git commit` or `gh`, or it is `cat` inside a
+// `$(...)` in such a command's message. `bash -s gh pr <<EOF` is a script.
+function feedsProse(opener) {
+  const command = segments(opener).at(-1)
+  if (!isProseCommand(command)) return false
+  const inner = Math.max(command.lastIndexOf('$('), command.lastIndexOf('`'))
+  return inner === -1 || /^[$(`]*\s*cat\s*$/.test(command.slice(inner))
+}
+
 // Prose may be skipped, but nothing else: the message of a `git commit` and
 // the title or body of a `gh pr`, `gh issue` or `gh api` command. Any other
 // heredoc or quoted text is checked, because it could name a secret file or
-// feed a query.
+// feed a query. Returns the text to check, and `bare`: the same without
+// heredoc bodies or quoted text, to tell where a name was found.
 function withoutProse(command) {
-  // Heredoc bodies first, judged by the command that reads them. A body is
-  // prose only if it is fed to a prose command and nothing in it is run (a
-  // quoted delimiter, or no `$(...)` or backticks). Other bodies stay in
-  // place, set aside while the command is split so a stray quote in them
-  // cannot hide what follows.
+  // Heredoc bodies first. A body is prose only if a prose command reads it
+  // and nothing in it is run (a quoted delimiter, or no `$(...)` or
+  // backticks). Other bodies are set aside as `\0<n>\0` while the command is
+  // split, so a stray quote in them cannot hide what follows, then put back.
   const bodies = []
-  const rest = command.replace(
-    /(^|\n)([^\n]*?)(<<-?\s*(['"]?)(\w+)\4)([^\n]*)((?:\n[\s\S]*?)?\n\t*\5)(?=\s|$)/g,
-    (heredoc, start, opener, marker, quote, word, after, body) => {
-      const reader = opener.split(/;|&&|\|\||\|/).pop()
-      const literal = quote !== '' || !/\$\(|`/.test(body)
-      if (PROSE_COMMAND.test(reader) && literal) return `${start}${opener} ${after}`
-      bodies.push(body)
-      return `${start}${opener}${marker}${after}\0${bodies.length - 1}\0`
-    },
-  )
-  return segments(rest)
-    .map(withoutMessages)
-    .join('')
-    .replace(/\0(\d+)\0/g, (_, n) => bodies[Number(n)])
+  const rest = command.replace(HEREDOC, (...match) => {
+    const { start, opener, marker, quote, after, body } = match.at(-1)
+    const literal = quote !== '' || !/\$\(|`/.test(body)
+    if (feedsProse(opener) && literal) return `${start}${opener} ${after}`
+    bodies.push(body)
+    return `${start}${opener}${marker}${after}\0${bodies.length - 1}\0`
+  })
+  const split = segments(rest).map(withoutMessages).join('')
+  const bare = split
+    .replace(/\0\d+\0/g, ' ')
+    .replace(/\$'(?:[^'\\]|\\.)*'|'[^']*'|"(?:[^"\\]|\\.)*"/g, ' ')
+  const text = split.replace(/\0(\d+)\0/g, (_, n) => bodies[Number(n)])
+  return { text, bare }
 }
 
 // `wrangler d1 <command> <database>`: the database must be the DB binding, a
@@ -203,7 +249,7 @@ function safeguardingReason(command, cwd, projectDir) {
 // names `--env live`, or if the last build was for live: its generated config
 // names a live database. A dry run deploys nothing.
 function deploysLiveByHand(command, projectDir) {
-  for (const segment of command.split(/;|&&|\|\||\n/)) {
+  for (const segment of segments(command)) {
     if (!/\bwrangler\b[^|]*\bdeploy\b/.test(segment)) continue
     if (/(--env|-e)[=\s]+['"]?live\b/.test(segment) || LIVE_CLOUDFLARE_ENV.test(command))
       return true
@@ -236,16 +282,35 @@ function decodeAnsiC(text) {
 function tokens(command) {
   // Split on whitespace, shell operators and backticks, and on `=` so
   // `--file=.env` is seen. Simple quoting is then undone, so `'.e''nv'` and
-  // `.\env` are seen as `.env` (#47). A determined bypass is out of scope.
+  // `.\env` are seen as `.env` (#47), and a leading `@` (a file to upload, as
+  // in `curl -d @file`) is dropped. A determined bypass is out of scope.
   return command
     .split(/[\s;&|()<>=`]+/)
-    .map((token) => decodeAnsiC(token).replace(/['"\\]/g, ''))
+    .map((token) =>
+      decodeAnsiC(token)
+        .replace(/\$(?=")/g, '')
+        .replace(/['"\\]/g, '')
+        .replace(/^@/, ''),
+    )
     .filter(Boolean)
 }
 
 // Names a glob could expand to though the file is not here, such as when the
-// command changes directory first.
+// command changes directory first or the glob is in another directory.
 const SECRET_DOTFILES = ['.env', '.env.local', '.envrc', '.dev.vars', '.dev.vars.live', '.npmrc']
+const SECRET_NAMES = [
+  'id_rsa',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+  'credentials',
+  'server.pem',
+  'server.key',
+  'store.p12',
+  'store.pfx',
+  'store.jks',
+  'store.keystore',
+]
 
 function globPattern(glob) {
   let source = ''
@@ -267,10 +332,13 @@ function globPattern(glob) {
 }
 
 // True when a glob such as `.env*` or `*.pem` could match a secret file (#47).
-// As in the shell, a wildcard never matches a leading dot. Files in the
-// working directory are matched for real; dotfiles also against known names.
-function isSecretGlob(token, cwd) {
-  if (!/[*?[]/.test(token)) return false
+// As in the shell, a wildcard never matches a leading dot. The glob is
+// matched against known secret names, and against the files really in its
+// directory. A glob that is all wildcards (`*`, `dist/*`) is matched against
+// real files only, so it doesn't refuse every `rm -rf dist/*`.
+function isSecretGlob(rawToken, cwd) {
+  if (!/[*?[]/.test(rawToken)) return false
+  const token = rawToken.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir())
   const slash = token.lastIndexOf('/')
   const dir = token.slice(0, slash + 1)
   const base = token.slice(slash + 1)
@@ -282,7 +350,9 @@ function isSecretGlob(token, cwd) {
     return true
   }
   const matches = (name) => pattern.test(name) && (base.startsWith('.') || !name.startsWith('.'))
-  if (base.startsWith('.') && SECRET_DOTFILES.some(matches)) return true
+  const known = base.startsWith('.') ? SECRET_DOTFILES : SECRET_NAMES
+  const literal = base.replace(/\[[^\]]*\]|[*?]/g, '')
+  if (literal && known.some(matches)) return true
   if (/[*?[]/.test(dir)) return false
   const folder = isAbsolute(dir) ? dir : join(cwd, dir)
   let names
@@ -380,16 +450,27 @@ function scanBeforePush(cwd) {
 }
 
 await runGuard(async (input) => {
-  const fullCommand = input.tool_input?.command ?? ''
-  // Prose aside, heredocs and quoted text are command too: they could name a
+  // Prose aside, heredocs and quoted text are checked too: they could name a
   // secret file, or feed a query or an API call.
-  const command = withoutProse(fullCommand)
+  const { text: command, bare } = withoutProse(input.tool_input?.command ?? '')
   const cwd = input.cwd || process.cwd()
 
-  const named = tokens(command).filter((token) => isSecretFile(token) || isSecretGlob(token, cwd))
+  const isSecret = (token) => isSecretFile(token) || isSecretGlob(token, cwd)
+  const named = [...new Set(tokens(command).filter(isSecret))]
   if (named.length > 0) {
+    const list = named.join(', ')
+    // A name found only in a heredoc body or quoted text is most likely notes
+    // or a PR body, so say how to write those instead (Tech Lead, #251).
+    if (!tokens(bare).some(isSecret)) {
+      block(
+        `this command's heredoc or quoted text names a secret or environment file (${list}). That ` +
+          'text is checked unless it is a git commit message or a gh title or body. To write notes or ' +
+          'a PR body that mention one, use the Write tool, or feed the heredoc straight to ' +
+          '`gh … --body-file -` or `git commit -F -`. Agents never read, write, copy or move these files.',
+      )
+    }
     block(
-      `this command names a secret or environment file (${[...new Set(named)].join(', ')}). Agents never read, ` +
+      `this command names a secret or environment file (${list}). Agents never read, ` +
         'write, copy or move these files. Use a .example file, or ask your EM.',
     )
   }
@@ -428,7 +509,7 @@ await runGuard(async (input) => {
     )
   }
 
-  for (const segment of command.split(/;|&&|\|\||\n/)) {
+  for (const segment of segments(command)) {
     if (
       /\bwrangler\b[^|]*\bd1\s+migrations\b/.test(segment) &&
       /--remote\b/.test(segment) &&
@@ -450,13 +531,17 @@ await runGuard(async (input) => {
     block('do not skip git hooks (--no-verify). Fix what the hook reports instead.')
   }
 
-  if (
-    /\bgit\b[^;&|]*\bpush\b[^;&|]*(\s|:|\+)(refs\/heads\/)?(main|master)(?=\s|$|[;&|])/.test(
-      command,
+  // Checked over de-quoted words, so `'main'` and `HEAD:"main"` are seen.
+  const pushesToMain = segments(command).some((segment) => {
+    const words = tokens(segment)
+    const push = words.indexOf('push')
+    return (
+      words.includes('git') &&
+      push !== -1 &&
+      words.slice(push + 1).some((w) => /^\+?(?:[^:]*:)?(?:refs\/heads\/)?(?:main|master)$/.test(w))
     )
-  ) {
-    block('never push to main. Push your branch and open a pull request.')
-  }
+  })
+  if (pushesToMain) block('never push to main. Push your branch and open a pull request.')
 
   const dir = gitDir(command, cwd)
   if (/\bgit\b[^;&|]*\bcommit\b/.test(command)) scanBeforeCommit(dir)
