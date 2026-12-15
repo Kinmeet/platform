@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { copyProblemsIn } from '../../../scripts/copy-check'
+
+// check:copy over translations, form seeds and Markdown docs (plan 17.2, INF-06).
+
+describe('the copy check', () => {
+  it('finds banned terms and US spellings, with their line', () => {
+    expect(copyProblemsIn('{\n  "a": "Join your chapter",\n  "b": "Pick a color"\n}')).toEqual([
+      { line: 2, message: '"chapter" is not used at Kinmeet, use "local group" or "group"' },
+      { line: 3, message: '"color" is a US spelling, use colour' },
+    ])
+  })
+
+  it('passes British English with the right terms', () => {
+    expect(copyProblemsIn('Find a meet near you. Each local group picks its own colour.')).toEqual(
+      [],
+    )
+  })
+
+  it('reads text as the stored-form checks do, so styled letters still match', () => {
+    expect(copyProblemsIn('Ｍoot')).toHaveLength(1)
+    expect(copyProblemsIn('mo​ot')).toHaveLength(1)
+  })
+
+  it('reads Markdown prose but not code, link targets or the rule itself', () => {
+    const markdown = [
+      'Terminology: "meet" (never moot), "group" (never chapter).',
+      'Set `color` in CSS, see [the guide](https://example.org/center).',
+      '```css',
+      'a { color: red; }',
+      '```',
+      'Our chapter meets on Sunday.',
+    ].join('\n')
+    expect(copyProblemsIn(markdown, true)).toEqual([
+      { line: 6, message: '"chapter" is not used at Kinmeet, use "local group" or "group"' },
+    ])
+  })
+
+  it('reads code and links in files that are not Markdown', () => {
+    expect(copyProblemsIn('`color` (never moot)')).toHaveLength(2)
+  })
+})
