@@ -30,6 +30,10 @@
 -- change a column's NOT NULL or CHECK in place. `id_hash` stays the primary
 -- key under the same name, so tables that reference `sessions (id_hash)` keep
 -- working after the rename. Every existing (mail) row is copied as it is.
+-- Dropping the old table still runs the ON DELETE CASCADE of the provider's
+-- codes and refresh tokens (0018), so any of those are removed. None are in
+-- use yet, since the provider routes are not live, and losing one would only
+-- mean signing in again.
 --
 -- Retention (P3 "accounts"): unchanged. A row is deleted when the person
 -- signs out, when their session is ended, and in any case at `expires_at`,

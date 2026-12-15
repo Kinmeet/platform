@@ -26,12 +26,16 @@ describe('Drizzle schemas match the migrated database', () => {
     expect(Object.keys(schemaFiles).length).toBeGreaterThan(0)
   })
 
-  it('describes at least the identity, passkey and session tables', () => {
+  it('describes at least the identity, passkey, session and provider tables', () => {
     expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual([
       'enrolment_links',
       'group_members',
       'group_subgroups',
       'groups',
+      'oidc_authorization_codes',
+      'oidc_clients',
+      'oidc_refresh_tokens',
+      'oidc_signing_keys',
       'passkeys',
       'people',
       'role_assignments',
