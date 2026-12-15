@@ -2,7 +2,8 @@
 // A form's responses (ADR-0011, #173): the list, newest first, and one response read back against
 // the version it was sent on. Only the roles the form names as readers get past the server, and
 // every look is audited there. From here a response moves on through the form's stages, is passed
-// to safeguarding (SG6) or is deleted before its date.
+// to safeguarding (SG6) or is deleted before its date, and every response can be exported to a
+// spreadsheet file, after a check that says what the file holds.
 import {
   RECEIVED,
   isDecision,
@@ -236,6 +237,49 @@ async function move(transition: Transition) {
     false,
   )
 }
+// The export: the server records it before it reads anything, and the file is made here and
+// handed to the browser, so nothing about it is kept on the server (ADR-0011 phase 3d).
+const confirmExport = ref(false)
+const exporting = ref(false)
+async function askExport() {
+  confirmExport.value = true
+  await focusFirst(`${uid}-export-check`)
+}
+async function cancelExport() {
+  confirmExport.value = false
+  await focusFirst(`${uid}-export`)
+}
+async function exportAll() {
+  if (exporting.value) return
+  exporting.value = true
+  said.value = null
+  try {
+    const got = await $fetch<FormsExport & { ok: true }>(`${base.value}/responses/export`)
+    const file = new Blob([formsExportCsv(got, t, at)], { type: 'text/csv;charset=utf-8' })
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(file)
+    link.download = formsExportName(got.slug)
+    link.click()
+    URL.revokeObjectURL(link.href)
+    confirmExport.value = false
+    said.value = {
+      tone: 'success',
+      text: got.complete
+        ? t('forms.responses.export.done', { n: got.responses.length })
+        : t('forms.responses.export.partial', { n: got.responses.length }),
+    }
+    await focusFirst(`${uid}-export`)
+  } catch (failure) {
+    const code = refusalOf(failure) ?? 'failed'
+    said.value = {
+      tone: 'error',
+      text: code === 'step_up_required' ? t('forms.responses.export.step_up') : refusalText(code),
+      stepUp: code === 'step_up_required',
+    }
+  } finally {
+    exporting.value = false
+  }
+}
 const remove = () => act('delete', undefined, t('forms.responses.deleted'), true)
 const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_over'), true)
 </script>
@@ -288,6 +332,26 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
             </button>
           </li>
         </ol>
+        <div v-if="(list?.responses.length ?? 0) > 0" class="forms-publish__actions">
+          <UButton
+            v-if="!confirmExport"
+            :id="`${uid}-export`"
+            variant="outline"
+            :label="t('forms.responses.export.button')"
+            @click="askExport"
+          />
+          <div v-else role="group" :aria-labelledby="`${uid}-export-check`">
+            <p :id="`${uid}-export-check`" tabindex="-1">
+              {{ t('forms.responses.export.check') }}
+            </p>
+            <UButton
+              :loading="exporting"
+              :label="t('forms.responses.export.yes')"
+              @click="exportAll"
+            />
+            <UButton variant="ghost" :label="t('forms.responses.cancel')" @click="cancelExport" />
+          </div>
+        </div>
       </section>
 
       <section v-if="open" class="forms-responses__detail" aria-labelledby="response-heading">

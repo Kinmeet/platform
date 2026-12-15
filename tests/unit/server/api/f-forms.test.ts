@@ -17,6 +17,7 @@ import moveHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/mov
 import deleteHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/delete.post'
 import eventHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/event.post'
 import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/safeguarding.post'
+import exportHandler from '../../../../server/api/admin/f/[id]/responses/export.get'
 import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
 import { findPurpose } from '../../../../shared/privacy/purposes'
@@ -70,6 +71,7 @@ function app() {
     ['post', '/api/admin/f/:id/status', statusHandler],
     ['post', '/api/admin/f/:id/withdraw', withdrawHandler],
     ['get', '/api/admin/f/:id/responses', responsesHandler],
+    ['get', '/api/admin/f/:id/responses/export', exportHandler],
     ['get', '/api/admin/f/:id/responses/:rid', responseHandler],
     ['post', '/api/admin/f/:id/responses/:rid/move', moveHandler],
     ['post', '/api/admin/f/:id/responses/:rid/delete', deleteHandler],
@@ -693,6 +695,57 @@ describe('admin routes on responses', () => {
     const [rid] = await responseIds(id)
     return { id, rid: rid! }
   }
+
+  it('exports every response to a reader who may export, fresh, and records it first', async () => {
+    const { id, rid } = await answered()
+    const path = `/api/admin/f/${id}/responses/export`
+
+    // Not one of the form's readers, and a reader who may not export.
+    const outsider = await signedIn(env.DB, { roles: ['central_team'] })
+    expect((await call('GET', path, { session: outsider })).status).toBe(404)
+    const stale = await signedIn(env.DB, { roles: ['secretary'], fresh: false })
+    expect(await call('GET', path, { session: stale })).toMatchObject({
+      status: 403,
+      body: { data: { error: 'step_up_required' } },
+    })
+    const exports = () =>
+      env.DB.prepare(
+        `SELECT actor FROM audit_log WHERE action = 'export_form_responses' AND target_table = 'forms_forms' AND target_id = ?`,
+      )
+        .bind(id)
+        .all()
+    expect((await exports()).results).toHaveLength(0)
+
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const got = await call('GET', path, { session: secretary })
+    expect(got).toMatchObject({
+      status: 200,
+      body: {
+        ok: true,
+        complete: true,
+        responses: [{ id: rid, address: 'sample.fox@example.org', stage: 'received' }],
+      },
+    })
+    const body = got.body as unknown as {
+      responses: { versionId: string; answers: Record<string, unknown> }[]
+      versions: Record<string, { number: number }>
+    }
+    expect(body.responses[0]!.answers).toMatchObject({ call_name: 'Sample Fox' })
+    expect(body.versions[body.responses[0]!.versionId]).toMatchObject({ number: 1 })
+    // One entry, naming the form and nothing from a row.
+    expect((await exports()).results).toHaveLength(1)
+  })
+
+  it('refuses to export to a reader without the right to', async () => {
+    const { id } = await answered(
+      { definition: withDecision, settings: helloSettings },
+      { message: 'A made-up message.' },
+    )
+    const reader = await signedIn(env.DB, { roles: ['central_team'] })
+    expect(
+      await call('GET', `/api/admin/f/${id}/responses/export`, { session: reader }),
+    ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+  })
 
   it('does not reach a response through another form', async () => {
     const a = await answered()

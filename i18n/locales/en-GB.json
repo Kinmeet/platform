@@ -859,7 +859,23 @@
         "unavailable": "Safeguarding is not available right now. Nothing was moved. Try again later, or tell the safeguarding lead another way.",
         "step_up_required": "Deleting needs you to confirm it is you."
       },
-      "stage_received": "Received"
+      "stage_received": "Received",
+      "export": {
+        "button": "Export to a spreadsheet",
+        "check": "The file holds every answer, including names and email addresses. Save it only where people who may read these responses can reach it, and delete it as soon as you have finished with it. Each export is recorded.",
+        "yes": "Export the responses",
+        "done": "Responses in the file: {n}. Delete it when you have finished with it.",
+        "partial": "The file has the newest {n} responses only. Delete it when you have finished with it.",
+        "step_up": "Exporting needs you to confirm it is you.",
+        "group_column": "{group}: {question}",
+        "columns": {
+          "response": "Response",
+          "received": "Received",
+          "stage": "Stage",
+          "version": "Version",
+          "address": "Reply address"
+        }
+      }
     }
   },
   "hello": {
