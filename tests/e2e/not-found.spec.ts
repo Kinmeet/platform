@@ -7,9 +7,9 @@ import { waitForApp, watchPage } from './helpers'
 
 // The missing page (#18, W10) and a crawl of every internal link on the
 // pre-launch pages, so no page links somewhere that isn't built yet.
-// The crawl reads each route as it first loads. Links that appear only on a
-// later apply step or end state (the stop pages, the sent page's way back to
-// the roles) aren't crawled; the apply specs assert those (Kit, #132).
+// The crawl reads each route as it first loads. A form's later pages and
+// endings aren't crawled; a stored form's words are shown as plain text, so
+// they hold no links (ADR-0011).
 const notFound = en.error_page.not_found
 const MISSING = '/a-page-that-does-not-exist'
 

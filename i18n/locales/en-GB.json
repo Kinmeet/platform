@@ -329,6 +329,7 @@
       },
       "language": "Language",
       "loading": "Loading the form",
+      "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
       "not_found_title": "We couldn't find that form",
       "not_found": "It may have moved, or the link may be wrong. Check the link, or go back to the home page.",
       "closed_title": "This form isn't open",

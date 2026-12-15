@@ -18,12 +18,12 @@ export interface PublicRoute {
   /** The focused layout (the apply flow): no main nav and no footer. */
   focused?: boolean
   /**
-   * False when the spam check only appears on a later step, so the page
-   * contacts Cloudflare only once it's needed (apply step 4, Callum, #81).
-   * Form pages load it straight away otherwise. Any route that sets this
-   * must have a spec that reaches its spam-check step and asserts Turnstile
-   * loads there, as `tests/e2e/apply.spec.ts` does, because the
-   * no-third-party test no longer checks it on arrival (Nadia, #81).
+   * False when the spam check only appears on the form's last page, so the
+   * page contacts Cloudflare only once it's needed (Callum, #81). Form pages
+   * load it straight away otherwise. Any route that sets this must have a
+   * spec that reaches its last page and asserts Turnstile loads there, as
+   * `tests/e2e/form-homes.spec.ts` does, because the no-third-party test no
+   * longer checks it on arrival (Nadia, #81).
    */
   spamCheckOnLoad?: boolean
 }
@@ -68,8 +68,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     ...content.pages
       .filter((page) => page.published)
       .map((page) => ({ path: page.path, form: false })),
-    // Each role's apply flow (#15): every step is one page, so the policy allows the
-    // spam check throughout, but it only loads on step 4.
+    // Each role's application (#15), drawn from its stored form: every page of it is one
+    // address, so the policy allows the spam check throughout, but it only loads on the last.
     ...content.roles.map((role) => ({
       path: `/roles/${role.slug}/apply`,
       form: true,
@@ -115,6 +115,15 @@ export const accessRoutes: readonly string[] = [
  */
 export const STORED_FORM_PAGE = /^\/f\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
 export const storedFormExample = '/f/sample-form'
+
+/**
+ * Stored forms with an address of their own (ADR-0011 phase 4): `/f/<slug>` for one of these
+ * redirects there, so each form is at one address. The slugs and ids come from migration 0011.
+ */
+export const formHomes: Readonly<Record<string, string>> = {
+  hello: '/say-hello',
+  ...Object.fromEntries(publishedRoles().map((role) => [role.slug, `/roles/${role.slug}/apply`])),
+}
 
 export function isFormRoute(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {
   const clean = path.split('?')[0]?.replace(/\/+$/, '') || '/'
