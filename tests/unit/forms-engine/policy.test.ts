@@ -216,6 +216,60 @@ describe('engine features the platform does not run are refused (FE-01)', () => 
     )
     expect(refused(def)).toEqual(['fact@a', 'attribute@b', 'marking@c', 'fact@d'])
   })
+  it("finds them in routes, page conditions, chosen values and a move's condition, once each", () => {
+    const fact = { left: { fact: 'anything' }, op: 'answered' as const }
+    const def: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [q('a', 'yesno')],
+          routes: [{ when: { all: [fact, fact] }, to: { page: 'p2' } }],
+        },
+        {
+          id: 'p2',
+          title: 'Two',
+          visibleWhen: { left: { attribute: 'anything' }, op: 'answered' },
+          items: [q('b', 'yesno')],
+        },
+      ],
+      calculations: [
+        {
+          id: 'c',
+          key: 'c',
+          type: 'number',
+          expression: {
+            fn: 'choose',
+            when: fact,
+            then: { attribute: 'anything' },
+            else: { value: 0 },
+          },
+        },
+      ],
+      workflow: {
+        stages,
+        transitions: [
+          {
+            key: 'm',
+            from: 'new',
+            to: 'done',
+            label: 'Done',
+            who: 'system',
+            when: { left: { marking: 'passed' }, op: 'is', right: { value: true } },
+          },
+        ],
+      },
+    }
+    expect(refused(def)).toEqual([
+      'fact@p1',
+      'attribute@p2',
+      'fact@c',
+      'marking@move:m',
+      'attribute@c',
+      'automatic-move@m',
+    ])
+  })
   it('says nothing of a form that uses only what the platform runs', () => {
     expect(refused(withMove({}))).toEqual([])
     expect(refused(trusteeApplication)).toEqual([])
