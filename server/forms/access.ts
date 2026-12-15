@@ -5,10 +5,12 @@ import { requirePermission, type Actor } from '../utils/auth/actor'
 import { useDb } from '../utils/db/env'
 import { findPurpose } from '../../shared/privacy/purposes'
 import { mayRead } from './responses'
+import { isConflicted } from './reviews'
 import {
   findForm,
   liveVersion,
   usableLiveVersion,
+  versionById,
   type StoredForm,
   type StoredVersion,
 } from './store'
@@ -49,4 +51,25 @@ export async function readableForm(
 /** A refusal with a code, never a sentence. */
 export function refuse(status: number, error: string): never {
   throw createError({ statusCode: status, data: { ok: false, error } })
+}
+
+/**
+ * The response a route names, on this form, with the version it was given on. A reader who has
+ * declared a conflict of interest on it is refused, whatever else they hold (#173).
+ */
+export async function responseOf(
+  event: H3Event,
+  form: StoredForm,
+  actor: Actor,
+): Promise<{ id: string; version: StoredVersion }> {
+  const db = useDb(event)
+  const id = getRouterParam(event, 'rid') ?? ''
+  const row = await db
+    .prepare(`SELECT version_id FROM forms_responses WHERE id = ? AND form_id = ?`)
+    .bind(id, form.id)
+    .first<{ version_id: string }>()
+  const version = row ? await versionById(db, row.version_id) : null
+  if (!version) refuse(404, 'not_found')
+  if (await isConflicted(db, id, actor.id)) refuse(403, 'conflicted')
+  return { id, version }
 }
