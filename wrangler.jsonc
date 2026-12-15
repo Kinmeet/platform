@@ -82,7 +82,7 @@
       "vars": {
         "KINMEET_ENV": "staging",
         "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl6M8Q-UZBb029_",
-        // Sign-in through Kinmeet mail (#174, ADR-0011). The issuer and client
+        // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
         // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
         // empty client id means not set up yet: admin requests answer 503.
         "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
@@ -121,7 +121,7 @@
         "vars": {
           "KINMEET_ENV": "preview",
           "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl6NMpfqLbGGZRZ",
-          // Sign-in through Kinmeet mail (#174, ADR-0011). The issuer and client
+          // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
           // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
           // empty client id means not set up yet: admin requests answer 503.
           "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
@@ -171,12 +171,27 @@
       // live bindings, so the Access app over the Previews of `platform` must
       // cover them too, before Previews are switched on (docs/deploys.md).
       "preview_urls": true,
+      // kinmeet.org.uk (#184, ADR-0014). Production is served on the apex.
+      // preview.kinmeet.org.uk serves Previews only (`enabled: false`): each
+      // one at <branch>.preview.kinmeet.org.uk, each deployment at
+      // <id>.preview.kinmeet.org.uk (one label either way). The bare host is a zone redirect
+      // rule to the `main` Preview (staging), since Cloudflare serves no
+      // Preview there. An Access app covers *.preview.kinmeet.org.uk.
+      "routes": [
+        { "pattern": "kinmeet.org.uk", "custom_domain": true },
+        {
+          "pattern": "preview.kinmeet.org.uk",
+          "custom_domain": true,
+          "previews_enabled": true,
+          "enabled": false,
+        },
+      ],
       "vars": {
         "KINMEET_ENV": "live",
         // The only origin the forms and admin actions accept (server/utils/forms/site-origin.ts).
-        "SITE_ORIGIN": "https://platform.kinmeet.workers.dev",
+        "SITE_ORIGIN": "https://kinmeet.org.uk",
         "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl-e7Mi_U9gitR4",
-        // Sign-in through Kinmeet mail (#174, ADR-0011). The issuer and client
+        // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
         // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
         // empty client id means not set up yet: admin requests answer 503.
         "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
@@ -227,13 +242,13 @@
           "KINMEET_ENV": "preview",
           // `*` is one Preview name (one DNS label), honoured only because
           // KINMEET_ENV is `preview`.
-          "SITE_ORIGIN": "https://*-platform.kinmeet.workers.dev",
+          "SITE_ORIGIN": "https://*.preview.kinmeet.org.uk",
           "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAAFl6NMpfqLbGGZRZ",
-          // Sign-in through Kinmeet mail (#174, ADR-0011). The issuer and client
+          // Sign-in through Kinmeet mail (#174, ADR-0012). The issuer and client
           // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
           // empty client id means not set up yet: admin requests answer 503.
           "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
-          "OIDC_CLIENT_ID": "",
+          "OIDC_CLIENT_ID": "mfc_FYuPzx8_inImfME6IVxS7w",
           "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
         },
         "d1_databases": [
