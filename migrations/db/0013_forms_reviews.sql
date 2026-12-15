@@ -17,6 +17,8 @@
 --
 -- The three new audit actions name the response, never a reviewer or what they wrote. SQLite cannot
 -- change a CHECK in place, so `audit_log` is rebuilt as in 0010 and 0012, keeping every entry.
+-- It also allows `withdraw_form_version` (against the form), which the roles change (#254) adds
+-- in its own rebuild, so the two give the same table in either order.
 
 CREATE TABLE forms_review_rounds (
   id TEXT PRIMARY KEY NOT NULL,
@@ -80,7 +82,8 @@ CREATE TABLE audit_log_new (
       'export_form_responses',
       'review_form_response',
       'declare_review_conflict',
-      'release_form_reviews'
+      'release_form_reviews',
+      'withdraw_form_version'
     )
   ),
   target_table TEXT NOT NULL CHECK (
@@ -100,7 +103,8 @@ CREATE TABLE audit_log_new (
         'request_second_approval',
         'approve_form_version',
         'view_form_responses',
-        'export_form_responses'
+        'export_form_responses',
+        'withdraw_form_version'
       )
       AND target_table = 'forms_forms'
     )
