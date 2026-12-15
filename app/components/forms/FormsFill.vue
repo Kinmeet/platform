@@ -64,7 +64,7 @@ const at = computed(() => evaluation.value.route.indexOf(pageId.value))
 // The step list follows the answers as they stood when the person last moved page, never an
 // answer still being chosen, so an answer that will end the form changes nothing until they
 // continue (#316). Going Back keeps the answers they settled, so the list doesn't change either
-// (Robin, #317). Before the engine, the role applications' steps held still in the same way.
+// (Robin, #317).
 const copy = (value: Answers): Answers => JSON.parse(JSON.stringify(value))
 const settled = ref<Answers>(copy(answers.value))
 const settle = () => (settled.value = copy(answers.value))

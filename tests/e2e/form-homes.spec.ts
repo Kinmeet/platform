@@ -204,7 +204,7 @@ test.describe('the trustee application', () => {
     const count = String(trusteeApplication.pages.length)
     const wide = page.viewportSize()!.width >= 56 * 16
     const progress = wide
-      ? page.getByRole('list', { name: en.apply.steps_label }).getByRole('listitem')
+      ? page.getByRole('list', { name: en.apply.steps_label })
       : page.getByText(
           en.apply.progress
             .replace('{step}', '1')
@@ -213,12 +213,14 @@ test.describe('the trustee application', () => {
         )
     const shown = async () =>
       wide
-        ? await expect(progress).toHaveCount(trusteeApplication.pages.length)
+        ? await expect(progress.locator('.forms-steps__title')).toHaveText(
+            trusteeApplication.pages.map((p) => p.title!),
+          )
         : await expect(progress).toBeVisible()
     await shown()
     await page
       .getByRole('group', { name: /18 or over/ })
-      .getByLabel('No', { exact: true })
+      .getByLabel(fill.no, { exact: true })
       .check()
     await shown()
     await page

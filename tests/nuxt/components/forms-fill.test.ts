@@ -760,6 +760,20 @@ describe('the step list (#316)', () => {
     expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
   })
 
+  it('holds the "Step n of m" line of a plain form still in the same way', async () => {
+    const wrapper = await fill({ definition: routed })
+    const line = () => wrapper.find('.forms-fill__step').text()
+    await choose(wrapper, 0)
+    await press(wrapper, 'Continue')
+    expect(line()).toBe('Step 2 of 4')
+    await choose(wrapper, 0)
+    expect(line()).toBe('Step 2 of 4')
+    await press(wrapper, 'Continue')
+    expect(line()).toBe('Step 3 of 3')
+    await press(wrapper, 'Back')
+    expect(line()).toBe('Step 2 of 3')
+  })
+
   it('stays while an answer that ends the form is chosen, and is the same after leaving the ending', async () => {
     const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
     await wrapper.find('input').setValue('Sample Fox')
