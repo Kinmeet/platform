@@ -26,6 +26,10 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
         <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.forms_help') }}</p>
       </li>
+      <li>
+        <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">
           {{ t('admin.safeguarding_link') }}

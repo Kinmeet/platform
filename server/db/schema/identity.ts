@@ -47,6 +47,8 @@ export const people = sqliteTable(
     lastSignInAt: integer('last_sign_in_at'),
     suspendedAt: integer('suspended_at'),
     closedAt: integer('closed_at'),
+    /** Set when a recovery link replaced their passkeys; cleared once they see the notice (#232). */
+    recoveryNoticeAt: integer('recovery_notice_at'),
     /** The P3 row (ADR-0016): always `accounts`. */
     purpose: text('purpose', { enum: ['accounts'] })
       .notNull()

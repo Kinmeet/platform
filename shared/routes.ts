@@ -70,6 +70,9 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
     { path: '/sign-in', form: false },
+    // Setting up a passkey from an enrolment link, and the passkey re-check (#232). Not indexed.
+    { path: '/passkey/enrol', form: false },
+    { path: '/passkey/confirm', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.
@@ -113,6 +116,8 @@ export const accessRoutes: readonly string[] = [
   '/admin/forms',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
+  // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
+  '/admin/passkey',
   '/admin/safeguarding',
 ]
 
@@ -158,7 +163,14 @@ export function crossesFormBoundary(
  * before anything reads it (issue #54). Routes with an id in the path are in
  * `bodyLimitPatterns`; a route that reads its body still checks its own cap.
  */
-export const bodyLimits: Readonly<Record<string, number>> = {}
+export const bodyLimits: Readonly<Record<string, number>> = {
+  // Passkey sign-in and the re-check carry a signed assertion (#232): ASSERTION_BODY_CAP.
+  '/api/auth/passkey/sign-in/finish': 8 * 1024,
+  '/api/auth/passkey/step-up/finish': 8 * 1024,
+  // Enrolling carries the new public key and its attestation: REGISTRATION_BODY_CAP.
+  '/api/auth/passkey/enrol/finish': 16 * 1024,
+  '/api/auth/passkey/switch-over/finish': 16 * 1024,
+}
 
 /** Routes with an id in the path, which `bodyLimits` can't name one by one. */
 export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limit: number }[] = [

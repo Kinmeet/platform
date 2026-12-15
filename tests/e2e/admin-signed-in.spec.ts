@@ -107,11 +107,11 @@ async function expectCookieCleared(response: Response) {
   expect(cookies).toMatch(/__Host-kinmeet_session=;[^\n]*Max-Age=0/i)
 }
 
-/** The same cookie no longer opens the admin screens: they send the browser to sign in. */
+/** The same cookie no longer opens the admin screens: they send the browser to the sign-in page (#232). */
 async function expectSignInNeeded(page: Page) {
   const after = await page.request.get('/admin', { maxRedirects: 0 })
   expect(after.status()).toBe(302)
-  expect(after.headers().location).toMatch(/^\/api\/auth\/sign-in\?next=%2Fadmin$/)
+  expect(after.headers().location).toMatch(/^\/sign-in\?next=%2Fadmin$/)
 }
 
 /** Opens a builder tab and waits for its colours to settle, so the scan sees the finished page. */

@@ -31,8 +31,8 @@ describe('search engine indexing', () => {
     expect(siteIndexable(config.vars?.KINMEET_ENV)).toBe(false)
   })
 
-  it('never covers result pages, the admin, the helper, the API or sign-in', () => {
-    expect([...NEVER_INDEXED]).toEqual(['/f/', '/admin', '/helper', '/api', '/sign-in'])
+  it('never covers result pages, the admin, the helper, the API, sign-in or passkey set-up', () => {
+    expect([...NEVER_INDEXED]).toEqual(['/f/', '/admin', '/helper', '/api', '/sign-in', '/passkey'])
   })
 
   it('uses live’s address for absolute URLs', () => {

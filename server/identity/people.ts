@@ -14,10 +14,11 @@
  * opened only by `readPerson`, for a screen that shows them; lookups go
  * through the blind index.
  */
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import { blindIndex, normaliseAddress } from '../crypto/blind-index'
 import { open, seal } from '../crypto/envelope'
 import { people, type Person, type PersonKind } from '../db/schema/identity'
+import { endSessionsFor } from './sessions'
 import { activeDeleteAfter, closedDeleteAfter, invitedDeleteAfter } from './retention'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
@@ -241,9 +242,9 @@ export async function recordSignIn(
 }
 
 /**
- * Suspends someone at once (plan 5.5: the safeguarding lead). The caller
- * ends their sessions in the same request. The deletion date is left as it
- * is, so a suspension never keeps data longer.
+ * Suspends someone at once (plan 5.5: the safeguarding lead), and ends every
+ * session they have (`endSessionsFor`). The deletion date is left as it is,
+ * so a suspension never keeps data longer.
  *
  * A suspension takes away every role in effect, but this function doesn't
  * know who asked for it. Suspending the safeguarding lead or deputy needs
@@ -262,6 +263,7 @@ export async function suspendPerson(
     .where(and(eq(people.id, id), ne(people.status, 'closed')))
     .returning({ id: people.id })
   if (result.length === 0) throw new IdentityError('person_not_found')
+  await endSessionsFor(store, id)
 }
 
 /** Lifts a suspension; the person is active again from their next sign-in. */
@@ -275,11 +277,12 @@ export async function unsuspendPerson(store: IdentityStore, id: string): Promise
 }
 
 /**
- * Closes an account when someone leaves (plan 5.5). Their roles end the
- * same moment (`endAllRoles`, which the caller runs in the same request,
- * and which itself needs two people for the safeguarding lead's role), and
- * the record is deleted 30 days later (D-47). Call `endAllRoles` first, so a
- * refusal there leaves the account open.
+ * Closes an account when someone leaves (plan 5.5). Their sessions end now
+ * (`endSessionsFor`), their roles end the same moment (`endAllRoles`, which
+ * the caller runs in the same request, and which itself needs two people for
+ * the safeguarding lead's role), and the record is deleted 30 days later
+ * (D-47). Call `endAllRoles` first, so a refusal there leaves the account
+ * open.
  */
 export async function closePerson(
   store: IdentityStore,
@@ -292,6 +295,7 @@ export async function closePerson(
     .where(and(eq(people.id, id), ne(people.status, 'closed')))
     .returning({ id: people.id })
   if (result.length === 0) throw new IdentityError('person_not_found')
+  await endSessionsFor(store, id)
 }
 
 /** Whether this person may be signed in at all, before roles are looked at. */
@@ -308,4 +312,26 @@ export async function actorIdsOf(store: IdentityStore, personId: string): Promis
   const ids = [`person:${personId}`]
   if (row?.oidcSub) ids.push(`mail:${row.oidcSub}`)
   return ids
+}
+
+/** Marks that a recovery link replaced this person's passkeys, for the notice at their next sign-in. */
+export async function markRecovered(
+  store: IdentityStore,
+  id: string,
+  now: number = nowSeconds(),
+): Promise<void> {
+  await store.db.update(people).set({ recoveryNoticeAt: now }).where(eq(people.id, id))
+}
+
+/**
+ * Whether this person should be told, now, that their passkeys were replaced
+ * by a recovery link. Clears the mark, so the notice shows once.
+ */
+export async function takeRecoveryNotice(store: IdentityStore, id: string): Promise<boolean> {
+  const cleared = await store.db
+    .update(people)
+    .set({ recoveryNoticeAt: null })
+    .where(and(eq(people.id, id), isNotNull(people.recoveryNoticeAt)))
+    .returning({ id: people.id })
+  return cleared.length === 1
 }

@@ -934,6 +934,8 @@
     "title": "Admin",
     "forms_link": "Forms",
     "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "passkey_link": "Set up a passkey",
+    "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
     "bar": {
       "nav_label": "Admin",
       "home": "Admin home",
@@ -1203,6 +1205,7 @@
   },
   "signIn": {
     "title": "Signing in",
+    "intro": "Sign in to the Kinmeet admin pages with your passkey.",
     "lead": "We could not sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
@@ -1213,6 +1216,60 @@
       "refused": "Kinmeet mail did not confirm who you are. Please try again.",
       "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
     },
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "passkey": {
+      "button": "Sign in with your passkey",
+      "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
+      "continue": "Continue",
+      "noPasskey": "No passkey yet? Ask the secretary for an enrolment link."
+    },
+    "mail": {
+      "heading": "Signing in through Kinmeet mail",
+      "intro": "Until everyone has a passkey here, you can still sign in through Kinmeet mail.",
+      "button": "Sign in through Kinmeet mail"
+    }
+  },
+  "passkey": {
+    "problem": {
+      "expired": "That took too long. Please try again.",
+      "cancelled": "That was cancelled. You can try again when you are ready.",
+      "not_supported": "This browser cannot use passkeys. Try an up-to-date browser, or another device.",
+      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+      "unavailable": "Passkeys are not available here just now. Please try again in a few minutes.",
+      "failed": "Something went wrong. Please try again.",
+      "signed_out": "You have been signed out. Please sign in again.",
+      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
+      "passkey_refused": "That passkey does not work here. Try the passkey you set up for Kinmeet, or ask the secretary for an enrolment link.",
+      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "link_missing": "This page needs the whole link you were given. Open the link again, exactly as you received it.",
+      "link_expired": "This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.",
+      "already_on_device": "This device already has a Kinmeet passkey for your account. You can use it to sign in.",
+      "already_enrolled": "You already have a passkey here. Use it to sign in.",
+      "not_fresh": "To keep your account safe, confirm it is you with Kinmeet mail first, then come back to this page.",
+      "not_matched": "Your Kinmeet mail account is not linked to an account here yet. Ask the secretary to link it.",
+      "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
+    },
+    "enrol": {
+      "title": "Set up your passkey",
+      "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There is no password to remember.",
+      "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
+      "button": "Set up a passkey",
+      "done": "Your passkey is ready. Sign in with it now.",
+      "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you have been signed out everywhere. Sign in with the new passkey now.",
+      "signIn": "Go to sign in"
+    },
+    "confirm": {
+      "title": "Confirm it is you",
+      "intro": "To do this, confirm with the passkey you signed in with. It only takes a moment.",
+      "button": "Confirm with your passkey",
+      "back": "Go back without confirming"
+    },
+    "switchOver": {
+      "title": "Set up a passkey",
+      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready.",
+      "button": "Set up a passkey",
+      "confirm": "Confirm with Kinmeet mail",
+      "done": "Your passkey is ready. Next time, sign in with your passkey."
+    }
   }
 }
