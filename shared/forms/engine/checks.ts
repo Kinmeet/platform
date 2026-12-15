@@ -6,83 +6,29 @@ import { OTHER, PATTERNS } from './types'
 import { certainty, unreached } from './reach'
 import { respondentsOf } from './respondent'
 import { isDecision, isFinal } from './workflow'
-import { isMarkable, totalPoints } from './marking'
 import type {
   Comparison,
   Condition,
-  Correct,
   Definition,
   Expression,
   Operand,
   Question,
   Rule,
   RuleName,
-  Transition,
 } from './types'
 import { calculationsRead } from './calculations'
 import { conditionsOf, questionsOf } from './definition'
 import type { Index, ValueKind } from './values'
 import { indexOf, kindOfQuestion, operatorsFor } from './values'
 
-/** What an outcome action asks for, as the check needs it: a question that fills it must be of one of these types. */
-interface ActionSlot {
-  key: string
-  required?: boolean
-  types?: readonly string[]
-}
-const fits = (slot: ActionSlot, type: string): boolean => !slot.types || slot.types.includes(type)
-
-type ActionProblem = ['action-unmapped' | 'action-wrong-question', string]
-
-/** An input filled by a repeating group: the group, then each field from a question inside it. A field's name is `<input>.<field>`. */
-function groupProblems(
-  inside: Question[],
-  map: Record<string, string>,
-  input: ActionSlot & { fields: readonly ActionSlot[] },
-): ActionProblem[] {
-  if (!inside.length) return [['action-wrong-question', input.key]]
-  return input.fields.flatMap((field): ActionProblem[] => {
-    const name = `${input.key}.${field.key}`
-    if (!map[name]) return field.required ? [['action-unmapped', name]] : []
-    const found = inside.find((q) => q.id === map[name])
-    return !found || !fits(field, found.type) ? [['action-wrong-question', name]] : []
-  })
-}
-
-/** Each input of an action on a move left unfilled or filled wrongly, by the input's name. */
-function actionProblems(
-  def: Definition,
-  map: Record<string, string>,
-  inputs: readonly (ActionSlot & { fields?: readonly ActionSlot[] })[],
-): ActionProblem[] {
-  const questions = questionsOf(def)
-  return inputs.flatMap((input): ActionProblem[] => {
-    const mapped = map[input.key]
-    if (!mapped) return input.required ? [['action-unmapped', input.key]] : []
-    // An answer inside a repeating group is many answers, so it fills only an input made of fields.
-    if (input.fields)
-      return groupProblems(
-        questions.filter((q) => q.group?.id === mapped).map((q) => q.question),
-        map,
-        { ...input, fields: input.fields },
-      )
-    const found = questions.find((q) => q.question.id === mapped)
-    return !found || found.group || !fits(input, found.question.type)
-      ? [['action-wrong-question', input.key]]
-      : []
-  })
-}
 export type ProblemCode =
   | 'no-label'
   | 'no-options'
-  | 'no-source'
-  | 'unknown-source'
   | 'no-scale'
   | 'unknown-reference'
   | 'later-reference'
   | 'outside-group'
   | 'unknown-option'
-  | 'unknown-fact'
   | 'wrong-comparison'
   | 'incomplete-comparison'
   | 'unknown-target'
@@ -90,7 +36,6 @@ export type ProblemCode =
   | 'route-back'
   | 'circular'
   | 'wrong-rule'
-  | 'unsafe-pattern'
   | 'not-a-number'
   | 'never-reached'
   | 'never-shown'
@@ -113,22 +58,6 @@ export type ProblemCode =
   | 'criterion-no-label'
   | 'review-quorum'
   | 'reason-not-decision'
-  | 'unknown-action'
-  | 'action-unmapped'
-  | 'action-wrong-question'
-  | 'answer-wrong-type'
-  | 'answer-in-group'
-  | 'answer-special'
-  | 'answer-empty'
-  | 'answer-unknown-option'
-  | 'answer-range'
-  | 'answer-never-right'
-  | 'pass-mark-over'
-  | 'marking-no-answers'
-  | 'system-no-condition'
-  | 'condition-not-system'
-  | 'system-loop'
-  | 'marking-unmarked'
   | 'respondent-missing'
   | 'respondent-twice'
   | 'respondent-anonymous'
@@ -142,18 +71,6 @@ export interface Problem {
 }
 
 export interface CheckOptions {
-  /** Sources that modules switched on now contribute. Left out, sources are not checked. */
-  sources?: readonly string[]
-  /** Outcome actions that modules switched on now contribute, with what each asks for. Left out, actions are not checked. */
-  actions?: readonly {
-    key: string
-    inputs: readonly (ActionSlot & { fields?: readonly ActionSlot[] })[]
-  }[]
-  /** Facts declared now. Left out, facts are not checked. */
-  facts?: readonly string[]
-  attributes?: readonly string[]
-  /** Whether a free regular expression may be used (a setting). */
-  allowRegex?: boolean
   /** Whether the form records who answers, and so must ask a guest's address once. Left out, only the item's placing is checked. */
   respondent?: boolean
 }
@@ -167,17 +84,10 @@ export const RULES_FOR: Record<RuleName, string[]> = {
   whole: ['number'],
   minDate: ['date', 'datetime'],
   maxDate: ['date', 'datetime'],
-  minChosen: ['choice.multiple', 'choice.dropdown', 'record'],
-  maxChosen: ['choice.multiple', 'choice.dropdown', 'record'],
+  minChosen: ['choice.multiple', 'choice.dropdown'],
+  maxChosen: ['choice.multiple', 'choice.dropdown'],
   pattern: ['text.short'],
-  regex: ['text.short', 'text.long'],
-  fileTypes: ['file'],
-  maxFileSize: ['file'],
-  maxFiles: ['file'],
 }
-/** A cheap guard against patterns that can take for ever: a repeat of a group that itself repeats. */
-const runaway = (source: string): boolean =>
-  /\([^)]*[+*}][^)]*\)\s*[+*{]/.test(source) || source.length > 200
 
 export function checkDefinition(def: Definition, options: CheckOptions = {}): Problem[] {
   const problems: Problem[] = []
@@ -185,7 +95,7 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
   const error = (code: ProblemCode, at: string, params?: Record<string, string>) =>
     problems.push({ level: 'error', code, at, ...(params ? { params } : {}) })
 
-  // ---- wording, options, sources, rules ----
+  // ---- wording, options, rules ----
   def.pages.forEach((page) => {
     // A form of one page goes by the form's own title; pages need names once there are several.
     if (def.pages.length > 1 && !page.title.trim()) error('no-label', page.id)
@@ -202,11 +112,6 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
       for (const o of q.options ?? [])
         if (!o.label.trim()) error('no-label', q.id, { option: o.id })
     }
-    if (q.type === 'record') {
-      if (!q.source) error('no-source', q.id)
-      else if (options.sources && !options.sources.includes(q.source))
-        error('unknown-source', q.id, { source: q.source })
-    }
     if (q.type === 'scale' && (!q.scale || (q.scale.min ?? 0) >= q.scale.max))
       error('no-scale', q.id)
     for (const rule of q.validation ?? []) checkRule(rule, q)
@@ -215,36 +120,17 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
     if (!RULES_FOR[rule.rule].includes(q.type))
       return error('wrong-rule', q.id, { rule: rule.rule })
     const v = rule.value
-    const numeric = [
-      'minLength',
-      'maxLength',
-      'min',
-      'max',
-      'minChosen',
-      'maxChosen',
-      'maxFileSize',
-      'maxFiles',
-    ].includes(rule.rule)
+    const numeric = ['minLength', 'maxLength', 'min', 'max', 'minChosen', 'maxChosen'].includes(
+      rule.rule,
+    )
     if (numeric && typeof v !== 'number') error('wrong-rule', q.id, { rule: rule.rule })
     if (rule.rule === 'pattern' && !(typeof v === 'string' && v in PATTERNS))
-      error('wrong-rule', q.id, { rule: rule.rule })
-    if (rule.rule === 'fileTypes' && !Array.isArray(v))
       error('wrong-rule', q.id, { rule: rule.rule })
     if (
       (rule.rule === 'minDate' || rule.rule === 'maxDate') &&
       !(typeof v === 'string' || (v && typeof v === 'object' && 'today' in v))
     )
       error('wrong-rule', q.id, { rule: rule.rule })
-    if (rule.rule === 'regex') {
-      if (!options.allowRegex || typeof v !== 'string')
-        return error('wrong-rule', q.id, { rule: rule.rule })
-      try {
-        new RegExp(v, 'u')
-      } catch {
-        return error('unsafe-pattern', q.id)
-      }
-      if (runaway(v)) error('unsafe-pattern', q.id)
-    }
   }
 
   // ---- conditions: what they refer to, and whether the comparison suits it ----
@@ -296,21 +182,7 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
       if (!c) return (error('unknown-reference', at, { reference: o.calculation }), null)
       return c.type === 'date' ? 'date' : c.type === 'text' ? 'text' : 'number'
     }
-    if ('fact' in o) {
-      if (options.facts && !options.facts.includes(o.fact))
-        return (error('unknown-fact', at, { reference: o.fact }), null)
-      return 'any'
-    }
-    if ('attribute' in o) {
-      if (options.attributes && !options.attributes.includes(o.attribute))
-        return (error('unknown-fact', at, { reference: o.attribute }), null)
-      return 'any'
-    }
     if ('today' in o) return 'date'
-    if ('marking' in o) {
-      if (!totalPoints(def)) return (error('marking-unmarked', at), null)
-      return o.marking === 'passed' ? 'any' : 'number'
-    }
     return 'any'
   }
   function checkComparison(
@@ -463,24 +335,11 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
       if (!seen.has(move.from) || !seen.has(move.to)) error('move-unknown-stage', at)
       else if (move.from === move.to) error('move-nowhere', at)
       else if (move.needsReason && !isDecision(def, move)) error('reason-not-decision', at)
-      // The system moves only on its condition, and nobody else's move has one.
-      if (move.who === 'system' && !move.when) error('system-no-condition', at)
-      if (move.who !== 'system' && move.when) error('condition-not-system', at)
-      for (const use of move.actions ?? []) {
-        const action = options.actions?.find((a) => a.key === use.action)
-        if (options.actions && !action) error('unknown-action', at, { action: use.action })
-        for (const [code, input] of actionProblems(def, use.map, action?.inputs ?? []))
-          error(code, at, { action: use.action, input })
-      }
     }
-    for (const key of systemLoop(transitions)) error('system-loop', `move:${key}`)
-    // Somebody sent back must be able to send their changes in again.
+    // Somebody sent back must be able to send their changes in again, and only staff make moves,
+    // so nothing can: a returned stage is refused until a way back exists (ADR-0011 amendment).
     for (const stage of stages)
-      if (
-        stage.kind === 'returned' &&
-        !transitions.some((t) => t.from === stage.key && t.who === 'submitter' && seen.has(t.to))
-      )
-        error('returned-no-way-back', `stage:${stage.key}`)
+      if (stage.kind === 'returned') error('returned-no-way-back', `stage:${stage.key}`)
     const reached = new Set([stages[0]!.key])
     for (let grew = true; grew;) {
       grew = false
@@ -493,48 +352,13 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
         problems.push({ level: 'warning', code: 'stage-unreachable', at })
       else if (
         !isFinal(stage.kind) &&
+        // A returned stage already has its own problem (`returned-no-way-back`), which says what
+        // to do; one fault gets one message.
         stage.kind !== 'returned' &&
         !transitions.some((t) => t.from === stage.key)
       )
         problems.push({ level: 'warning', code: 'stage-dead-end', at })
     }
-  }
-
-  // ---- correct answers and the pass mark ----
-  for (const { question: q, group } of questionsOf(def)) {
-    const key = q.answer
-    if (!key) continue
-    if (!isMarkable(q)) error('answer-wrong-type', q.id)
-    else if (group) error('answer-in-group', q.id)
-    // Marking reads the answer and says whether it was right, which would tell of a sealed answer.
-    else if (q.dataClass === 'special') error('answer-special', q.id)
-    else checkAnswer(q, key.correct)
-  }
-  function checkAnswer(q: Question, correct: Correct) {
-    if (q.type === 'yesno')
-      return void (typeof correct !== 'boolean' && error('answer-wrong-type', q.id))
-    if (q.type === 'number') {
-      if (typeof correct !== 'object' || Array.isArray(correct))
-        return error('answer-wrong-type', q.id)
-      if (correct.min === undefined && correct.max === undefined) return error('answer-empty', q.id)
-      if (correct.min !== undefined && correct.max !== undefined && correct.min > correct.max)
-        error('answer-range', q.id)
-      return
-    }
-    if (!Array.isArray(correct)) return error('answer-wrong-type', q.id)
-    if (!correct.some((c) => c.trim())) return error('answer-empty', q.id)
-    if (q.type === 'text.short') return
-    const own = new Set((q.options ?? []).map((o) => o.id))
-    for (const id of correct) if (!own.has(id)) error('answer-unknown-option', q.id, { option: id })
-    // One choice can never hold two options, so a key naming two could never be right.
-    const single = q.type === 'choice.single' || (q.type === 'choice.dropdown' && !q.multiple)
-    if (single && new Set(correct).size > 1) error('answer-never-right', q.id)
-  }
-  if (def.marking) {
-    const total = totalPoints(def)
-    if (total === 0) problems.push({ level: 'warning', code: 'marking-no-answers', at: 'form:end' })
-    if (def.marking.passMark !== undefined && def.marking.passMark > total)
-      error('pass-mark-over', 'form:end', { total: String(total) })
   }
 
   // ---- the respondent item: once, and nothing may hide it or route anybody past it ----
@@ -573,23 +397,5 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
 }
 
 /** Whether a definition may be published: it has no error. Warnings do not block. */
-/** The system moves that can lead back to where they started, which the builder refuses: each could go round for ever. */
-function systemLoop(transitions: readonly Transition[]): string[] {
-  const system = transitions.filter((t) => t.who === 'system' && t.from !== t.to)
-  const leadsBack = (start: string, first: Transition): boolean => {
-    const seen = new Set<string>()
-    const queue = [first.to]
-    while (queue.length) {
-      const at = queue.shift()!
-      if (at === start) return true
-      if (seen.has(at)) continue
-      seen.add(at)
-      queue.push(...system.filter((t) => t.from === at).map((t) => t.to))
-    }
-    return false
-  }
-  return system.filter((t) => leadsBack(t.from, t)).map((t) => t.key)
-}
-
 export const publishable = (problems: Problem[]): boolean =>
   !problems.some((p) => p.level === 'error')

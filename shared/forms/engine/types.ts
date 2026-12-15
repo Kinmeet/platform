@@ -24,9 +24,7 @@ export const QUESTION_TYPES = [
   'rating',
   'scale',
   'address',
-  'file',
   'consent',
-  'record',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
@@ -47,16 +45,9 @@ export type Literal = string | number | boolean
 export type Operand =
   | { answer: string }
   | { calculation: string }
-  | { fact: string }
-  | { attribute: string }
   | { today: true }
   | { option: string }
   | { value: Literal }
-  | { marking: MarkingOperand }
-
-/** What a marked response came to, for a system move's condition: its score, its share of the total, and whether it passed. */
-export const MARKING_OPERANDS = ['score', 'percent', 'passed'] as const
-export type MarkingOperand = (typeof MARKING_OPERANDS)[number]
 
 export const OPERATORS = [
   'is',
@@ -107,13 +98,9 @@ export const RULES = [
   'minChosen',
   'maxChosen',
   'pattern',
-  'regex',
-  'fileTypes',
-  'maxFileSize',
-  'maxFiles',
 ] as const
 export type RuleName = (typeof RULES)[number]
-/** Patterns an author may pick by name. A free `regex` is a separate rule a setting allows. */
+/** Patterns an author may pick by name. There is no free regular expression (FE-06). */
 export const PATTERNS = {
   letters: /^[\p{L}\s'-]+$/u,
   digits: /^\d+$/,
@@ -124,8 +111,8 @@ export type PatternName = keyof typeof PATTERNS
 
 export interface Rule {
   rule: RuleName
-  /** A number, a date, a pattern name, a list of file types, or `{ today: n }` for n days from today. */
-  value?: string | number | string[] | { today: number }
+  /** A number, a date, a pattern name, or `{ today: n }` for n days from today. */
+  value?: string | number | { today: number }
   /** The author's own words when the rule fails. Without it the platform's default is shown. */
   message?: string
 }
@@ -142,9 +129,7 @@ export interface Question {
   options?: Option[]
   /** `choice.single`, `choice.multiple`, `choice.dropdown`: also offer "Other" with a text answer. */
   allowOther?: boolean
-  /** `record`: where its answers are chosen from, such as `people.person`. Sources are contributed by modules. */
-  source?: string
-  /** `record`, `choice.dropdown`: more than one may be chosen. */
+  /** `choice.dropdown`: more than one may be chosen. */
   multiple?: boolean
   /** `rating`: the top of the scale (bottom is 1). `scale`: both ends, with optional labels. */
   scale?: { min?: number; max: number; minLabel?: string; maxLabel?: string }
@@ -152,12 +137,6 @@ export interface Question {
   visibleWhen?: Condition
   validation?: Rule[]
   dataClass: DataClass
-  /** A `record` question of people who are involved: a reviewer named in it is locked out. */
-  peopleInvolved?: boolean
-  /** A `record` question anybody signed in may search while answering, whatever they may search elsewhere. The author's choice. */
-  openSearch?: boolean
-  /** The correct answer, on a question that can be marked. Never sent to anybody answering. */
-  answer?: AnswerKey
 }
 /** A repeating group: the questions are answered once per entry. */
 export interface Group {
@@ -268,8 +247,8 @@ export const STAGE_KINDS = [
   'closed',
 ] as const
 export type StageKind = (typeof STAGE_KINDS)[number]
-/** Who may make a move: staff who may move this form's responses, the person who sent the response, or the system when its condition holds. */
-export const MOVERS = ['staff', 'submitter', 'system'] as const
+/** Who may make a move: staff who may move this form's responses. Nobody else moves a response. */
+export const MOVERS = ['staff'] as const
 export type Mover = (typeof MOVERS)[number]
 export interface Stage {
   key: string
@@ -280,16 +259,6 @@ export interface Stage {
   /** What the person who sent the response is told its status is; the stage's name when left out. */
   status?: string
 }
-/**
- * Something another module does when a response takes a move (forms.outcome-action), such as
- * adding a volunteer an application was for. `map` says which question's answer fills each thing the
- * action asks for.
- */
-export interface ActionUse {
-  id: string
-  action: string
-  map: Record<string, string>
-}
 export interface Transition {
   key: string
   from: string
@@ -298,10 +267,6 @@ export interface Transition {
   who: Mover
   /** A move to an approved or declined stage is a decision; this one cannot be made without a reason for the record. */
   needsReason?: boolean
-  /** What other modules do once a response has taken this move. Each runs once. */
-  actions?: ActionUse[]
-  /** A system move's condition: required on one, refused on any other. */
-  when?: Condition
 }
 
 // ---- review: scores, or a vote ----
@@ -339,37 +304,6 @@ export interface Workflow {
   transitions: Transition[]
 }
 
-// ---- marking ----
-
-/** The question types that can carry a correct answer. A choice is marked by its option ids; short text by the accepted texts. */
-export const MARKABLE_TYPES = [
-  'choice.single',
-  'choice.multiple',
-  'choice.dropdown',
-  'yesno',
-  'number',
-  'text.short',
-] as const satisfies readonly QuestionType[]
-export const MARKING_SHOWS = ['score', 'score-and-feedback', 'score-feedback-and-answers'] as const
-export type MarkingShow = (typeof MARKING_SHOWS)[number]
-/**
- * What is right: option ids (choice), true or false (yes or no), a range inclusive (number), or the
- * accepted texts (short text), compared without regard to case or the spaces round them.
- */
-export type Correct = string[] | boolean | { min?: number; max?: number }
-export interface AnswerKey {
-  correct: Correct
-  /** Whole points for getting it right, 0 to 100; 1 when left out. */
-  points?: number
-  feedback?: { right?: string; wrong?: string }
-}
-export interface Marking {
-  /** The least score that passes, in whole points. Without one, nobody passes or fails. */
-  passMark?: number
-  /** What the person is told once they have sent their answers. */
-  show: MarkingShow
-}
-
 /** The languages a form may be offered in. The first is the language its definition is written in. */
 export const LOCALES = ['en-GB', 'cy'] as const
 export type Locale = (typeof LOCALES)[number]
@@ -388,8 +322,6 @@ export interface Definition {
   calculations?: Calculation[]
   endings?: Ending[]
   workflow?: Workflow
-  /** Answers are marked against their questions' correct answers. Present on a quiz. */
-  marking?: Marking
   presentation?: {
     /** The form's name, as its page's main heading. */
     title?: string
@@ -412,13 +344,7 @@ export interface Address {
   postcode: string
   country?: string
 }
-export interface FileRef {
-  id: string
-  name: string
-  size: number
-  type: string
-}
-export type Value = string | number | boolean | string[] | Address | FileRef[] | null | undefined
+export type Value = string | number | boolean | string[] | Address | null | undefined
 /** A repeating group's answer: one object per entry, keyed by question id. */
 export type Entry = Record<string, Value>
 /** Answers by question id; a group's by group id; an "Other" answer's text by `otherKey(id)`. */
@@ -427,14 +353,8 @@ export type Answers = Record<string, Value | Entry[]>
 export interface Context {
   /** The operating day in UK time (Europe/London), `YYYY-MM-DD`. The engine never reads a clock. */
   today: string
-  /** Facts about the respondent, resolved by the server. The browser is sent them, never asked. */
-  facts?: Record<string, Literal | null>
-  /** Attributes of the record the form is attached to. */
-  attributes?: Record<string, Literal | null>
   /** The person answering is signed out, so the form asks for their address (its respondent item). Left out, nobody is asked. */
   guest?: boolean
-  /** What the response scored, on the server only, for a system move's condition. */
-  marking?: { score: number; outOf: number; passed: boolean | null } | null
 }
 
 /** Why an answer is refused. `message` is the author's own wording where the rule carries one. */
