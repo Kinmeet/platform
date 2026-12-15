@@ -19,7 +19,7 @@ const props = withDefaults(
      */
     spamCheckOnLoad?: boolean
     /**
-     * An address people can write to instead when the form can't run (ADR-0015). Only a page
+     * An address people can write to instead when the form can't run (ADR-0018). Only a page
      * whose purpose that inbox already serves passes one (say hello's hello inbox): an
      * application sent there would reach the wrong readers and lose its keeping time (P3, P4).
      */
@@ -190,7 +190,7 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
       <ClientOnly>
         <template #fallback>
           <!-- Hidden where scripts can't run, so it never says "loading" under the noscript text
-               (ADR-0015). -->
+               (ADR-0018). -->
           <p class="[@media(scripting:none)]:hidden">{{ t('forms.fill.loading') }}</p>
         </template>
         <div>
@@ -202,11 +202,13 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
             :text-lang="textLang"
           >
             <template #before-send>
+              <!-- Always focused when it appears (showProblem), so not also role="alert": many
+                   screen readers would read it twice (APP-14, #211). -->
               <div
                 v-if="problem"
                 ref="problemBox"
                 tabindex="-1"
-                role="alert"
+                data-testid="send-problem"
                 class="rounded-md border-2 border-error p-4"
               >
                 <p>{{ t(problem) }}</p>

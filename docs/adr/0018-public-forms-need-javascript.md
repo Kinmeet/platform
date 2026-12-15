@@ -1,4 +1,4 @@
-# ADR-0015: Public forms need JavaScript
+# ADR-0018: Public forms need JavaScript
 
 - **Status:** Proposed
 - **Date:** 15 December 2026

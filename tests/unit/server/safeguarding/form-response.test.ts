@@ -45,13 +45,22 @@ describe('passing a form response to safeguarding', () => {
         env.DB,
         s,
         { id: detail.id, content, receivedAt: detail.receivedAt },
-        EDITOR,
+        { id: EDITOR, name: 'Test Editor' },
         NOW,
       ),
     ).toBe('handed_over')
 
-    const copy = await s.readBack(detail.id)
-    expect(copy).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
+    const [itemId] = await s.idsFor(`forms_responses:${detail.id}`)
+    // The item's id is an HMAC of the response's id, never the id itself (#117).
+    expect(itemId).toMatch(/^hi_[A-Za-z0-9_-]{43}$/)
+    expect(await s.readBack(detail.id)).toBeNull()
+    const copy = await s.readBack(itemId!)
+    expect(copy).toEqual({
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverBy: { id: EDITOR, name: 'Test Editor' },
+    })
     const parsed = JSON.parse(copy!.content) as {
       address: string
       answers: { question: string; answer: unknown }[]
@@ -72,9 +81,16 @@ describe('passing a form response to safeguarding', () => {
     const audit = await env.DB.prepare(
       `SELECT actor, target_table FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
     )
-      .bind(detail.id)
+      .bind(itemId)
       .all()
     expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
+    // No safeguarding entry names the response itself, so its own entries can't be matched.
+    const named = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE target_table = 'safeguarding_items' AND target_id = ?`,
+    )
+      .bind(detail.id)
+      .first<{ n: number }>()
+    expect(named?.n).toBe(0)
     // Nothing from the response is in the audit log.
     expect(JSON.stringify(audit.results)).not.toContain('example.org')
   })
@@ -87,10 +103,11 @@ describe('passing a form response to safeguarding', () => {
         env.DB,
         s,
         { id: unknown, content: '{}', receivedAt: NOW },
-        EDITOR,
+        { id: EDITOR, name: 'Test Editor' },
         NOW,
       ),
     ).toBe('not_found')
-    expect(await s.readBack(unknown)).toBeNull()
+    const [itemId] = await s.idsFor(`forms_responses:${unknown}`)
+    expect(await s.readBack(itemId!)).toBeNull()
   })
 })

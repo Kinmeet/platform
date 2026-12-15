@@ -19,7 +19,7 @@ const privacyLink = hasPage(PRIVACY_PATH)
     <!-- Both notes come before the questions (plan 6.3, go-live condition 2): danger first, then
          how the message is kept. That second note is true only of messages sent through the form,
          so it shows only where the form can run: not when it can't load, and not with JavaScript
-         off, when the page offers email instead (ADR-0015, #259). -->
+         off, when the page offers email instead (ADR-0018, #259). -->
     <template #before="{ hasForm }">
       <div class="note">
         <h2 class="text-lg font-semibold">{{ t('hello.danger.heading') }}</h2>

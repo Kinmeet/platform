@@ -6,7 +6,7 @@ import { trusteeApplication } from '../../shared/forms/seeds/trustee-application
 import { HELLO_ADDRESS } from '../../shared/contact'
 import { formHomes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
-import { waitForApp } from './helpers'
+import { errorSummary, waitForApp } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn } from './turnstile'
 
 // Say hello and the trustee application at their own addresses (ADR-0011 phase 4, #173), drawn
@@ -97,7 +97,7 @@ test.describe('say hello', () => {
   test('asks for what is missing, and sends nothing', async ({ page }) => {
     const bodies = await mockSend(page, 'hello')
     await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
-    const summary = page.getByRole('alert')
+    const summary = errorSummary(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
     await expectNoAxeViolations(page)
@@ -109,7 +109,7 @@ test.describe('say hello without JavaScript', () => {
   test.use({ javaScriptEnabled: false })
 
   test('shows the danger note and offers email instead of the form', async ({ page }) => {
-    // Public forms need JavaScript (ADR-0015); without it the page still says what to do (#206).
+    // Public forms need JavaScript (ADR-0018); without it the page still says what to do (#206).
     await page.goto('/say-hello')
     await expect(page.getByRole('heading', { name: hello.danger.heading })).toBeVisible()
     await expect(page.getByText(hello.danger.body)).toBeVisible()
