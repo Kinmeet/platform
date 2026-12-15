@@ -248,7 +248,7 @@
           // id are public; OIDC_CLIENT_SECRET and AUTH_SECRET are secrets. An
           // empty client id means not set up yet: admin requests answer 503.
           "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
-          "OIDC_CLIENT_ID": "",
+          "OIDC_CLIENT_ID": "mfc_FYuPzx8_inImfME6IVxS7w",
           "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
         },
         "d1_databases": [
