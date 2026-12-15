@@ -10,6 +10,7 @@ import { findRole } from '#shared/forms/roles'
 const { t } = useI18n()
 const route = useRoute()
 const sent = useFormSent()
+const allowLeaving = useAllowLeaving()
 const leaveTo = computed(() => {
   const slug = route.params.role
   const role = typeof slug === 'string' ? findRole(slug) : undefined

@@ -57,8 +57,9 @@ describe('formsAnswerText', () => {
     expect(formsAnswerText(colour, 'other', '', t)).toBe('forms.fill.other_option')
   })
 
-  it('joins several choices, and files by their names', () => {
+  it('joins several choices, plain lists, and a list of objects by their names', () => {
     expect(formsAnswerText(colour, ['g', 'other'], 'Teal', t)).toBe('Green, Teal')
+    // No question type gives a list of objects yet; the branch is ready for file uploads.
     expect(
       formsAnswerText(q('f', 'File', { type: 'text.long' }), [{ name: 'notes.pdf' }], undefined, t),
     ).toBe('notes.pdf')

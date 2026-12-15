@@ -183,7 +183,7 @@ function onEnded(ending: { submits: boolean } | 'sent' | null) {
   ended.value = ending !== null
 }
 // Leaving with answers typed but not sent asks first (APP-17, #216).
-useLeaveWarning(() => !ended.value && !isEmpty(answers.value))
+const leaving = useLeaveWarning(() => !ended.value && !isEmpty(answers.value))
 /** Starts a new set of answers, with an id of its own, so it isn't taken for the last one. */
 async function again() {
   submissionId.value = crypto.randomUUID()
@@ -207,7 +207,14 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
         <span v-if="code === form.locale" :lang="code" aria-current="true" class="font-semibold">
           {{ languageNames[code] }}
         </span>
-        <NuxtLink v-else :to="{ query: { lang: code } }" :lang="code" external class="underline">
+        <NuxtLink
+          v-else
+          :to="{ query: { lang: code } }"
+          :lang="code"
+          external
+          class="underline"
+          @click="leaving.askBefore($event, 'forms.fill.language_warning')"
+        >
           {{ languageNames[code] }}
         </NuxtLink>
       </template>

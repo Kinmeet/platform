@@ -63,6 +63,8 @@ useHead({
 // The draft is made once, from the first load: later loads refresh the form's state, never the
 // words someone is typing.
 const draft = shallowRef<FormDraft | null>(null)
+// Counts the drafts made, so the panels are drawn afresh for each one (FormsBuilderDraft).
+const draftNumber = ref(0)
 let scope = effectScope()
 watch(
   data,
@@ -70,6 +72,7 @@ watch(
     if (!loaded || draft.value) return
     const from = loaded.working ?? loaded.live
     if (!from) return
+    draftNumber.value++
     draft.value = scope.run(() =>
       useFormDraft(loaded.form.id, {
         definition: from.definition,
@@ -262,7 +265,7 @@ function onKey(event: KeyboardEvent) {
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
-    <FormsBuilderDraft v-else-if="data && draft" :draft="draft">
+    <FormsBuilderDraft v-else-if="data && draft" :key="draftNumber" :draft="draft">
       <header class="forms-builder__head">
         <h1>{{ draft.definition.value.presentation?.title || `/f/${data.form.slug}` }}</h1>
         <p class="forms-builder__address">
