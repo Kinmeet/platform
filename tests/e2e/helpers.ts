@@ -91,3 +91,11 @@ export async function waitForApp(page: Page) {
     Boolean((document.querySelector('#__nuxt') as { __vue_app__?: unknown } | null)?.__vue_app__),
   )
 }
+
+/*
+ * A public form's error summary, and the box saying why sending failed. Focus moves to each when
+ * it appears, so neither is a live alert as well (APP-14, #211), and both can be on a page at
+ * once, so each has its own hook.
+ */
+export const errorSummary = (page: Page) => page.getByTestId('error-summary')
+export const sendProblem = (page: Page) => page.getByTestId('send-problem')
