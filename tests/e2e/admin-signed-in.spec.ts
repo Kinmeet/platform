@@ -242,6 +242,246 @@ test('the check before exporting passes the scan, and the file is made in the br
   await expect(page.getByRole('button', { name: 'Export to a spreadsheet' })).toBeFocused()
 })
 
+// ---- reviews (#173): the server's answers are made up here, so nothing is stored ----
+
+const RESPONSE_DETAIL = /\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}$/
+
+/** The seeded response, as the server sends it, with a review of the given shape added. */
+async function withReview(page: Page, review: Record<string, unknown>, scores = false) {
+  await page.route(RESPONSE_DETAIL, async (route) => {
+    const real = await route.fetch()
+    const body = (await real.json()) as {
+      version: { definition: { workflow: { stages: { key: string; review?: unknown }[] } } }
+    }
+    const stage = body.version.definition.workflow.stages.find((s) => s.key === 'chatting')!
+    stage.review = scores
+      ? {
+          mode: 'scores',
+          reviewers: { role: 'secretary' },
+          criteria: [
+            { id: 'clear', label: 'Clear answers', max: 5 },
+            { id: 'fit', label: 'Fits the role', max: 3, weight: 2 },
+          ],
+        }
+      : { mode: 'vote', reviewers: { role: 'secretary' }, pass: 'majority', quorum: 2 }
+    await route.fulfill({ response: real, json: { ...body, review } })
+  })
+}
+const round = {
+  stageKey: 'chatting',
+  stage: 'Having a chat',
+  open: true,
+  released: false,
+  inTheOpen: false,
+  secret: false,
+  submitted: 1,
+  conflicted: 0,
+  reviewer: true,
+  decider: true,
+  handOver: true,
+  mine: null,
+  tally: null,
+  summary: null,
+  reviews: null,
+}
+
+test('a vote to hand in, and the checks before a conflict or a release, pass the scan', async ({
+  page,
+}) => {
+  await withReview(page, { ...round, mode: 'vote', quorum: 2, quorate: false })
+  let sent: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/review', (route) => {
+    sent = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.locator('.forms-responses__list button').first().click()
+  await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('radio', { name: 'For' }).check()
+  await page.getByLabel('Comment (optional)').fill('A made-up note.')
+  await page.getByRole('button', { name: 'Hand in your review' }).click()
+  await expect(page.getByText('Your review has been handed in.')).toBeVisible()
+  expect(sent).toEqual({ vote: 'for', comment: 'A made-up note.' })
+  // The panel is drawn again, so focus goes to its heading rather than the page (Robin, #196).
+  await expect(page.getByRole('heading', { name: 'Reviews' })).toBeFocused()
+
+  await page.getByRole('button', { name: 'Declare a conflict of interest' }).click()
+  await expect(page.getByText(/Declare a conflict if you know the person/)).toBeFocused()
+  await expectNoAxeFailures(page)
+  await page.getByRole('button', { name: 'Cancel' }).first().click()
+  await expect(page.getByRole('button', { name: 'Declare a conflict of interest' })).toBeFocused()
+
+  await page.getByRole('button', { name: 'Release the result' }).click()
+  await expect(page.getByText(/Once released, reviewers see the result/)).toBeFocused()
+  await expectNoAxeFailures(page)
+})
+
+test('released marks, with who gave which, pass the scan', async ({ page }) => {
+  await withReview(
+    page,
+    {
+      ...round,
+      mode: 'scores',
+      released: true,
+      submitted: 2,
+      quorum: null,
+      quorate: true,
+      mine: {
+        id: 'a0000000-0000-4000-8000-000000000001',
+        status: 'submitted',
+        vote: null,
+        scores: { clear: 4, fit: 3 },
+        comment: 'A made-up note of mine.',
+        at: 1_800_000_000,
+      },
+      summary: {
+        reviews: 2,
+        criteria: [
+          {
+            id: 'clear',
+            label: 'Clear answers',
+            max: 5,
+            weight: 1,
+            count: 2,
+            mean: 3.5,
+            low: 3,
+            high: 4,
+          },
+          {
+            id: 'fit',
+            label: 'Fits the role',
+            max: 3,
+            weight: 2,
+            count: 2,
+            mean: 2.5,
+            low: 2,
+            high: 3,
+          },
+        ],
+        total: 8.5,
+        outOf: 11,
+      },
+      reviews: [
+        {
+          id: 'a0000000-0000-4000-8000-000000000001',
+          name: 'Test Organiser',
+          vote: null,
+          scores: { clear: 4, fit: 3 },
+          comment: 'A made-up note of mine.',
+        },
+        {
+          id: 'a0000000-0000-4000-8000-000000000002',
+          name: 'Test Reviewer',
+          vote: null,
+          scores: { clear: 3, fit: 2 },
+          comment: 'A made-up note.',
+        },
+      ],
+    },
+    true,
+  )
+  await open(page, `${FORM}/responses`)
+  await page.locator('.forms-responses__list button').first().click()
+  await expect(page.getByRole('cell', { name: /3\.5 out of 5/ })).toBeVisible()
+  await expect(page.getByText('Weighted total: 8.5 out of 11')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  // A comment can go to the safeguarding lead on its own, after a check (Ezra, #196).
+  let passed = ''
+  await page.route('**/api/admin/f/*/responses/*/review/*/safeguarding', (route) => {
+    passed = route.request().url()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await expect(
+    page.getByRole('button', { name: 'Pass your comment to safeguarding' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: "Pass Test Reviewer's comment to safeguarding" }).click()
+  await expect(page.getByText(/This moves the comment to the safeguarding lead/)).toBeFocused()
+  await expectNoAxeFailures(page)
+  await page.getByRole('button', { name: 'Yes, pass it on' }).click()
+  await expect(
+    page.getByText('The comment was passed to the safeguarding lead and deleted here.'),
+  ).toBeVisible()
+  expect(passed).toContain('/review/a0000000-0000-4000-8000-000000000002/safeguarding')
+})
+
+test('a secret vote asks for no comment', async ({ page }) => {
+  await withReview(page, { ...round, mode: 'vote', secret: true, quorum: 2, quorate: false })
+  let sent: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/review', (route) => {
+    sent = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.locator('.forms-responses__list button').first().click()
+  await expect(page.getByText(/A secret vote takes no comment/)).toBeVisible()
+  await expect(page.getByLabel('Comment (optional)')).toHaveCount(0)
+  await expectNoAxeFailures(page)
+  await page.getByRole('radio', { name: 'Against' }).check()
+  await page.getByRole('button', { name: 'Hand in your review' }).click()
+  await expect(page.getByText('Your review has been handed in.')).toBeVisible()
+  expect(sent).toEqual({ vote: 'against' })
+})
+
+test('the reviews waiting for someone pass the scan and open the response', async ({ page }) => {
+  await page.route('**/api/admin/f/reviews', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        reviews: [
+          {
+            formId: '00000000-0000-4000-8000-0000000f0001',
+            slug: 'sample-form',
+            title: 'Sample form',
+            responseId: '00000000-0000-4000-8000-0000000f0101',
+            receivedAt: 1_800_000_000,
+            stage: 'Having a chat',
+            mode: 'vote',
+            done: false,
+            released: false,
+            openedAt: 1_800_000_000,
+          },
+          {
+            formId: '00000000-0000-4000-8000-0000000f0001',
+            slug: 'sample-form',
+            title: 'Sample form',
+            responseId: '00000000-0000-4000-8000-0000000f0102',
+            receivedAt: 1_800_000_100,
+            stage: 'Having a chat',
+            mode: 'scores',
+            done: true,
+            released: true,
+            openedAt: 1_800_000_100,
+          },
+        ],
+      },
+    }),
+  )
+  await open(page, '/admin/forms/reviews')
+  await expect(page.getByRole('heading', { name: 'Waiting for your review' })).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page
+    .getByRole('link', { name: /Sample form: received/ })
+    .first()
+    .click()
+  await expect(page).toHaveURL(/responses\?response=00000000-0000-4000-8000-0000000f0101$/)
+  await expect(page.locator('#response-heading')).toBeFocused()
+})
+
+test('the Stages tab, with a review set up, passes the scan', async ({ page }) => {
+  // Every save is refused, so the seeded draft stays as it was.
+  await page.route('**/api/admin/f/*/draft', (route) =>
+    route.fulfill({ status: 409, json: { ok: false, error: 'changed' } }),
+  )
+  await open(page, DRAFT)
+  await openTab(page, 'Stages')
+  await page.getByRole('checkbox', { name: 'Ask for reviews' }).check()
+  await expect(page.getByText('How they review')).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
 // The theme sets disabled filled and outlined buttons to the site's disabled colours at full
 // opacity (app.config.ts). Icon-only ghost buttons, such as the first page's "move up", keep Nuxt
 // UI's fade, so people can still see which actions are unavailable (Robin, #315).
@@ -258,4 +498,81 @@ test('a disabled icon button in the builder still looks unavailable', async ({ p
     )
   expect(faded.length).toBeGreaterThan(0)
   for (const opacity of faded) expect(opacity).toBeLessThan(1)
+})
+
+// The admin is organised by what each form is for (#321): say hello messages in one place and
+// applications in another, with no link to a list of every form. Each area finds its forms by
+// purpose, and the screens they lead to come back to the same area.
+test.describe('the admin areas', () => {
+  test('the home links to say hello messages and applications, not to every form', async ({
+    page,
+  }) => {
+    await open(page, '/admin')
+    const main = page.locator('main')
+    await expect(main.getByRole('link', { name: 'Say hello messages' })).toHaveAttribute(
+      'href',
+      '/admin/hello',
+    )
+    await expect(main.getByRole('link', { name: 'Applications' })).toHaveAttribute(
+      'href',
+      '/admin/applications',
+    )
+    await expect(page.locator('a[href="/admin/forms"]')).toHaveCount(0)
+    await main.getByRole('link', { name: 'Say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+    await expect(page.locator('h1')).toHaveText('Say hello messages')
+  })
+
+  test('say hello shows the say hello form, and its screens come back to it', async ({ page }) => {
+    await open(page, '/admin/hello')
+    await expect(page.getByRole('heading', { name: 'The say hello form at /f/hello' })).toHaveCount(
+      1,
+    )
+    const read = page.getByRole('link', { name: 'Read the messages from /f/hello' })
+    await expect(read).toHaveAttribute('href', /^\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
+    await read.click()
+    await expect(page).toHaveURL(/\/responses$/)
+    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+
+    await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
+    await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
+    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+  })
+
+  test('applications lists the application forms only, and their screens come back to it', async ({
+    page,
+  }) => {
+    await open(page, '/admin/applications')
+    const table = page.locator('main table')
+    await expect(table.getByRole('rowheader').first()).toContainText('Founding trustee')
+    await expect(table).not.toContainText('/f/hello')
+    const row = table.getByRole('row').filter({ hasText: '/f/sample-form' })
+    await expect(row).toContainText('Open')
+    // One made-up application, not yet decided: waiting and kept.
+    await expect(row.getByRole('cell').nth(1)).toHaveText('1')
+    await expect(row.getByRole('cell').nth(2)).toHaveText('1')
+    await expect(table.getByRole('row').filter({ hasText: '/f/sample-draft' })).toContainText(
+      'Not published',
+    )
+    await expect(
+      page.getByRole('heading', { name: 'Open applications for another role' }),
+    ).toBeVisible()
+
+    await row.getByRole('link', { name: 'Read applications' }).click()
+    await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
+    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+
+    await row.getByRole('link', { name: 'Change the questions' }).click()
+    await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
+    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+  })
+
+  test('the forms list still works, though nothing links to it', async ({ page }) => {
+    await open(page, '/admin/forms')
+    await expect(page.locator('main table')).toContainText('/f/hello')
+  })
 })

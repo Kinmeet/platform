@@ -113,7 +113,11 @@ export const draftRoutes: readonly string[] = draftablePages
  */
 export const accessRoutes: readonly string[] = [
   '/admin',
+  // Say hello messages and applications (#321): where admins reach the forms now.
+  '/admin/hello',
+  '/admin/applications',
   '/admin/forms',
+  '/admin/forms/reviews',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
   // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
@@ -187,6 +191,12 @@ export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limi
     method: 'POST',
     pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}\/move$/,
     limit: 8 * 1024,
+  },
+  // A review carries a comment of up to 2,000 characters and up to 4 KB of scores.
+  {
+    method: 'PUT',
+    pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}\/review$/,
+    limit: 16 * 1024,
   },
   // Creating a form sends its settings.
   { method: 'POST', pattern: /^\/api\/admin\/f$/, limit: 8 * 1024 },
