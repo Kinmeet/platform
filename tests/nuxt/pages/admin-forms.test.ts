@@ -430,7 +430,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: '',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     const item = wrapper.find('.forms-outline__items .forms-outline__pick')
@@ -449,7 +449,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: 'A made-up question',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     publishRefusal = 'step_up_required'
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)

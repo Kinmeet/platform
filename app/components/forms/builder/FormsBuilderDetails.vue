@@ -11,6 +11,7 @@ import {
   nextOptionId,
 } from '#shared/forms/builder/edit'
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
+import { classesFor } from '#shared/forms/policy'
 import type {
   Condition,
   Content,
@@ -109,10 +110,17 @@ function editEnding(fn: (e: Ending) => void, field?: string) {
   draft.apply({ definition: next }, field ? `${props.selected}:${field}` : undefined)
 }
 
-/** The author may mark a question as more sensitive, never as special category (the purposes forbid it). */
-const CLASSES: DataClass[] = ['public', 'internal', 'personal', 'free-text']
+/**
+ * The classes this question may carry: its type's minimum or more sensitive, never special
+ * category (the purposes forbid it). The policy refuses anything lower on publish as well.
+ */
 const classItems = computed(() =>
-  CLASSES.map((value) => ({ value, label: t(`forms.builder.classes.${value}`) })),
+  question.value
+    ? classesFor(question.value.type).map((value) => ({
+        value,
+        label: t(`forms.builder.classes.${value}`),
+      }))
+    : [],
 )
 
 function edit<T extends Page | Question | Content | Group>(
