@@ -6,6 +6,7 @@ import { storedFormExample } from '../../shared/routes'
 import { TURNSTILE_ORIGIN } from '../../shared/turnstile'
 import { allowedOrigins, waitForApp, watchPage } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn, watchOwnRequests, watchRealTurnstile } from './turnstile'
+import { welshFormPath, welshText } from './welsh-form'
 
 // A form built in the forms builder (ADR-0011, #173), at its own address. The end-to-end
 // database holds one made-up open form there (seed-forms.ts). Sending is mocked, so nothing is
@@ -13,6 +14,14 @@ import { FAKE_TOKEN, useTurnstileStandIn, watchOwnRequests, watchRealTurnstile }
 const route = { path: storedFormExample, form: true }
 const fill = en.forms.fill
 const [checks, aboutYou, answers] = trusteeApplication.pages
+
+/** Scans the page as it is now: each state a person can reach, not only the first page (Kit, #181). */
+async function expectNoAxeViolations(page: Page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+    .analyze()
+  expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
+}
 
 test('makes no third-party requests beyond the spam check, and no policy violations', async ({
   page,
@@ -45,10 +54,24 @@ test('has no automatically detectable WCAG 2.2 AA failures', async ({ page, base
   await page.goto(route.path)
   await turnstile.loaded()
   await own.settled()
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze()
-  expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
+  await expectNoAxeViolations(page)
+})
+
+test('marks the author’s Welsh as Welsh and our own words as English', async ({ page }) => {
+  await useTurnstileStandIn(page)
+  await page.goto(`${welshFormPath}?lang=cy`)
+  await waitForApp(page)
+  await expect(page.locator('h1')).toHaveAttribute('lang', 'cy')
+  await expect(page.locator('h1')).toHaveText(welshText.title)
+  await expect(page.getByText(welshText.question)).toHaveAttribute('lang', 'cy')
+  const send = page.getByRole('button', { name: fill.send })
+  await expect(send).toBeVisible()
+  expect(await send.evaluate((el) => el.closest('[lang]')?.getAttribute('lang'))).toBe('en-GB')
+  // The language in use is shown, not only announced.
+  const current = page.getByRole('navigation', { name: fill.language }).locator('[aria-current]')
+  await expect(current).toHaveText('Cymraeg')
+  expect(await current.evaluate((el) => el.tagName)).toBe('SPAN')
+  await expectNoAxeViolations(page)
 })
 
 test('answers 404 for a form that does not exist', async ({ request }) => {
@@ -82,6 +105,15 @@ test.describe('filling it in', () => {
     const summary = page.getByRole('alert')
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
+    await expectNoAxeViolations(page)
+    // A link takes you to the control itself.
+    await summary.getByRole('link').first().click()
+    await expect(
+      page
+        .getByRole('group', { name: /18 or over/ })
+        .getByRole('radio')
+        .first(),
+    ).toBeFocused()
   })
 
   test('ends without sending when the answers say so', async ({ page }) => {
@@ -97,6 +129,7 @@ test.describe('filling it in', () => {
       trusteeApplication.endings![0]!.title,
     )
     expect(sent).toBe(0)
+    await expectNoAxeViolations(page)
   })
 
   test('sends the kept answers with a spam check token, and says when it worked', async ({
@@ -119,6 +152,7 @@ test.describe('filling it in', () => {
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
+    await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({
       version: 1,
@@ -142,5 +176,32 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     await expect(page.getByRole('alert')).toContainText(fill.failed)
     await expect(page.getByLabel(/Why would you like/)).toHaveValue('A made-up reason for a test.')
+    await expectNoAxeViolations(page)
+  })
+
+  test('shows the answers the server turned down against their questions', async ({ page }) => {
+    await useTurnstileStandIn(page)
+    await page.route(`**/api/f/**`, (r) =>
+      r.request().method() === 'POST'
+        ? r.fulfill({
+            status: 422,
+            json: { ok: false, error: 'invalid', issues: { call_name: [{ rule: 'maxLength' }] } },
+          })
+        : r.fallback(),
+    )
+    await open(page)
+    await firstPage(page)
+    await page.getByLabel(/What should we call you/).fill('Sample Fox')
+    await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
+    await page.getByRole('button', { name: fill.continue }).click()
+    await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    // Back on the page with the answer, which says what to do.
+    await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
+    const summary = page.getByRole('alert')
+    await expect(summary).toBeFocused()
+    await expect(summary.getByRole('link')).toHaveText(/What should we call you/)
+    await expect(page.getByText(en.forms.issues.server)).toBeVisible()
+    await expect(page.getByLabel(/What should we call you/)).toHaveValue('Sample Fox')
   })
 })
