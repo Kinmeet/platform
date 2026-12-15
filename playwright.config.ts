@@ -13,6 +13,8 @@ const baseURL = `http://127.0.0.1:${port}`
 const workerSpecs = /(deletion-job|body-limits)\.spec\.ts/
 // The signed-in admin scan runs against its own Worker, with made-up sign-in settings (#192).
 const signedInSpecs = /admin-signed-in\.spec\.ts/
+// Public pages with scripts off (plan 17.2, "No JS fallback").
+const noJavaScriptSpecs = /no-javascript\.spec\.ts/
 // What search engines see on live runs against its own Worker, with KINMEET_ENV=live (D-14, #198).
 const liveSpecs = /robots-live\.spec\.ts/
 
@@ -47,12 +49,17 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [workerSpecs, signedInSpecs, liveSpecs],
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
     },
     {
       name: 'mobile',
       use: { ...devices['Pixel 7'] },
-      testIgnore: [workerSpecs, signedInSpecs, liveSpecs],
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
+    },
+    {
+      name: 'no-javascript',
+      use: { ...devices['Desktop Chrome'], javaScriptEnabled: false },
+      testMatch: noJavaScriptSpecs,
     },
     { name: 'worker', testMatch: workerSpecs },
     {
