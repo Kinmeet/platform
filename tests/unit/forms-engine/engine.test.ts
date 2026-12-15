@@ -63,28 +63,35 @@ describe('reading a definition', () => {
     ).toBe(false)
   })
   it('refuses the features taken out of the engine (ADR-0011 amendment)', () => {
-    const refused = (def: unknown) => parseDefinition(def).ok
+    const parses = (def: unknown) => parseDefinition(def).ok
     const base = form([q('a', 'text.short')])
-    expect(refused({ ...base, marking: { show: 'score' } })).toBe(false)
-    expect(refused(form([{ ...q('a', 'yesno'), answer: { correct: true } } as never]))).toBe(false)
-    for (const type of ['record', 'file'])
-      expect(refused(form([q('a', type as never)]))).toBe(false)
+    // Each fixture parses without the removed part, so a refusal below is for that part alone.
+    expect(parses(base)).toBe(true)
+    expect(parses(form([q('a', 'yesno')]))).toBe(true)
+    expect(
+      parses(
+        form([q('a', 'text.short', { visibleWhen: { left: { answer: 'a' }, op: 'answered' } })]),
+      ),
+    ).toBe(true)
+    expect(parses({ ...base, marking: { show: 'score' } })).toBe(false)
+    expect(parses(form([{ ...q('a', 'yesno'), answer: { correct: true } } as never]))).toBe(false)
+    for (const type of ['record', 'file']) expect(parses(form([q('a', type as never)]))).toBe(false)
     for (const field of [
       { source: 'people.person' },
       { peopleInvolved: true },
       { openSearch: true },
     ])
-      expect(refused(form([{ ...q('a', 'text.short'), ...field } as never]))).toBe(false)
+      expect(parses(form([{ ...q('a', 'text.short'), ...field } as never]))).toBe(false)
     for (const rule of [
       { rule: 'regex', value: '^a$' },
       { rule: 'fileTypes', value: ['.pdf'] },
       { rule: 'maxFileSize', value: 1 },
       { rule: 'maxFiles', value: 1 },
     ])
-      expect(refused(form([q('a', 'text.short', { validation: [rule as never] })]))).toBe(false)
+      expect(parses(form([q('a', 'text.short', { validation: [rule as never] })]))).toBe(false)
     for (const left of [{ fact: 'x' }, { attribute: 'x' }, { marking: 'score' }])
       expect(
-        refused(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } as never })])),
+        parses(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } as never })])),
       ).toBe(false)
     const actions = {
       ...base,
@@ -105,7 +112,12 @@ describe('reading a definition', () => {
         ],
       },
     }
-    expect(refused(actions)).toBe(false)
+    expect(parses(actions)).toBe(false)
+    const [move] = actions.workflow.transitions
+    const { actions: _dropped, ...withoutActions } = move!
+    expect(
+      parses({ ...actions, workflow: { ...actions.workflow, transitions: [withoutActions] } }),
+    ).toBe(true)
   })
   it('refuses another format', () => {
     expect(parseDefinition({ ...form([]), format: 2 }).ok).toBe(false)

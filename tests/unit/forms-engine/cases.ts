@@ -187,7 +187,14 @@ const meetProposal: Definition = {
       ],
       routes: [
         {
-          when: { left: { answer: 'days' }, op: 'more-than', right: { value: 7 } },
+          // A games meet of more than a week. Each half alone keeps going, so the boundary
+          // cases (10 days, no games) still reach the money page.
+          when: {
+            all: [
+              { left: { answer: 'days' }, op: 'more-than', right: { value: 7 } },
+              { left: { answer: 'kinds' }, op: 'includes', right: { value: 'gam' } },
+            ],
+          },
           to: { ending: 'long-meets' },
         },
         {
@@ -588,7 +595,7 @@ export const CASES: Case[] = [
   {
     name: 'a route to an ending that does not submit: the form ends early and stores nothing after it',
     definition: meetProposal,
-    answers: { ...fullMeetProposal, days: 8 },
+    answers: { ...fullMeetProposal, days: 8, kinds: ['gam'] },
     expect: {
       route: ['about'],
       ending: 'long-meets',
@@ -608,7 +615,7 @@ export const CASES: Case[] = [
         big: false,
         note: false,
       },
-      answers: { title: 'Spring walk', starts: '2027-02-10', days: 8, kit: false },
+      answers: { title: 'Spring walk', starts: '2027-02-10', days: 8, kit: false, kinds: ['gam'] },
     },
   },
   {
@@ -693,7 +700,7 @@ export const CASES: Case[] = [
       kinds: ['wlk', 'pic'],
       helpers: [{ role: 'hlp' }],
     },
-    expect: { issues: {}, valid: true },
+    expect: { route: ['about', 'money'], ending: null, issues: {}, valid: true },
   },
   {
     name: 'a percentage is a share of one, and a blank counted as nothing still adds up',
