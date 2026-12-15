@@ -393,6 +393,81 @@ export async function readResponse(
   }
 }
 
+/** The most responses one export holds. A form with more says so, and the newest are exported. */
+export const EXPORT_MAX = 5000
+
+export interface ExportedResponse extends ResponseSummary {
+  address: string | null
+  answers: Record<string, unknown>
+}
+
+/**
+ * Every response to a form, with its answers, for an export (ADR-0011 phase 3d). The audit entry,
+ * naming the form and never a row, is written in the same batch before anything is read, so an
+ * export that fails part-way is still recorded.
+ */
+export async function exportResponses(
+  db: D1Database,
+  formId: string,
+  actor: string,
+  now = nowSeconds(),
+): Promise<{ responses: ExportedResponse[]; complete: boolean }> {
+  const [, rows, answers] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES (?, ?, ?, 'export_form_responses', 'forms_forms', ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
+    db
+      .prepare(
+        `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
+         WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?`,
+      )
+      .bind(formId, now, EXPORT_MAX + 1),
+    // Only the answers of the responses above: the same filter, order and limit (Theo, #195).
+    db
+      .prepare(
+        `SELECT response_id, field_id, value FROM forms_answers
+         WHERE response_id IN (
+           SELECT id FROM forms_responses
+           WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?
+         )`,
+      )
+      .bind(formId, now, EXPORT_MAX),
+  ])
+  const found = (rows?.results ?? []) as {
+    id: string
+    stage: string
+    received_at: number
+    version_id: string
+    locale: Locale
+    address: string | null
+  }[]
+  const byResponse = new Map<string, Record<string, unknown>>()
+  for (const a of (answers?.results ?? []) as {
+    response_id: string
+    field_id: string
+    value: string
+  }[]) {
+    const into = byResponse.get(a.response_id) ?? {}
+    into[a.field_id] = JSON.parse(a.value) as unknown
+    byResponse.set(a.response_id, into)
+  }
+  return {
+    complete: found.length <= EXPORT_MAX,
+    responses: found.slice(0, EXPORT_MAX).map((r) => ({
+      id: r.id,
+      stage: r.stage,
+      receivedAt: r.received_at,
+      versionId: r.version_id,
+      locale: r.locale,
+      address: r.address,
+      answers: byResponse.get(r.id) ?? {},
+    })),
+  }
+}
+
 export type MoveResult =
   'moved' | 'not_found' | 'not_open' | 'reason_needed' | 'decide_needed' | 'changed'
 

@@ -120,3 +120,68 @@ test('the check before passing a response to safeguarding passes the scan', asyn
   await expect(page.getByRole('button', { name: 'Yes, pass it on' })).toBeVisible()
   await expectNoAxeFailures(page)
 })
+
+test('the check before exporting passes the scan, and the file is made in the browser', async ({
+  page,
+}) => {
+  // The export's reply is made up here, so this needs no fresh passkey check and reads nothing.
+  await page.route('**/api/admin/f/*/responses/export', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        slug: 'sample-form',
+        complete: true,
+        versions: {
+          v: {
+            number: 1,
+            definition: {
+              format: 1,
+              pages: [
+                {
+                  id: 'p1',
+                  title: 'About you',
+                  items: [
+                    {
+                      kind: 'question',
+                      id: 'name',
+                      key: 'name',
+                      type: 'text.short',
+                      label: 'Your name',
+                      dataClass: 'personal',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        responses: [
+          {
+            id: 'r1',
+            stage: 'received',
+            receivedAt: 1_800_000_000,
+            versionId: 'v',
+            locale: 'en-GB',
+            address: 'test.applicant@example.org',
+            answers: { name: '=Test Applicant' },
+          },
+        ],
+      },
+    }),
+  )
+  await open(page, `${FORM}/responses`)
+  await page.getByRole('button', { name: 'Export to a spreadsheet' }).click()
+  await expect(page.getByText(/The file holds every answer/)).toBeFocused()
+  await expectNoAxeFailures(page)
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export the responses' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/^sample-form-responses-\d{4}-\d{2}-\d{2}\.csv$/)
+  const text = await (await file.createReadStream()).toArray()
+  const csv = Buffer.concat(text).toString('utf8')
+  expect(csv).toContain('"Your name"')
+  expect(csv).toContain(`"'=Test Applicant"`)
+  await expect(page.getByText('Responses in the file: 1.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export to a spreadsheet' })).toBeFocused()
+})
