@@ -40,6 +40,7 @@ const GUARDS = [
   'requireActor',
   'requirePermission',
   'requireAnyPermission',
+  'requireGroupPermission',
   'readableForm',
   ...Object.keys(WRAPPERS),
 ]
@@ -74,6 +75,11 @@ const NOT_YET_ROUTED: Partial<Record<Permission, string>> = {
   'audit.read': '#239',
   // TODO(#240): the developer's health screen (plan 5.6), with no personal data; not built yet.
   'system.health': '#240',
+  // TODO(#349): the helper and group permissions from #328 (#231), for the M2a portal.
+  'meets.read_upcoming': '#349',
+  'meets.read_safety_notes': '#349',
+  'incidents.report': '#349',
+  'training.read_own': '#349',
 }
 
 describe('API route guards', () => {
@@ -107,7 +113,9 @@ function guards(code: string, permission: string): boolean {
   )
   return (
     wrapped ||
-    new RegExp(`\\b(requirePermission|readableForm)\\(\\s*event,\\s*${quoted}`).test(code) ||
+    new RegExp(
+      `\\b(requirePermission|requireGroupPermission|readableForm)\\(\\s*event,\\s*${quoted}`,
+    ).test(code) ||
     new RegExp(`\\brequireAnyPermission\\(\\s*event,\\s*\\[[^\\]]*${quoted}`).test(code)
   )
 }
@@ -131,6 +139,9 @@ describe('guard calls', () => {
 
   it('count a permission checked by a guard', () => {
     expect(guards(`requirePermission(event, 'forms.edit')`, 'forms.edit')).toBe(true)
+    expect(
+      guards(`requireGroupPermission(event, 'incidents.report', groupId)`, 'incidents.report'),
+    ).toBe(true)
     expect(guards(`readableForm(\n    event,\n    'submissions.read')`, 'submissions.read')).toBe(
       true,
     )

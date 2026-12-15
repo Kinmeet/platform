@@ -2,26 +2,105 @@ import type { H3Event } from 'h3'
 import { describe, expect, it } from 'vitest'
 import {
   requireAnyPermission,
+  requireGroupPermission,
   requirePermission,
   type Actor,
 } from '../../../../../server/utils/auth/actor'
-import { permissionsFor } from '../../../../../shared/auth/permissions'
+import { accessFor } from '../../../../../shared/auth/permissions'
 import type { P4Role } from '../../../../../shared/privacy/roles'
 
-// The permission checks every admin route starts with (plan 5.4, #165). Made-up ids only.
+// "May X in group G" (#231). Made-up ids only.
+const LEEDS = 'group-sample-leeds'
+const YORK = 'group-sample-york'
 const NOW = Math.floor(Date.now() / 1000)
 
-function eventFor(roles: P4Role[] | null, { fresh = true } = {}): H3Event {
-  const actor: Actor | undefined = roles
-    ? {
-        id: 'mail:usr_testperson',
-        address: 'test.person@example.org',
-        name: 'Test Person',
-        roles,
-        permissions: permissionsFor(roles),
-        reassertedAt: fresh ? NOW : null,
-      }
-    : undefined
+function eventFor(grants: { role: P4Role; groupId: string | null }[], reassertedAt: number | null) {
+  const access = accessFor(grants)
+  const actor: Actor = {
+    id: 'person:test-helper',
+    personId: 'test-helper',
+    grants,
+    address: 'helper@example.com',
+    name: 'Test Helper',
+    roles: [],
+    permissions: access.permissions,
+    inGroup: access.inGroup,
+    reassertedAt,
+  }
+  return { context: { actor } } as unknown as H3Event
+}
+
+function failure(run: () => unknown): unknown {
+  try {
+    run()
+  } catch (error) {
+    return (error as { statusCode: number; data: unknown }).data
+  }
+  return 'allowed'
+}
+
+describe('requireGroupPermission', () => {
+  const helper = eventFor([{ role: 'helper', groupId: LEEDS }], null)
+
+  it('lets a helper act in their own group', () => {
+    expect(requireGroupPermission(helper, 'incidents.report', LEEDS).id).toBe('person:test-helper')
+  })
+
+  it('refuses the same helper in another group, or for a permission they lack', () => {
+    expect(failure(() => requireGroupPermission(helper, 'incidents.report', YORK))).toEqual({
+      ok: false,
+      error: 'forbidden',
+    })
+    expect(failure(() => requireGroupPermission(helper, 'submissions.read', LEEDS))).toEqual({
+      ok: false,
+      error: 'forbidden',
+    })
+  })
+
+  it('never treats a group permission as network-wide', () => {
+    expect(failure(() => requirePermission(helper, 'meets.read_upcoming'))).toEqual({
+      ok: false,
+      error: 'forbidden',
+    })
+  })
+
+  it('lets a network role act in any group, with the fresh passkey rule', () => {
+    const secretary = eventFor([{ role: 'secretary', groupId: null }], null)
+    expect(requireGroupPermission(secretary, 'submissions.read', YORK).id).toBeTruthy()
+    expect(failure(() => requireGroupPermission(secretary, 'submissions.export', YORK))).toEqual({
+      ok: false,
+      error: 'step_up_required',
+      confirm: '/api/auth/sign-in?confirm=1',
+    })
+    const fresh = eventFor([{ role: 'secretary', groupId: null }], NOW)
+    expect(requireGroupPermission(fresh, 'submissions.export', YORK).id).toBeTruthy()
+  })
+
+  it('needs a signed-in actor', () => {
+    const none = { context: {} } as unknown as H3Event
+    expect(failure(() => requireGroupPermission(none, 'incidents.report', LEEDS))).toEqual({
+      ok: false,
+      error: 'signed_out',
+    })
+  })
+})
+
+// The permission checks every admin route starts with (plan 5.4, #165): network-wide roles only.
+function rolesEvent(roles: P4Role[] | null, { fresh = true } = {}): H3Event {
+  if (!roles) return { context: {} } as unknown as H3Event
+  const grants = roles.map((role) => ({ role, groupId: null }))
+  const access = accessFor(grants)
+  const actor: Actor = {
+    id: 'mail:usr_testperson',
+    personId: null,
+    grants,
+    address: 'test.person@example.org',
+    name: 'Test Person',
+    roles,
+    permissions: access.permissions,
+    inGroup: access.inGroup,
+    reassertedAt: fresh ? NOW : null,
+  }
   return { context: { actor } } as unknown as H3Event
 }
 
@@ -37,19 +116,21 @@ function refusal(run: () => unknown) {
 
 describe('requireAnyPermission', () => {
   it('lets in someone holding any one of the permissions', () => {
-    expect(requireAnyPermission(eventFor(['secretary']), ['forms.edit', 'forms.review']).id).toBe(
+    expect(requireAnyPermission(rolesEvent(['secretary']), ['forms.edit', 'forms.review']).id).toBe(
       'mail:usr_testperson',
     )
-    expect(requireAnyPermission(eventFor(['trustee']), ['forms.edit', 'forms.review']).id).toBe(
+    expect(requireAnyPermission(rolesEvent(['trustee']), ['forms.edit', 'forms.review']).id).toBe(
       'mail:usr_testperson',
     )
   })
 
   it('refuses someone holding none of them, and someone signed out', () => {
     expect(
-      refusal(() => requireAnyPermission(eventFor(['treasurer']), ['forms.edit', 'forms.review'])),
+      refusal(() =>
+        requireAnyPermission(rolesEvent(['treasurer']), ['forms.edit', 'forms.review']),
+      ),
     ).toEqual({ statusCode: 403, error: 'forbidden' })
-    expect(refusal(() => requireAnyPermission(eventFor(null), ['forms.edit']))).toEqual({
+    expect(refusal(() => requireAnyPermission(rolesEvent(null), ['forms.edit']))).toEqual({
       statusCode: 401,
       error: 'signed_out',
     })
@@ -58,22 +139,22 @@ describe('requireAnyPermission', () => {
   it('refuses a list with a fresh permission unless a passkey check is asked for', () => {
     // A route acting on forms.publish after this check would skip its passkey check (Nadia, #254).
     expect(() =>
-      requireAnyPermission(eventFor(['secretary']), ['forms.edit', 'forms.publish']),
+      requireAnyPermission(rolesEvent(['secretary']), ['forms.edit', 'forms.publish']),
     ).toThrow('require_any_permission_fresh_in_list')
-    expect(() => requireAnyPermission(eventFor(['trustee']), ['forms.approve_second'])).toThrow(
+    expect(() => requireAnyPermission(rolesEvent(['trustee']), ['forms.approve_second'])).toThrow(
       'require_any_permission_fresh_in_list',
     )
     expect(
       refusal(() =>
         requireAnyPermission(
-          eventFor(['secretary'], { fresh: false }),
+          rolesEvent(['secretary'], { fresh: false }),
           ['forms.edit', 'forms.publish'],
           { fresh: true },
         ),
       ),
     ).toEqual({ statusCode: 403, error: 'step_up_required' })
     expect(
-      requireAnyPermission(eventFor(['secretary']), ['forms.edit', 'forms.publish'], {
+      requireAnyPermission(rolesEvent(['secretary']), ['forms.edit', 'forms.publish'], {
         fresh: true,
       }).id,
     ).toBe('mail:usr_testperson')
@@ -82,14 +163,14 @@ describe('requireAnyPermission', () => {
   it('asks for a passkey check when told to, and not otherwise', () => {
     expect(
       refusal(() =>
-        requireAnyPermission(eventFor(['trustee'], { fresh: false }), ['forms.review'], {
+        requireAnyPermission(rolesEvent(['trustee'], { fresh: false }), ['forms.review'], {
           fresh: true,
         }),
       ),
     ).toEqual({ statusCode: 403, error: 'step_up_required' })
     expect(
       refusal(() =>
-        requireAnyPermission(eventFor(['trustee'], { fresh: false }), [
+        requireAnyPermission(rolesEvent(['trustee'], { fresh: false }), [
           'forms.edit',
           'forms.review',
         ]),
@@ -99,8 +180,8 @@ describe('requireAnyPermission', () => {
 
   it('agrees with requirePermission for a single plain permission', () => {
     for (const roles of [['trustee'], ['secretary'], ['developer']] as P4Role[][])
-      expect(refusal(() => requireAnyPermission(eventFor(roles), ['forms.edit']))).toEqual(
-        refusal(() => requirePermission(eventFor(roles), 'forms.edit')),
+      expect(refusal(() => requireAnyPermission(rolesEvent(roles), ['forms.edit']))).toEqual(
+        refusal(() => requirePermission(rolesEvent(roles), 'forms.edit')),
       )
   })
 })

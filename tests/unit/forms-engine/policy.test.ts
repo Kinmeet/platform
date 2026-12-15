@@ -291,7 +291,7 @@ describe('readers and retention may only narrow', () => {
         ...trustee,
         readers: ['secretary', 'trustee'],
       } as never),
-    ).toContain('reviewer-cannot-read@r')
+    ).toEqual(['reader-not-allowed@settings.readers', 'reviewer-cannot-read@r'])
     expect(
       codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary', people: ['x'] } }), trustee),
     ).toEqual(['reviewer-people@r'])

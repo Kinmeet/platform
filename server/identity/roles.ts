@@ -10,20 +10,15 @@
  * through Kinmeet mail.
  */
 import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
-import { p4Roles, type P4Role } from '../../shared/privacy/roles'
+import { managedOnly, p4Roles, type P4Role } from '../../shared/privacy/roles'
 import { groupMembers, people, roleAssignments, type PersonKind } from '../db/schema/identity'
 import { effectiveGroupIds, getGroup, hasSubgroups } from './groups'
-import {
-  groupScopedRoles,
-  ownEmailRoles,
-  requireTwoPeople,
-  SAFEGUARDING_TEAM_SLUG,
-  twoPersonRoles,
-} from './rules'
+import { groupScopedRoles, requireTwoPeople, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
 import { actorIdsOf, getPerson } from './people'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
 export { groupScopedRoles, ownEmailRoles, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
+export { managedOnly }
 
 export interface Grant {
   role: P4Role
@@ -37,9 +32,13 @@ export function isP4Role(value: string): value is P4Role {
   return known.has(value)
 }
 
-/** Whether a person of this kind may hold the role at all. */
+/**
+ * Whether a person of this kind may hold the role at all: an own-email
+ * account holds only `helper` (plan 5.4). Granting refuses anything else,
+ * and `activeGrants` drops it even if it arrives through a team.
+ */
 export function canHold(kind: PersonKind, role: P4Role): boolean {
-  return kind === 'managed' || ownEmailRoles.has(role)
+  return kind === 'managed' || !managedOnly(role)
 }
 
 async function checkScope(

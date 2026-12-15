@@ -9,7 +9,7 @@
  * Reviewed code only: a new permission, or a role gaining one, is a P4
  * change first and needs the Security Reviewer.
  */
-import { p4Roles, type P4Role } from '../privacy/roles'
+import { groupScopedRoles, p4Roles, type P4Role } from '../privacy/roles'
 
 export const permissions = [
   'forms.create',
@@ -36,6 +36,17 @@ export const permissions = [
   'safeguarding.read',
   'audit.read',
   'system.health',
+  /** The group's upcoming meets. In one group only (#231). */
+  'meets.read_upcoming',
+  /** The safety notes for the group's upcoming meets. In one group only. */
+  'meets.read_safety_notes',
+  /**
+   * Records an incident or passes on a concern about the group's meets. Adds
+   * a record only: it never lets anyone read records, their own or others'.
+   */
+  'incidents.report',
+  /** The person's own training record, and nobody else's. */
+  'training.read_own',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -52,11 +63,36 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
 export const FRESH_WITHIN_SECONDS = 5 * 60
 
-// Group-scoped roles (organiser, group safeguarding contact) get their
-// permissions with the portal (M2a); until then they reach nothing here.
+/**
+ * Permissions that only ever concern the person themselves. A group-scoped
+ * grant gives these wherever the person is, because they reach no one
+ * else's data.
+ */
+export const ownDataPermissions: ReadonlySet<Permission> = new Set<Permission>([
+  'training.read_own',
+])
+
+/**
+ * What a helper may do, and all they may do (plan 5.4): their group's
+ * upcoming meets and safety notes, their own training, and adding an
+ * incident or a concern. Nothing that reads anyone else's data, and nothing
+ * that needs a fresh passkey, because an own-email account signs in by link.
+ */
+const helperPermissions: readonly Permission[] = [
+  'meets.read_upcoming',
+  'meets.read_safety_notes',
+  'incidents.report',
+  'training.read_own',
+]
+
+// Group-scoped roles act in their own group only (`accessFor`). Organisers
+// and group safeguarding contacts get their wider portal permissions with
+// M2a; until then they have what a helper in their group has, so a helper
+// never sees more than the people running the group.
 export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = {
-  organiser: [],
-  group_safeguarding_contact: [],
+  organiser: helperPermissions,
+  group_safeguarding_contact: helperPermissions,
+  helper: helperPermissions,
   central_team: ['submissions.read', 'submissions.move', 'safeguarding.hand_over'],
   secretary: [
     'forms.create',
@@ -106,9 +142,90 @@ export function knownRoles(values: unknown): P4Role[] {
   return p4Roles.filter((role) => known.has(role) && given.has(role))
 }
 
-/** Every permission the roles give together. */
+/**
+ * Every network-wide permission the roles give together. Group-scoped roles
+ * give nothing here: without a group they have nowhere to act, so a role
+ * name with no scope (such as one from Kinmeet mail) never opens anything.
+ * Their permissions come through `accessFor`, in their own group only.
+ */
 export function permissionsFor(roles: readonly P4Role[]): Set<Permission> {
   const result = new Set<Permission>()
-  for (const role of roles) for (const permission of rolePermissions[role]) result.add(permission)
+  for (const role of roles) {
+    if (groupScopedRoles.has(role)) continue
+    for (const permission of rolePermissions[role]) result.add(permission)
+  }
   return result
+}
+
+/** A role held, with the local group it acts in, or null for the whole network. */
+export interface RoleGrant {
+  role: P4Role
+  groupId: string | null
+}
+
+/** What a set of grants allows: network-wide, and in particular local groups. */
+export interface Access {
+  /** Permissions that apply everywhere. */
+  permissions: Set<Permission>
+  /** Permissions that apply in one local group only, by group id. */
+  inGroup: Map<string, Set<Permission>>
+}
+
+/**
+ * Turns grants into permissions (#231). An unscoped grant of a network role
+ * goes through `permissionsFor`. A grant of a group-scoped role gives its
+ * permissions in its own group only, except `ownDataPermissions`, which
+ * apply wherever the person is. A grant that breaks the scope rules (a
+ * group role with no group, or a network role with one) gives nothing.
+ */
+export function accessFor(grants: readonly RoleGrant[]): Access {
+  const network = grants
+    .filter((grant) => grant.groupId === null && !groupScopedRoles.has(grant.role))
+    .map((grant) => grant.role)
+  const access: Access = { permissions: permissionsFor(network), inGroup: new Map() }
+  for (const { role, groupId } of grants) {
+    if (groupId === null || !groupScopedRoles.has(role)) continue
+    let here = access.inGroup.get(groupId)
+    if (!here) {
+      here = new Set()
+      access.inGroup.set(groupId, here)
+    }
+    for (const permission of rolePermissions[role]) {
+      if (ownDataPermissions.has(permission)) access.permissions.add(permission)
+      else here.add(permission)
+    }
+  }
+  return access
+}
+
+/** Access as the actor carries it, read-only. */
+export interface ReadonlyAccess {
+  permissions: ReadonlySet<Permission>
+  inGroup: ReadonlyMap<string, ReadonlySet<Permission>>
+}
+
+/** Whether the access allows the permission in this local group. */
+export function mayInGroup(
+  access: ReadonlyAccess,
+  permission: Permission,
+  groupId: string,
+): boolean {
+  return (
+    access.permissions.has(permission) || (access.inGroup.get(groupId)?.has(permission) ?? false)
+  )
+}
+
+/**
+ * The local groups where a group-scoped grant gives the permission, for
+ * listing pages. A network-wide permission covers every group, so check
+ * `permissions` first.
+ */
+export function groupsWhere(
+  access: Pick<ReadonlyAccess, 'inGroup'>,
+  permission: Permission,
+): string[] {
+  return [...access.inGroup]
+    .filter(([, granted]) => granted.has(permission))
+    .map(([groupId]) => groupId)
+    .sort()
 }
