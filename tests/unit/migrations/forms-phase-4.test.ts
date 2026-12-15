@@ -6,11 +6,12 @@ import { handOverResponse } from '../../../server/safeguarding/handover'
 import { storeFromEnv } from '../../../server/safeguarding/store'
 import { deleteExpiredRows } from '../../../server/utils/db/deletion'
 import { parseDefinition } from '../../../shared/forms/engine'
-import { sayHello, sayHelloSettings } from '../../../shared/forms/seeds/say-hello'
 import {
-  trusteeApplication,
-  trusteeApplicationSettings,
-} from '../../../shared/forms/seeds/trustee-application'
+  sayHelloSettingsV1,
+  sayHelloV1,
+  trusteeApplicationSettingsV1,
+  trusteeApplicationV1,
+} from './fixtures/forms-v1'
 import { makeTestKey } from '../server/safeguarding/test-key'
 
 // ADR-0011 phase 4 (#173): migration 0011 moves say hello and the trustee application onto the
@@ -143,19 +144,20 @@ beforeEach(async () => {
 })
 
 describe('the two forms on the fuller engine', () => {
+  // Version 1 as 0011 stored it. The seeds have since moved on to version 2 (0020, #312), so
+  // this compares against the frozen copy of version 1 they were then.
   it.each([
-    [HELLO, 'hello', sayHello, sayHelloSettings],
-    [TRUSTEE, 'trustee', trusteeApplication, trusteeApplicationSettings],
+    [HELLO, 'hello', sayHelloV1, sayHelloSettingsV1],
+    [TRUSTEE, 'trustee', trusteeApplicationV1, trusteeApplicationSettingsV1],
   ] as const)('keeps %s as %s, word for word as its seed', async (id, slug, def, settings) => {
-    const form = await env.DB.prepare(
-      `SELECT slug, status, live_version, created_by FROM forms_forms WHERE id = ?`,
-    )
+    await migrate('0011', true)
+    const form = await db()
+      .prepare(`SELECT slug, status, live_version, created_by FROM forms_forms WHERE id = ?`)
       .bind(id)
       .first()
     expect(form).toEqual({ slug, status: 'open', live_version: 1, created_by: 'migration' })
-    const version = await env.DB.prepare(
-      `SELECT state, number, definition, settings FROM forms_versions WHERE form_id = ?`,
-    )
+    const version = await db()
+      .prepare(`SELECT state, number, definition, settings FROM forms_versions WHERE form_id = ?`)
       .bind(id)
       .first<{ state: string; number: number; definition: string; settings: string }>()
     expect(version).toMatchObject({ state: 'published', number: 1 })
@@ -164,8 +166,8 @@ describe('the two forms on the fuller engine', () => {
   })
 
   it.each([
-    ['say hello', sayHello, sayHelloSettings],
-    ['the trustee application', trusteeApplication, trusteeApplicationSettings],
+    ['say hello', sayHelloV1, sayHelloSettingsV1],
+    ['the trustee application', trusteeApplicationV1, trusteeApplicationSettingsV1],
   ] as const)('%s passes every check a publish makes', (_name, def, settings) => {
     // As the store reads it back on every use, so a stored form that fails can't be answered.
     expect(parseDefinition(def)).toMatchObject({ ok: true })
