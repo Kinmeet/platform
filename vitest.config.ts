@@ -24,6 +24,10 @@ export default defineConfig({
         'server/safeguarding/**': { lines: 90 },
         'shared/forms/**': { lines: 90 },
         'server/tasks/retention/**': { lines: 90 },
+        'shared/auth/**': { lines: 90 },
+        // The deletion job's helpers live outside server/tasks/retention.
+        'server/utils/db/deletion.ts': { lines: 90 },
+        'server/utils/retention.ts': { lines: 90 },
       },
     },
     projects: [
