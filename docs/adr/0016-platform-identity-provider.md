@@ -121,7 +121,7 @@ Kinmeet mail then becomes a client of the platform. That change is on the mail s
 - 08.5 puts it in chunk 2;
 - 05.3 and D-45 put managed accounts in chunk 5.
 
-This ADR proposes doing it at the end of chunk 2, because that is what ends R13. The founder decides.
+**Decided by the founder (15 December 2026): at the end of chunk 2**, because that is what ends R13. Managed accounts re-enrol a passkey once.
 
 ## Options considered
 
@@ -163,7 +163,7 @@ This ADR proposes doing it at the end of chunk 2, because that is what ends R13.
 **Founder steps**
 
 - Onboard `kinmeet.org.uk` for Email Service sending.
-- Agree the switch-over.
+- Tell managed accounts to re-enrol a passkey at the switch-over (end of chunk 2).
 - Point Kinmeet mail at the platform as its provider after 2c.
 
 **What stays for later**
