@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Definition, Question } from '../../../shared/forms/engine'
+import type { Definition, Question, Value } from '../../../shared/forms/engine'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -92,22 +92,153 @@ describe('the "Something else" box', () => {
   })
 })
 
+/** An input's accessible name, as far as these tests need: aria-labelledby, aria-label, then its label. */
+function nameOf(input: Element) {
+  const ids = input.getAttribute('aria-labelledby')
+  if (ids)
+    return ids
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent?.trim())
+      .join(' ')
+  const label = input.getAttribute('aria-label')
+  if (label) return label
+  const labels = (input as HTMLInputElement).labels
+  return labels?.length ? [...labels].map((l) => l.textContent?.trim()).join(' ') : ''
+}
+
+/**
+ * What an input's aria-describedby reads. Every id it names must be on the page: a reference to
+ * nothing is silently dropped, so a test that only reads the attribute would miss it (Kit, #248).
+ */
+function describedBy(input: Element) {
+  const ids = (input.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  for (const id of ids) expect(document.getElementById(id), `#${id} is on the page`).not.toBeNull()
+  return ids.map((id) => document.getElementById(id)!.textContent ?? '').join(' ')
+}
+
+/** Every part has an id of its own (WCAG 4.1.1, APP-09), a name, and the field's error and help. */
+function expectOwnParts(inputs: Element[], names: string[]) {
+  const ids = inputs.map((i) => i.id)
+  expect(ids.every(Boolean)).toBe(true)
+  expect(new Set(ids).size).toBe(ids.length)
+  for (const id of ids) expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+  expect(inputs.map(nameOf)).toEqual(names)
+  for (const input of inputs) {
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(describedBy(input)).toContain('Answer this question.')
+  }
+}
+
 describe('an address question', () => {
+  const home: Question = {
+    kind: 'question',
+    id: 'home',
+    key: 'home',
+    type: 'address',
+    label: 'Group address',
+    required: true,
+    dataClass: 'personal',
+  }
+
   it('groups its parts under the question', async () => {
-    const wrapper = await question({
-      question: {
-        kind: 'question',
-        id: 'home',
-        key: 'home',
-        type: 'address',
-        label: 'Group address',
-        required: false,
-        dataClass: 'personal',
-      } satisfies Question,
-    })
+    const wrapper = await question({ question: home })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toBe('Group address')
     expect(group.findAll('input')).toHaveLength(5)
+  })
+
+  it('gives each part its own id and name, with the error on each (#212)', async () => {
+    const wrapper = await question({
+      question: home,
+      required: true,
+      issues: [{ rule: 'required' }],
+    })
+    expectOwnParts(
+      wrapper.findAll('input').map((i) => i.element),
+      ['Address line 1', 'Address line 2', 'Town or city', 'County', 'Postcode'],
+    )
+  })
+
+  it('keeps ids apart when two addresses and a date and time are on one page (#212)', async () => {
+    const wrapper = await fill({
+      definition: {
+        format: 1,
+        pages: [
+          {
+            id: 'p1',
+            title: 'Where and when',
+            items: [
+              home,
+              { ...home, id: 'work', key: 'work', label: 'Meet address' },
+              {
+                kind: 'question',
+                id: 'when',
+                key: 'when',
+                type: 'datetime',
+                label: 'When is the meet?',
+                required: false,
+                dataClass: 'internal',
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const ids = wrapper.findAll('input').map((i) => i.element.id)
+    expect(ids).toHaveLength(12)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(new Set(ids).size).toBe(12)
+  })
+})
+
+describe('a date and time question', () => {
+  const when: Question = {
+    kind: 'question',
+    id: 'when',
+    key: 'when',
+    type: 'datetime',
+    label: 'When is the meet?',
+    required: true,
+    dataClass: 'internal',
+  }
+
+  it('is a group named by the question, with a date and a time of their own (#212)', async () => {
+    const wrapper = await question({
+      question: { ...when, help: 'A made-up hint.' },
+      required: true,
+      issues: [{ rule: 'required' }],
+    })
+    const group = wrapper.find('fieldset')
+    expect(group.find('legend').text()).toBe('When is the meet?')
+    const inputs = group.findAll('input')
+    expect(inputs.map((i) => i.attributes('type'))).toEqual(['date', 'time'])
+    expectOwnParts(
+      inputs.map((i) => i.element),
+      ['Date', 'Time'],
+    )
+    // The hint stays on the page beside the error, and both reach each part, so it is there
+    // exactly when it is needed (Kit and Robin, #248).
+    expect(wrapper.text()).toContain('A made-up hint.')
+    for (const input of inputs) expect(describedBy(input.element)).toContain('A made-up hint.')
+  })
+
+  it('ties the hint to each part when nothing is wrong', async () => {
+    const wrapper = await question({ question: { ...when, help: 'A made-up hint.' } })
+    for (const input of wrapper.findAll('input')) {
+      expect(input.attributes('aria-invalid')).toBe('false')
+      expect(describedBy(input.element)).toBe('A made-up hint.')
+    }
+  })
+
+  it('still gives a date and a time as one answer', async () => {
+    const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
+    await wrapper.find('input[type="date"]').setValue('2026-12-20')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T00:00'])
+    await wrapper.find('input[type="time"]').setValue('18:30')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
   })
 })
 
