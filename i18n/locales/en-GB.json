@@ -400,7 +400,8 @@
         "settings": "Settings",
         "translations": "Languages",
         "preview": "Preview",
-        "publish": "Publish"
+        "publish": "Publish",
+        "stages": "Stages"
       },
       "list": {
         "title": "Forms",
@@ -502,7 +503,9 @@
         "move_up": "Move {name} up",
         "move_down": "Move {name} down",
         "remove": "Remove {name}",
-        "ending_added": "Ending added. Its details are open."
+        "ending_added": "Ending added. Its details are open.",
+        "group": "A repeating group",
+        "add_question": "Add a question to the group…"
       },
       "details": {
         "form": "The form's own words",
@@ -777,7 +780,137 @@
         "submits_help": "Leave this off to keep nothing, for example when someone isn't eligible.",
         "add": "Add an ending"
       },
-      "responses_link": "Read the answers"
+      "responses_link": "Read the answers",
+      "group": {
+        "label": "What each entry is called",
+        "help": "People answer the questions in a repeating group once for each entry, such as each person or each item. Add its questions in the outline.",
+        "min": "Fewest entries",
+        "min_help": "Leave empty or 0 if none are needed.",
+        "max": "Most entries",
+        "max_help": "Leave empty for no limit."
+      },
+      "rules": {
+        "heading": "Checks on the answer",
+        "help": "Leave a box empty for no check. People see what went wrong in plain words.",
+        "names": {
+          "minLength": "Fewest characters",
+          "maxLength": "Most characters",
+          "min": "Lowest number",
+          "max": "Highest number",
+          "min_money": "Least amount, in pounds",
+          "max_money": "Most amount, in pounds",
+          "whole": "Whole numbers only",
+          "minDate": "No earlier than",
+          "maxDate": "No later than",
+          "minChosen": "Fewest options chosen",
+          "maxChosen": "Most options chosen",
+          "pattern": "Only allow"
+        },
+        "pattern_none": "Anything",
+        "patterns": {
+          "letters": "Letters, spaces, hyphens and apostrophes",
+          "digits": "Digits only",
+          "letters-and-digits": "Letters and digits only",
+          "postcode-uk": "A UK postcode"
+        },
+        "from_today": "Counted from the day someone answers. This is kept as it was set up."
+      },
+      "calculations": {
+        "heading": "Calculations",
+        "lead": "Work out a number from the answers, such as a total. Readers see it beside the answers.",
+        "add": "Add a calculation",
+        "added": "Calculation added. Its details are open.",
+        "one": "Calculation",
+        "help": "A calculation is worked out again every time an answer it reads changes.",
+        "label": "Name",
+        "label_help": "Needed if people answering see it on a page.",
+        "type": "Shown as",
+        "types": {
+          "number": "A number",
+          "money": "Money",
+          "percent": "A percentage",
+          "date": "A date",
+          "text": "Text"
+        },
+        "money_note": "Amounts of money are counted in pence: write 250 for £2.50.",
+        "page": "Shown to people answering on",
+        "page_help": "It appears after that page's questions. Readers always see it.",
+        "nowhere": "Not shown to people answering",
+        "formula": "Formula",
+        "formula_help": "Rows are worked out top to bottom, with × and ÷ before + and −, as on paper.",
+        "written_otherwise": "This formula was set up in a way this screen can't show. It is kept exactly as it is.",
+        "ops": {
+          "add": "+ add",
+          "subtract": "− take away",
+          "multiply": "× times",
+          "divide": "÷ divided by"
+        },
+        "op_n": "Sign for row {n}",
+        "term_n": "What row {n} reads",
+        "number_n": "Number for row {n}",
+        "remove_n": "Remove row {n}",
+        "add_row": "Add a row",
+        "a_number": "A number",
+        "count": "How many entries in {group}",
+        "sum": "Total of {question} in {group}",
+        "other": "Calculation: {name}",
+        "blank": "Count an empty answer as 0",
+        "blank_help": "Otherwise the result stays empty until every answer it reads is given."
+      },
+      "stages": {
+        "heading": "Stages",
+        "none": "Answers are kept as they arrive, with no stages. Add stages if readers need to review answers and make a decision.",
+        "start": "Add stages",
+        "started": "Stages added: received, in review, accepted and declined. Change them as you need.",
+        "lead": "Every answer starts in the first stage. Readers move it on from the answers screen.",
+        "stages": "Stages",
+        "stage_n": "Stage {n}",
+        "first": "Answers start here.",
+        "name": "Name",
+        "kind": "What it means",
+        "kinds": {
+          "pending": "Waiting",
+          "in_review": "Being reviewed",
+          "returned": "Sent back for changes",
+          "approved": "Accepted",
+          "declined": "Declined",
+          "closed": "Finished"
+        },
+        "status": "What the person who answered is told",
+        "status_help": "Leave empty to use the name.",
+        "has_review": "This stage asks for reviews. They are kept as they were set up.",
+        "add_stage": "Add a stage",
+        "stage_added": "Stage added.",
+        "moves": "Moves",
+        "moves_help": "The buttons readers see on an answer. A move into an accepted or declined stage is a decision, which only people who may decide can make.",
+        "move_n": "Move {n}",
+        "move_label": "Button",
+        "move_label_help": "For example \"Accept\".",
+        "from": "From",
+        "to": "To",
+        "who": "Who makes it",
+        "movers": {
+          "staff": "The form's readers",
+          "submitter": "The person who answered",
+          "system": "Automatically, when its condition is met"
+        },
+        "reason": "Ask for a reason",
+        "reason_help": "The reason is kept with the answer's history.",
+        "remove_move": "Remove move",
+        "add_move": "Add a move",
+        "move_added": "Move added.",
+        "remove_all": "Remove all stages",
+        "removed_all": "Stages removed. You can undo this.",
+        "starter": {
+          "received": "Received",
+          "in_review": "In review",
+          "approved": "Accepted",
+          "declined": "Declined",
+          "start_review": "Start review",
+          "approve": "Accept",
+          "decline": "Decline"
+        }
+      }
     },
     "responses": {
       "title": "Answers to /f/{slug}",

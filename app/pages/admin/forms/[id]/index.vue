@@ -128,6 +128,7 @@ const tab = ref('build')
 const tabs = computed(() => [
   { value: 'build', label: t('forms.builder.tabs.build'), slot: 'build' as const },
   { value: 'settings', label: t('forms.builder.tabs.settings'), slot: 'settings' as const },
+  { value: 'stages', label: t('forms.builder.tabs.stages'), slot: 'stages' as const },
   {
     value: 'translations',
     label: t('forms.builder.tabs.translations'),
@@ -238,6 +239,9 @@ function onKey(event: KeyboardEvent) {
         </template>
         <template #settings>
           <FormsBuilderSettings :problems="ruleProblems" :locked="locked" />
+        </template>
+        <template #stages>
+          <FormsBuilderStages :problems="byTarget" :locked="locked" />
         </template>
         <template #translations>
           <FormsBuilderTranslations :locked="locked" />

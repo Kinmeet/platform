@@ -268,4 +268,77 @@ describe('form builder', () => {
     await button(wrapper, 'Add a route').trigger('click')
     expect(wrapper.find('.forms-route').exists()).toBe(true)
   })
+  it('shows a repeating group with its questions, and the checks that suit each', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      min: 1,
+      items: [
+        {
+          kind: 'question',
+          id: 'q-age',
+          key: 'age',
+          type: 'number',
+          label: 'Age',
+          dataClass: 'personal',
+        },
+      ],
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const inner = wrapper.find('.forms-outline__inner .forms-outline__pick')
+    expect(inner.text()).toContain('Age')
+    await wrapper.findAll('.forms-outline__items .forms-outline__pick')[0]!.trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Repeating group')
+    expect(wrapper.find('.forms-details').text()).toContain('people')
+
+    await inner.trigger('click')
+    const checks = wrapper.find('.forms-rules').text()
+    expect(checks).toContain('Lowest number')
+    expect(checks).toContain('Whole numbers only')
+    expect(checks).not.toContain('Fewest characters')
+    await wrapper
+      .find('.forms-rules input[type="checkbox"], .forms-rules button[role="checkbox"]')
+      .trigger('click')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const group = saves.at(-1)!.definition.pages[0]!.items[0]
+    expect(group?.kind === 'group' && group.items[0]?.validation).toEqual([{ rule: 'whole' }])
+  })
+
+  it('builds a calculation from rows', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Add a calculation').trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Calculation')
+    expect(wrapper.findAll('.forms-formula li')).toHaveLength(1)
+    await button(wrapper, 'Add a row').trigger('click')
+    expect(wrapper.findAll('.forms-formula li')).toHaveLength(2)
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    expect(saves.at(-1)!.definition.calculations?.[0]?.expression).toEqual({
+      fn: 'add',
+      args: [{ value: 0 }, { value: 0 }],
+    })
+  })
+
+  it('adds stages, where a decision asks for a reason', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const section = wrapper.find('.forms-stages')
+    expect(section.text()).toContain('Answers start here.')
+    expect(section.findAll('.forms-stages__item')).toHaveLength(7)
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const workflow = saves.at(-1)!.definition.workflow!
+    expect(workflow.stages.map((s) => s.kind)).toEqual([
+      'pending',
+      'in_review',
+      'approved',
+      'declined',
+    ])
+    expect(workflow.transitions.filter((m) => m.needsReason).map((m) => m.key)).toEqual([
+      'approve',
+      'decline',
+    ])
+  })
 })
