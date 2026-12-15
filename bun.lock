@@ -16,6 +16,7 @@
         "@simplewebauthn/server": "14.2.0",
         "drizzle-orm": "0.45.4",
         "nuxt": "4.7.1",
+        "reflect-metadata": "0.2.2",
         "tailwindcss": "4.3.5",
         "vue": "3.5.47",
         "vue-router": "5.7.1",

@@ -26,6 +26,27 @@ Variables (not secrets), set per environment in `wrangler.jsonc` because Preview
 
 Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once when the app is registered) and `AUTH_SECRET` (at least 32 random characters; changing it signs everyone out).
 
+## People and groups
+
+`/admin/people` and `/admin/groups` (#230 part 2, [ADR-0016](adr/0016-platform-identity-provider.md) "Who may do what") manage the platform's own record of who signs in. They call the functions in `server/identity/` through the routes under `/api/admin/people` and `/api/admin/groups`; the shared checks are in `server/utils/admin/people.ts`.
+
+| Permission       | Held by                                             | Fresh passkey | Used for                                                                        |
+| ---------------- | --------------------------------------------------- | ------------- | ------------------------------------------------------------------------------- |
+| `people.read`    | secretary, trustee, safeguarding lead, central team | No            | The list, one person, the groups and one group's members                        |
+| `people.invite`  | secretary, trustee                                  | No            | Adding a person as `invited`                                                    |
+| `passkeys.reset` | secretary, trustee                                  | Yes           | A one-time passkey link, made when a managed account is added or on its page    |
+| `people.suspend` | safeguarding lead                                   | Yes           | Suspending (ends sessions at once) and reinstating                              |
+| `people.close`   | secretary, trustee                                  | Yes           | Closing: roles end, sessions end, deleted 30 days later                         |
+| `roles.grant`    | secretary, trustee                                  | Yes           | Giving and ending roles, and joining or leaving a team that carries roles       |
+| `groups.manage`  | secretary, central team                             | No            | Creating groups and teams, and adding or removing members of ones without roles |
+
+- **What is shown:** community names, the kind of account, a managed account's `name@` mailbox, status, roles and groups. Never a legal name, and never an own-email address.
+- **Audited:** opening the list, a person or a group, and every action, by opaque id (migration 0023 adds the actions).
+- **Passkey links** are shown once to the person who made them, to give out of band (in person, by phone or on Discord), never by email. A link for someone who already has a passkey is a recovery link: using it replaces their passkeys.
+- **Nobody acts on their own account:** suspending, closing, links and roles for yourself are refused (`own_account`).
+- **Two people** are needed to suspend, close, reset or change the role of the safeguarding lead or deputy. These screens don't offer the second confirmation yet, so those are refused (`two_people_required`); until then they follow the break-glass record (plan 18.5).
+- **Board approval (F4):** an organiser or group safeguarding contact role is a reserved matter. Until board decisions are recorded on the platform (plan 11.2), its grant needs a short reference to the approval (`approval_ref` on `role_assignments`, `shared/auth/board-approval.ts`), such as the meeting date and item: letters, numbers and simple punctuation only. In Phase 1 the founder records their own approval this way. Adding someone to a team that carries one of these roles is refused for now.
+
 ## Forms
 
 - `/admin/forms` still lists every form, but nothing links to it any more (#321); `/admin/forms/<id>` is the builder, with publishing and the second approver; `/admin/forms/<id>/responses` lists a form's responses, newest first, and opens one at a time. Both lead back to the form's area. Their routes are in the [admin forms API](api/admin-forms.md).

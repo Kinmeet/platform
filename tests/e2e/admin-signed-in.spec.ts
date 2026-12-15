@@ -377,3 +377,15 @@ test.describe('the admin areas', () => {
     await expect(page.locator('main table')).toContainText('/f/hello')
   })
 })
+
+// The built Worker once failed every passkey route with a 500, because `tsyringe` (loaded by the
+// passkey library) needs the `Reflect` metadata API before it loads (server/plugins). This Worker
+// has no passkey settings, so the route must refuse with 503, never fail.
+test('the passkey routes load in the built Worker', async ({ page, baseURL }) => {
+  const own = new URL(baseURL!).origin
+  const response = await page.request.post('/api/auth/passkey/sign-in/start', {
+    headers: { Origin: own, 'Content-Type': 'application/json' },
+    data: {},
+  })
+  expect(response.status()).not.toBe(500)
+})
