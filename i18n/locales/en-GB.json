@@ -588,6 +588,8 @@
         "question-type-not-allowed": "The form's purpose doesn't allow this kind of question.",
         "free-text-not-allowed": "The form's purpose doesn't allow people to write their own words.",
         "special-category": "No purpose allows special category answers yet.",
+        "feature-not-supported": "The website can't run this part of the form yet, so it can't be published. Remove it to publish the form.",
+        "class-below-minimum": "This kind of question can't be marked this low. Choose how sensitive the answer is from the list.",
         "reader-not-allowed": "The form's purpose doesn't let this role read the answers.",
         "no-readers": "Choose at least one role to read the answers.",
         "retention-too-long": "Answers can be kept for {most} months at most.",
