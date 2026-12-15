@@ -85,7 +85,7 @@ describe('the trustee application’s check step', () => {
     )
     const { t } = useNuxtApp().$i18n
     expect(t('apply.where_it_goes.body', { months: 6 })).toContain(
-      'Only the secretary, the chair and the safeguarding lead read it.',
+      'Only the secretary, the chair, and the safeguarding lead and their deputy read it.',
     )
   })
 })
