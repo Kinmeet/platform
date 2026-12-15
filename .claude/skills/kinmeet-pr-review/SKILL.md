@@ -74,3 +74,5 @@ Work through every section. Note "n/a" rather than skipping silently.
 - Each finding names the file and line, what is wrong, why it matters, and a concrete fix.
 - Be specific and kind. Praise what is done well in one line.
 - End with your signature. If you are the Tech Lead giving final review, say whether the PR is ready for the EM to merge.
+- Post the findings as a `COMMENT` review with inline comments. GitHub refuses an approval from the account the PR was opened under, which is the account agents use.
+- Then record your verdict as the reviewer bot with the **Review verdict** workflow: `REQUEST_CHANGES` while a must-fix is open, `APPROVE` once nothing is left. See [docs/runbooks/pr-reviews.md](../../../docs/runbooks/pr-reviews.md).
