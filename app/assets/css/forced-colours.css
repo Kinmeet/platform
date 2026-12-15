@@ -1,0 +1,39 @@
+/*
+ * Forced colours (Windows contrast themes), unlayered so it beats the
+ * utilities, as focus.css does (#315). The theme in app.config.ts draws the
+ * edges of Nuxt UI's controls as rings (box shadows) and their states as
+ * fills, and forced colours drops both. Without these rules a ticked radio
+ * looks the same as an unticked one and a text field has no edge. Real
+ * borders survive, in the system's own colours, so each edge and state gets
+ * one here.
+ */
+@media (forced-colors: active) {
+  /* The edge of a radio dot and a tick box. */
+  [data-slot='base']:is([role='radio'], [role='checkbox']) {
+    border: 2px solid CanvasText;
+  }
+
+  /* A ticked control is filled in the system's highlight colour. Only this
+     element opts out of forced colours, so the fill can show. */
+  :is([role='radio'], [role='checkbox'])[data-state='checked'] > [data-slot='indicator'] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  /* A ticked tile: a thicker border in place of the inset ring. */
+  label[data-slot='item']:has([role='radio'][data-state='checked']),
+  label[data-slot='root']:has([role='checkbox'][data-state='checked']) {
+    border-width: 5px;
+  }
+
+  /* Text fields and dropdowns: a real border in place of the ring, thicker
+     with an error, as the old `.input` had. */
+  :is(input, textarea, button[role='combobox'])[data-slot='base'] {
+    border: 3px solid CanvasText;
+  }
+
+  :is(input, textarea, button[role='combobox'])[data-slot='base'][aria-invalid='true'] {
+    border-width: 4px;
+  }
+}

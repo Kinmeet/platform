@@ -37,8 +37,15 @@
  * A Nuxt UI radio or tick box drawn as a tile (app.config.ts): the ring goes
  * round the whole tile, as the site's old choices did, so the small control
  * inside it draws none. Only tiles are labels; a plain list keeps the ring on
- * the control.
+ * the control. Both halves stay here together, so a utility or a `ui` prop
+ * can't drop the tile's ring and leave no ring at all (#315).
  */
+label[data-slot='item']:has([role='radio']:focus-visible),
+label[data-slot='root']:has([role='checkbox']:focus-visible) {
+  outline: 3px solid var(--colour-focus);
+  outline-offset: 3px;
+}
+
 label[data-slot='item'] [role='radio']:focus-visible,
 label[data-slot='root'] [role='checkbox']:focus-visible {
   outline: none;

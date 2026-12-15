@@ -14,7 +14,7 @@
   background: var(--colour-cream);
   box-shadow: var(--shadow-button);
   color: var(--colour-bark);
-  font: var(--weight-display) 1.1875rem / 1 var(--font-display);
+  font: var(--weight-display) var(--text-button) / 1 var(--font-display);
   text-align: center;
   text-decoration: none;
   cursor: pointer;

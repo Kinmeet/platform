@@ -113,3 +113,17 @@ test('a radio on a stored form rings its whole tile with the site’s focus ring
   expect(await style(tile, 'outline-offset')).toBe('3px')
   expect(await style(radio, 'outline-style')).toBe('none')
 })
+
+test('a tick box on a stored form rings its whole tile with the site’s focus ring', async ({
+  page,
+}) => {
+  await useTurnstileStandIn(page)
+  await page.goto(storedFormExample)
+  await waitForApp(page)
+  const tick = page.getByRole('checkbox').first()
+  await tabTo(page, tick)
+  const tile = tick.locator('xpath=ancestor::label[@data-slot="root"][1]')
+  await expectSiteFocusRing(tile)
+  expect(await style(tile, 'outline-offset')).toBe('3px')
+  expect(await style(tick, 'outline-style')).toBe('none')
+})

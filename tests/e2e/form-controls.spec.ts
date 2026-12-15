@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { storedFormExample } from '../../shared/routes'
 import { waitForApp } from './helpers'
@@ -28,6 +29,8 @@ const SUNWARM = 'rgb(232, 161, 61)'
 const WHITE = 'rgb(255, 255, 255)'
 // What a bare <button> gets from the browser when nothing resets it.
 const BROWSER_BUTTON_FILL = 'rgb(239, 239, 239)'
+const SELECTED = 'rgb(228, 237, 223)'
+const LINK = 'rgb(46, 93, 75)'
 
 async function open(page: Page, path: string) {
   await useTurnstileStandIn(page)
@@ -47,9 +50,9 @@ test.describe('say hello', () => {
     const help = await styleOf(page.locator('main [data-slot="help"]').first())
     expect(px(help['font-size'])).toBeGreaterThanOrEqual(15)
 
-    // 16px or more, so iOS Safari doesn't zoom in on focus.
+    // The site's body size, 17px (--text-body): 16px or more also stops iOS Safari zooming in.
     for (const field of [page.getByRole('textbox').first(), page.locator('main textarea')]) {
-      expect(px((await styleOf(field))['font-size'])).toBeGreaterThanOrEqual(16)
+      expect((await styleOf(field))['font-size']).toBe('17px')
     }
   })
 
@@ -122,7 +125,8 @@ test.describe('a stored form with choices', () => {
     expect(tile['border-top-color']).toBe(BARK)
     expect(tile['border-top-left-radius']).toBe('14px')
     expect(tile['background-color']).toBe(WHITE)
-    expect(px(tile['height'])).toBeGreaterThanOrEqual(44)
+    // At least 56px, as the old `.choice` (`min-h-14`).
+    expect(px(tile['height'])).toBeGreaterThanOrEqual(56)
 
     // Yes and No are separate boxes with a clear gap, so neither circle sits by the other's word.
     const [first, second] = [await tiles.nth(0).boundingBox(), await tiles.nth(1).boundingBox()]
@@ -138,6 +142,7 @@ test.describe('a stored form with choices', () => {
       const style = await styleOf(control)
       expect(style['border-top-width']).toBe('0px')
       expect(style['background-color']).not.toBe(BROWSER_BUTTON_FILL)
+      expect(style['background-color']).toBe(WHITE)
       expect(px(style['width'])).toBeGreaterThanOrEqual(24)
     }
   })
@@ -145,8 +150,100 @@ test.describe('a stored form with choices', () => {
   test('Continue is the site’s pill button at body size or larger', async ({ page }) => {
     const style = await styleOf(page.locator('main button[type="submit"]'))
     expect(style['background-color']).toBe(SUNWARM)
+    expect(style['color']).toBe(BARK)
     expect(style['border-top-width']).toBe('3px')
     expect(style['font-family']).toContain('Fredoka')
     expect(px(style['font-size'])).toBeGreaterThanOrEqual(16)
+  })
+
+  // Ticked is never shown by the tint alone: a 2px inset bark outline comes with it.
+  test('a ticked radio or tick box tile gets the selected tint and an inset outline', async ({
+    page,
+  }) => {
+    const radio = page.getByRole('radio').first()
+    const tick = page.getByRole('checkbox').first()
+    await radio.click()
+    await tick.click()
+    for (const tile of [
+      radio.locator('xpath=ancestor::label[@data-slot="item"][1]'),
+      tick.locator('xpath=ancestor::label[@data-slot="root"][1]'),
+    ]) {
+      await expect.poll(async () => (await styleOf(tile))['background-color']).toBe(SELECTED)
+      expect((await styleOf(tile))['box-shadow']).toContain(`${BARK} 0px 0px 0px 2px inset`)
+    }
+  })
+
+  test('the choices of a question with an error get error-coloured outlines', async ({ page }) => {
+    await page.locator('main button[type="submit"]').click()
+    await expect(page.getByTestId('error-summary')).toBeVisible()
+    const tiles = page.locator('main label[data-slot="item"], main label[data-slot="root"]')
+    expect(await tiles.count()).toBeGreaterThanOrEqual(3)
+    for (const tile of await tiles.all()) {
+      await expect.poll(async () => (await styleOf(tile))['border-top-color']).toBe(ERROR)
+    }
+  })
+
+  test('Back is the site’s underlined link, not a grey browser button', async ({ page }) => {
+    // Answer the first page so the second one, with Back, opens.
+    const tiles = page.locator('main label[data-slot="item"]')
+    await tiles.filter({ hasText: /^Yes$/ }).first().click()
+    await tiles.filter({ hasText: /^No$/ }).nth(1).click()
+    await page.getByRole('checkbox').first().click()
+    await page.locator('main button[type="submit"]').click()
+    const back = page.getByRole('button', { name: en.forms.fill.back })
+    await expect(back).toBeVisible()
+    const style = await styleOf(back)
+    expect(style['color']).toBe(LINK)
+    expect(style['text-decoration-line']).toBe('underline')
+    expect(style['text-decoration-thickness']).toBe('3px')
+    expect(style['border-top-width']).toBe('0px')
+    expect(style['background-color']).toBe('rgba(0, 0, 0, 0)')
+  })
+})
+
+// Windows contrast themes drop box shadows and replace fills, so the rings and tints above
+// vanish. forced-colours.css gives each edge and state a real border or a system colour (Robin,
+// #315).
+test.describe('in forced colours', () => {
+  test.use({ forcedColors: 'active' })
+
+  test('radios and tick boxes keep an edge, and ticked ones stand out', async ({ page }) => {
+    await open(page, storedFormExample)
+    const radio = page.getByRole('radio').first()
+    const tick = page.getByRole('checkbox').first()
+    for (const control of [radio, tick]) {
+      const style = await styleOf(control)
+      expect(style['border-top-width']).toBe('2px')
+      expect(style['border-top-style']).toBe('solid')
+    }
+    const radioTile = radio.locator('xpath=ancestor::label[@data-slot="item"][1]')
+    const tickTile = tick.locator('xpath=ancestor::label[@data-slot="root"][1]')
+    expect((await styleOf(radioTile))['border-top-width']).toBe('3px')
+
+    await radio.click()
+    await tick.click()
+    for (const [control, tile] of [
+      [radio, radioTile],
+      [tick, tickTile],
+    ] as const) {
+      // The ticked tile's border grows in place of the inset outline.
+      await expect.poll(async () => (await styleOf(tile))['border-top-width']).toBe('5px')
+      // The ticked control is filled in the system highlight colour, not the page's Canvas.
+      const indicator = await styleOf(control.locator('[data-slot="indicator"]'))
+      expect(indicator['forced-color-adjust']).toBe('none')
+      expect(indicator['background-color']).not.toBe((await styleOf(tile))['background-color'])
+    }
+  })
+
+  test('text fields keep a 3px edge, and 4px with an error', async ({ page }) => {
+    await open(page, '/say-hello')
+    const field = page.getByRole('textbox').first()
+    let style = await styleOf(field)
+    expect(style['border-top-width']).toBe('3px')
+    expect(style['border-top-style']).toBe('solid')
+    await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    style = await styleOf(field)
+    expect(style['border-top-width']).toBe('4px')
   })
 })

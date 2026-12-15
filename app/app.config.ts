@@ -46,8 +46,8 @@ const tile =
 /** Ticked: the selected tint and a thicker outline, so it never relies on the tint. */
 const tileChecked =
   'has-data-[state=checked]:bg-(--colour-selected) has-data-[state=checked]:border-(--colour-outline) has-data-[state=checked]:inset-ring-2 has-data-[state=checked]:inset-ring-(--colour-outline)'
-/** The tile keeps its look on hover; the ring goes round the whole tile, not the small control. */
-const tileStates = `${idleHover}bg-(--colour-elevated) ${idleHover}border-(--colour-outline) outline-(--colour-focus) has-focus-visible:outline-solid has-focus-visible:outline-3 has-focus-visible:outline-offset-3 not-has-disabled:has-focus-visible:border-(--colour-outline)`
+/** The tile keeps its look on hover and focus; focus.css draws the ring round the whole tile. */
+const tileStates = `${idleHover}bg-(--colour-elevated) ${idleHover}border-(--colour-outline) not-has-disabled:has-focus-visible:border-(--colour-outline)`
 const tileError =
   'not-has-disabled:border-error not-has-disabled:has-data-[state=checked]:border-error'
 
@@ -62,7 +62,7 @@ export default defineAppConfig({
   ui: {
     button: {
       slots: {
-        base: 'rounded-full font-(family-name:--font-display) font-semibold cursor-pointer disabled:opacity-100 aria-disabled:opacity-100 transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
+        base: 'rounded-full font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
       },
       variants: {
         size: {
@@ -70,17 +70,21 @@ export default defineAppConfig({
           sm: { base: 'px-3 py-1.5 text-sm gap-1.5' },
           md: { base: 'px-4 py-2 text-base gap-2' },
           // The site's main button (the old `.button`): 52px, 19px Fredoka.
-          lg: { base: 'min-h-(--control-height) px-6 py-2 text-[1.1875rem] leading-none gap-2' },
+          lg: {
+            base: 'min-h-(--control-height) px-6 py-2 text-(length:--text-button) leading-none gap-2',
+          },
           xl: { base: 'min-h-(--control-height) px-7 py-2 text-xl leading-none gap-2' },
         },
       },
       compoundVariants: [
         // Filled and outlined buttons are patches: a 3px bark outline and a hard shadow that the
-        // button presses into (the old `.button`).
+        // button presses into (the old `.button`). Disabled, they take the site's disabled colours
+        // at full opacity (`.button:disabled`); ghost and link buttons keep Nuxt UI's fade, so a
+        // disabled icon button still looks unavailable (Robin, #315).
         {
           variant: ['solid', 'outline'],
           class:
-            'border-3 border-(--colour-outline) ring-0 shadow-(--shadow-button) not-disabled:not-aria-disabled:hover:translate-0.5 not-disabled:not-aria-disabled:hover:shadow-(--shadow-button-pressed) not-disabled:not-aria-disabled:active:translate-1 not-disabled:not-aria-disabled:active:shadow-none disabled:border-(--colour-stone) disabled:bg-(--colour-disabled) disabled:text-(--colour-disabled-text) disabled:shadow-none aria-disabled:border-(--colour-stone) aria-disabled:bg-(--colour-disabled) aria-disabled:text-(--colour-disabled-text) aria-disabled:shadow-none',
+            'disabled:opacity-100 aria-disabled:opacity-100 border-3 border-(--colour-outline) ring-0 shadow-(--shadow-button) not-disabled:not-aria-disabled:hover:translate-0.5 not-disabled:not-aria-disabled:hover:shadow-(--shadow-button-pressed) not-disabled:not-aria-disabled:active:translate-1 not-disabled:not-aria-disabled:active:shadow-none disabled:border-(--colour-stone) disabled:bg-(--colour-disabled) disabled:text-(--colour-disabled-text) disabled:shadow-none aria-disabled:border-(--colour-stone) aria-disabled:bg-(--colour-disabled) aria-disabled:text-(--colour-disabled-text) aria-disabled:shadow-none',
         },
         {
           variant: ['solid', 'outline'],
@@ -121,7 +125,7 @@ export default defineAppConfig({
     inputNumber: {
       slots: textField.slots,
       variants: {
-        size: { md: fieldSize, lg: fieldSize },
+        size: { md: { base: fieldSize }, lg: { base: fieldSize } },
         variant: textField.variants.variant,
       },
       compoundVariants: textField.compoundVariants,

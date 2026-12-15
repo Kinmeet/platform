@@ -57,3 +57,9 @@
  * utilities (`outline-primary/25`, about 1.5:1 on cream). See focus.css.
  */
 @import './focus.css';
+
+/*
+ * Edges and ticked states for Windows contrast themes, also unlayered, so
+ * they beat the utilities that draw them as rings. See forced-colours.css.
+ */
+@import './forced-colours.css';
