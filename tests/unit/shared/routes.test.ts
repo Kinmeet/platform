@@ -4,6 +4,7 @@ import { privacyPage } from '../../../shared/pages/privacy'
 import { accessibilityPage } from '../../../shared/pages/accessibility'
 import { promisePage } from '../../../shared/pages/promise'
 import { dataPage } from '../../../shared/pages/data'
+import { aboutPage } from '../../../shared/pages/about'
 import {
   accessRoutes,
   buildPublicRoutes,
@@ -228,6 +229,31 @@ describe('how we handle data page', () => {
     expect(dataPage.path).toBe('/how-we-handle-data')
     expect(footerNav.find((link) => link.id === 'privacy')?.path).toBe(privacyPage.path)
     expect(footerNav.find((link) => link.id === 'data')?.path).toBe(dataPage.path)
+  })
+})
+
+// The About page (#304) waits for the founder's M1 review to agree its words.
+// Publishing it is one flag, which also shows its footer link.
+describe('about page', () => {
+  it('is a draft while unpublished, so its footer link stays hidden', () => {
+    expect(aboutPage.published).toBe(false)
+    expect(draftRoutes).toContain(aboutPage.path)
+    expect(hasPage(aboutPage.path)).toBe(false)
+  })
+
+  it('becomes a public route once published, so the end-to-end checks load it', () => {
+    const routes = build(aboutPage.path)
+    expect(routes).toContainEqual({ path: aboutPage.path, form: false })
+    expect(hasPage(aboutPage.path, routes)).toBe(true)
+  })
+
+  it('keeps every other route the same either way', () => {
+    const published = build(aboutPage.path)
+    expect(published.filter((route) => route.path !== aboutPage.path)).toEqual(build())
+  })
+
+  it('is the page the footer links to', () => {
+    expect(footerNav.find((link) => link.id === 'about')?.path).toBe(aboutPage.path)
   })
 })
 

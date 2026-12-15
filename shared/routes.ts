@@ -3,6 +3,7 @@ import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
 import { dataPage } from './pages/data'
+import { aboutPage } from './pages/about'
 
 /**
  * Every public route in the app, in one place.
@@ -44,12 +45,14 @@ export interface DraftablePage {
  *   the founder's M1 review has agreed them;
  * - how we handle data (#302), generated from the purposes registry, which
  *   the founder publishes with the privacy notice.
+ * - the About page (#304), once the founder's M1 review agrees its words.
  */
 export const draftablePages: readonly DraftablePage[] = [
   promisePage,
   privacyPage,
   accessibilityPage,
   dataPage,
+  aboutPage,
 ]
 
 /** What decides which pages are public. Tests pass their own to try a flag. */
