@@ -119,6 +119,9 @@ export const accessRoutes: readonly string[] = [
   // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
   '/admin/passkey',
   '/admin/safeguarding',
+  // The volunteer directory and its groups page (#234).
+  '/admin/directory',
+  '/admin/directory/groups',
 ]
 
 /**

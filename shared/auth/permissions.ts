@@ -30,6 +30,8 @@ export const permissions = [
   /** Opens handed-over disclosures. Lead and deputy only (SG6). Fresh. */
   'safeguarding.read',
   'audit.read',
+  /** Colleagues by community name, roles and groups only (#234). */
+  'directory.read',
   'system.health',
 ] as const
 
@@ -47,12 +49,17 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
 export const FRESH_WITHIN_SECONDS = 5 * 60
 
-// Group-scoped roles (organiser, group safeguarding contact) get their
-// permissions with the portal (M2a); until then they reach nothing here.
+// Group-scoped roles (organiser, group safeguarding contact) get their other
+// permissions with the portal (M2a); until then they only see the directory.
 export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = {
-  organiser: [],
-  group_safeguarding_contact: [],
-  central_team: ['submissions.read', 'submissions.move', 'safeguarding.hand_over'],
+  organiser: ['directory.read'],
+  group_safeguarding_contact: ['directory.read'],
+  central_team: [
+    'submissions.read',
+    'submissions.move',
+    'safeguarding.hand_over',
+    'directory.read',
+  ],
   secretary: [
     'forms.create',
     'forms.edit',
@@ -63,11 +70,17 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.export',
     'submissions.delete',
     'safeguarding.hand_over',
+    'directory.read',
   ],
-  treasurer: [],
-  safeguarding_lead: ['safeguarding.read', 'safeguarding.hand_over', 'audit.read'],
-  trustee: ['forms.approve_second', 'submissions.decide'],
-  chair: ['audit.read'],
+  treasurer: ['directory.read'],
+  safeguarding_lead: [
+    'safeguarding.read',
+    'safeguarding.hand_over',
+    'audit.read',
+    'directory.read',
+  ],
+  trustee: ['forms.approve_second', 'submissions.decide', 'directory.read'],
+  chair: ['audit.read', 'directory.read'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

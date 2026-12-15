@@ -28,6 +28,12 @@ describe('role permissions', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })
 
+  it('let every role but the developer see the directory (#234)', () => {
+    const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
+    expect(readers).toEqual(p4Roles.filter((role) => role !== 'developer'))
+    expect(freshPermissions.has('directory.read')).toBe(false)
+  })
+
   it('need a fresh passkey for publishing, second approval, export, delete and safeguarding', () => {
     expect([...freshPermissions].sort()).toEqual(
       [
@@ -44,7 +50,13 @@ describe('role permissions', () => {
     const roles = knownRoles(['chair', 'owner', 42, 'central_team'])
     expect(roles).toEqual(['central_team', 'chair'])
     expect([...permissionsFor(roles)].sort()).toEqual(
-      ['audit.read', 'safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+      [
+        'audit.read',
+        'directory.read',
+        'safeguarding.hand_over',
+        'submissions.move',
+        'submissions.read',
+      ].sort(),
     )
     expect(knownRoles('secretary')).toEqual([])
   })
