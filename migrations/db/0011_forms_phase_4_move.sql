@@ -30,7 +30,15 @@
 -- 4. The old tables go: `form_drafts`, `form_submissions`, `form_versions`,
 --    `forms`, and the tables before them, `hello_messages` and
 --    `applications`, with their triggers and indexes. Their foreign keys
---    point at each other, so they are checked at the end, when none is left.
+--    point at each other, so they are checked when the migration commits,
+--    when none is left. `defer_foreign_keys` is left on to the end, so a
+--    foreign key still broken then fails the migration (Nadia, #194).
+--
+-- This can't be undone by a later migration: the old tables and the copies
+-- in them are gone. On live, the only way back is a Time Travel restore of
+-- the whole database, which is the founder's alone and would also roll back
+-- safeguarding items and every response received since. The founder agreed
+-- to the drop on #194 (15 December 2026).
 --
 -- Kept: `email_log`, which the email sender writes, and `audit_log`, whose
 -- entries about the old tables stay until their own deletion dates (its
@@ -144,4 +152,3 @@ DROP TABLE form_versions;
 DROP TABLE hello_messages;
 DROP TABLE applications;
 
-PRAGMA defer_foreign_keys = off;

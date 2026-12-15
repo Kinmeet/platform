@@ -175,19 +175,6 @@
       "unavailable": "The spam check couldn't load, so this form can't be sent at the moment. Your answers are still here. Check your connection, then reload the page.",
       "failed": "The spam check didn't work that time. Your answers are still here. Please try sending again."
     },
-    "errors": {
-      "text_required": "Write something here to send it.",
-      "text_too_long": "That's a bit long. Keep it to {max} characters or fewer.",
-      "choice_required": "Choose an answer to send this.",
-      "confirm_required": "Tick the box to send this."
-    },
-    "count": {
-      "limit": "You can use up to {max} characters.",
-      "left": "You have {count} character left | You have {count} characters left",
-      "over": "You have {count} character too many | You have {count} characters too many"
-    },
-    "reveals_more": "Depending on your answer, we may ask more questions.",
-    "safety_note": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police.",
     "fill": {
       "step": "Step {n} of {count}",
       "back": "Back",

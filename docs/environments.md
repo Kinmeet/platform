@@ -16,8 +16,6 @@ The Preview of `main` is staging: https://preview.kinmeet.org.uk, which redirect
 
 `KINMEET_ENV` is set to `preview` or `live` (and `staging` on the old staging Worker) so the app can tell where it is running.
 
-`APPLY_ROUND_CLOSES_AT` (optional) is when the founding round closes, in Unix-epoch seconds. Applications that never reach a decision are deleted 6 months after that date, or 6 months after receipt if that is later (P3). Until it is set, the backstop is 6 months after receipt.
-
 ## Ids
 
 | Resource             | Id                                     |
