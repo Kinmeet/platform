@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
-import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import { nowSeconds, safeguardingAuditDeleteAfter } from '../utils/retention'
 import { storeFromEnv, type HandoverStore } from './store'
 
 /**
@@ -9,22 +9,27 @@ import { storeFromEnv, type HandoverStore } from './store'
  * Moves a response out of the general lists and into the encrypted interim
  * safeguarding store (./store.ts), in one audited step. Items handed over
  * from the ADR-0010 say hello and application lists stay in the store as
- * they were, and still open in the acting lead's view (#93). It is given
- * only the store's insert and read-back, and uses the read-back only to
- * check the copy, never to return it, so the admin role can never read from
- * the store.
+ * they were, and open in the acting lead's view (./view.ts, #93). It is
+ * given only the store's insert and read-back, and uses the read-back only
+ * to check the copy, never to return it, so the admin role can never read
+ * from the store.
+ *
+ * The item's id is an HMAC of the response's id (#117, SRV-04), so the audit entries for the item
+ * can't be matched to the response's own entries (views, moves, replies) without the key. Who
+ * passed it on is sealed inside the item, for the lead, not written in clear.
  *
  * Insert, then verify, then delete (Nadia's condition 5 on #95):
  * 1. encrypt the row into the store (doing nothing if the copy already
  *    exists),
  * 2. read the copy back, decrypt it and check it matches,
- * 3. delete the response, its answers and moves, and write the audit entry,
+ * 3. write the audit entry and delete the response, its answers and moves,
  *    in one batch. The audit entry names the item, not the form it came
  *    from, so the log does not say in clear which form a concern was raised
  *    through (Ezra, #95).
  * A failure part-way leaves the row in the main database, visible and
  * retryable, and never in neither. A retry finds the copy from step 1 and
- * carries on.
+ * carries on. The audit entry is written once, guarded on the response
+ * still being there.
  */
 
 export type HandoverResult = 'handed_over' | 'not_found' | 'unavailable'
@@ -42,7 +47,7 @@ export async function handOverResponse(
   main: D1Database,
   store: HandoverStore,
   item: { id: string; content: string; receivedAt: number },
-  actor: string,
+  actor: { id: string; name: string },
   now = nowSeconds(),
 ): Promise<'handed_over' | 'not_found'> {
   // Nothing goes into the store, which never deletes, for a response that is not here.
@@ -51,14 +56,31 @@ export async function handOverResponse(
     .bind(item.id)
     .first()
   if (!there) return 'not_found'
-  await store.insert({
-    id: item.id,
-    sourceForm: 'form',
-    content: item.content,
-    receivedAt: item.receivedAt,
-    handedOverAt: now,
-  })
-  const copy = await store.readBack(item.id)
+  // A retry while a rotation is under way finds the copy it already made under the previous key
+  // too. Once the previous key is removed, ids under it can't be worked out any more, so the
+  // rotation must first finish any hand-over left part-way (`finishInterruptedHandovers`).
+  const candidates = await store.idsFor(`forms_responses:${item.id}`)
+  // `idsFor` always returns the current key's id first, so there is at least one.
+  let itemId = candidates[0]!
+  let copy = null
+  for (const candidate of candidates) {
+    copy = await store.readBack(candidate)
+    if (copy) {
+      itemId = candidate
+      break
+    }
+  }
+  if (!copy) {
+    await store.insert({
+      id: itemId,
+      sourceForm: 'form',
+      content: item.content,
+      receivedAt: item.receivedAt,
+      handedOverAt: now,
+      handedOverBy: { id: actor.id, name: actor.name },
+    })
+    copy = await store.readBack(itemId)
+  }
   if (
     copy === null ||
     copy.sourceForm !== 'form' ||
@@ -67,23 +89,78 @@ export async function handOverResponse(
   ) {
     throw new Error('handover_copy_mismatch')
   }
-  const [, , removed] = await main.batch([
-    // Answers and moves first: D1 counts what a cascade removes in `changes`.
-    main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(item.id),
-    main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(item.id),
-    main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(item.id),
+  return (await removeHandedOver(main, item.id, itemId, actor.id, now))
+    ? 'handed_over'
+    : 'not_found'
+}
+
+/**
+ * Deletes the response, its answers and moves, and writes the audit entry, in one batch. The
+ * entry goes first and only while the response is still there, so there is exactly one entry for
+ * each real deletion, whatever item id a racing or retried hand-over used (Nadia, #264). Answers
+ * and moves go before the response because D1 counts what a cascade removes in `changes`.
+ */
+async function removeHandedOver(
+  main: D1Database,
+  responseId: string,
+  itemId: string,
+  actorId: string,
+  now: number,
+): Promise<boolean> {
+  const [, , , removed] = await main.batch([
     main
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
          SELECT ?, ?, ?, 'pass_to_safeguarding', 'safeguarding_items', ?, ?
-         WHERE NOT EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)
-           AND NOT EXISTS (
-             SELECT 1 FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?
-           )`,
+         WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)`,
       )
-      .bind(crypto.randomUUID(), now, actor, item.id, auditLogDeleteAfter(now), item.id, item.id),
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actorId,
+        itemId,
+        safeguardingAuditDeleteAfter(now),
+        responseId,
+      ),
+    main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(responseId),
+    main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(responseId),
+    main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(responseId),
   ])
-  return (removed?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
+  return (removed?.meta.changes ?? 0) === 1
+}
+
+/**
+ * Finishes every hand-over that stored its copy but failed before deleting the response. Item ids
+ * are derived from the key, so once a rotation removes the previous key a retry can no longer
+ * find a copy made under it, and would store a second one that the insert-only table can never
+ * drop (Nadia, #264). The key-rotation task (runbook step 6) runs this while both keys are set,
+ * and the previous key may only be removed (step 7) once it has. Each finished hand-over is
+ * audited as `pass_to_safeguarding` in the name of whoever first started it. Returns how many it
+ * finished.
+ */
+export async function finishInterruptedHandovers(
+  main: D1Database,
+  store: Pick<HandoverStore, 'idsFor' | 'readBack'>,
+  now = nowSeconds(),
+): Promise<number> {
+  let finished = 0
+  let after = ''
+  for (;;) {
+    const { results } = await main
+      .prepare('SELECT id FROM forms_responses WHERE id > ? ORDER BY id LIMIT 100')
+      .bind(after)
+      .all<{ id: string }>()
+    for (const { id } of results) {
+      for (const candidate of await store.idsFor(`forms_responses:${id}`)) {
+        const copy = await store.readBack(candidate)
+        if (!copy?.handedOverBy) continue
+        if (await removeHandedOver(main, id, candidate, copy.handedOverBy.id, now)) finished++
+        break
+      }
+    }
+    if (results.length < 100) return finished
+    after = results[results.length - 1]!.id
+  }
 }
 
 /**
@@ -94,7 +171,7 @@ export async function handOverResponse(
 export async function handOverResponseFromEvent(
   event: H3Event,
   item: { id: string; content: string; receivedAt: number },
-  actor: string,
+  actor: { id: string; name: string },
 ): Promise<HandoverResult> {
   const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env
   const store = await storeFromEnv(env)

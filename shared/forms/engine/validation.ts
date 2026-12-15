@@ -24,6 +24,30 @@ export function unanswered(q: Question, value: unknown): boolean {
 const wrong: Issue = { rule: 'type' }
 /** The longest an "Other" answer's own words may be. */
 export const OTHER_MAX = 500
+/**
+ * The longest a text answer may ever be, whatever its rules say: a question's own `maxLength`
+ * may only lower this. It keeps a form with no limit from collecting, or storing, a very long
+ * answer (FE-05). Counted before trimming, so spaces can't get round it.
+ */
+export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
+/**
+ * An answer over the ceiling, told as the lowest limit that applies, with the author's own words
+ * for it: the question's own `maxLength` when it is lower, so the person is given the number they
+ * must actually meet, not one they would then be told again to cut below.
+ */
+function overCeiling(q: Question, ceiling: number): Issue {
+  let lowest: Rule | undefined
+  for (const r of q.validation ?? [])
+    if (r.rule === 'maxLength' && typeof r.value === 'number' && r.value < ceiling)
+      if (!lowest || r.value < (lowest.value as number)) lowest = r
+  if (!lowest) return { rule: 'maxLength', params: { max: ceiling } }
+  return {
+    rule: 'maxLength',
+    params: { max: lowest.value as number },
+    ...(lowest.message ? { message: lowest.message } : {}),
+  }
+}
+
 /** Whether the value is the right shape for its question, before any of the author's rules. */
 function shape(q: Question, value: unknown, other: unknown): Issue | null {
   const options = new Set((q.options ?? []).map((o) => o.id))
@@ -42,7 +66,8 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
   switch (q.type) {
     case 'text.short':
     case 'text.long':
-      return typeof value === 'string' ? null : wrong
+      if (typeof value !== 'string') return wrong
+      return value.length > TEXT_MAX[q.type] ? overCeiling(q, TEXT_MAX[q.type]) : null
     case 'email':
       return typeof value === 'string' && EMAIL.test(value.trim()) ? null : wrong
     case 'phone':

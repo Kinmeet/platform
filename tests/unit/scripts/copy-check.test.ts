@@ -41,6 +41,8 @@ describe('the copy check', () => {
       { line: 1, message: '"chapter" is not used at Kinmeet, use "local group" or "group"' },
     ])
     expect(copyProblemsIn('"all-ages" (never SFW/NSFW), (never moots)', true)).toEqual([])
+    expect(copyProblemsIn('"all-ages" (never SFW or NSFW)', true)).toEqual([])
+    expect(copyProblemsIn('(never SFW or anything else)', true)).not.toEqual([])
   })
 
   it('reports a Markdown code block that is never closed, at the end of the file', () => {

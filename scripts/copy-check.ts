@@ -10,9 +10,13 @@ export interface CopyProblem {
 }
 
 // Text a Markdown line holds that is not prose: inline code, link targets,
-// and the rule itself written exactly as "(never SFW/NSFW)", "(never chapter)" or
-// "(never moot)". Any other words in brackets are still read.
-const NOT_PROSE = [/`[^`]*`/g, /\]\([^)]*\)/g, /\(never (?:n?sfw(?:\/n?sfw)?|chapters?|moots?)\)/gi]
+// and the rule itself written exactly as "(never SFW/NSFW)", "(never SFW or NSFW)",
+// "(never chapter)" or "(never moot)". Any other words in brackets are still read.
+const NOT_PROSE = [
+  /`[^`]*`/g,
+  /\]\([^)]*\)/g,
+  /\(never (?:n?sfw(?:(?:\/| or )n?sfw)?|chapters?|moots?)\)/gi,
+]
 
 const FENCE = /^\s*(```|~~~)/
 
