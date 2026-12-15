@@ -246,6 +246,17 @@ describe('a form’s responses', () => {
     expect(item.text()).toContain('New')
   })
 
+  it('leads back to the area its purpose belongs to (#321)', async () => {
+    let wrapper = await mount()
+    let back = wrapper.findAll('a').find((a) => a.text() === 'Back to applications')
+    expect(back?.attributes('href')).toBe('/admin/applications')
+    wrapper.unmount()
+    purpose = 'say_hello'
+    wrapper = await mount()
+    back = wrapper.findAll('a').find((a) => a.text() === 'Back to say hello messages')
+    expect(back?.attributes('href')).toBe('/admin/hello')
+  })
+
   it('reads a response back against its version', async () => {
     const wrapper = await mount()
     await openFirst(wrapper)

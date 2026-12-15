@@ -154,18 +154,63 @@ export async function findForm(db: D1Database, id: string): Promise<StoredForm |
   return row ? toForm(row) : null
 }
 
-/** Every form, or with `pendingOnly` only those with a version waiting for a second approver. */
+/** A form in the admin's lists: its state, its purpose and how many responses it holds. */
+export interface ListedForm extends StoredForm {
+  /**
+   * The purpose of the live version, else of the draft or pending one: it decides which admin
+   * area the form is in (#321). `null` only if the form somehow has no version.
+   */
+  purpose: string | null
+  /**
+   * Responses stored and not yet past their deletion date, as the export counts them. Rows the
+   * nightly job hasn't removed yet are left out. `responseCount` counts every one received, for
+   * the cap.
+   */
+  kept: number
+  /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
+  waiting: number
+}
+
+/**
+ * Every form, with its purpose and how many responses are kept and waiting for a decision
+ * (#321). Names, states and counts only: nothing anyone wrote is read. With `pendingOnly`, only
+ * the forms with a version waiting for a second approver (#165).
+ */
 export async function listForms(
   db: D1Database,
-  { pendingOnly = false }: { pendingOnly?: boolean } = {},
-): Promise<StoredForm[]> {
-  const sql = pendingOnly
-    ? `SELECT ${FORM_COLUMNS} FROM forms_forms f
-       WHERE EXISTS (SELECT 1 FROM forms_versions v WHERE v.form_id = f.id AND v.state = 'pending')
-       ORDER BY slug`
-    : `SELECT ${FORM_COLUMNS} FROM forms_forms ORDER BY slug`
-  const { results } = await db.prepare(sql).all<FormRow>()
-  return results.map(toForm)
+  { pendingOnly = false, now = nowSeconds() }: { pendingOnly?: boolean; now?: number } = {},
+): Promise<ListedForm[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${FORM_COLUMNS},
+         (SELECT json_extract(v.settings, '$.purpose') FROM forms_versions v
+          WHERE v.form_id = forms_forms.id
+          ORDER BY CASE WHEN v.number = forms_forms.live_version THEN 0
+                        WHEN v.state IN ('draft', 'pending') THEN 1 ELSE 2 END,
+                   v.number DESC
+          LIMIT 1) AS purpose,
+         (SELECT COUNT(*) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?) AS kept,
+         (SELECT COUNT(*) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.decided_at IS NULL) AS waiting
+       FROM forms_forms
+       ${
+         pendingOnly
+           ? `WHERE EXISTS (SELECT 1 FROM forms_versions p
+                            WHERE p.form_id = forms_forms.id AND p.state = 'pending')`
+           : ''
+       }
+       ORDER BY slug`,
+    )
+    .bind(now, now)
+    .all<FormRow & { purpose: unknown; kept: number; waiting: number }>()
+  return results.map((row) => ({
+    ...toForm(row),
+    purpose: typeof row.purpose === 'string' ? row.purpose : null,
+    kept: row.kept,
+    waiting: row.waiting,
+  }))
 }
 
 /** The version people answer, or `null` before the first publish. */
@@ -482,9 +527,33 @@ export async function requestPublish(
 }
 
 /**
+ * Every actor id the same person signs in as: a platform session's `person:<id>` and the
+ * `mail:<sub>` of the Kinmeet mail account matched to them by `people.oidc_sub`, whichever one
+ * `actor` is. An id matched to no one is just itself. Reads only ids, never a sealed column, so it
+ * needs no keys. `actorIdsOf` (server/identity/people.ts) does the same from a person id.
+ */
+export async function sameSignInIds(db: D1Database, actor: string): Promise<string[]> {
+  const ids = [actor]
+  if (actor.startsWith('person:')) {
+    const row = await db
+      .prepare(`SELECT oidc_sub FROM people WHERE id = ?`)
+      .bind(actor.slice('person:'.length))
+      .first<{ oidc_sub: string | null }>()
+    if (row?.oidc_sub) ids.push(`mail:${row.oidc_sub}`)
+  } else if (actor.startsWith('mail:')) {
+    const row = await db
+      .prepare(`SELECT id FROM people WHERE oidc_sub = ?`)
+      .bind(actor.slice('mail:'.length))
+      .first<{ id: string }>()
+    if (row) ids.push(`person:${row.id}`)
+  }
+  return ids
+}
+
+/**
  * The second person's approval. They must be someone other than whoever asked to publish and
- * whoever saved any revision of it (`forms_version_editors`), and they approve exactly the
- * version they were shown.
+ * whoever saved any revision of it (`forms_version_editors`), under any id they sign in as
+ * (`sameSignInIds`), and they approve exactly the version they were shown.
  */
 export async function approve(
   db: D1Database,
@@ -498,11 +567,17 @@ export async function approve(
   if (!form || !working) return { ok: false, error: 'not_found' }
   if (working.state !== 'pending') return { ok: false, error: 'not_pending' }
   if (working.editRevision !== revision) return { ok: false, error: 'changed' }
-  if (actor === working.requestedBy || actor === working.editedBy)
+  // One person can act as `mail:<sub>` and as `person:<id>` while sign-in moves to the platform
+  // (#280, #282), so check every id they sign in as, not only this session's.
+  const ids = await sameSignInIds(db, actor)
+  if (ids.some((id) => id === working.requestedBy || id === working.editedBy))
     return { ok: false, error: 'same_person' }
   const edited = await db
-    .prepare(`SELECT 1 FROM forms_version_editors WHERE version_id = ? AND actor = ?`)
-    .bind(working.id, actor)
+    .prepare(
+      `SELECT 1 FROM forms_version_editors
+       WHERE version_id = ? AND actor IN (${ids.map(() => '?').join(', ')})`,
+    )
+    .bind(working.id, ...ids)
     .first()
   if (edited) return { ok: false, error: 'same_person' }
   // The rules may have changed since it was asked for: check again.

@@ -1,0 +1,41 @@
+/*
+ * The part of Tailwind's preflight that Nuxt UI's controls rely on (#283).
+ * Preflight itself is left out (main.css, ADR-0013), so without this every
+ * button Nuxt UI draws, including its radio dots and tick boxes, kept the
+ * browser's 2px grey outset border and grey fill.
+ *
+ * This sits in the `base` layer, the lowest one with element rules: any rule
+ * in `legacy` (such as `.button` or `.note`) and any utility class still win,
+ * so the pages built before Nuxt UI keep their look. Unlike preflight, it does
+ * not zero margins or padding, which those pages depend on.
+ */
+
+/* No border unless a rule asks for one, and a width alone draws a solid line. */
+*,
+::before,
+::after,
+::backdrop,
+::file-selector-button {
+  border: 0 solid;
+}
+
+/* Buttons start bare; a class gives them their look. */
+button,
+input:where([type='button'], [type='reset'], [type='submit']),
+::file-selector-button {
+  padding: 0;
+  border-radius: 0;
+  background-color: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+/* Fields take the page's type; Nuxt UI and our classes set the rest. */
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}

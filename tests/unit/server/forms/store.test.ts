@@ -302,6 +302,60 @@ describe('drafts and publishing', () => {
     expect((await findForm(env.DB, id))?.liveVersion).toBeNull()
   })
 
+  it("treats both of one person's sign-ins as the same person when approving (SRV-03)", async () => {
+    // A made-up person whose Kinmeet mail account is EDITOR's subject, so they can act as
+    // `mail:usr_testeditor` and as `person:<id>` (#280, #282).
+    const personId = `prs_${crypto.randomUUID().replaceAll('-', '')}`
+    const asPerson = `person:${personId}`
+    await env.DB.prepare(
+      `INSERT INTO people (id, kind, oidc_sub, call_name_sealed, login_email_sealed,
+         login_email_bidx, status, created_at, created_by, delete_after)
+       VALUES (?, 'own_email', ?, 'e1.v1.made-up', 'e1.v1.made-up', ?, 'active', ?, 'test', ?)`,
+    )
+      .bind(personId, EDITOR.slice('mail:'.length), 'c'.repeat(64), NOW, NOW + 400 * 24 * 60 * 60)
+      .run()
+    try {
+      // Saved and asked for under the mail id, approved under the platform id.
+      const first = await draftOf(plain, plainSettings)
+      expect(await requestPublish(env.DB, first.id, first.revision, EDITOR)).toMatchObject({
+        result: 'awaiting_approval',
+      })
+      expect(await approve(env.DB, first.id, first.revision, asPerson)).toEqual({
+        ok: false,
+        error: 'same_person',
+      })
+
+      // Saved under the platform id, asked for by someone else, approved under the mail id: only
+      // the editor row links them.
+      const created = await createForm(
+        env.DB,
+        { slug: sampleSlug(), settings: plainSettings },
+        asPerson,
+      )
+      if (!created.ok) throw new Error('not created')
+      const saved = await saveDraft(
+        env.DB,
+        created.id,
+        { revision: 1, definition: plain, settings: plainSettings },
+        asPerson,
+      )
+      if (!saved.ok) throw new Error(saved.error)
+      expect(await requestPublish(env.DB, created.id, saved.revision, SECOND)).toMatchObject({
+        result: 'awaiting_approval',
+      })
+      expect(await approve(env.DB, created.id, saved.revision, EDITOR)).toEqual({
+        ok: false,
+        error: 'same_person',
+      })
+      // Someone who is neither still can.
+      expect(await approve(env.DB, created.id, saved.revision, 'mail:usr_testthird')).toMatchObject(
+        { ok: true, result: 'published' },
+      )
+    } finally {
+      await env.DB.prepare(`DELETE FROM people WHERE id = ?`).bind(personId).run()
+    }
+  })
+
   it('publishes a new form only with a second person, who cannot be the one who asked', async () => {
     const { id, revision } = await draftOf(plain, plainSettings)
     expect(await requestPublish(env.DB, id, revision, EDITOR)).toEqual({

@@ -2,6 +2,8 @@ import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
+import { dataPage } from './pages/data'
+import { aboutPage } from './pages/about'
 
 /**
  * Every public route in the app, in one place.
@@ -40,12 +42,17 @@ export interface DraftablePage {
  * test checks that every page in `shared/pages/` is listed:
  * - the all-ages promise (#77), once its copy is agreed;
  * - the privacy notice (#144) and the accessibility statement (#145), once
- *   the founder's M1 review has agreed them.
+ *   the founder's M1 review has agreed them;
+ * - how we handle data (#302), generated from the purposes registry, which
+ *   the founder publishes with the privacy notice.
+ * - the About page (#304), once the founder's M1 review agrees its words.
  */
 export const draftablePages: readonly DraftablePage[] = [
   promisePage,
   privacyPage,
   accessibilityPage,
+  dataPage,
+  aboutPage,
 ]
 
 /** What decides which pages are public. Tests pass their own to try a flag. */
@@ -57,10 +64,15 @@ export interface PublishedContent {
 export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
   return [
     { path: '/', form: false },
+    // The open roles list (#301).
+    { path: '/roles', form: false },
     // One page per published role (#13), so publishing a role adds its page here.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
     { path: '/sign-in', form: false },
+    // Setting up a passkey from an enrolment link, and the passkey re-check (#232). Not indexed.
+    { path: '/passkey/enrol', form: false },
+    { path: '/passkey/confirm', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.
@@ -101,9 +113,15 @@ export const draftRoutes: readonly string[] = draftablePages
  */
 export const accessRoutes: readonly string[] = [
   '/admin',
+  // Say hello messages and applications (#321): where admins reach the forms now.
+  '/admin/hello',
+  '/admin/applications',
   '/admin/forms',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
+  // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
+  '/admin/passkey',
+  '/admin/safeguarding',
 ]
 
 /**
@@ -148,7 +166,14 @@ export function crossesFormBoundary(
  * before anything reads it (issue #54). Routes with an id in the path are in
  * `bodyLimitPatterns`; a route that reads its body still checks its own cap.
  */
-export const bodyLimits: Readonly<Record<string, number>> = {}
+export const bodyLimits: Readonly<Record<string, number>> = {
+  // Passkey sign-in and the re-check carry a signed assertion (#232): ASSERTION_BODY_CAP.
+  '/api/auth/passkey/sign-in/finish': 8 * 1024,
+  '/api/auth/passkey/step-up/finish': 8 * 1024,
+  // Enrolling carries the new public key and its attestation: REGISTRATION_BODY_CAP.
+  '/api/auth/passkey/enrol/finish': 16 * 1024,
+  '/api/auth/passkey/switch-over/finish': 16 * 1024,
+}
 
 /** Routes with an id in the path, which `bodyLimits` can't name one by one. */
 export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limit: number }[] = [

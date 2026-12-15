@@ -11,8 +11,8 @@
 -- check. Publishing a version deletes its rows in the same batch (`publishStatements` in
 -- server/forms/store.ts), so the table never holds anyone for a published or superseded version;
 -- `approved_by` and `published_by` on `forms_versions` already say who was accountable. A row also
--- goes with its version (`ON DELETE CASCADE`). The ids are staff ids (`mail:<subject>`), never a
--- name or address.
+-- goes with its version (`ON DELETE CASCADE`). The ids are staff ids (`mail:<subject>` or
+-- `person:<id>`), never a name or address; `approve` checks every id the approver signs in as.
 --
 -- Existing drafts and pending versions start with their latest saver, the only one on record.
 --
@@ -24,6 +24,8 @@
 --
 -- This runs after 0013 (#196, reviewing responses), so its CHECK keeps the three actions 0013
 -- adds (`review_form_response`, `declare_review_conflict`, `release_form_reviews`) as well.
+-- Staging already has 0015 and 0017 to 0019, so it applies 0013 and 0014 after them. None of
+-- those touch `audit_log` or the forms tables, so the order makes no difference to the schema.
 
 CREATE TABLE forms_version_editors (
   version_id TEXT NOT NULL REFERENCES forms_versions (id) ON DELETE CASCADE,

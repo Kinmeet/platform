@@ -1,0 +1,52 @@
+/*
+ * The focus rules, outside the cascade layers on purpose (#209, #266).
+ * Nuxt UI's controls carry `focus-visible:outline-3 outline-primary/25`, a
+ * green ring at 25% that is about 1.5:1 on cream. In the `legacy` layer our
+ * ring lost to that utility on every input, radio and button, so these rules
+ * stay unlayered, above `utilities`. Keep only focus rules here: anything else
+ * belongs in `legacy`, where a utility class can beat it.
+ */
+
+/*
+ * One focus ring everywhere: 3px bark, outside the element. The design's
+ * sunwarm ring is only 1.97:1 against cream and vanishes on sunwarm buttons,
+ * so it is not used. `.on-dark` re-points --colour-focus to cream.
+ */
+:focus-visible {
+  outline: 3px solid var(--colour-focus);
+  outline-offset: 3px;
+}
+
+/* Moving focus to a heading or summary from script should not draw a ring
+   around a block that is not itself interactive. */
+[tabindex='-1']:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Focus moves to the main region from the skip link; the page itself is not
+   a control. */
+.site__main:focus {
+  outline: none;
+}
+
+.skip-link:focus-visible {
+  outline-color: var(--colour-bark);
+}
+
+/*
+ * A Nuxt UI radio or tick box drawn as a tile (app.config.ts): the ring goes
+ * round the whole tile, as the site's old choices did, so the small control
+ * inside it draws none. Only tiles are labels; a plain list keeps the ring on
+ * the control. Both halves stay here together, so a utility or a `ui` prop
+ * can't drop the tile's ring and leave no ring at all (#315).
+ */
+label[data-slot='item']:has([role='radio']:focus-visible),
+label[data-slot='root']:has([role='checkbox']:focus-visible) {
+  outline: 3px solid var(--colour-focus);
+  outline-offset: 3px;
+}
+
+label[data-slot='item'] [role='radio']:focus-visible,
+label[data-slot='root'] [role='checkbox']:focus-visible {
+  outline: none;
+}

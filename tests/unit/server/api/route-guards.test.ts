@@ -18,11 +18,31 @@ const routes = Object.entries(sources).map(([path, source]) => ({
 const adminRoutes = routes.filter((r) => r.path.startsWith('server/api/admin/'))
 
 /**
+ * Wrappers that check one fixed permission with `requirePermission` before anything else, each
+ * with the file it lives in. `leadView` is the safeguarding lead's view (#93). The test below
+ * checks that each still makes that call.
+ */
+const WRAPPERS: Record<string, { permission: Permission; file: string }> = {
+  leadView: { permission: 'safeguarding.read', file: 'server/safeguarding/view.ts' },
+}
+const wrapperSources = import.meta.glob<string>('../../../../server/safeguarding/view.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+/**
  * The calls that check the signed-in person on the server. Each refuses with 401 or 403 before
  * the route does anything else. `readableForm` (server/forms/access.ts) calls `requirePermission`
  * and then checks the form's readers. Add a wrapper here only if it does the same.
  */
-const GUARDS = ['requireActor', 'requirePermission', 'requireAnyPermission', 'readableForm']
+const GUARDS = [
+  'requireActor',
+  'requirePermission',
+  'requireAnyPermission',
+  'readableForm',
+  ...Object.keys(WRAPPERS),
+]
 
 /** Routes for people who are not signed in, each with its own checks. */
 const PUBLIC_ROUTES = [
@@ -30,6 +50,16 @@ const PUBLIC_ROUTES = [
   'server/api/auth/callback.get.ts',
   'server/api/auth/sign-in.get.ts',
   'server/api/auth/sign-out.post.ts',
+  // Passkey ceremonies (#232, ADR-0016): `definePasskeyRoute` caps the body and checks the origin,
+  // the start routes are rate limited, and step-up and switch-over check the session themselves.
+  'server/api/auth/passkey/enrol/finish.post.ts',
+  'server/api/auth/passkey/enrol/start.post.ts',
+  'server/api/auth/passkey/sign-in/finish.post.ts',
+  'server/api/auth/passkey/sign-in/start.post.ts',
+  'server/api/auth/passkey/step-up/finish.post.ts',
+  'server/api/auth/passkey/step-up/start.post.ts',
+  'server/api/auth/passkey/switch-over/finish.post.ts',
+  'server/api/auth/passkey/switch-over/start.post.ts',
   // Public forms (#173): Turnstile, rate limits and the origin checks in server/forms/submit.ts.
   'server/api/f/[slug].get.ts',
   'server/api/f/[slug].post.ts',
@@ -40,8 +70,6 @@ const PUBLIC_ROUTES = [
  * Remove one from here when its route lands; the test below fails until you do.
  */
 const NOT_YET_ROUTED: Partial<Record<Permission, string>> = {
-  // TODO(#93): the acting safeguarding lead's read view, being built in parallel.
-  'safeguarding.read': '#93',
   // TODO(#239): P4 gives the safeguarding lead and the chair the audit log; no screen yet.
   'audit.read': '#239',
   // TODO(#240): the developer's health screen (plan 5.6), with no personal data; not built yet.
@@ -73,13 +101,34 @@ describe('API route guards', () => {
  */
 function guards(code: string, permission: string): boolean {
   const quoted = `'${permission.replaceAll('.', '\\.')}'`
+  const wrapped = Object.entries(WRAPPERS).some(
+    ([name, w]) =>
+      w.permission === permission && new RegExp(`\\b${name}\\(\\s*event\\b`).test(code),
+  )
   return (
+    wrapped ||
     new RegExp(`\\b(requirePermission|readableForm)\\(\\s*event,\\s*${quoted}`).test(code) ||
     new RegExp(`\\brequireAnyPermission\\(\\s*event,\\s*\\[[^\\]]*${quoted}`).test(code)
   )
 }
 
 describe('guard calls', () => {
+  it.each(Object.entries(WRAPPERS))(
+    '%s checks its permission first',
+    (name, { permission, file }) => {
+      const source = wrapperSources[`../../../../${file}`]
+      expect(source, file).toBeDefined()
+      const body = source!.slice(source!.indexOf(`function ${name}(`))
+      expect(body.indexOf(`function ${name}(`)).toBe(0)
+      expect(
+        new RegExp(
+          `^[^]*?\\{[^{}]*?requirePermission\\(\\s*event,\\s*'${permission.replaceAll('.', '\\.')}'\\)`,
+        ).test(body),
+        `${name} calls requirePermission(event, '${permission}') before anything else`,
+      ).toBe(true)
+    },
+  )
+
   it('count a permission checked by a guard', () => {
     expect(guards(`requirePermission(event, 'forms.edit')`, 'forms.edit')).toBe(true)
     expect(guards(`readableForm(\n    event,\n    'submissions.read')`, 'submissions.read')).toBe(

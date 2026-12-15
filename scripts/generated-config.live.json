@@ -1,7 +1,7 @@
 {
   "name": "platform",
   "main": "index.mjs",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": true,
   "routes": [
     {
@@ -17,7 +17,13 @@
   ],
   "compatibility_flags": ["nodejs_compat", "no_nodejs_compat_v2"],
   "crons": ["17 3 * * *"],
-  "required_secrets": ["TURNSTILE_SECRET_KEY", "RATE_LIMIT_HMAC_KEY", "EMAIL_LOG_HMAC_KEY"],
+  "required_secrets": [
+    "TURNSTILE_SECRET_KEY",
+    "RATE_LIMIT_HMAC_KEY",
+    "EMAIL_LOG_HMAC_KEY",
+    "AUTH_SECRET",
+    "OIDC_CLIENT_SECRET"
+  ],
   "bindings": {
     "observability": {
       "enabled": true,

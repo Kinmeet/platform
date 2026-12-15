@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Every stored form, and starting a new one (ADR-0011, #173). Signed in through Kinmeet mail;
 // the server checks the permission again on every call. Someone who only reviews (#165) sees the
-// forms waiting for a second approver, and is not offered a new form.
+// forms waiting for a second approver, and is not offered a new form. Nothing links here since #321:
+// admins reach forms through their area (say hello or applications), but the page still works.
 import { purposes, type PurposeId } from '#shared/privacy/purposes'
-import { RESERVED_SLUGS, SLUG_PATTERN } from '#shared/forms/settings'
 
 interface FormRow {
   id: string
@@ -13,11 +13,10 @@ interface FormRow {
   responseCount: number
 }
 
-const { t } = useI18n()
-useHead({
-  title: () => t('forms.builder.list.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'admin' })
+const { t, te } = useI18n()
+const route = useRoute()
+useHead({ title: () => t('forms.builder.list.title') })
 
 const { data, status, error, refresh } = useFetch<{
   ok: true
@@ -32,51 +31,6 @@ const canCreate = computed(() => data.value?.canCreate ?? false)
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 const purposeIds = Object.keys(purposes) as PurposeId[]
-const purposeItems = computed(() =>
-  purposeIds.map((id) => ({ value: id, label: t(`forms.builder.purposes.${id}`) })),
-)
-const slug = ref('')
-const purpose = ref<PurposeId | undefined>(undefined)
-const creating = ref(false)
-const createProblem = ref<string | null>(null)
-
-const slugProblem = computed(() => {
-  if (slug.value === '') return null
-  if (!SLUG_PATTERN.test(slug.value)) return 'slug_invalid'
-  if ((RESERVED_SLUGS as readonly string[]).includes(slug.value)) return 'slug_reserved'
-  return null
-})
-
-async function create() {
-  createProblem.value = null
-  if (!purpose.value) {
-    createProblem.value = 'purpose_missing'
-    return
-  }
-  if (slug.value === '' || slugProblem.value) {
-    createProblem.value = slugProblem.value ?? 'slug_invalid'
-    return
-  }
-  creating.value = true
-  try {
-    const made = await $fetch<{ ok: true; id: string }>('/api/admin/f', {
-      method: 'POST',
-      body: {
-        slug: slug.value,
-        settings: {
-          purpose: purpose.value,
-          readers: [...purposes[purpose.value].readers],
-          audience: 'anyone',
-        },
-      },
-    })
-    await navigateTo(`/admin/forms/${made.id}`)
-  } catch (failure) {
-    createProblem.value = refusalOf(failure) ?? 'failed'
-  } finally {
-    creating.value = false
-  }
-}
 </script>
 
 <template>
@@ -91,9 +45,13 @@ async function create() {
         v-else-if="error"
         color="error"
         variant="subtle"
-        :title="t(`forms.builder.refusals.${refusal ?? 'failed'}`)"
+        :title="refusalMessage(refusal, { t, te })"
       >
-        <template #actions>
+        <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+        <template v-if="isSignedOut(refusal)" #description>
+          <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+        </template>
+        <template v-else #actions>
           <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
         </template>
       </UAlert>
@@ -128,37 +86,7 @@ async function create() {
     <section v-if="canCreate" aria-labelledby="forms-new">
       <h2 id="forms-new">{{ t('forms.builder.list.new') }}</h2>
       <p>{{ t('forms.builder.list.new_lead') }}</p>
-      <!-- Client only: Nuxt UI's select sets inline styles, which our CSP refuses in server HTML. -->
-      <ClientOnly>
-        <form class="forms-new" novalidate @submit.prevent="create">
-          <UFormField
-            :label="t('forms.builder.list.purpose')"
-            :help="t('forms.builder.list.purpose_help')"
-            name="purpose"
-            required
-          >
-            <USelect
-              v-model="purpose"
-              :items="purposeItems"
-              :placeholder="t('forms.fill.choose')"
-              class="w-full"
-            />
-          </UFormField>
-          <UFormField
-            :label="t('forms.builder.list.slug')"
-            :help="t('forms.builder.list.slug_help')"
-            :error="slugProblem ? t(`forms.builder.refusals.${slugProblem}`) : undefined"
-            name="slug"
-            required
-          >
-            <UInput v-model.trim="slug" autocomplete="off" spellcheck="false" class="w-full" />
-          </UFormField>
-          <p v-if="createProblem" role="alert" class="forms-problem">
-            {{ t(`forms.builder.refusals.${createProblem}`) }}
-          </p>
-          <UButton type="submit" :loading="creating" :label="t('forms.builder.list.create')" />
-        </form>
-      </ClientOnly>
+      <FormsBuilderNew :purposes="purposeIds" />
     </section>
   </div>
 </template>

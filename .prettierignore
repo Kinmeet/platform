@@ -6,3 +6,4 @@ bun.lock
 coverage
 playwright-report
 test-results
+worker-configuration.d.ts

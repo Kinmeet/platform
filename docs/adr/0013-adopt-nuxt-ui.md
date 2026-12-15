@@ -1,6 +1,6 @@
 # ADR-0013: Adopt Nuxt UI, with every icon bundled at build time
 
-- **Status:** Proposed
+- **Status:** Accepted (released to live by the founder in #189, 15 December 2026)
 - **Date:** 15 December 2026
 - **Author:** Claude, at the founder's request (no persona)
 - **Reviewers:** Tech Lead; Security Reviewer (third-party requests, CSP); Accessibility Reviewer
@@ -21,8 +21,10 @@ Use Nuxt UI 4 (`@nuxt/ui` 4.13.2, with Tailwind CSS 4) for new interface work, s
 - **Colour mode:** `ui.colorMode: false`. It adds an inline script, and the site has one theme.
 - **Icons render as SVG** (`icon.mode: 'svg'`, added with the forms screens, #173). In the default CSS mode, an icon first drawn in the browser gets a `<style>` element added by script, which the CSP refuses without a nonce.
 - **Theme:** Nuxt UI's colour variables point at our design tokens (`app/assets/css/nuxt-ui-theme.css`), so its text and buttons meet the contrast the rest of the site does.
+- **Component styling (#314):** the shape and type of Nuxt UI's controls are set once in `app/app.config.ts`, through its `ui` overrides, mapped to the tokens in `tokens.css`. That covers buttons, text fields, form fields, radios and tick boxes. Pages and components don't add their own classes for the same thing. Radios and tick boxes default to the `card` variant, so each choice is a tile, as the site's choices were before the forms engine.
 - **Controls that set inline styles** (radio groups, for example) are drawn in the browser only, inside `<ClientOnly>`: the CSP refuses `style` attributes in server-rendered HTML, but allows styles set from script.
-- **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS is unlayered and wins over Tailwind's layers.
+- **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS sits in a `legacy` cascade layer, above Tailwind's theme and Nuxt UI's base rules but below `utilities`, so a utility class on an element always wins over our element rules (#209; while it was unlayered, rules such as `fieldset { border: 0 }` silently beat every utility). The focus rules (`app/assets/css/focus.css`) are the one exception: they stay outside the layers, above `utilities`, on purpose, so our 3px bark ring beats Nuxt UI's own `focus-visible:outline-primary/25` ring (about 1.5:1 on cream) on every control (#266). They include the ring for a radio or tick box drawn as a tile: the ring goes round the tile, and the small control inside draws none (#314). Both halves sit in `focus.css`, so no utility or `ui` prop can drop one without the other. `forced-colours.css` is unlayered for the same reason. In forced-colours mode it gives the controls real borders and a system-coloured ticked state, in place of the theme's rings and fills, which that mode drops (#315).
+- **A partial reset (#314):** `app/assets/css/reset.css` keeps the part of preflight that Nuxt UI's controls rely on: `border: 0 solid` on every element, buttons without the browser's padding, fill and colour, and fields that inherit the page's type. Without it, every button Nuxt UI draws, including its radio dots and tick boxes, kept the browser's grey outset border and fill. It leaves out preflight's margin, padding, list, heading and media resets, which the older pages depend on. It sits in the `base` layer, below `legacy`, so any rule there and any utility still win.
 
 Existing public pages and components are not rewritten in this change. New screens use Nuxt UI; an existing screen moves over when it is next reworked.
 

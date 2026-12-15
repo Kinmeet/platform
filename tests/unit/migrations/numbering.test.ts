@@ -2,9 +2,32 @@ import { describe, expect, it } from 'vitest'
 
 // Wrangler applies every migration it has not applied yet, whatever its number, so a gap or a
 // repeated number lets staging and live apply the same files in different orders and end with
-// different schemas (Theo, #254). Each file's number must follow the one before it, with no gap,
-// and match the number its header gives, where it has one (Wrangler writes it; 0001 to 0011
-// were written before that and cannot change).
+// different schemas (Theo, #254). Each file's number must follow the one before it, and match the
+// number its header gives, where it has one (Wrangler writes it; 0001 to 0011 were written before
+// that and cannot change).
+//
+// The only gaps allowed are numbers the streams agreed to keep for a migration still open in a
+// pull request, listed below with that pull request. A reserved number may only be taken by the
+// file named here. A reservation fails once its date passes with the file still missing, so a
+// forgotten one can't hide a real gap, and `requiredBy` names a later migration that must not be
+// on `main` without it. Once the file is on `main`, delete its entry here.
+interface Reservation {
+  /** The file that will take the number. */
+  file: string
+  /** The pull request that adds it. */
+  pr: number
+  /** After this day (UTC) a missing file fails: land it, or agree a new date. */
+  until: string
+  /** A migration that depends on this one, so cannot land first. */
+  requiredBy?: number
+}
+const reserved: Record<number, Reservation> = {
+  // 0014 rebuilds audit_log with 0013's actions in its CHECK, so 0013 must apply first.
+  13: { file: '0013_forms_reviews.sql', pr: 196, until: '2027-01-31', requiredBy: 14 },
+  // Stream 4's sealing of form data, stacked on #196. 0017 to 0019 don't touch its tables.
+  16: { file: '0016_seal_form_data.sql', pr: 269, until: '2027-01-31' },
+}
+
 const files = import.meta.glob<string>('../../../migrations/db/*.sql', {
   query: '?raw',
   import: 'default',
@@ -13,15 +36,38 @@ const files = import.meta.glob<string>('../../../migrations/db/*.sql', {
 const migrations = Object.entries(files)
   .map(([path, sql]) => ({ name: path.split('/').at(-1)!, sql }))
   .sort((a, b) => a.name.localeCompare(b.name))
+const numberOf = (name: string) => Number(name.slice(0, 4))
 
 describe('D1 migration numbers', () => {
   it('are four digits, a name in snake case and .sql', () => {
     for (const { name } of migrations) expect(name).toMatch(/^\d{4}_[a-z0-9_]+\.sql$/)
   })
 
-  it('run from 0001 with no gap and no number used twice', () => {
-    const numbers = migrations.map(({ name }) => Number(name.slice(0, 4)))
-    expect(numbers).toEqual(numbers.map((_, index) => index + 1))
+  it('run from 0001 with no number used twice and no gap but a reserved one', () => {
+    const numbers = migrations.map(({ name }) => numberOf(name))
+    expect(new Set(numbers).size, 'a number used twice').toBe(numbers.length)
+    const missing: number[] = []
+    for (let n = 1; n <= Math.max(...numbers); n++) if (!numbers.includes(n)) missing.push(n)
+    expect(missing.filter((n) => !(n in reserved))).toEqual([])
+  })
+
+  it('keep each reserved number for its own file, and not for ever', () => {
+    const today = new Date().toISOString().slice(0, 10)
+    const numbers = migrations.map(({ name }) => numberOf(name))
+    for (const [key, { file, pr, until, requiredBy }] of Object.entries(reserved)) {
+      const n = Number(key)
+      expect(numberOf(file), `#${pr}`).toBe(n)
+      const taken = migrations.find(({ name }) => numberOf(name) === n)
+      if (taken) {
+        expect(taken.name, `${n} is reserved for #${pr}`).toBe(file)
+        continue
+      }
+      expect(today <= until, `${file} (#${pr}) was due by ${until}`).toBe(true)
+      if (requiredBy !== undefined)
+        expect(numbers.includes(requiredBy), `${requiredBy} needs ${file} (#${pr}) first`).toBe(
+          false,
+        )
+    }
   })
 
   it('match the number in their own header', () => {

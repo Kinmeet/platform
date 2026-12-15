@@ -1,17 +1,97 @@
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
-import { describe, expect, it } from 'vitest'
+import { defineEventHandler } from 'h3'
+import { beforeEach, describe, expect, it } from 'vitest'
 import AdminHome from '../../../app/pages/admin/index.vue'
 
-// The admin home (#32): the ADR-0010 lists of messages and applications are gone (ADR-0011
-// phase 4b), so it links to the forms, where each form's responses are read.
+// The admin home (#32): it links to say hello messages and to applications, each a place of its
+// own though one forms engine runs both (#321), and, for the safeguarding lead and deputy, to what
+// has been passed to safeguarding (#93).
+let unopened: number | 'unknown' | null
+let permissions: string[]
+
+beforeEach(() => {
+  // Each test asks again, rather than reusing the first test's answer.
+  clearNuxtData('admin:me')
+  unopened = null
+  permissions = ['submissions.read']
+})
+
+registerEndpoint('/api/admin/me', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({ ok: true, permissions, safeguardingUnopened: unopened })),
+})
+
 describe('the admin home', () => {
-  it('has one heading and links to the forms', async () => {
+  it('has one heading and links to say hello messages and applications, not to all forms', async () => {
+    permissions = ['forms.edit', 'submissions.read']
     const page = await mountSuspended(AdminHome)
+    await flushPromises()
     expect(page.findAll('h1').map((h) => h.text())).toEqual(['Admin'])
-    const link = page.get('a')
-    expect(link.text()).toBe('Forms')
-    expect(link.attributes('href')).toBe('/admin/forms')
+    const links = page.findAll('a')
+    expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Say hello messages', '/admin/hello'],
+      ['Applications', '/admin/applications'],
+      ['Set up a passkey', '/admin/passkey'],
+    ])
+    // Each link has its help line.
+    expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([
+      true,
+      true,
+      true,
+    ])
+    page.unmount()
+  })
+
+  it('shows the area links only to someone who may use them (#322)', async () => {
+    // The central team read responses but can't list the forms yet (#325).
+    permissions = ['submissions.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey'])
+    expect(page.text()).toContain("There's nothing here for your role yet.")
+    page.unmount()
+  })
+
+  it('shows the safeguarding lead only safeguarding, without saying there is nothing', async () => {
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey', 'Safeguarding'])
+    expect(page.text()).not.toContain('nothing here')
+    page.unmount()
+  })
+
+  it('links the safeguarding lead to safeguarding, with how many wait unopened', async () => {
+    unopened = 2
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    const link = page.findAll('a').find((a) => a.text() === 'Safeguarding')
+    expect(link?.attributes('href')).toBe('/admin/safeguarding')
+    expect(page.text()).toContain('2 not yet opened')
+    page.unmount()
+  })
+
+  it('shows no count when nothing waits', async () => {
+    unopened = 0
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.text()).toContain('Safeguarding')
+    expect(page.text()).not.toContain('not yet opened')
+    page.unmount()
+  })
+
+  it('keeps the link, and says so, when the count could not be checked', async () => {
+    unopened = 'unknown'
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toContain('Safeguarding')
+    expect(page.text()).toContain("Couldn't check for items not yet opened")
     page.unmount()
   })
 

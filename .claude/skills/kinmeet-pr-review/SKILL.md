@@ -37,6 +37,7 @@ Work through every section. Note "n/a" rather than skipping silently.
 - No personal data or secrets in code, fixtures, comments, logs or PR text. Test data is obviously fake.
 - People in roles shown only by role title and community name.
 - Read the first lines of the PR description, where the attribution block sits. A "Requested by" line, or any other line there, that names a person is **Must fix**: ask for "Requested by the founder". The PR description check catches the usual form, but read it yourself too.
+- Your own review text follows the same rule. Never write the founder's name, or any real person's name, in a review, comment or verdict. Never say that a name, example or address in the diff belongs to the founder or to any real person: that links the name to them in public, and an edited comment keeps its old text in GitHub's edit history. Ask for an obviously made-up example instead (`sample@`, "Test Organiser"), and give the rule as the reason, never whose name it is. Read your findings for this before posting, including anything drafted by a helper agent.
 - No test skipped, disabled, loosened or deleted.
 - Nothing deploys to live outside a tagged, approved release.
 
