@@ -24,6 +24,12 @@ export function unanswered(q: Question, value: unknown): boolean {
 const wrong: Issue = { rule: 'type' }
 /** The longest an "Other" answer's own words may be. */
 export const OTHER_MAX = 500
+/**
+ * The longest a text answer may ever be, whatever its rules say: a question's own `maxLength`
+ * may only lower this. It keeps a form with no limit from collecting, or storing, a very long
+ * answer (FE-05). Counted before trimming, so spaces can't get round it.
+ */
+export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
 /** Whether the value is the right shape for its question, before any of the author's rules. */
 function shape(q: Question, value: unknown, other: unknown): Issue | null {
   const options = new Set((q.options ?? []).map((o) => o.id))
@@ -42,7 +48,10 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
   switch (q.type) {
     case 'text.short':
     case 'text.long':
-      return typeof value === 'string' ? null : wrong
+      if (typeof value !== 'string') return wrong
+      return value.length > TEXT_MAX[q.type]
+        ? { rule: 'maxLength', params: { max: TEXT_MAX[q.type] } }
+        : null
     case 'email':
       return typeof value === 'string' && EMAIL.test(value.trim()) ? null : wrong
     case 'phone':

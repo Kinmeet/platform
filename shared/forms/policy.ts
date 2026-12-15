@@ -2,6 +2,7 @@ import { findPurpose, type FieldType, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
 import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
+import { TEXT_MAX } from './engine/validation'
 import { DATA_CLASSES, SOURCE_LOCALE } from './engine/types'
 import type {
   Condition,
@@ -55,6 +56,7 @@ export interface PolicyProblem {
     | 'special-category'
     | 'class-below-minimum'
     | 'feature-not-supported'
+    | 'length-limit-too-long'
     | 'reader-not-allowed'
     | 'no-readers'
     | 'retention-too-long'
@@ -228,6 +230,16 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   for (const { question } of questionsOf(def)) {
     if (!allowed.has(question.type))
       add('question-type-not-allowed', question.id, { type: question.type })
+    // The engine never takes a text answer longer than `TEXT_MAX`; a rule may only lower it.
+    if (question.type === 'text.short' || question.type === 'text.long') {
+      const cap = TEXT_MAX[question.type]
+      if (
+        (question.validation ?? []).some(
+          (r) => r.rule === 'maxLength' && (typeof r.value !== 'number' || r.value > cap),
+        )
+      )
+        add('length-limit-too-long', question.id, { most: String(cap) })
+    }
     if (question.dataClass === 'special') add('special-category', question.id)
     else if (classRank(question.dataClass) < classRank(minimumClass(question.type)))
       add('class-below-minimum', question.id, { minimum: minimumClass(question.type) })
@@ -277,7 +289,11 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   return problems
 }
 
-/** What a question is, for comparing two versions: its type, sensitivity, options and "Other". */
+/**
+ * What a question collects, for comparing two versions: its type, sensitivity, options, "Other",
+ * whether more than one may be chosen, its scale and its rules with their values (FE-07). A rule's
+ * own wording is left out: rewording is checked for sensitive terms instead.
+ */
 function shape(def: Definition): Map<string, string> {
   return new Map(
     questionsOf(def).map(({ question }) => [
@@ -287,6 +303,9 @@ function shape(def: Definition): Map<string, string> {
         question.dataClass,
         (question.options ?? []).map((o) => o.id),
         question.allowOther ?? false,
+        question.multiple ?? false,
+        question.scale ? [question.scale.min ?? null, question.scale.max] : null,
+        (question.validation ?? []).map((r) => [r.rule, r.value ?? null]),
       ]),
     ]),
   )
