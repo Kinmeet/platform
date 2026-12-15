@@ -1,8 +1,8 @@
 # Admin forms API (ADR-0010 phase B, #160)
 
-The routes the form builder pages (B3) call. Every route is under `/api/admin`, so Cloudflare Access and the Worker's own check ([admin page](../admin.md#access)) stand in front of each one: a missing or bad Access token gets `403`, and so does any change (`POST`, `PUT`) that doesn't come from this environment's own origin. The actor recorded anywhere below is the Access user id (`sub`), never a name or email.
+The routes the form builder pages (B3) call. Every route is under `/api/admin`, so the admin sign-in ([admin page](../admin.md#signing-in)) stands in front of each one: someone signed out gets `401`, and any change (`POST`, `PUT`) that doesn't come from this environment's own origin gets `403`. The actor recorded anywhere below is the signed-in person's id (`mail:<subject>`), never a name or email.
 
-While the founder holds every role, the Access check is the role check (P4). A role check against the form's P4 readers comes with roles (M2).
+Each route checks a permission from the person's P4 roles (#174): listing, reading, saving and checking a form need `forms.edit`, creating one `forms.create`, publishing and opening or closing `forms.publish` (with a passkey check in the last 5 minutes), and the submissions list `submissions.read`. A role check against the form's own P4 readers comes with the forms engine port (#173).
 
 Every reply is JSON with `ok`. A refusal carries `error`, one of the codes below. Bodies must be `application/json` objects; anything else gets `400 bad_request`. Bodies over the route's limit are refused at the Worker entry and again by the route (`shared/routes.ts`): 64 KB for most, 256 KB for a draft.
 

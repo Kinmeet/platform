@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { SESSION_SECONDS } from '../../../../../server/utils/auth/sessions'
+import { signedIn } from '../auth/signed-in'
 import nuxtConfig from '../../../../../nuxt.config.ts?raw'
 import wranglerConfig from '../../../../../wrangler.jsonc?raw'
 import { deleteExpiredRows } from '../../../../../server/utils/db/deletion'
@@ -75,6 +77,7 @@ describe('deleteExpiredRows (retention)', () => {
       applications: 2,
       email_log: 2,
       audit_log: 0,
+      sessions: 0,
     })
 
     for (const table of ['hello_messages', 'applications', 'email_log']) {
@@ -116,7 +119,21 @@ describe('deleteExpiredRows (retention)', () => {
       applications: 0,
       email_log: 0,
       audit_log: 0,
+      sessions: 0,
     })
+  })
+})
+
+describe('deleteExpiredRows (sign-in sessions, #174)', () => {
+  it('deletes a session at its end, and keeps one still running', async () => {
+    await env.DB.prepare('DELETE FROM sessions').run()
+    await signedIn(env.DB, { now: NOW - SESSION_SECONDS, subject: 'usr_testended' })
+    await signedIn(env.DB, { now: NOW - 60, subject: 'usr_testrunning' })
+    expect((await deleteExpiredRows(env.DB, NOW)).sessions).toBe(1)
+    const { results } = await env.DB.prepare('SELECT subject FROM sessions').all<{
+      subject: string
+    }>()
+    expect(results.map((row) => row.subject)).toEqual(['mail:usr_testrunning'])
   })
 })
 

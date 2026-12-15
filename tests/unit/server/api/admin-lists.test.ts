@@ -5,7 +5,7 @@ import applicationsHandler from '../../../../server/api/admin/applications.get'
 import messagesHandler from '../../../../server/api/admin/messages.get'
 
 // The two admin lists fail closed on their own (Theo, #51): reached without
-// the admin middleware's verified identity, they serve nothing.
+// the admin middleware's signed-in actor, they serve nothing (#174).
 // Made-up test data only.
 beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -33,7 +33,7 @@ describe('admin lists without the admin middleware', () => {
       const response = await toWebHandler(app)(new Request(`https://example.com${path}`), {
         cloudflare: { env: { DB: env.DB } },
       })
-      expect(response.status).toBe(500)
+      expect(response.status).toBe(401)
       const body = await response.text()
       for (const value of ['Test Fox', 'test.fox@example.com', 'Made-up message.']) {
         expect(body).not.toContain(value)
@@ -42,8 +42,8 @@ describe('admin lists without the admin middleware', () => {
   }
 })
 
-describe('admin lists with a verified identity', () => {
-  const ACTOR = '00000000-0000-4000-8000-00000000f00d'
+describe('admin lists with a signed-in actor', () => {
+  const ACTOR = 'mail:usr_testorganiser'
   // Each list now shows the submissions of its forms (ADR-0010, #156), so
   // each entry names the form (say hello, or the one open application form),
   // never a row.
@@ -67,7 +67,14 @@ describe('admin lists with a verified identity', () => {
       const before = await count()
       const context = {
         cloudflare: { env: { DB: env.DB } },
-        adminIdentity: { sub: ACTOR },
+        actor: {
+          id: ACTOR,
+          address: 'test.organiser@example.org',
+          name: 'Test Organiser',
+          roles: ['central_team'],
+          permissions: new Set(['submissions.read']),
+          reassertedAt: null,
+        },
       }
       for (let i = 0; i < 2; i++) {
         const response = await toWebHandler(app)(new Request(`https://example.com${path}`), context)

@@ -1,17 +1,17 @@
 import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
 import { handOverFromEvent } from '../../../../safeguarding/handover'
-import { adminIdentity } from '../../../../utils/admin/guard'
+import { requirePermission } from '../../../../utils/auth/actor'
 import { handoverSourceOf } from '../../../../utils/db/admin'
 import { useDb } from '../../../../utils/db/env'
 
 /**
  * "Pass to safeguarding" on any submission from a form the interim store
- * takes: say hello or an application (#36, #160). Behind Access. Writes
+ * takes: say hello or an application (#36, #160). Behind the admin sign-in (#174). Writes
  * only: the reply never carries anything from the row or the store.
  */
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')
-  const { sub } = adminIdentity(event)
+  const { id: sub } = requirePermission(event, 'safeguarding.hand_over')
   const id = getRouterParam(event, 'id') ?? ''
   const source = await handoverSourceOf(useDb(event), id)
   const result = source === null ? 'not_found' : await handOverFromEvent(event, source, id, sub)

@@ -1,15 +1,15 @@
 import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
-import { adminIdentity } from '../../../../utils/admin/guard'
+import { requirePermission } from '../../../../utils/auth/actor'
 import { listFormSubmissions, recordFormView } from '../../../../utils/db/admin'
 import { useDb } from '../../../../utils/db/env'
 
 /**
  * One form's submissions, newest first, each labelled by the version it was
- * sent on (#160). Behind Access. The view is recorded before anything is
+ * sent on (#160). Behind the admin sign-in (#174). The view is recorded before anything is
  * read, so a list is never served unless its audit entry was written (#51).
  */
 export default defineEventHandler(async (event) => {
-  const { sub } = adminIdentity(event)
+  const { id: sub } = requirePermission(event, 'submissions.read')
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const db = useDb(event)
   const formId = getRouterParam(event, 'id') ?? ''

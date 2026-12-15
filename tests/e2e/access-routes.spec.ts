@@ -2,13 +2,15 @@ import { expect, test } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage } from './helpers'
 
-// Pages behind Cloudflare Access are never public. Locally there is no Access
-// configuration and no token, so each one must refuse, still send the P5
-// headers, never be indexed, and load nothing from another origin (rule 1).
+// Pages that need a signed-in person are never public. Locally sign-in is not
+// set up (no client id or secrets), so each one must refuse with 503, still
+// send the P5 headers, never be indexed, and load nothing from another origin
+// (rule 1). Where sign-in is set up, a visitor is sent to Kinmeet mail
+// instead; the unit tests cover that (#174).
 for (const path of accessRoutes) {
-  test(`${path} refuses without Access, with the security headers`, async ({ request }) => {
+  test(`${path} refuses when not signed in, with the security headers`, async ({ request }) => {
     const response = await request.get(path, { maxRedirects: 0 })
-    expect(response.status()).toBe(403)
+    expect(response.status()).toBe(503)
 
     const headers = response.headers()
     const policy = headers['content-security-policy'] ?? ''
