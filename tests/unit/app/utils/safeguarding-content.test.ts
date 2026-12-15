@@ -39,6 +39,17 @@ describe('safeguardingContent', () => {
     })
   })
 
+  it('keeps an answer with no question, and odd values, as text', () => {
+    const content = JSON.stringify({
+      answers: ['Loose text', { question: 'Q', answer: { nested: 1 } }, { answer: null }],
+    })
+    expect(safeguardingContent(content).rows).toEqual([
+      { label: '', text: 'Loose text' },
+      { label: 'Q', text: '{"nested":1}' },
+      { label: '', text: '' },
+    ])
+  })
+
   it('shows anything else as the text it is, so nothing is hidden', () => {
     for (const content of ['not json at all', '"a string"', '[1,2]', 'null'])
       expect(safeguardingContent(content)).toMatchObject({ rows: [], raw: content })

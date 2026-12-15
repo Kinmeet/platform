@@ -12,12 +12,14 @@ const DISCLOSURE = 'A made-up disclosure for a test.'
 let listRefusal: { status: number; error: string } | null
 let itemRefusal: { status: number; error: string } | null
 let opens: number
+let slow: Promise<void> | null
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
   listRefusal = null
   itemRefusal = null
   opens = 0
+  slow = null
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -36,8 +38,9 @@ registerEndpoint('/api/admin/safeguarding', {
 })
 registerEndpoint(`/api/admin/safeguarding/${ITEM}`, {
   method: 'GET',
-  handler: defineEventHandler((event) => {
+  handler: defineEventHandler(async (event) => {
     opens++
+    if (slow) await slow
     if (itemRefusal) {
       setResponseStatus(event, itemRefusal.status)
       return { ok: false, error: itemRefusal.error }
@@ -72,7 +75,7 @@ describe('the safeguarding lead’s view', () => {
     const page = await mount()
     expect(page.findAll('h1').map((h) => h.text())).toEqual(['Safeguarding'])
     const pick = page.get('.forms-responses__list button')
-    expect(pick.text()).toContain('Passed on')
+    expect(pick.text()).toContain('Item 1, passed on')
     expect(pick.text()).toContain('Not yet opened')
     expect(page.text()).not.toContain(DISCLOSURE)
     expect(opens).toBe(0)
@@ -89,6 +92,20 @@ describe('the safeguarding lead’s view', () => {
     expect(page.text()).toContain('test.fox@example.org')
     expect(page.get('.forms-responses__list button').text()).toContain('Opened')
     expect(document.activeElement?.id).toBe('safeguarding-item')
+  })
+
+  it('sends one request for a double click, since each opening is recorded', async () => {
+    let release!: () => void
+    slow = new Promise((done) => (release = done))
+    const page = await mount()
+    const pick = page.get('.forms-responses__list button')
+    await pick.trigger('click')
+    await pick.trigger('click')
+    expect(page.text()).toContain('Opening…')
+    expect(pick.attributes('disabled')).toBeDefined()
+    release()
+    await flushPromises()
+    expect(opens).toBe(1)
   })
 
   it('asks for a passkey check when one is needed, with a way back here', async () => {

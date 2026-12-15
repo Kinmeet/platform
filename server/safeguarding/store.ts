@@ -44,8 +44,10 @@ export interface SafeguardingStore {
   /** Ids, hand-over times and whether each was opened, newest first, for the lead's list (#93). */
   list(): Promise<HandedOverSummary[]>
   /**
-   * One whole item for a person to read (#93). Writes the audit entry first,
-   * so text is never returned without one.
+   * One whole item for a person to read (#93). Writes the audit entry before
+   * returning anything, so text never leaves without one. An item that can't be
+   * decrypted throws `safeguarding_key_unknown` or `safeguarding_decrypt_failed`
+   * and writes no entry; a failed entry throws `safeguarding_audit_failed`.
    */
   open(id: string, actor: string, now?: number): Promise<HandedOverItem | null>
 }
@@ -137,16 +139,23 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
     },
 
     async open(id, actor, now = nowSeconds()) {
-      const audit = await db
-        .prepare(
-          `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-           SELECT ?, ?, ?, 'open_safeguarding_item', 'safeguarding_items', ?, ?
-           WHERE EXISTS (SELECT 1 FROM safeguarding_items WHERE id = ?)`,
-        )
-        .bind(crypto.randomUUID(), now, actor, id, auditLogDeleteAfter(now), id)
-        .run()
-      if (audit.meta.changes !== 1) return null
-      return read(id)
+      // Decrypted in memory first, so an item that can't be read (a key missing after a
+      // rotation) throws here, writes no entry and stays "not yet opened" (Ezra, #244). Nothing
+      // leaves this function until the entry is written; if that write fails, nothing is shown.
+      const item = await read(id)
+      if (item === null) return null
+      try {
+        await db
+          .prepare(
+            `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+             VALUES (?, ?, ?, 'open_safeguarding_item', 'safeguarding_items', ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), now, actor, id, auditLogDeleteAfter(now))
+          .run()
+      } catch {
+        throw new Error('safeguarding_audit_failed')
+      }
+      return item
     },
   }
 }

@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
-import { createError, setResponseHeader } from 'h3'
+import { createError, getRequestHeader, setResponseHeader } from 'h3'
 import { requirePermission, type Actor } from '../utils/auth/actor'
 import { storeFromEnv, unopenedCount, type SafeguardingStore } from './store'
 
@@ -28,6 +28,13 @@ export async function leadView(
 ): Promise<{ actor: Actor; store: SafeguardingStore }> {
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const actor = requirePermission(event, 'safeguarding.read')
+  // Only the page itself may ask. A link from another site would otherwise open an item in the
+  // lead's name within five minutes of their passkey check (SRV-08, Nadia on #244). Browsers
+  // send this header; a request without it is not a cross-site navigation.
+  const site = getRequestHeader(event, 'Sec-Fetch-Site')
+  if (site !== undefined && site !== 'same-origin') {
+    throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
+  }
   const store = await storeFromEnv(envOf(event))
   if (!store) {
     console.error(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
@@ -37,18 +44,22 @@ export async function leadView(
 }
 
 /**
- * How many items wait unopened, for someone who holds `safeguarding.read`, or `null` for anyone
- * else (and when the database is missing). A count only, so it needs no passkey check and no
+ * How many items wait unopened, for someone who holds `safeguarding.read`; `null` for anyone else,
+ * and `'unknown'` for a holder when the count can't be read, so their page can say it couldn't
+ * check rather than hide the link (Ezra, #244). A count only, so it needs no passkey check and no
  * key: the lead learns that something is waiting even before confirming (SRV-05).
  */
-export async function unopenedFor(event: H3Event, actor: Actor): Promise<number | null> {
+export async function unopenedFor(
+  event: H3Event,
+  actor: Actor,
+): Promise<number | 'unknown' | null> {
   if (!actor.permissions.has('safeguarding.read')) return null
   const db = envOf(event)?.DB
-  if (!db) return null
+  if (!db) return 'unknown'
   try {
     return await unopenedCount(db)
   } catch {
     console.error(JSON.stringify({ code: 'safeguarding_count_failed' }))
-    return null
+    return 'unknown'
   }
 }

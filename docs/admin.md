@@ -38,10 +38,13 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 `/admin/safeguarding` is the acting safeguarding lead's view (#93, plan 09.4, SG6). It is the only place a concern passed to safeguarding can be read.
 
 - Only `safeguarding.read` reaches it. The `safeguarding_lead` role (the lead and the deputy) is the only role that holds it, and it always needs a passkey check in the last 5 minutes, for the list as well as an item.
-- The list shows when each item was passed on and whether anyone has opened it, newest first, and nothing from inside it. Opening one writes `open_safeguarding_item` to the audit log **before** it is decrypted; if that write fails, nothing is shown. A failed opening is never retried by the page, so one click is one entry.
-- There is no search, copy, export, print, change or delete. Every reply is `Cache-Control: no-store`, and the decrypted text lives only in the page until it is closed.
-- The admin home asks `/api/admin/me` for the count of unopened items (`safeguardingUnopened`). It needs no passkey check and no key, so the lead learns something is waiting even when the key is missing; for anyone else it is `null`.
-- Routes: `GET /api/admin/safeguarding` (`{ ok: true, items: [{ id, handedOverAt, opened }] }`) and `GET /api/admin/safeguarding/<id>` (`{ ok: true, item }`). Without the key the list answers `503 unavailable`; an item that is not there answers `404 not_found` and writes no audit entry; one that cannot be decrypted answers `503 unavailable` with a code-only log.
+- The list shows when each item was passed on and whether anyone has opened it, newest first, and nothing from inside it. "Opened" means an `open_safeguarding_item` entry names it in the audit log.
+- Opening one decrypts it in the Worker, then writes `open_safeguarding_item` to the audit log, and only then returns it; if that write fails, nothing is shown. An item that can't be decrypted writes no entry, so it stays "not yet opened" and counted, and the log gets `safeguarding_open_failed` with the item id (Ezra, #244). The page sends one request per click, never retries and refuses a second click while one is opening.
+- Only the page itself may call these routes: a request with `Sec-Fetch-Site` other than `same-origin` gets `403`, so a link from another site can't open an item in the lead's name (SRV-08).
+- There is no search, copy, export, print, change or delete. Every reply is `Cache-Control: no-store`, and the decrypted text lives only in the page's memory until the lead leaves or reloads it.
+- The admin home shows the link to anyone holding `safeguarding.read`, and asks `/api/admin/me` for the count of unopened items (`safeguardingUnopened`). It needs no passkey check and no key, so the lead learns something is waiting even when the key is missing. It is `"unknown"` when the count can't be read (the page says it couldn't check) and `null` for anyone else.
+- The route is `/admin/safeguarding`, not the `/safeguarding` of plan 09.4, so the admin sign-in middleware guards it with no new path rules.
+- Routes: `GET /api/admin/safeguarding` (`{ ok: true, items: [{ id, handedOverAt, opened }] }`) and `GET /api/admin/safeguarding/<id>` (`{ ok: true, item }`). Without the key either answers `503 unavailable`; an id of the wrong shape or an item that is not there answers `404 not_found` and writes no audit entry; one that cannot be decrypted, or whose audit entry can't be written, answers `503 unavailable` with a code-and-id log.
 
 ## Audit log
 

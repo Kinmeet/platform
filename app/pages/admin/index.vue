@@ -10,10 +10,13 @@ useHead({
   meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 })
 
-const { data: me } = useFetch<{ ok: true; safeguardingUnopened: number | null }>('/api/admin/me', {
-  server: false,
-  key: 'admin:me',
-})
+const { data: me } = useFetch<{
+  ok: true
+  permissions: string[]
+  safeguardingUnopened: number | 'unknown' | null
+}>('/api/admin/me', { server: false, key: 'admin:me' })
+// The link follows the permission, so a failed count never hides it (Ezra, #244).
+const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
 </script>
 
@@ -25,12 +28,19 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
         <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.forms_help') }}</p>
       </li>
-      <li v-if="unopened !== null">
+      <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">
           {{ t('admin.safeguarding_link') }}
         </NuxtLink>
         <UBadge
-          v-if="unopened > 0"
+          v-if="unopened === 'unknown'"
+          class="ms-2"
+          color="neutral"
+          variant="subtle"
+          :label="t('admin.safeguarding_unknown')"
+        />
+        <UBadge
+          v-else-if="typeof unopened === 'number' && unopened > 0"
           class="ms-2"
           color="warning"
           variant="subtle"
