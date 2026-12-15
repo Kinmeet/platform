@@ -149,7 +149,7 @@ describe('the two forms on the fuller engine', () => {
   it.each([
     [HELLO, 'hello', sayHelloV1, sayHelloSettingsV1],
     [TRUSTEE, 'trustee', trusteeApplicationV1, trusteeApplicationSettingsV1],
-  ] as const)('keeps %s as %s, word for word as its seed', async (id, slug, def, settings) => {
+  ] as const)('keeps %s as %s, word for word as its version 1', async (id, slug, def, settings) => {
     await migrate('0011', true)
     const form = await db()
       .prepare(`SELECT slug, status, live_version, created_by FROM forms_forms WHERE id = ?`)
