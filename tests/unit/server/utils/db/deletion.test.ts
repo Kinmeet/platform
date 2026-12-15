@@ -97,6 +97,9 @@ describe('deleteExpiredRows (retention)', () => {
       audit_log: 0,
       sessions: 0,
       forms_responses: 2,
+      people: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
     })
 
     for (const table of ['forms_responses', 'email_log']) {
@@ -123,6 +126,9 @@ describe('deleteExpiredRows (retention)', () => {
       audit_log: 0,
       sessions: 0,
       forms_responses: 0,
+      people: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
     })
   })
 })

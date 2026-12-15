@@ -24,9 +24,23 @@ const props = withDefaults(
      * application sent there would reach the wrong readers and lose its keeping time (P3, P4).
      */
     contact?: string
+    /**
+     * The page's frame (#308): `page`, a title and the form on the site's gutter; `card`, the
+     * form in a white patch beside the page's notes, as say hello was; `steps`, an application,
+     * with the step list beside it and each step's title as the page's heading.
+     */
+    layout?: 'page' | 'card' | 'steps'
+    /** What an application is for, above its steps ("Applying for: Trustee"). */
+    eyebrow?: string
   }>(),
-  { indexed: false, spamCheckOnLoad: true, contact: undefined },
+  { indexed: false, spamCheckOnLoad: true, contact: undefined, layout: 'page', eyebrow: undefined },
 )
+defineSlots<{
+  /** What the page says before its form, such as what to do if someone is in danger. */
+  before?: (props: { hasForm: boolean }) => unknown
+  /** More for the page once the answers are kept: next steps, a way to send another. */
+  sent?: (props: { again: () => void }) => unknown
+}>()
 
 interface OpenForm {
   slug: string
@@ -149,57 +163,99 @@ async function send(kept: Answers): Promise<boolean | { issues: Record<string, u
 }
 
 const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg' }
+
+// Once the answers are kept, an application's header stops offering to leave it (#17, #308).
+const sent = useFormSent()
+const fill = useTemplateRef<{ restart: () => Promise<void> }>('fill')
+function onEnded(ending: { submits: boolean } | 'sent' | null) {
+  sent.value = ending === 'sent' || ending?.submits === true
+}
+/** Starts a new set of answers, with an id of its own, so it isn't taken for the last one. */
+async function again() {
+  submissionId.value = crypto.randomUUID()
+  problem.value = null
+  sent.value = false
+  await fill.value?.restart()
+}
+onBeforeUnmount(() => (sent.value = false))
+const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || title.value)
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-2xl px-4 py-8">
-    <div v-if="form" class="space-y-6">
-      <nav
-        v-if="form.locales.length > 1"
-        :aria-label="t('forms.fill.language')"
-        class="flex gap-3 text-sm"
-      >
-        <template v-for="code in form.locales" :key="code">
-          <!-- The language in use is plain bold text, so it shows as well as being announced. -->
-          <span v-if="code === form.locale" :lang="code" aria-current="true" class="font-semibold">
-            {{ languageNames[code] }}
-          </span>
-          <NuxtLink v-else :to="{ query: { lang: code } }" :lang="code" external class="underline">
-            {{ languageNames[code] }}
-          </NuxtLink>
-        </template>
-      </nav>
-      <h1 class="text-2xl font-semibold" :lang="textLang">{{ title }}</h1>
-      <!-- What the page says before its form, such as what to do if someone is in danger
-           (plan 6.3, go-live condition 2): read before the first question, never after Send. -->
-      <slot name="before" :has-form="true" />
-      <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses in
-           server-rendered HTML but allows from script (P5). Sending needs the browser anyway. -->
-      <!-- With scripts on, the browser treats a noscript's contents as text, so Vue would report
-           a mismatch; it is expected here. -->
-      <!-- This text is fixed, in the site's language, not the form's: a page that offers an
-           address passes it in, so a translated form can't drop or change it. -->
-      <noscript data-allow-mismatch="children">
-        <i18n-t v-if="contact" keypath="forms.fill.noscript_email" tag="p" scope="global">
-          <template #address>
-            <a :href="`mailto:${contact}`">{{ contact }}</a>
+  <div class="forms-page" :class="`forms-page--${layout}`">
+    <nav
+      v-if="form && form.locales.length > 1"
+      :aria-label="t('forms.fill.language')"
+      class="forms-page__languages"
+    >
+      <template v-for="code in form.locales" :key="code">
+        <!-- The language in use is plain bold text, so it shows as well as being announced. -->
+        <span v-if="code === form.locale" :lang="code" aria-current="true" class="font-semibold">
+          {{ languageNames[code] }}
+        </span>
+        <NuxtLink v-else :to="{ query: { lang: code } }" :lang="code" external class="underline">
+          {{ languageNames[code] }}
+        </NuxtLink>
+      </template>
+    </nav>
+    <!-- An application's heading is its step's title, drawn with the form (`steps`); every other
+         form page is headed by the form's title and introduction. -->
+    <div v-if="layout !== 'steps' || !form" class="forms-page__intro">
+      <h1 :lang="form ? textLang : undefined">{{ title }}</h1>
+      <FormsText
+        v-if="form?.definition.presentation?.introduction"
+        class="lede"
+        :lang="textLang"
+        :text="form.definition.presentation.introduction"
+      />
+    </div>
+    <div v-if="form" class="forms-page__layout">
+      <!-- What the page says before its form, such as what to do if someone is in danger (plan
+           6.3, go-live condition 2): first in reading order, so it is read before the first
+           question, never after Send. On a wide screen it sits in the side column. -->
+      <div v-if="$slots.before" class="forms-page__side">
+        <slot name="before" :has-form="true" />
+      </div>
+      <div class="forms-page__main" :class="layout === 'card' ? 'patch' : ''">
+        <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses
+             in server-rendered HTML but allows from script (P5). Sending needs the browser
+             anyway. -->
+        <!-- With scripts on, the browser treats a noscript's contents as text, so Vue would
+             report a mismatch; it is expected here. -->
+        <!-- This text is fixed, in the site's language, not the form's: a page that offers an
+             address passes it in, so a translated form can't drop or change it. -->
+        <noscript data-allow-mismatch="children">
+          <h1 v-if="layout === 'steps'" :lang="textLang">{{ title }}</h1>
+          <i18n-t v-if="contact" keypath="forms.fill.noscript_email" tag="p" scope="global">
+            <template #address>
+              <a :href="`mailto:${contact}`">{{ contact }}</a>
+            </template>
+          </i18n-t>
+          <p v-else>{{ t('forms.fill.noscript') }}</p>
+        </noscript>
+        <ClientOnly>
+          <template #fallback>
+            <!-- Holds the form's place while it is drawn, so the page doesn't jump. Hidden where
+                 scripts can't run, so it never says "loading" under the noscript text
+                 (ADR-0018). -->
+            <div class="forms-page__placeholder [@media(scripting:none)]:hidden">
+              <p v-if="layout === 'steps' && eyebrow" class="forms-eyebrow">{{ eyebrow }}</p>
+              <h1 v-if="layout === 'steps'" class="forms-fill__title" :lang="textLang">
+                {{ firstPageTitle }}
+              </h1>
+              <p class="sr-only">{{ t('forms.fill.loading') }}</p>
+            </div>
           </template>
-        </i18n-t>
-        <p v-else>{{ t('forms.fill.noscript') }}</p>
-      </noscript>
-      <ClientOnly>
-        <template #fallback>
-          <!-- Hidden where scripts can't run, so it never says "loading" under the noscript text
-               (ADR-0018). -->
-          <p class="[@media(scripting:none)]:hidden">{{ t('forms.fill.loading') }}</p>
-        </template>
-        <div>
           <FormsFill
+            ref="fill"
             v-model="answers"
             :definition="form.definition"
             :context="{ today, guest: true }"
             :send="send"
             :text-lang="textLang"
+            :variant="layout === 'steps' ? 'steps' : 'page'"
+            :eyebrow="eyebrow"
+            @ended="onEnded"
           >
             <template #before-send>
               <!-- Always focused when it appears (showProblem), so not also role="alert": many
@@ -209,7 +265,7 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
                 ref="problemBox"
                 tabindex="-1"
                 data-testid="send-problem"
-                class="rounded-md border-2 border-error p-4"
+                class="forms-send-problem"
               >
                 <p>{{ t(problem) }}</p>
                 <UButton
@@ -229,23 +285,30 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
                 :action="form.slug"
               />
             </template>
+            <template #ended="{ stored }">
+              <slot v-if="stored" name="sent" :again="again" />
+            </template>
           </FormsFill>
-        </div>
-      </ClientOnly>
+        </ClientOnly>
+      </div>
     </div>
-    <div v-else class="space-y-4">
-      <h1 class="text-2xl font-semibold">{{ title }}</h1>
+    <div v-else class="forms-page__layout">
       <!-- The page's notes still show when its form can't be loaded, so the danger note is never
            lost with it. -->
-      <slot name="before" :has-form="false" />
-      <p>{{ t(`forms.fill.${failure}`) }}</p>
-      <UButton
-        v-if="failure === 'unavailable'"
-        :label="t('forms.fill.try_again')"
-        color="neutral"
-        variant="outline"
-        @click="refresh()"
-      />
+      <div v-if="$slots.before" class="forms-page__side">
+        <slot name="before" :has-form="false" />
+      </div>
+      <div class="forms-page__main forms-page__failed">
+        <p>{{ t(`forms.fill.${failure}`) }}</p>
+        <UButton
+          v-if="failure === 'unavailable'"
+          class="self-start"
+          :label="t('forms.fill.try_again')"
+          color="neutral"
+          variant="outline"
+          @click="refresh()"
+        />
+      </div>
     </div>
   </div>
 </template>

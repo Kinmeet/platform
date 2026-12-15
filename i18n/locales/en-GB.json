@@ -6,9 +6,11 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
       "promise": "Our all-ages promise",
+      "privacy": "Privacy notice",
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
@@ -184,7 +186,10 @@
       "send": "Send",
       "sending": "Sending",
       "sent": "Thank you. Your answers have been sent.",
-      "fix": "One answer on this page needs a look. | {count} answers on this page need a look.",
+      "sent_label": "Sent",
+      "fix_heading": "There is 1 thing to fix | There are {count} things to fix",
+      "fix_item": "{question}: {message}",
+      "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
       "other": "Please tell us what",
       "other_option": "Something else",
@@ -898,6 +903,25 @@
     "danger": {
       "heading": "If someone is in danger",
       "body": "Call 999 straight away. Messages here aren't read around the clock."
+    },
+    "sent": {
+      "again": "Send another message"
+    }
+  },
+  "apply": {
+    "applying_for": "Applying for: {role}",
+    "steps_label": "Application steps",
+    "step_status": {
+      "done": "Done",
+      "current": "Current step",
+      "todo": "Not started"
+    },
+    "progress": "Step {step} of {count}: {title}",
+    "sent": {
+      "next": "What happens next",
+      "back_to_roles": "Back to the roles",
+      "questions": "Questions in the meantime? You can ask on the say hello page.",
+      "say_hello": "Say hello"
     }
   },
   "admin": {
@@ -980,6 +1004,39 @@
       "adults": {
         "heading": "",
         "blocks": []
+      }
+    }
+  },
+  "about": {
+    "page_title": "About Kinmeet",
+    "title": "About Kinmeet",
+    "lede": "What Kinmeet is, and how it is run.",
+    "sections": {
+      "what": {
+        "heading": "What Kinmeet is",
+        "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
+        "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
+        "never": "Meets will never be paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
+        "where": "We are starting in England and Wales."
+      },
+      "when": {
+        "heading": "When meets start",
+        "charity": "We are registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
+        "no_meets": "There will be no public meets until Kinmeet is a registered charity and has insurance."
+      },
+      "run": {
+        "heading": "Who runs Kinmeet",
+        "board": "A board of 3 to 5 trustees runs Kinmeet. They are adults who are not related to each other.",
+        "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
+        "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
+        "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
+        "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
+      },
+      "open": {
+        "heading": "What we publish",
+        "publish": "We work in the open. We will publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
+        "never": "We never publish safeguarding cases, anything that could identify someone, security details or bank statements.",
+        "names": "Our website names organisers and trustees by their role and community name only, never by their legal name."
       }
     }
   },
@@ -1071,6 +1128,40 @@
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
+  },
+  "data_page": {
+    "page_title": "How we handle data",
+    "title": "How we handle data",
+    "intro": "This page lists everything our forms can collect, why we collect it, how long we keep it and who can read it.",
+    "generated": "The website builds this page from the same list it uses to collect and delete information, so the two always match.",
+    "privacy": "Our {link} explains who is responsible for your data and what your rights are.",
+    "privacy_link": "privacy notice",
+    "table": {
+      "heading": "What our forms collect",
+      "what": "What",
+      "why": "Why",
+      "keep": "How long we keep it",
+      "readers": "Who can read it"
+    },
+    "keep": {
+      "replied": "{months} months after our last reply. If we haven't replied, {months} months after you sent it.",
+      "outcome_told": "If we don't take your application forward, {months} months after we tell you.",
+      "round_close": "If we haven't told you the outcome yet: {months} months after applications close, or {months} months after you applied if no closing date was set."
+    },
+    "readers": {
+      "organiser": "Local group organisers",
+      "group_safeguarding_contact": "Group safeguarding contacts",
+      "central_team": "The central team",
+      "secretary": "The secretary",
+      "treasurer": "The treasurer",
+      "safeguarding_lead": "The safeguarding lead and their deputy",
+      "trustee": "The trustees",
+      "chair": "The chair of the trustees",
+      "developer": "The developer"
+    },
+    "founder_roles": "Until the trustees are appointed, the founder holds all of these roles.",
+    "safeguarding": "If a message tells us someone may be at risk, it goes only to our safeguarding lead and their deputy. They keep it separately under our safeguarding policy, and the website does not delete it automatically.",
+    "automatic": "The website deletes everything in the table above automatically when its time is up."
   },
   "accessibility": {
     "page_title": "Accessibility statement",
