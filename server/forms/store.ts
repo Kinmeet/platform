@@ -174,7 +174,10 @@ export async function versionById(db: D1Database, id: string): Promise<StoredVer
 }
 
 /** The draft or pending version, if there is one. */
-export async function workingVersion(db: D1Database, formId: string): Promise<StoredVersion | null> {
+export async function workingVersion(
+  db: D1Database,
+  formId: string,
+): Promise<StoredVersion | null> {
   const row = await db
     .prepare(
       `SELECT ${VERSION_COLUMNS} FROM forms_versions WHERE form_id = ? AND state IN ('draft', 'pending')`,
@@ -423,7 +426,14 @@ export async function approve(
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }
-  const { number, statements } = publishStatements(db, form, working, working.requestedBy!, now, actor)
+  const { number, statements } = publishStatements(
+    db,
+    form,
+    working,
+    working.requestedBy!,
+    now,
+    actor,
+  )
   const results = await db.batch([
     ...statements,
     publishedAudit(db, 'approve_form_version', form.id, working.id, actor, now),
@@ -455,9 +465,7 @@ export async function setStatus(
   if (status !== 'open' && status !== 'closed') return 'invalid'
   const [changed] = await db.batch([
     db
-      .prepare(
-        `UPDATE forms_forms SET status = ? WHERE id = ? AND live_version IS NOT NULL`,
-      )
+      .prepare(`UPDATE forms_forms SET status = ? WHERE id = ? AND live_version IS NOT NULL`)
       .bind(status, formId),
     db
       .prepare(

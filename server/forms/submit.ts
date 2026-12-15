@@ -30,19 +30,36 @@ const envelope = z.strictObject({
 export type SubmitReply =
   | { status: 201 | 200; body: { ok: true; result: 'received' } }
   | { status: 200; body: { ok: true; result: 'ended'; ending: string } }
-  | { status: 422; body: { ok: false; error: 'invalid'; issues: Record<string, { rule: string }[]> } }
+  | {
+      status: 422
+      body: { ok: false; error: 'invalid'; issues: Record<string, { rule: string }[]> }
+    }
   | { status: 403; body: { ok: false; error: 'turnstile_failed' } }
   | {
       status: 400 | 404 | 409 | 429 | 503
       body: {
         ok: false
-        error: 'bad_request' | 'not_found' | 'closed' | 'version_changed' | 'full' | 'rate_limited' | 'unavailable'
+        error:
+          | 'bad_request'
+          | 'not_found'
+          | 'closed'
+          | 'version_changed'
+          | 'full'
+          | 'rate_limited'
+          | 'unavailable'
       }
     }
 
 const fail = <S extends 400 | 404 | 409 | 429 | 503>(
   status: S,
-  error: 'bad_request' | 'not_found' | 'closed' | 'version_changed' | 'full' | 'rate_limited' | 'unavailable',
+  error:
+    | 'bad_request'
+    | 'not_found'
+    | 'closed'
+    | 'version_changed'
+    | 'full'
+    | 'rate_limited'
+    | 'unavailable',
 ): SubmitReply => ({ status, body: { ok: false, error } })
 
 /**
@@ -68,7 +85,11 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
     const db = useDb(event)
     const form = await findFormBySlug(db, slug)
     if (!form || form.liveVersion === null) return fail(404, 'not_found')
-    if (!isOpen(form)) return fail(409, form.responseCap !== null && form.responseCount >= form.responseCap ? 'full' : 'closed')
+    if (!isOpen(form))
+      return fail(
+        409,
+        form.responseCap !== null && form.responseCount >= form.responseCap ? 'full' : 'closed',
+      )
     const version = await liveVersion(db, form)
     if (!version) return fail(404, 'not_found')
 
@@ -100,7 +121,8 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
         expectedAction: form.slug,
         acceptTestAction: site.environment === 'local',
       })
-      if (turnstile === 'failed') return { status: 403, body: { ok: false, error: 'turnstile_failed' } }
+      if (turnstile === 'failed')
+        return { status: 403, body: { ok: false, error: 'turnstile_failed' } }
       if (turnstile === 'unavailable') {
         logFormCode('response_turnstile_unavailable')
         return fail(503, 'unavailable')
@@ -131,7 +153,10 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
             ok: false,
             error: 'invalid',
             issues: Object.fromEntries(
-              Object.entries(outcome.issues).map(([path, list]) => [path, list.map((i) => ({ rule: i.rule }))]),
+              Object.entries(outcome.issues).map(([path, list]) => [
+                path,
+                list.map((i) => ({ rule: i.rule })),
+              ]),
             ),
           },
         }

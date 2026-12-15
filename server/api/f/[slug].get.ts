@@ -1,5 +1,16 @@
-import { defineEventHandler, getQuery, getRouterParam, setResponseHeader, setResponseStatus } from 'h3'
-import { localise, publicDefinition, type Definition, type Locale } from '../../../shared/forms/engine'
+import {
+  defineEventHandler,
+  getQuery,
+  getRouterParam,
+  setResponseHeader,
+  setResponseStatus,
+} from 'h3'
+import {
+  localise,
+  publicDefinition,
+  type Definition,
+  type Locale,
+} from '../../../shared/forms/engine'
 import { needsTurnstile } from '../../../shared/forms/policy'
 import { localesOf } from '../../../shared/forms/settings'
 import { isOpen } from '../../forms/responses'

@@ -49,7 +49,10 @@ export function deleteAfterFrom(version: StoredVersion, from: number): number {
 }
 
 /** Each kept answer with its question's data class, ready to store. A group is stored as one answer. */
-function answerRows(def: Definition, answers: Answers): { id: string; cls: DataClass; value: string }[] {
+function answerRows(
+  def: Definition,
+  answers: Answers,
+): { id: string; cls: DataClass; value: string }[] {
   const classes = new Map<string, DataClass>()
   for (const { question, group } of questionsOf(def)) {
     if (group) {
@@ -246,13 +249,15 @@ export async function readResponse(
         JSON.parse(a.value) as unknown,
       ]),
     ),
-    moves: ((moves?.results ?? []) as {
-      transition: string
-      from_stage: string
-      to_stage: string
-      reason: string | null
-      at: number
-    }[]).map((m) => ({
+    moves: (
+      (moves?.results ?? []) as {
+        transition: string
+        from_stage: string
+        to_stage: string
+        reason: string | null
+        at: number
+      }[]
+    ).map((m) => ({
       transition: m.transition,
       from: m.from_stage,
       to: m.to_stage,
@@ -263,12 +268,7 @@ export async function readResponse(
 }
 
 export type MoveResult =
-  | 'moved'
-  | 'not_found'
-  | 'not_open'
-  | 'reason_needed'
-  | 'decide_needed'
-  | 'changed'
+  'moved' | 'not_found' | 'not_open' | 'reason_needed' | 'decide_needed' | 'changed'
 
 /**
  * A staff move from the response's stage. A move to an approved or declined stage is a decision:
@@ -295,7 +295,9 @@ export async function moveResponse(
   const decision = isDecision(version.definition, move)
   if (decision && !actor.canDecide) return 'decide_needed'
   const reason =
-    typeof input.reason === 'string' && input.reason.trim() ? input.reason.trim().slice(0, 2000) : null
+    typeof input.reason === 'string' && input.reason.trim()
+      ? input.reason.trim().slice(0, 2000)
+      : null
   if ((decision || move.needsReason) && reason === null) return 'reason_needed'
   const final = isFinal(stageOf(version.definition, move.to)?.kind)
   const [updated] = await db.batch([
@@ -320,14 +322,33 @@ export async function moveResponse(
         `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
       )
-      .bind(crypto.randomUUID(), responseId, move.key, row.stage, move.to, reason, actor.id, now, responseId, move.to),
+      .bind(
+        crypto.randomUUID(),
+        responseId,
+        move.key,
+        row.stage,
+        move.to,
+        reason,
+        actor.id,
+        now,
+        responseId,
+        move.to,
+      ),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
          SELECT ?, ?, ?, 'move_form_response', 'forms_responses', ?, ?
          WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
       )
-      .bind(crypto.randomUUID(), now, actor.id, responseId, auditLogDeleteAfter(now), responseId, move.to),
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor.id,
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        move.to,
+      ),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'moved' : 'changed'
 }
@@ -349,7 +370,15 @@ export async function deleteResponse(
          WHERE NOT EXISTS (SELECT 1 FROM forms_responses WHERE id = ?)
            AND NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'delete_form_response' AND target_id = ?)`,
       )
-      .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now), responseId, responseId),
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor,
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        responseId,
+      ),
   ])
   return (removed?.meta.changes ?? 0) === 1
 }
@@ -363,7 +392,9 @@ export function handoverContent(
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
 ): string {
-  const labels = new Map(questionsOf(version.definition).map(({ question }) => [question.id, question.label]))
+  const labels = new Map(
+    questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
+  )
   return JSON.stringify({
     form: form.slug,
     version: version.number,

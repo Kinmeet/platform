@@ -8,7 +8,10 @@ import {
   localise,
   parseDefinition,
   translate,
+  LOCALES,
+  SOURCE_LOCALE,
 } from '../../../shared/forms/engine'
+import { siteLocales } from '../../../shared/site-locales'
 import type { Definition, Question } from '../../../shared/forms/engine'
 import {
   hasFreeText,
@@ -203,6 +206,13 @@ describe('forms in Welsh', () => {
   it('does not need a second approver for a translation alone', () => {
     const before = { definition: english, settings }
     expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
+  })
+})
+
+describe('form languages and site languages', () => {
+  it('every language the site is offered in is one a form can be offered in, with the same code', () => {
+    for (const { code } of siteLocales) expect(LOCALES).toContain(code)
+    expect(siteLocales[0]?.code).toBe(SOURCE_LOCALE)
   })
 })
 
