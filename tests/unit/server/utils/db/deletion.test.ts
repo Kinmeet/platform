@@ -100,6 +100,8 @@ describe('deleteExpiredRows (retention)', () => {
       people: 0,
       oidc_authorization_codes: 0,
       oidc_refresh_tokens: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
     })
 
     for (const table of ['forms_responses', 'email_log']) {
@@ -129,6 +131,8 @@ describe('deleteExpiredRows (retention)', () => {
       people: 0,
       oidc_authorization_codes: 0,
       oidc_refresh_tokens: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
     })
   })
 })
