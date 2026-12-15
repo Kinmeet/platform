@@ -1,6 +1,6 @@
 # ADR-0001: Deploy with Workers Builds and Worker Previews
 
-- Status: accepted by the founder, 27 October 2026
+- Status: accepted by the founder, 27 October 2026. Hostnames updated by [ADR-0014](0014-serve-on-kinmeet-org-uk.md) (live on `kinmeet.org.uk`, Previews under `preview.kinmeet.org.uk`); the Access applications on production admin paths replaced by sign-in through Kinmeet mail ([ADR-0012](0012-sign-in-through-kinmeet-mail.md)). The current steps are in [deploys.md](../deploys.md).
 - Date: 25 October 2026, revised 27 October 2026 (one Worker, #115)
 - Author: Jun Okafor (DevOps Engineer)
 - Tickets: #8, #115

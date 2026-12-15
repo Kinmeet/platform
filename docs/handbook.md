@@ -6,6 +6,8 @@ This is the shared starting point for every member of the team. Sprint 0 turned 
 
 The planning documents linked below are private working documents held by the founder. They are listed so the team can find them; their adopted versions will be published under `docs/` in due course.
 
+**Update, 15 December 2026:** the approved platform plan is now in the repository at [docs/plan/](plan/00-index.md), and that copy is the source of truth for the platform's design. The P documents below remain the founder's working documents.
+
 ## 1. What we are building
 
 The Kinmeet platform: one Nuxt app on Cloudflare Workers with D1, R2 and KV, for a UK volunteer-run network of local groups for the alterhuman community. Read these before any work (all decisions are made; do not reopen them):
@@ -29,7 +31,7 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 
 ## 2. Fixed facts
 
-- Repository: https://github.com/Kinmeet/platform (public, "coding in the open", NOT open source; add a notice saying no reuse licence is granted).
+- Repository: https://github.com/Kinmeet/platform (public, "coding in the open"). **Update, 15 December 2026 (D-49):** the platform is open source under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](../LICENSE) and [NOTICE.md](../NOTICE.md). New dependencies and copied code must have a licence compatible with the AGPL-3.0.
 - Cloudflare account: **Kinmeet, id `0fa695ccf43f64b3eb9fae94520109b4`. This is the ONLY account the team may touch.** The team's Cloudflare connection can see other, unrelated accounts. Never read from or write to them. Always pass `account_id` explicitly.
 - Domain: live is served at `kinmeet.org.uk`, Previews at `<branch>.preview.kinmeet.org.uk` and staging at `preview.kinmeet.org.uk` ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). The workers.dev subdomain `kinmeet` (`<worker-name>.kinmeet.workers.dev`) stays on until the custom domains are proven.
 - Package manager and script runner: **Bun** (the founder, 25 October 2026). No npm or package-lock.json.
@@ -59,7 +61,7 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 - **Squads**, each led by an **Engineering Manager (EM)**. The EM plans the squad's sprint, breaks it into tickets, hires builder and reviewer agents for each ticket, reviews and merges, and reports to the Head of Delivery.
   - **Platform squad**: repository, tooling, CI/CD, environments, the team's own skills/rules/hooks, test harness, D1/R2/KV provisioning, deploys. Includes the tech lead (architecture decision records, conventions, final review).
   - **Web squad**: public pages and components, forms UI, content, translation-ready text, accessibility.
-  - **Services squad**: server routes, forms API, Turnstile verification, email sending (S3), admin page behind Cloudflare Access, retention and deletion jobs.
+  - **Services squad**: server routes, forms API, Turnstile verification, email sending (S3), admin pages (signed in through Kinmeet mail, ADR-0012), retention and deletion jobs.
   - Later squads (started when their milestone begins): **Identity** (M2a), **Safety** (M2b-c, includes the cryptography engineer), **Business** (M3).
 - **Quality guild** (cross-squad roles, hired per pull request by EMs using shared guild skills): test engineer, security reviewer, privacy and safeguarding reviewer, accessibility reviewer. A reviewer never reviews work it wrote.
 - **Research scout**: hired at the start of each sprint to check current versions and documentation for what the sprint uses; writes findings to `docs/research/`.
@@ -82,6 +84,8 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 - Deployed to staging by the merge.
 
 ## 7. Sprint plan (first three sprints)
+
+_Historical: the plan from October 2026. The current plan is in [docs/plan/](plan/00-index.md), with the delivery plan in [19](plan/19-delivery-plan.md)._
 
 - **Sprint 0 (Platform squad only)**: repository and team scaffolding, Nuxt on Workers, staging and live Workers on kinmeet.workers.dev, CI/CD, no-third-party test, security headers, test harness, the team's skills/rules/hooks. Exit: an empty Kinmeet page on staging, CI green, handbook in the repo.
 - **Sprint 1 (Web and Services squads, Platform supporting)**: M1 pre-launch site per P1 Phase 1.
