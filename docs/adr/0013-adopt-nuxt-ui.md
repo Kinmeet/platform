@@ -1,6 +1,6 @@
 # ADR-0013: Adopt Nuxt UI, with every icon bundled at build time
 
-- **Status:** Proposed
+- **Status:** Accepted (released to live by the founder in #189, 15 December 2026)
 - **Date:** 15 December 2026
 - **Author:** Claude, at the founder's request (no persona)
 - **Reviewers:** Tech Lead; Security Reviewer (third-party requests, CSP); Accessibility Reviewer
