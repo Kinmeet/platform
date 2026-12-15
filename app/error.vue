@@ -22,7 +22,7 @@ useHead({ title: () => t(`error_page.${kind.value}.page_title`) })
 <template>
   <Html :lang="head.htmlAttrs?.lang">
     <Body>
-      <UApp :locale="uiLocale">
+      <UApp :locale="uiLocale" :toaster="null">
         <NuxtLayout name="default">
           <div class="error-page">
             <div class="patch error-page__patch">

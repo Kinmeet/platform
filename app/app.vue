@@ -8,7 +8,7 @@ const uiLocale = useUiLocale()
 <template>
   <Html :lang="head.htmlAttrs?.lang">
     <Body>
-      <UApp :locale="uiLocale">
+      <UApp :locale="uiLocale" :toaster="null">
         <NuxtLayout>
           <NuxtPage />
         </NuxtLayout>
