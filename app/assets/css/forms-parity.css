@@ -253,6 +253,18 @@
   line-height: 1.45;
 }
 
+/* What's left of a long answer's limit, under the box; empty until the last tenth, but
+   kept on the page so screen readers hear it change (#323). */
+.forms-question__count {
+  margin-top: var(--space-2);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+
+.forms-question__count:empty {
+  margin-top: 0;
+}
+
 .forms-question__error {
   color: var(--colour-error);
   font-size: var(--text-small);

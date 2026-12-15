@@ -4,6 +4,7 @@
 // date for a date. The builder's preview and the live form draw the same component. Question
 // types no P3 purpose allows yet (files, records) say they can't be answered here.
 import { OTHER, type Address, type Question, type Value } from '#shared/forms/engine'
+import { TEXT_MAX } from '#shared/forms/engine/validation'
 
 const props = defineProps<{
   question: Question
@@ -53,6 +54,42 @@ const text = computed({
     model.value = v === '' ? undefined : v
   },
 })
+// A long answer says its limit under the hint and counts what's left near it, as before the
+// engine (Robin, #158 and #159; #323). The limit is the lowest that applies: the question's own
+// `maxLength` or the engine's ceiling.
+const limit = computed(() => {
+  if (q.value.type !== 'text.long') return undefined
+  let max: number = TEXT_MAX['text.long']
+  for (const r of q.value.validation ?? [])
+    if (r.rule === 'maxLength' && typeof r.value === 'number' && r.value < max) max = r.value
+  return max
+})
+const limitText = computed(() =>
+  limit.value === undefined ? undefined : t('forms.fill.count_limit', { max: limit.value }),
+)
+// What the field's description says, so the control is described by it; the slot draws it.
+const description = computed(
+  () => [q.value.help, limitText.value].filter(Boolean).join(' ') || undefined,
+)
+const left = computed(() => (limit.value ?? 0) - text.value.length)
+// Spoken and shown only in the last tenth, so typing isn't interrupted.
+const count = computed(() => {
+  if (limit.value === undefined || left.value > Math.ceil(limit.value / 10)) return ''
+  return left.value >= 0
+    ? t('forms.fill.count_left', { count: left.value }, left.value)
+    : t('forms.fill.count_over', { count: -left.value }, -left.value)
+})
+// The status changes once typing pauses, so a screen reader says one count per pause instead of
+// one per key. Leaving the last tenth clears it straight away.
+const COUNT_PAUSE_MS = 750
+const spoken = ref('')
+let pause: ReturnType<typeof setTimeout> | undefined
+watch(count, (value) => {
+  clearTimeout(pause)
+  if (value === '') spoken.value = ''
+  else pause = setTimeout(() => (spoken.value = value), COUNT_PAUSE_MS)
+})
+onBeforeUnmount(() => clearTimeout(pause))
 const list = computed({
   get: () => (Array.isArray(model.value) ? (model.value as string[]) : []),
   set: (v: string[]) => {
@@ -316,28 +353,31 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       error: 'order-first mt-0 mb-2 text-(length:--text-small) font-bold',
     }"
     :label="q.type === 'consent' ? undefined : name"
-    :description="q.type === 'consent' ? undefined : q.help"
+    :description="q.type === 'consent' ? undefined : description"
     :required="required && q.type !== 'consent'"
     :error="error"
   >
     <template v-if="q.type !== 'consent'" #label>
       <span :lang="nameLang">{{ name }}</span>
     </template>
-    <template v-if="q.type !== 'consent' && q.help" #description>
-      <span :lang="textLang">{{ q.help }}</span>
+    <template v-if="q.type !== 'consent' && (q.help || limit)" #description>
+      <span v-if="q.help" class="block" :lang="textLang">{{ q.help }}</span>
+      <span v-if="limitText" class="block">{{ limitText }}</span>
     </template>
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
     </template>
     <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" :ui="invalidUi" />
-    <UTextarea
-      v-else-if="q.type === 'text.long'"
-      v-model="text"
-      class="w-full"
-      :rows="4"
-      autoresize
-      :ui="invalidUi"
-    />
+    <template v-else-if="q.type === 'text.long'">
+      <!-- Five lines and resizable, as before the engine (#323). -->
+      <UTextarea
+        v-model="text"
+        class="w-full"
+        :rows="5"
+        :ui="{ ...invalidUi, base: [invalidUi?.base, 'resize-y'] }"
+      />
+      <p class="forms-question__count" role="status">{{ spoken }}</p>
+    </template>
     <UInput
       v-else-if="q.type === 'email'"
       v-model="text"
