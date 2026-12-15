@@ -128,26 +128,34 @@ export function deleteReviewsStatements(db: D1Database, responseId: string): D1P
 
 /**
  * Unlinks a secret vote from the people who cast it, once its round is released or closed (Nadia,
- * #196): each vote keeps its place in the count but loses its reviewer (for a random token), their
- * name and when it was cast (for the time of the release or the move), so it can't be joined to
- * the audit entry written when it was cast. Goes in the same batch as the release or the move, after it, and only touches rounds that
- * are released or closed by then. Declared conflicts keep their reviewer, so they are still
+ * #196). Each vote is written again as a new row, in a random order, and the original deleted: the
+ * new row keeps the vote but has a new random id, a random token for its reviewer, `-` for their
+ * name and the time of the release or move, so neither its fields nor its place in the table
+ * (SQLite's rowid follows the order people handed in) can be joined to the audit entry written when
+ * it was cast. Goes in the same batch as the release or the move, after it, and only touches rounds
+ * that are released or closed by then. Declared conflicts keep their reviewer, so they are still
  * refused the response. Until then the server knows who voted which way; nobody is shown it.
  */
-export function unlinkSecretStatement(
+export function unlinkSecretStatements(
   db: D1Database,
   responseId: string,
   stage: string,
   now: number,
-): D1PreparedStatement {
-  return db
-    .prepare(
-      `UPDATE forms_reviews SET reviewer = 'secret:' || lower(hex(randomblob(16))), reviewer_name = '-', at = ?
-       WHERE response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
+): D1PreparedStatement[] {
+  const ended = `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
          AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
-                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`,
-    )
-    .bind(now, responseId, responseId, stage)
+                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`
+  return [
+    db
+      .prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
+         SELECT lower(hex(randomblob(16))), round_id, response_id,
+                'secret:' || lower(hex(randomblob(16))), '-', 'submitted', vote, NULL, NULL, ?
+         FROM forms_reviews WHERE ${ended} ORDER BY random()`,
+      )
+      .bind(now, responseId, responseId, stage),
+    db.prepare(`DELETE FROM forms_reviews WHERE ${ended}`).bind(responseId, responseId, stage),
+  ]
 }
 
 /** Whether this person has declared a conflict of interest on a response, in any round. */
@@ -464,7 +472,7 @@ export async function releaseRound(
       sql: `SELECT 1 FROM forms_review_rounds WHERE id = ? AND released_by = ? AND released_at = ?`,
       params: [round.id, viewer.id, now],
     }),
-    ...(review.secret ? [unlinkSecretStatement(db, responseId, round.stage, now)] : []),
+    ...(review.secret ? unlinkSecretStatements(db, responseId, round.stage, now) : []),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'released' : 'closed'
 }

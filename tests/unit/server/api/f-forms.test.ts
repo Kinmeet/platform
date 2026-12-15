@@ -1411,7 +1411,17 @@ describe('reviewing responses with a vote or marks (#173)', () => {
         comment: null,
       },
     ])
+    const before = await env.DB.prepare(`SELECT max(rowid) AS n FROM forms_reviews`).first<{
+      n: number
+    }>()
     expect((await call('POST', `${at}/review/release`, { session: secretary })).status).toBe(200)
+    // Written again, so a row's place no longer follows the order people handed in (Nadia, #196).
+    const placed = await env.DB.prepare(
+      `SELECT min(rowid) AS n FROM forms_reviews WHERE response_id = ? AND status = 'submitted'`,
+    )
+      .bind(rid)
+      .first<{ n: number }>()
+    expect(placed!.n).toBeGreaterThan(before!.n)
     expect((await call('GET', at, { session: secretary })).body.review).toMatchObject({
       secret: true,
       tally: { for: 1, passed: true },

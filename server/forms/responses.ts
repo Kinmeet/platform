@@ -30,7 +30,7 @@ import {
   deleteReviewsStatements,
   openRoundStatement,
   reviewAt,
-  unlinkSecretStatement,
+  unlinkSecretStatements,
 } from './reviews'
 import type { StoredForm, StoredVersion } from './store'
 
@@ -560,7 +560,7 @@ export async function moveResponse(
     // that asks for review opens another.
     closeRoundsStatement(db, responseId, move.to, now),
     ...(reviewAt(version.definition, row.stage)?.secret
-      ? [unlinkSecretStatement(db, responseId, row.stage, now)]
+      ? unlinkSecretStatements(db, responseId, row.stage, now)
       : []),
     ...(reviewAt(version.definition, move.to)
       ? [openRoundStatement(db, responseId, move.to, now)]
