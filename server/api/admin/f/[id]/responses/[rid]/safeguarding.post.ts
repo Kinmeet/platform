@@ -11,7 +11,7 @@ import { useDb } from '../../../../../../utils/db/env'
  * it here, with its answers and moves (#173). Any reader of a form with free text can.
  */
 export default defineEventHandler(async (event) => {
-  const { form } = await readableForm(event, 'submissions.read')
+  const { form } = await readableForm(event, 'submissions.read', { stillAllowed: true })
   const actor = requirePermission(event, 'safeguarding.hand_over')
   const db = useDb(event)
   const id = getRouterParam(event, 'rid') ?? ''
