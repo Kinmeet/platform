@@ -47,6 +47,7 @@ describe('the deletion task', () => {
       applications: 0,
       email_log: 0,
       audit_log: 0,
+      sessions: 0,
     })
     expect(logs.mock.calls).toEqual([
       [
@@ -58,6 +59,7 @@ describe('the deletion task', () => {
             applications: 0,
             email_log: 0,
             audit_log: 0,
+            sessions: 0,
           },
         }),
       ],

@@ -575,5 +575,19 @@
       "heading": "How we test",
       "body": "We check the site with automated tools and by hand with a keyboard and screen readers before each major change. We review this statement every year."
     }
+  },
+  "signIn": {
+    "title": "Signing in",
+    "lead": "We could not sign you in to the Kinmeet admin pages.",
+    "problem": {
+      "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
+      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one that ends in your name.",
+      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "passkey_required": "To do this, confirm it is you with your passkey. A password is not enough for this step.",
+      "expired": "Signing in took too long, or was started in another browser. Please try again.",
+      "refused": "Kinmeet mail did not confirm who you are. Please try again.",
+      "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
+    },
+    "tryAgain": "Try again"
   }
 }

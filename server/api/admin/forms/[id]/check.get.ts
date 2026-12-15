@@ -2,17 +2,17 @@ import { defineEventHandler, getRouterParam, setResponseHeader, setResponseStatu
 import { toPublicForm, type PublicForm } from '../../../../../shared/forms/view'
 import { definitionSchema } from '../../../../../shared/forms/definition'
 import { findPurpose } from '../../../../../shared/privacy/purposes'
-import { adminIdentity } from '../../../../utils/admin/guard'
+import { requirePermission } from '../../../../utils/auth/actor'
 import { checkDraft } from '../../../../utils/db/form-admin'
 import { useDb } from '../../../../utils/db/env'
 
 /**
  * What publishing the draft would find, and, when its definition and text
  * are sound, the draft as its page would get it, for the preview (#160).
- * Behind Access.
+ * Behind the admin sign-in (#174).
  */
 export default defineEventHandler(async (event) => {
-  adminIdentity(event)
+  requirePermission(event, 'forms.edit')
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const checked = await checkDraft(useDb(event), getRouterParam(event, 'id') ?? '')
   if (checked === null) {
