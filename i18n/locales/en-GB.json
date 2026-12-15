@@ -776,7 +776,48 @@
         "submits": "Send the answers at this ending",
         "submits_help": "Leave this off to keep nothing, for example when someone isn't eligible.",
         "add": "Add an ending"
-      }
+      },
+      "responses_link": "Read the answers"
+    },
+    "responses": {
+      "title": "Answers to /f/{slug}",
+      "back": "Back to the form",
+      "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
+      "list": "Answers received",
+      "none": "No answers have been received yet.",
+      "item": "Answer {n}",
+      "received": "Received {when}",
+      "stage": "Stage",
+      "version": "Sent on",
+      "address": "Email address of whoever answered",
+      "no_answers": "Nothing was answered.",
+      "history": "What has happened",
+      "history_item": "{when}: moved to {stage}.",
+      "history_reason": "Reason: {reason}",
+      "next": "Move it on",
+      "reason": "Reason for the record",
+      "reason_help": "Needed for a decision. Write it so the person could read it.",
+      "moved": "Moved to {stage}.",
+      "other_actions": "Other actions",
+      "hand_over": "Pass to safeguarding",
+      "hand_over_check": "This moves the answers to the safeguarding lead and deletes them here. It can't be undone.",
+      "hand_over_yes": "Yes, pass it on",
+      "handed_over": "Passed to the safeguarding lead and deleted here.",
+      "delete": "Delete now",
+      "delete_check": "This deletes the answers now, before their date. It can't be undone.",
+      "delete_yes": "Yes, delete them",
+      "deleted": "Deleted.",
+      "cancel": "Cancel",
+      "refusals": {
+        "reason_needed": "Write a reason for the record first.",
+        "decide_needed": "Only someone who can make decisions can do this.",
+        "not_open": "This move isn't open from the answer's stage any more. It may have moved on.",
+        "changed": "Someone else moved this answer first.",
+        "no_free_text": "This form has no free text, so there is nothing to pass on.",
+        "unavailable": "Safeguarding is not available right now. Nothing was moved. Try again later, or tell the safeguarding lead another way.",
+        "step_up_required": "Deleting needs you to confirm it is you."
+      },
+      "stage_received": "Received"
     }
   },
   "hello": {

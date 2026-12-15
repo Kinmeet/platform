@@ -188,7 +188,12 @@ function onKey(event: KeyboardEvent) {
     <template v-else-if="data && draft">
       <header class="forms-builder__head">
         <h1>{{ draft.definition.value.presentation?.title || `/f/${data.form.slug}` }}</h1>
-        <p class="forms-builder__address">/f/{{ data.form.slug }}</p>
+        <p class="forms-builder__address">
+          /f/{{ data.form.slug }} ·
+          <NuxtLink :to="`/admin/forms/${data.form.id}/responses`">
+            {{ t('forms.builder.responses_link') }}
+          </NuxtLink>
+        </p>
         <div class="forms-builder__bar">
           <p role="status" class="forms-builder__saving">
             {{ t(`forms.builder.save.${draft.state.value}`) }}

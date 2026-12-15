@@ -253,3 +253,47 @@
   border-radius: 0.375rem;
   padding: 0.5rem;
 }
+
+.forms-responses__layout {
+  display: grid;
+  gap: 2rem;
+  margin-top: 1rem;
+}
+@media (min-width: 56rem) {
+  .forms-responses__layout {
+    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    align-items: start;
+  }
+}
+.forms-responses__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.forms-responses__detail {
+  display: grid;
+  gap: 1rem;
+}
+.forms-responses__answers {
+  display: grid;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.forms-responses__answers dt {
+  color: var(--colour-text-muted);
+}
+.forms-responses__answers dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 40rem) {
+  .forms-responses__answers {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .forms-responses__answers dd {
+    margin-bottom: 0;
+  }
+}

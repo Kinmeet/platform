@@ -3,7 +3,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import FormsList from '../../../app/pages/admin/forms/index.vue'
-import FormBuilder from '../../../app/pages/admin/forms/[id].vue'
+import FormBuilder from '../../../app/pages/admin/forms/[id]/index.vue'
 import type { Definition } from '../../../shared/forms/engine'
 
 // The forms list and builder (ADR-0011, #173), against mocked admin routes. Made-up data only.

@@ -53,7 +53,7 @@ For the founder to confirm; each is a consequence of the fuller engine, not a ne
    - **3a.** The public page at `/f/<slug>`.
    - **3b.** The builder at `/admin/forms`: the outline (pages, questions and text, moved by buttons so it works the same from a keyboard), question set-up, the form's own words, settings within the purpose, translations, a preview on the same engine, the problems list, and publishing with the second approver. Changes save on their own with undo and redo, and a save from an old revision stops and says so. Only the question types the form's purpose allows can be added. Logic in the builder: when a page, question or text is shown, routes from a page, and endings, built by choosing earlier questions and read back as a sentence.
    - **3c.** Calculations, repeating groups, validation rules and stages in the builder.
-   - **3d.** The responses screens and the review queue.
+   - **3d.** The responses screens at `/admin/forms/<id>/responses`: the list, newest first; one response read back against the version it was sent on; staff moves through the form's stages, with a reason for every decision; passing free text to safeguarding; and deleting early, which asks for the passkey again. Each needs a check on screen before it happens. Still to come: the review queue for stages that ask for votes, and export.
 4. **Remove the ADR-0010 engine.** Move the copy helpers `policy.ts` uses out of `shared/forms/publish.ts`, then delete the old definition, runtime and routes.
 
 ## Options considered
