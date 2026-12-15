@@ -190,6 +190,7 @@
       "other_option": "Something else",
       "yes": "Yes",
       "no": "No",
+      "date": "Date",
       "time": "Time",
       "stars": "{count} star | {count} stars",
       "rank_up": "Move {name} up",
@@ -213,6 +214,7 @@
       "language": "Language",
       "loading": "Loading the form",
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
+      "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
       "not_found": "It may have moved, or the link may be wrong. Check the link, or go back to the home page.",
       "closed_title": "This form isn't open",
@@ -896,17 +898,6 @@
       "body": "Call 999 straight away. Messages here aren't read around the clock."
     }
   },
-  "email": {
-    "greeting": "Hello,",
-    "footer": "Kinmeet is a planned UK network of local groups run by volunteers.",
-    "applicationReceipt": {
-      "subject": "We have received your application",
-      "received": "We have received your application to help run Kinmeet.",
-      "next": "We read every application ourselves and will reply by email. You do not need to do anything else for now.",
-      "notYou": "If you did not apply, someone may have typed your email address by mistake. You can ignore this email.",
-      "signOff": "From the Kinmeet team"
-    }
-  },
   "admin": {
     "title": "Admin",
     "forms_link": "Forms",
@@ -993,10 +984,10 @@
     },
     "collect": {
       "heading": "What we collect",
-      "hello_label": "If you use the say hello form:",
-      "hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
-      "trustee_label": "If you apply to be a founding trustee:",
-      "trustee": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "say_hello_label": "If you use the say hello form:",
+      "say_hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
+      "trustee_application_label": "If you apply to be a founding trustee:",
+      "trustee_application": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "form_label": "When you send a form:",
       "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
     },
@@ -1012,12 +1003,12 @@
       "what": "What",
       "why": "Why",
       "basis": "Legal reason",
-      "hello": {
+      "say_hello": {
         "what": "Say hello messages",
         "why": "To reply to you",
         "basis": "Our legitimate interest in answering people who contact us"
       },
-      "trustee": {
+      "trustee_application": {
         "what": "Trustee applications",
         "why": "To choose Kinmeet's first trustees",
         "basis": "Our legitimate interest in setting up the charity safely"
@@ -1035,8 +1026,8 @@
     },
     "keep": {
       "heading": "How long we keep it",
-      "hello": "Say hello messages: 12 months after our last reply.",
-      "trustee": "Trustee applications that are not taken forward: 6 months after we tell you.",
+      "say_hello": "Say hello messages: {months} months after our last reply.",
+      "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."
     },
@@ -1060,10 +1051,10 @@
       "scrambled_ip": "To stop spam, our website briefly uses a scrambled version of your internet connection's address (IP address) to limit how many forms can be sent from one place in a minute. It is never saved with what you send and is forgotten within minutes.",
       "turnstile_what": "Turnstile check and sending limits",
       "backups": "After deletion, a copy may stay in our secure recovery backups for up to 7 days before it is gone for good.",
-      "collect_trustee": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "collect_trustee_application": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "safety_what": "A message that tells us someone may be at risk",
       "safety_why": "To keep people safe",
-      "keep_hello": "Say hello messages: 12 months after our last reply, or 12 months after you sent it if we haven't replied.",
+      "keep_say_hello": "Say hello messages: {months} months after our last reply, or {months} months after you sent it if we haven't replied.",
       "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
