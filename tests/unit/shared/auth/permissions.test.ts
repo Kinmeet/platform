@@ -30,7 +30,9 @@ describe('role permissions', () => {
 
   it('let every role but the developer see the directory (#234)', () => {
     const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
-    expect(readers).toEqual(p4Roles.filter((role) => role !== 'developer'))
+    // Not the developer (plan 5.6), and not helpers, who read no one else's data (plan 5.4, #231).
+    const excluded: readonly string[] = ['developer', 'helper']
+    expect(readers).toEqual(p4Roles.filter((role) => !excluded.includes(role)))
     expect(freshPermissions.has('directory.read')).toBe(false)
   })
 

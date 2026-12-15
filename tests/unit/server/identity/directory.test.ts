@@ -274,9 +274,10 @@ describe('GET /api/admin/directory', () => {
     return { status: response.status, body: (await response.json()) as Record<string, unknown> }
   }
 
-  it('shows the directory to every P4 role but the developer', async () => {
+  it('shows the directory to every P4 role but the developer and helpers', async () => {
     await network()
-    const readers = p4Roles.filter((role) => role !== 'developer')
+    const excluded: readonly string[] = ['developer', 'helper']
+    const readers = p4Roles.filter((role) => !excluded.includes(role))
     for (const role of readers) {
       const reply = await call(await signedIn(env.DB, { roles: [role] }))
       expect(reply.status, role).toBe(200)
