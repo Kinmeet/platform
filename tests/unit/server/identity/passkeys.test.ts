@@ -319,6 +319,16 @@ describe('enrolling and signing in with a passkey', () => {
         }),
       ),
     ).toBe('passkey_not_found')
+    // A user handle that isn't base64url at all is refused the same way.
+    expect(
+      await code(
+        verifyPasskey(store, CONFIG, {
+          challenge: options.challenge,
+          response: await authenticator.signIn(options, { userHandle: '!!not base64!!' }),
+          now: NOW,
+        }),
+      ),
+    ).toBe('passkey_not_found')
 
     await verifyPasskey(store, CONFIG, {
       challenge: options.challenge,
