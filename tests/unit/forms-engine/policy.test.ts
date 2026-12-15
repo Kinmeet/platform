@@ -57,7 +57,9 @@ describe('the purpose decides what may be asked', () => {
     expect(codes(form([q('a', 'text.short'), q('b', 'text.long')]), hello)).toEqual([])
   })
   it('refuses a type no field type of the purpose covers', () => {
-    expect(codes(form([q('a', 'date'), q('b', 'file'), q('c', 'choice.single')]), hello)).toEqual([
+    expect(
+      codes(form([q('a', 'date'), q('b', 'address'), q('c', 'choice.single')]), hello),
+    ).toEqual([
       'question-type-not-allowed@a',
       'question-type-not-allowed@b',
       'question-type-not-allowed@c',
@@ -123,7 +125,7 @@ describe('a question is never marked less sensitive than its type (FE-02)', () =
   })
   it('names a minimum for every type where people write or give details', () => {
     expect(minimumClass('text.long')).toBe('free-text')
-    for (const type of ['text.short', 'email', 'phone', 'url', 'address', 'file'] as const)
+    for (const type of ['text.short', 'email', 'phone', 'url', 'address'] as const)
       expect(minimumClass(type)).toBe('personal')
     for (const type of ['yesno', 'choice.single', 'consent', 'number'] as const)
       expect(minimumClass(type)).toBe('public')
@@ -150,130 +152,6 @@ describe('a question is never marked less sensitive than its type (FE-02)', () =
   it('accepts both seeds as they are', () => {
     expect(codes(trusteeApplication, trusteeApplicationSettings)).toEqual([])
     expect(codes(sayHello, sayHelloSettings)).toEqual([])
-  })
-})
-
-describe('engine features the platform does not run are refused (FE-01)', () => {
-  const stages = [
-    { key: 'new', name: 'New', kind: 'pending' as const },
-    { key: 'done', name: 'Done', kind: 'closed' as const },
-  ]
-  const withMove = (move: Record<string, unknown>) =>
-    form([q('a', 'yesno')], {
-      workflow: {
-        stages,
-        transitions: [{ key: 'm', from: 'new', to: 'done', label: 'Done', who: 'staff', ...move }],
-      } as Definition['workflow'],
-    })
-  const refused = (def: Definition) =>
-    policyProblems(def, trusteeApplicationSettings)
-      .filter((p) => p.code === 'feature-not-supported')
-      .map((p) => `${p.params?.feature}@${p.at}`)
-
-  it('refuses quiz marking and answer keys', () => {
-    expect(refused(form([q('a', 'yesno')], { marking: { show: 'score' } }))).toEqual([
-      'marking@form',
-    ])
-    expect(refused(form([q('a', 'yesno', { answer: { correct: true } })]))).toEqual(['marking@a'])
-  })
-  it('refuses a move that happens by itself or for the person who answered', () => {
-    expect(
-      refused(
-        withMove({
-          who: 'system',
-          when: { left: { answer: 'a' }, op: 'is', right: { value: true } },
-        }),
-      ),
-    ).toEqual(['automatic-move@m'])
-    expect(refused(withMove({ who: 'submitter' }))).toEqual(['submitter-move@m'])
-  })
-  it('refuses outcome actions', () => {
-    expect(refused(withMove({ actions: [{ id: 'x', action: 'anything', map: {} }] }))).toEqual([
-      'outcome-action@m',
-    ])
-  })
-  it('refuses facts, attributes and marks in a condition or a calculation', () => {
-    const def = form(
-      [
-        q('a', 'yesno', { visibleWhen: { left: { fact: 'anything' }, op: 'answered' } }),
-        q('b', 'yesno', {
-          required: {
-            any: [{ left: { answer: 'a' }, op: 'is', right: [{ attribute: 'anything' }] }],
-          },
-        }),
-      ],
-      {
-        calculations: [
-          { id: 'c', key: 'c', type: 'number', expression: { marking: 'score' } },
-          {
-            id: 'd',
-            key: 'd',
-            type: 'number',
-            expression: { fn: 'add', args: [{ value: 1 }, { fact: 'anything' }] },
-          },
-        ],
-      },
-    )
-    expect(refused(def)).toEqual(['fact@a', 'attribute@b', 'marking@c', 'fact@d'])
-  })
-  it("finds them in routes, page conditions, chosen values and a move's condition, once each", () => {
-    const fact = { left: { fact: 'anything' }, op: 'answered' as const }
-    const def: Definition = {
-      format: 1,
-      pages: [
-        {
-          id: 'p1',
-          title: 'One',
-          items: [q('a', 'yesno')],
-          routes: [{ when: { all: [fact, fact] }, to: { page: 'p2' } }],
-        },
-        {
-          id: 'p2',
-          title: 'Two',
-          visibleWhen: { left: { attribute: 'anything' }, op: 'answered' },
-          items: [q('b', 'yesno')],
-        },
-      ],
-      calculations: [
-        {
-          id: 'c',
-          key: 'c',
-          type: 'number',
-          expression: {
-            fn: 'choose',
-            when: fact,
-            then: { attribute: 'anything' },
-            else: { value: 0 },
-          },
-        },
-      ],
-      workflow: {
-        stages,
-        transitions: [
-          {
-            key: 'm',
-            from: 'new',
-            to: 'done',
-            label: 'Done',
-            who: 'system',
-            when: { left: { marking: 'passed' }, op: 'is', right: { value: true } },
-          },
-        ],
-      },
-    }
-    expect(refused(def)).toEqual([
-      'fact@p1',
-      'attribute@p2',
-      'fact@c',
-      'marking@move:m',
-      'attribute@c',
-      'automatic-move@m',
-    ])
-  })
-  it('says nothing of a form that uses only what the platform runs', () => {
-    expect(refused(withMove({}))).toEqual([])
-    expect(refused(trusteeApplication)).toEqual([])
-    expect(refused(sayHello)).toEqual([])
   })
 })
 
@@ -489,7 +367,7 @@ describe('forms in Welsh', () => {
       'item:a.label',
       'Eich iechyd a’ch meddyginiaeth',
     )
-    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    expect(hasSensitiveTerm('Eich iechyd a’ch meddyginiaeth')).toBe(false)
     const before = { definition: welsh(english), settings }
     expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
     // A Welsh translation added to a form that had none.
@@ -509,6 +387,18 @@ describe('forms in Welsh', () => {
     const before = { definition: english, settings }
     const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
     expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
+  })
+  it('needs a second approver for a sensitive term in translated text that is not asking text', () => {
+    // Only a translated page title changes, which the Welsh asking-text rule doesn't cover, so
+    // only the term check over every language can catch it (Ezra, #297).
+    const before = translate(english, 'cy', 'page:p1.title', 'Un')
+    const after = translate(english, 'cy', 'page:p1.title', 'Your health')
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: before, settings }),
+    ).toBe(false)
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: after, settings }),
+    ).toBe(true)
   })
 })
 

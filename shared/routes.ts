@@ -115,6 +115,9 @@ export const draftRoutes: readonly string[] = draftablePages
  */
 export const accessRoutes: readonly string[] = [
   '/admin',
+  // Say hello messages and applications (#321): where admins reach the forms now.
+  '/admin/hello',
+  '/admin/applications',
   '/admin/forms',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
