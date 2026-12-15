@@ -9,10 +9,10 @@ import { storeFromEnv, type HandoverStore } from './store'
  * Moves a response out of the general lists and into the encrypted interim
  * safeguarding store (./store.ts), in one audited step. Items handed over
  * from the ADR-0010 say hello and application lists stay in the store as
- * they were, and still open in the acting lead's view (#93). It is given
- * only the store's insert and read-back, and uses the read-back only to
- * check the copy, never to return it, so the admin role can never read from
- * the store.
+ * they were. The acting lead's view that will open them does not exist yet;
+ * it is tracked in #93. It is given only the store's insert and read-back,
+ * and uses the read-back only to check the copy, never to return it, so the
+ * admin role can never read from the store.
  *
  * Insert, then verify, then delete (Nadia's condition 5 on #95):
  * 1. encrypt the row into the store (doing nothing if the copy already

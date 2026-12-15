@@ -8,7 +8,8 @@
  *
  * - `rate`: rate limit keys for a connection's network, keyed with
  *   `RATE_LIMIT_HMAC_KEY`.
- * - `email`: the email log's recipient, keyed with `EMAIL_LOG_HMAC_KEY`.
+ * - `email`: kept for the email log's recipient, keyed with `EMAIL_LOG_HMAC_KEY`,
+ *   for when sending returns. Nothing sends email today (#203).
  *
  * Call `purposeHmac` rather than `hmacHex` so the prefix is never forgotten.
  */

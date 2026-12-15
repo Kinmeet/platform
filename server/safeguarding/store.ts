@@ -6,8 +6,8 @@ import { decryptRecord, encryptRecord, keyringFrom, type SafeguardingKeyring } f
  * The interim safeguarding store (#36), as the founder chose on #95: a table
  * in the main database holding only ciphertext, encrypted and decrypted here
  * in the Worker (./crypto.ts). It sits behind a small interface so the
- * hand-over and the acting lead's view (#93) never touch the table or the
- * key themselves.
+ * hand-over, and the acting lead's view once it is built (tracked in #93),
+ * never touch the table or the key themselves.
  *
  * The rules every caller relies on: insert only, no delete; everything that
  * could identify someone is inside the ciphertext; every opening by a person
