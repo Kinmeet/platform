@@ -41,6 +41,8 @@ function slots(def: Definition): Slot[] {
     at(`item:${q.id}.help`, q, 'help')
     for (const option of q.options ?? []) at(`item:${q.id}.option:${option.id}`, option, 'label')
     // By place, not by name: two rules of the same name each keep their own message (FE-09).
+    // Safe only because publishing refuses an outdated, missing or unknown translation: after a
+    // reorder the stored English no longer matches, so a stale message can't go live.
     q.validation?.forEach((rule, i) => at(`item:${q.id}.rule:${i}`, rule, 'message'))
     at(`item:${q.id}.scale.min`, q.scale, 'minLabel')
     at(`item:${q.id}.scale.max`, q.scale, 'maxLabel')

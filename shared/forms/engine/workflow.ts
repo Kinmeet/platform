@@ -28,8 +28,9 @@ export const stageOf = (def: Definition, key: string | null | undefined): Stage 
   workflowOf(def).stages.find((s) => s.key === key)
 /**
  * A response in a stage of one of these kinds has reached its end: no move leads on from it. This
- * says nothing about deletion. A response keeps the deletion date it was given when stored, and a
- * move never changes it (the founder's ruling of 15 December 2026).
+ * says nothing about deletion. A move never changes a response's deletion date (the founder's
+ * ruling of 15 December 2026); only a retention event (a reply, or the outcome being told) sets a
+ * new one, by the version's retention rule.
  */
 export const isFinal = (kind: StageKind | string | null | undefined): boolean =>
   kind === 'approved' || kind === 'declined' || kind === 'closed'

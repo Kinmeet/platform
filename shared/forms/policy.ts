@@ -311,7 +311,7 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (allText(next.definition).some(hasSensitiveTerm)) return true
+  if (allText(next.definition).some((text) => hasSensitiveTerm(text))) return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true

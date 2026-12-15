@@ -76,6 +76,14 @@ describe('idsOf', () => {
                   label: 'B',
                   dataClass: 'internal',
                 },
+                {
+                  kind: 'question',
+                  id: 'q4',
+                  key: 'q4',
+                  type: 'yesno',
+                  label: 'D',
+                  dataClass: 'internal',
+                },
               ],
             },
           ],
@@ -104,8 +112,19 @@ describe('idsOf', () => {
         },
       ],
       calculations: [{ id: 'c1', key: 'c1', type: 'number', expression: { value: 1 } }],
-      endings: [{ id: 'e1', title: 'Done', message: 'Thank you.' }],
-    } as Definition
-    expect([...idsOf(def)].sort()).toEqual(['c1', 'e1', 'g1', 'p1', 'p2', 'q1', 'q2', 'q3', 'r1'])
+      endings: [{ id: 'e1', title: 'Done', message: 'Thank you.', submits: true }],
+    }
+    expect([...idsOf(def)].sort()).toEqual([
+      'c1',
+      'e1',
+      'g1',
+      'p1',
+      'p2',
+      'q1',
+      'q2',
+      'q3',
+      'q4',
+      'r1',
+    ])
   })
 })
