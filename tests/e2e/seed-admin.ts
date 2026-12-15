@@ -8,7 +8,12 @@ import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../shared/forms/seeds/trustee-application'
-import { DRAFT_FORM, SESSION_VALUE } from './signed-in'
+import {
+  DRAFT_FORM,
+  NO_JS_SIGN_OUT_SESSION_VALUE,
+  SESSION_VALUE,
+  SIGN_OUT_SESSION_VALUE,
+} from './signed-in'
 
 const quote = (text: string) => `'${text.replaceAll("'", "''")}'`
 const now = Math.floor(Date.now() / 1000)
@@ -30,16 +35,22 @@ const answers: [string, string, unknown][] = [
   ['experience', 'free-text', 'Made-up experience in a sample group.'],
 ]
 
+// `checked_at` is set twelve hours ahead, the session's whole life, so it is never due for the
+// 15-minute re-check and the made-up provider is never asked. Three sessions: the second and third
+// are the ones the sign-out tests end, with and without JavaScript (#208, #249).
+const session = (value: string) =>
+  `INSERT INTO sessions (id_hash, subject, address, display_name, roles, amr, auth_time,
+     reasserted_at, refresh_ciphertext, checked_at, created_at, expires_at)
+   VALUES (${quote(createHash('sha256').update(value).digest('hex'))},
+     'mail:e2e-test-organiser', 'test.organiser@example.org', 'Test Organiser',
+     '["secretary"]', '["pwd","otp"]', ${now}, NULL, 'unused', ${now + HOURS_12}, ${now},
+     ${now + HOURS_12});`
+
 process.stdout.write(
   [
-    // `checked_at` is set twelve hours ahead, the session's whole life, so it is never due for
-    // the 15-minute re-check and the made-up provider is never asked.
-    `INSERT INTO sessions (id_hash, subject, address, display_name, roles, amr, auth_time,
-       reasserted_at, refresh_ciphertext, checked_at, created_at, expires_at)
-     VALUES (${quote(createHash('sha256').update(SESSION_VALUE).digest('hex'))},
-       'mail:e2e-test-organiser', 'test.organiser@example.org', 'Test Organiser',
-       '["secretary"]', '["pwd","otp"]', ${now}, NULL, 'unused', ${now + HOURS_12}, ${now},
-       ${now + HOURS_12});`,
+    session(SESSION_VALUE),
+    session(SIGN_OUT_SESSION_VALUE),
+    session(NO_JS_SIGN_OUT_SESSION_VALUE),
     `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage,
        received_at, delete_after)
      VALUES (${quote(RESPONSE)}, ${quote(RESPONSE)}, ${quote(FORM)}, ${quote(VERSION)}, 'en-GB',

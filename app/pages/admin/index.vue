@@ -2,13 +2,11 @@
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
 // person may do in it is checked again on the server. Today that is the forms and their
 // responses (ADR-0011), and, for the safeguarding lead and deputy only, what has been passed to
-// safeguarding, with how many items nobody has opened yet (#93).
+// safeguarding, with how many items nobody has opened yet (#93). The admin layout sets noindex.
+definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
-useHead({
-  title: () => t('admin.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+useHead({ title: () => t('admin.title') })
 
 const { data: me } = useFetch<{
   ok: true

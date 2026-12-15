@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { publicRoutes } from '../../shared/routes'
+import { SOURCE_CODE_URL } from '../../shared/site-nav'
 
 // The shell every page uses (#11). Runs on every public route so a new page
 // can't drop the skip link, landmarks or title pattern.
@@ -48,7 +49,13 @@ for (const route of publicRoutes) {
         .locator('header a[href], footer a[href]')
         .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href))
       expect(hrefs.length).toBeGreaterThan(0)
-      for (const href of new Set(hrefs)) {
+      // The only link off the site is the source code (#260); it isn't fetched, so the tests make
+      // no request to another site. Every other link must be ours, and must be there.
+      const origin = new URL(page.url()).origin
+      expect(hrefs.filter((href) => new URL(href).origin !== origin)).toEqual(
+        route.focused ? [] : [SOURCE_CODE_URL],
+      )
+      for (const href of new Set(hrefs.filter((href) => new URL(href).origin === origin))) {
         const response = await request.get(href)
         expect(response.status(), href).toBe(200)
         // A link to a section must land on it (Robin, #68).
@@ -61,6 +68,14 @@ for (const route of publicRoutes) {
     })
   })
 }
+
+test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
+  await page.goto('/')
+  const link = page
+    .getByRole('contentinfo')
+    .getByRole('link', { name: "the website's source code" })
+  await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
+})
 
 test('the footer links to both font licences', async ({ page, request }) => {
   await page.goto('/')
