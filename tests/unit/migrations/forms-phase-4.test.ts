@@ -333,7 +333,7 @@ describe('moving the old answers (0011)', () => {
         db(),
         store,
         { id: detail.id, content, receivedAt: detail.receivedAt },
-        'test-actor',
+        { id: 'test-actor', name: 'Test Actor' },
         RECEIVED + DAY,
       ),
     ).toBe('handed_over')

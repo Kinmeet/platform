@@ -7,6 +7,8 @@
 
 Links into the Mailflare repository are pinned to that commit.
 
+> **Update, 15 December 2026:** the founder relicensed the platform as `AGPL-3.0-only` (D-49), so the licence limits below no longer apply. See [LICENSE](../../LICENSE) and [NOTICE.md](../../NOTICE.md). The rest of this note is kept as written.
+
 ## The short version
 
 1. **Mailflare is not a newsletter or mailing-list tool.** It is a self-hosted Google Workspace replacement: webmail for your own domains, plus calendar, booking pages, file drive and AI agents ([README](https://github.com/hieunc229/mailflare/blob/f9839770f468b0137c781460372a10d949c4f971/README.md)). It has no lists, segments, campaigns, double opt-in, preference centre, or bounce and suppression handling. If ADR-0010 needs those, we write them ourselves or find another tool. Mailflare's data model doesn't help there.
