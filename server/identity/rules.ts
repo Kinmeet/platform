@@ -43,14 +43,23 @@ export interface RoleAuthority {
   confirmedBy?: string | null
 }
 
-/** Refuses a change to a two-person role unless a different person confirmed it. */
+/**
+ * Refuses a change to a two-person role unless a different person confirmed
+ * it, and refuses it outright when the person it is for is the actor or the
+ * confirmer: nobody acts on their own lead role (ADR-0016). `subjectIds` are
+ * the actor ids the affected person signs in as (`actorIdsOf`).
+ */
 export function requireTwoPeople(
   roles: readonly P4Role[],
   actorId: string,
   authority: Pick<RoleAuthority, 'confirmedBy'>,
+  subjectIds: readonly string[] = [],
 ): void {
   if (!roles.some((role) => twoPersonRoles.has(role))) return
   if (!authority.confirmedBy || authority.confirmedBy === actorId) {
     throw new IdentityError('two_people_required')
+  }
+  if (subjectIds.includes(actorId) || subjectIds.includes(authority.confirmedBy)) {
+    throw new IdentityError('own_role_change')
   }
 }

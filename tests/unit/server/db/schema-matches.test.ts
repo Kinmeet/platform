@@ -78,7 +78,12 @@ describe('Drizzle schemas match the migrated database', () => {
     })
   }
 
-  it('leaves the safeguarding store out of every schema (ADR-0009)', () => {
+  it('leaves the safeguarding store out of every schema, though the table exists (ADR-0009)', async () => {
     expect(tables.map((table) => getTableConfig(table).name)).not.toContain('safeguarding_items')
+    // Without this, the check above would pass even if the table were renamed.
+    const row = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'safeguarding_items'",
+    ).first<{ name: string }>()
+    expect(row?.name).toBe('safeguarding_items')
   })
 })

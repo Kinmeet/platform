@@ -23,6 +23,7 @@ import {
   type GroupKind,
   type MemberRole,
 } from '../db/schema/identity'
+import { actorIdsOf } from './people'
 import { ownEmailRoles, requireTwoPeople, type RoleAuthority } from './rules'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
@@ -99,10 +100,11 @@ function requireRoleAuthority(
   conferred: readonly P4Role[],
   actorId: string,
   authority: MembershipAuthority,
+  subjectIds: readonly string[] = [],
 ): void {
   if (conferred.length === 0) return
   if (!authority.roleGrant) throw new IdentityError('membership_is_role_grant')
-  requireTwoPeople(conferred, actorId, authority)
+  requireTwoPeople(conferred, actorId, authority, subjectIds)
 }
 
 /** Adds someone, or changes whether they manage the group. */
@@ -116,7 +118,7 @@ export async function setMember(
   now: number = nowSeconds(),
 ): Promise<void> {
   const conferred = await rolesConferredBy(store, groupId, now)
-  requireRoleAuthority(conferred, actorId, authority)
+  requireRoleAuthority(conferred, actorId, authority, await actorIdsOf(store, personId))
   if (conferred.length > 0) {
     const person = await store.db
       .select({ kind: people.kind })
@@ -146,7 +148,12 @@ export async function removeMember(
   authority: MembershipAuthority,
   now: number = nowSeconds(),
 ): Promise<boolean> {
-  requireRoleAuthority(await rolesConferredBy(store, groupId, now), actorId, authority)
+  requireRoleAuthority(
+    await rolesConferredBy(store, groupId, now),
+    actorId,
+    authority,
+    await actorIdsOf(store, personId),
+  )
   const removed = await store.db
     .delete(groupMembers)
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.personId, personId)))
