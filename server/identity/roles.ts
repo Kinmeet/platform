@@ -20,7 +20,7 @@ import {
   SAFEGUARDING_TEAM_SLUG,
   twoPersonRoles,
 } from './rules'
-import { getPerson } from './people'
+import { actorIdsOf, getPerson } from './people'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
 export { groupScopedRoles, ownEmailRoles, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
@@ -79,7 +79,7 @@ export async function grantRoleToPerson(
   if (!person) throw new IdentityError('person_not_found')
   if (person.status === 'closed') throw new IdentityError('person_closed')
   if (!canHold(person.kind, input.role)) throw new IdentityError('role_not_for_own_email')
-  requireTwoPeople([input.role], actorId, input)
+  requireTwoPeople([input.role], actorId, input, await actorIdsOf(store, personId))
   const scope = input.scopeGroupId ?? null
   await checkScope(store, input.role, scope)
   const id = crypto.randomUUID()
@@ -140,7 +140,7 @@ export async function endRole(
   confirmation: { confirmedBy?: string | null } = {},
 ): Promise<void> {
   const [assignment] = await store.db
-    .select({ role: roleAssignments.role })
+    .select({ role: roleAssignments.role, personId: roleAssignments.personId })
     .from(roleAssignments)
     .where(
       and(
@@ -149,7 +149,10 @@ export async function endRole(
       ),
     )
   if (!assignment) throw new IdentityError('assignment_not_found')
-  if (isP4Role(assignment.role)) requireTwoPeople([assignment.role], actorId, confirmation)
+  if (isP4Role(assignment.role)) {
+    const subject = assignment.personId ? await actorIdsOf(store, assignment.personId) : []
+    requireTwoPeople([assignment.role], actorId, confirmation, subject)
+  }
   const ended = await store.db
     .update(roleAssignments)
     .set({ endsAt: now, endedBy: actorId })
@@ -163,13 +166,33 @@ export async function endRole(
   if (ended.length === 0) throw new IdentityError('assignment_not_found')
 }
 
-/** Ends every role a person holds directly, when they leave (plan 5.5). */
+/**
+ * Ends every role a person holds directly, when they leave (plan 5.5). If
+ * one of them is a two-person role, a second person must confirm, as for
+ * ending it on its own.
+ */
 export async function endAllRoles(
   store: IdentityStore,
   personId: string,
   actorId: string,
   now: number = nowSeconds(),
+  confirmation: { confirmedBy?: string | null } = {},
 ): Promise<number> {
+  const held = await store.db
+    .select({ role: roleAssignments.role })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.personId, personId),
+        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+      ),
+    )
+  requireTwoPeople(
+    held.map((row) => row.role).filter(isP4Role),
+    actorId,
+    confirmation,
+    await actorIdsOf(store, personId),
+  )
   const ended = await store.db
     .update(roleAssignments)
     .set({ endsAt: now, endedBy: actorId })

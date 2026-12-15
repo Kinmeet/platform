@@ -244,6 +244,12 @@ export async function recordSignIn(
  * Suspends someone at once (plan 5.5: the safeguarding lead). The caller
  * ends their sessions in the same request. The deletion date is left as it
  * is, so a suspension never keeps data longer.
+ *
+ * A suspension takes away every role in effect, but this function doesn't
+ * know who asked for it. Suspending the safeguarding lead or deputy needs
+ * two people (a trustee requests, the other of the two confirms, ADR-0016),
+ * and that check belongs to the route, which knows both actors. Nobody may
+ * suspend themselves.
  */
 export async function suspendPerson(
   store: IdentityStore,
@@ -270,8 +276,10 @@ export async function unsuspendPerson(store: IdentityStore, id: string): Promise
 
 /**
  * Closes an account when someone leaves (plan 5.5). Their roles end the
- * same moment (`endAllRoles`, which the caller runs in the same request),
- * and the record is deleted 30 days later (D-47).
+ * same moment (`endAllRoles`, which the caller runs in the same request,
+ * and which itself needs two people for the safeguarding lead's role), and
+ * the record is deleted 30 days later (D-47). Call `endAllRoles` first, so a
+ * refusal there leaves the account open.
  */
 export async function closePerson(
   store: IdentityStore,
@@ -289,4 +297,15 @@ export async function closePerson(
 /** Whether this person may be signed in at all, before roles are looked at. */
 export function canSignIn(row: Pick<Person, 'status'>): boolean {
   return row.status === 'invited' || row.status === 'active'
+}
+
+/**
+ * The actor ids a person can act as: `person:<id>` once they sign in on the
+ * platform, and `mail:<sub>` while they sign in through Kinmeet mail.
+ */
+export async function actorIdsOf(store: IdentityStore, personId: string): Promise<string[]> {
+  const row = await getPerson(store, personId)
+  const ids = [`person:${personId}`]
+  if (row?.oidcSub) ids.push(`mail:${row.oidcSub}`)
+  return ids
 }
