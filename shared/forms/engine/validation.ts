@@ -35,11 +35,24 @@ export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
  * for it: the question's own `maxLength` when it is lower, so the person is given the number they
  * must actually meet, not one they would then be told again to cut below.
  */
-function overCeiling(q: Question, ceiling: number): Issue {
+function lowestMaxLength(q: Question, ceiling: number): Rule | undefined {
   let lowest: Rule | undefined
   for (const r of q.validation ?? [])
     if (r.rule === 'maxLength' && typeof r.value === 'number' && r.value < ceiling)
       if (!lowest || r.value < (lowest.value as number)) lowest = r
+  return lowest
+}
+/**
+ * The most characters a text answer may have: the lowest of its own `maxLength` and the ceiling.
+ * What the form tells people (#323) and what it checks come from this one rule.
+ */
+export function textLimit(q: Question): number | undefined {
+  if (q.type !== 'text.short' && q.type !== 'text.long') return undefined
+  const ceiling = TEXT_MAX[q.type]
+  return (lowestMaxLength(q, ceiling)?.value as number | undefined) ?? ceiling
+}
+function overCeiling(q: Question, ceiling: number): Issue {
+  const lowest = lowestMaxLength(q, ceiling)
   if (!lowest) return { rule: 'maxLength', params: { max: ceiling } }
   return {
     rule: 'maxLength',

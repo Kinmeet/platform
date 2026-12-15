@@ -15,7 +15,7 @@ export { RULES_FOR, checkDefinition, publishable } from './checks'
 export type { Problem, ProblemCode, CheckOptions } from './checks'
 export { operatorsFor, kindOfQuestion, isEmpty } from './values'
 export type { ValueKind } from './values'
-export { unanswered } from './validation'
+export { unanswered, textLimit } from './validation'
 export { certainty, unreached } from './reach'
 export {
   RESPONDENT_ID,

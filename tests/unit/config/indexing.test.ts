@@ -9,6 +9,7 @@ import { parseJsonc } from '../helpers/jsonc'
 
 interface Level {
   vars?: Record<string, string>
+  workers_dev?: boolean
   previews?: Level
 }
 
@@ -30,8 +31,8 @@ describe('search engine indexing', () => {
     expect(siteIndexable(config.vars?.KINMEET_ENV)).toBe(false)
   })
 
-  it('never covers result pages, the admin, the helper, the API or sign-in', () => {
-    expect([...NEVER_INDEXED]).toEqual(['/f/', '/admin', '/helper', '/api', '/sign-in'])
+  it('never covers result pages, the admin, the helper, the API, sign-in or passkey set-up', () => {
+    expect([...NEVER_INDEXED]).toEqual(['/f/', '/admin', '/helper', '/api', '/sign-in', '/passkey'])
   })
 
   it('uses live’s address for absolute URLs', () => {
@@ -43,5 +44,12 @@ describe('search engine indexing', () => {
     // A build-time `indexable: true` would index every Preview too (ADR-0009).
     expect(nuxtConfig).not.toMatch(/indexable:\s*true/)
     expect(nuxtConfig).toMatch(/indexable:\s*false/)
+  })
+
+  it('serves live on kinmeet.org.uk only, never also on workers.dev (#199)', () => {
+    // A second host for live would be a duplicate site for search engines.
+    expect(config.env.live!.workers_dev).toBe(false)
+    expect(config.env.live!.previews?.workers_dev).not.toBe(true)
+    expect(config.workers_dev).toBe(false)
   })
 })

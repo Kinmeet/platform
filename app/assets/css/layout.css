@@ -14,11 +14,6 @@
   flex: 1;
 }
 
-/* Focus moves here from the skip link; the page itself is not a control. */
-.site__main:focus {
-  outline: none;
-}
-
 .wordmark {
   color: var(--colour-heading);
   font-family: var(--font-display);

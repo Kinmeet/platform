@@ -20,6 +20,10 @@ export interface AuthEnv {
   AUTH_SECRET?: string
   SITE_ORIGIN?: string
   KINMEET_ENV?: string
+  /** Standard-tier keys (ADR-0015), for platform sessions' `people` rows. */
+  DATA_KEY?: string
+  DATA_KEY_PREVIOUS?: string
+  BLIND_INDEX_KEY?: string
 }
 
 export interface AuthConfig {
