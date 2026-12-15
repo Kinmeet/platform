@@ -991,7 +991,7 @@
     "directory_help": "See who else volunteers, by community name, with their roles and groups.",
     "directory": {
       "title": "Directory",
-      "lead": "Everyone who volunteers with Kinmeet and has signed in, by the name they go by in the community. You only see their roles and groups here, never their contact details.",
+      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
       "groups_link": "Groups and teams",
       "people_link": "People",
       "loading": "Loading…",
@@ -1020,7 +1020,7 @@
         "managers": "Managed by",
         "members": "Members",
         "no_managers": "Nobody manages this group yet.",
-        "no_members": "No other members.",
+        "no_members": "No members yet.",
         "inside": "Sits inside",
         "subgroups": "Groups inside it"
       }

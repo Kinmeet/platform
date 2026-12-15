@@ -49,11 +49,13 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
 export const FRESH_WITHIN_SECONDS = 5 * 60
 
-// Group-scoped roles (organiser, group safeguarding contact) get their other
-// permissions with the portal (M2a); until then they only see the directory.
+// Group-scoped roles (organiser, group safeguarding contact) get their
+// permissions with the portal (M2a); until then they reach nothing here.
+// Not even the directory: it covers the whole network, and they act in their
+// own group only (plan 5.4, ADR-0016; Ezra, #334).
 export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = {
-  organiser: ['directory.read'],
-  group_safeguarding_contact: ['directory.read'],
+  organiser: [],
+  group_safeguarding_contact: [],
   central_team: [
     'submissions.read',
     'submissions.move',

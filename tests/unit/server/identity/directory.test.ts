@@ -128,7 +128,56 @@ async function network() {
   await endRole(store, ended, ACTOR, NOW - 5)
   await suspendPerson(store, suspended, NOW - 5)
   await closePerson(store, closed, NOW - 5)
-  return { ash, birch, cedar, dove, invited, suspended, closed, board, all, sample, other }
+
+  // Kit's cases (#334). A group nested inside the team that holds the safeguarding lead's role:
+  // nestGroup refuses this today, so it is written straight in, as an older or hand-made row
+  // would be. Its members must never be listed as the lead.
+  const elm = await volunteer('test.elm', 'Test Elm')
+  const support = await createGroup(
+    store,
+    { kind: 'team', slug: 'safeguarding-support', name: 'Safeguarding support' },
+    ACTOR,
+  )
+  await env.DB.prepare(
+    `INSERT INTO group_subgroups (parent_id, child_id, added_at, added_by) VALUES (?, ?, ?, ?)`,
+  )
+    .bind(safeguarding, support, NOW - 10, ACTOR)
+    .run()
+  await setMember(store, support, elm, 'member', ACTOR, TWO, NOW - 10)
+  // An own-email account in a team that carries a role it may not hold. setMember refuses that,
+  // so the membership is written straight in too.
+  const fern = await invitePerson(
+    store,
+    { kind: 'own_email', callName: 'Test Fern', address: 'test.fern@example.com' },
+    ACTOR,
+    NOW - 100,
+  )
+  await recordSignIn(store, fern, NOW - 50)
+  await env.DB.prepare(
+    `INSERT INTO group_members (group_id, person_id, role, added_at, added_by)
+     VALUES (?, ?, 'member', ?, ?)`,
+  )
+    .bind(board, fern, NOW - 10, ACTOR)
+    .run()
+  // A role that starts later than now.
+  await grantRoleToPerson(store, ash, { role: 'chair' }, ACTOR, NOW + 60)
+
+  return {
+    ash,
+    birch,
+    cedar,
+    dove,
+    elm,
+    fern,
+    invited,
+    suspended,
+    closed,
+    board,
+    all,
+    sample,
+    other,
+    support,
+  }
 }
 
 describe('the directory', () => {
@@ -140,6 +189,8 @@ describe('the directory', () => {
       'Test Birch',
       'Test Cedar',
       'Test Dove',
+      'Test Elm',
+      'Test Fern',
     ])
     for (const person of people) {
       expect(Object.keys(person).sort()).toEqual(['callName', 'groups', 'id', 'roles'])
@@ -157,6 +208,7 @@ describe('the directory', () => {
     expect(text).not.toContain('@')
     expect(text).not.toContain(DOMAIN)
     expect(text).not.toContain('test.ash')
+    expect(text).not.toContain('example.com')
     expect(text).not.toMatch(/e1\.v1\./)
     for (const hidden of ['Test Invited', 'Test Suspended', 'Test Closed'])
       expect(text).not.toContain(hidden)
@@ -166,6 +218,7 @@ describe('the directory', () => {
     const ids = await network()
     const { people } = await readDirectory(store, NOW)
     const of = (id: string) => people.find((person) => person.id === id)!
+    // The chair's role starts later, so it isn't shown yet.
     expect(of(ids.ash).roles).toEqual([{ role: 'trustee', group: null }])
     expect(of(ids.birch).roles).toEqual([
       {
@@ -192,6 +245,37 @@ describe('the directory', () => {
     ])
   })
 
+  it("never shows a team's two-person role to members of a group nested inside it", async () => {
+    const ids = await network()
+    const { people } = await readDirectory(store, NOW)
+    const elm = people.find((person) => person.id === ids.elm)!
+    expect(elm.roles).toEqual([])
+    expect(elm.groups.map((group) => group.slug)).toEqual(['safeguarding-support'])
+    // Only the safeguarding team's own member is listed as the lead.
+    expect(
+      people
+        .filter((person) => person.roles.some((held) => held.role === 'safeguarding_lead'))
+        .map((person) => person.id),
+    ).toEqual([ids.dove])
+  })
+
+  it('never shows an own-email account a role it may not hold', async () => {
+    const ids = await network()
+    const { people } = await readDirectory(store, NOW)
+    const fern = people.find((person) => person.id === ids.fern)!
+    expect(fern.roles).toEqual([])
+    expect(fern.groups.map((group) => group.slug)).toEqual(['board'])
+  })
+
+  it('shows a role that starts later only once it has started', async () => {
+    const ids = await network()
+    const later = await readDirectory(store, NOW + 60)
+    expect(later.people.find((person) => person.id === ids.ash)!.roles).toEqual([
+      { role: 'trustee', group: null },
+      { role: 'chair', group: null },
+    ])
+  })
+
   it('agrees with activeGrants for everyone it lists', async () => {
     await network()
     const { people } = await readDirectory(store, NOW)
@@ -211,6 +295,7 @@ describe('the directory', () => {
       'Board',
       'Other Sample Group',
       'Safeguarding',
+      'Safeguarding support',
       'Sample Group',
     ])
     const of = (id: string) => groups.find((group) => group.id === id)!
@@ -237,7 +322,8 @@ describe('the directory', () => {
     expect(of(ids.sample).managers).toEqual([{ id: ids.birch, callName: 'Test Birch' }])
     expect(of(ids.sample).members).toEqual([{ id: ids.cedar, callName: 'Test Cedar' }])
     expect(of(ids.board).managers).toEqual([{ id: ids.ash, callName: 'Test Ash' }])
-    expect(of(ids.board).members).toEqual([])
+    expect(of(ids.board).members).toEqual([{ id: ids.fern, callName: 'Test Fern' }])
+    expect(of(ids.support).parents.map((group) => group.slug)).toEqual(['safeguarding'])
   })
 
   it('is empty when nobody is set up yet', async () => {
@@ -274,24 +360,61 @@ describe('GET /api/admin/directory', () => {
     return { status: response.status, body: (await response.json()) as Record<string, unknown> }
   }
 
-  it('shows the directory to every P4 role but the developer and helpers', async () => {
+  /** The audit entries for one made-up reader. The log can't be emptied, so each test has its own. */
+  async function entriesFor(subject: string) {
+    const { results } = await env.DB.prepare(
+      `SELECT actor, action, target_table, target_id FROM audit_log WHERE actor = ?`,
+    )
+      .bind(`mail:${subject}`)
+      .all<Record<string, unknown>>()
+    return results
+  }
+
+  /** Network-wide roles; the developer, helpers and the group roles don't read it (#334). */
+  const notReaders: readonly string[] = [
+    'developer',
+    'helper',
+    'organiser',
+    'group_safeguarding_contact',
+  ]
+
+  it('shows the directory to every network-wide role, and audits each read', async () => {
     await network()
-    const excluded: readonly string[] = ['developer', 'helper']
-    const readers = p4Roles.filter((role) => !excluded.includes(role))
+    const readers = p4Roles.filter((role) => !notReaders.includes(role))
     for (const role of readers) {
-      const reply = await call(await signedIn(env.DB, { roles: [role] }))
+      const subject = `test-reader-${role}-${crypto.randomUUID()}`
+      const reply = await call(await signedIn(env.DB, { roles: [role], subject }))
       expect(reply.status, role).toBe(200)
       expect(Object.keys(reply.body).sort()).toEqual(['groups', 'ok', 'people'])
-      expect((reply.body.people as unknown[]).length).toBe(4)
+      expect((reply.body.people as unknown[]).length).toBe(6)
+      // One entry, naming the reader by opaque id only, and no row.
+      expect(await entriesFor(subject)).toEqual([
+        {
+          actor: `mail:${subject}`,
+          action: 'view_directory',
+          target_table: 'people',
+          target_id: null,
+        },
+      ])
     }
   })
 
-  it('refuses the developer, who sees no personal data', async () => {
+  it.each([
+    ['the developer, who sees no personal data', ['developer']],
+    ['an organiser, who acts in their own group only', ['organiser']],
+    [
+      'a group safeguarding contact, who acts in their own group only',
+      ['group_safeguarding_contact'],
+    ],
+    ['someone holding both group roles', ['organiser', 'group_safeguarding_contact']],
+  ])('refuses %s, and audits nothing', async (_who, roles) => {
     await network()
-    const reply = await call(await signedIn(env.DB, { roles: ['developer'] as P4Role[] }))
+    const subject = `test-refused-${crypto.randomUUID()}`
+    const reply = await call(await signedIn(env.DB, { roles: roles as P4Role[], subject }))
     expect(reply.status).toBe(403)
     expect(reply.body).toMatchObject({ data: { ok: false, error: 'forbidden' } })
     expect(JSON.stringify(reply.body)).not.toContain('Test Ash')
+    expect(await entriesFor(subject)).toEqual([])
   })
 
   it('refuses someone signed out', async () => {
@@ -304,10 +427,12 @@ describe('GET /api/admin/directory', () => {
     vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
       logs.push(String(line))
     })
-    const reply = await call(await signedIn(env.DB, { roles: ['secretary'] }), {
+    const subject = `test-no-key-${crypto.randomUUID()}`
+    const reply = await call(await signedIn(env.DB, { roles: ['secretary'], subject }), {
       DATA_KEY: undefined,
     })
     expect(reply.status).toBe(503)
+    expect(await entriesFor(subject)).toEqual([])
     expect(reply.body).toEqual({ ok: false, error: 'unavailable' })
     expect(logs).toEqual([JSON.stringify({ code: 'directory_unavailable' })])
   })

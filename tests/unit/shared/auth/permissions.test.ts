@@ -28,10 +28,16 @@ describe('role permissions', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })
 
-  it('let every role but the developer see the directory (#234)', () => {
+  it('let only network-wide roles see the directory (#234)', () => {
     const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
-    // Not the developer (plan 5.6), and not helpers, who read no one else's data (plan 5.4, #231).
-    const excluded: readonly string[] = ['developer', 'helper']
+    // Not the developer (plan 5.6), not helpers, who read no one else's data (plan 5.4, #231),
+    // and not the group roles, which act in their own group only (ADR-0016; Ezra, #334).
+    const excluded: readonly string[] = [
+      'developer',
+      'helper',
+      'organiser',
+      'group_safeguarding_contact',
+    ]
     expect(readers).toEqual(p4Roles.filter((role) => !excluded.includes(role)))
     expect(freshPermissions.has('directory.read')).toBe(false)
   })
