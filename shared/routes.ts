@@ -2,6 +2,7 @@ import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
+import { aboutPage } from './pages/about'
 
 /**
  * Every public route in the app, in one place.
@@ -40,12 +41,14 @@ export interface DraftablePage {
  * test checks that every page in `shared/pages/` is listed:
  * - the all-ages promise (#77), once its copy is agreed;
  * - the privacy notice (#144) and the accessibility statement (#145), once
- *   the founder's M1 review has agreed them.
+ *   the founder's M1 review has agreed them;
+ * - the About page (#304), once the founder's M1 review agrees its words.
  */
 export const draftablePages: readonly DraftablePage[] = [
   promisePage,
   privacyPage,
   accessibilityPage,
+  aboutPage,
 ]
 
 /** What decides which pages are public. Tests pass their own to try a flag. */

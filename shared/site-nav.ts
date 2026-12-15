@@ -29,6 +29,7 @@ export const mainNav: readonly NavLink[] = [
 
 /** Footer links, in order. */
 export const footerNav: readonly NavLink[] = [
+  { id: 'about', path: '/about' },
   { id: 'roles', path: '/', hash: 'roles' },
   { id: 'say_hello', path: '/say-hello' },
   { id: 'promise', path: '/all-ages-promise' },
