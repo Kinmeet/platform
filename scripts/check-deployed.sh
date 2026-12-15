@@ -24,6 +24,7 @@ failed=0
 
 # The home page, a form page and a role page. The form page is the only one
 # where Cloudflare Turnstile's script may load (S5).
+# /roles/trustee: the only published role page today (shared/forms/roles/trustee.ts).
 pages=(/ /say-hello /roles/trustee)
 form_pages=" /say-hello "
 turnstile_origin="https://challenges.cloudflare.com"
