@@ -85,9 +85,9 @@ describe('the admin layout', () => {
     expect(wrapper.get('header nav').attributes('aria-label')).toBe('Admin')
     // The same AGPL section 13 sentence and address as the public footer (#260, #274).
     expect(wrapper.get('footer').text()).toContain(
-      'This website is open source under the GNU AGPL licence: read and reuse its code.',
+      "This website is open source. You can read and reuse the website's source code under the GNU Affero General Public Licence.",
     )
-    const source = wrapper.findAll('footer a').find((a) => a.text() === 'read and reuse its code')
+    const source = wrapper.findAll('footer a').find((a) => a.text() === "the website's source code")
     expect(source?.attributes('href')).toBe(SOURCE_CODE_URL)
     expect(SOURCE_CODE_URL).toBe('https://github.com/Kinmeet/platform')
   })
