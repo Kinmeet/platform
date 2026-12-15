@@ -264,7 +264,11 @@
       "maxDate": "This must be on or before {date}.",
       "minChosen": "Choose at least {min}.",
       "maxChosen": "Choose no more than {max}.",
-      "pattern": "This isn't in the form asked for."
+      "pattern": "This isn't in the form asked for.",
+      "regex": "This isn't in the form asked for.",
+      "fileTypes": "Attach only these kinds of file: {types}.",
+      "maxFileSize": "Each file must be {max} bytes or smaller.",
+      "maxFiles": "Attach no more than {max} files."
     },
     "builder": {
       "page_title": "Build /f/{slug}",
@@ -362,6 +366,7 @@
         "rating": "Star rating",
         "scale": "Scale",
         "address": "Postal address",
+        "file": "File",
         "consent": "Tick to agree"
       },
       "kinds": {
@@ -537,6 +542,7 @@
         "later-reference": "Its logic refers to a question that comes later.",
         "outside-group": "Its logic refers to a question inside a repeating group from outside it.",
         "unknown-option": "Its logic refers to an option that has been removed.",
+        "unknown-fact": "Its logic refers to a fact this site does not have.",
         "wrong-comparison": "A comparison in its logic does not suit the question it looks at.",
         "incomplete-comparison": "A comparison in its logic has nothing to compare with.",
         "unknown-target": "A route leads to a page or ending that is no longer here.",
@@ -544,6 +550,7 @@
         "route-back": "A route leads back to an earlier page.",
         "circular": "Calculations depend on each other in a circle.",
         "wrong-rule": "One of its checks does not suit this type of question.",
+        "unsafe-pattern": "Its pattern could take too long to check, or uses something that isn't allowed. Use a simpler pattern of up to 200 characters, starting it with ^ where you can.",
         "not-a-number": "A calculation adds up answers that are not numbers.",
         "never-reached": "No route leads here, so nobody will see this page.",
         "never-shown": "Its condition can never be true, so nobody will see it.",
@@ -576,6 +583,9 @@
         "free-text-not-allowed": "The form's purpose doesn't allow people to write their own words.",
         "special-category": "No purpose allows special category answers yet.",
         "length-limit-too-long": "Set the most characters to {most} or fewer to publish.",
+        "file-storage-missing": "The website can't keep uploaded files yet, so a form with a file question can't be published.",
+        "file-not-public": "A form anyone can open can't ask for files. Choose who can open the form first.",
+        "facts-internal-only": "Only a form for named roles can use facts or attributes in its logic.",
         "class-below-minimum": "This kind of question can't be marked this low. Choose how sensitive the answer is from the list.",
         "reader-not-allowed": "The form's purpose doesn't let this role read the answers.",
         "no-readers": "Choose at least one role to read the answers.",

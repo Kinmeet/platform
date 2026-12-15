@@ -33,6 +33,8 @@ export function formsConditionSentence(
   const operand = (o: Operand, about?: Question): string => {
     if ('answer' in o) return formsQuestionName(questions.get(o.answer), t)
     if ('calculation' in o) return calculations.get(o.calculation) ?? o.calculation
+    if ('fact' in o) return o.fact
+    if ('attribute' in o) return o.attribute
     if ('today' in o) return t('forms.builder.logic.today')
     if ('option' in o)
       return o.option === 'other' ? t('forms.fill.other_option') : optionName(about, o.option)

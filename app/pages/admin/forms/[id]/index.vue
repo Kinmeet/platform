@@ -11,7 +11,12 @@ import {
   type Definition,
   type Locale,
 } from '#shared/forms/engine'
-import { allowedTypes, policyProblems, type FormSettings } from '#shared/forms/policy'
+import {
+  PLATFORM_CHECKS,
+  allowedTypes,
+  policyProblems,
+  type FormSettings,
+} from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
 
 /** The builder's tabs: plain when not chosen, white on the site's green when chosen. */
@@ -167,7 +172,7 @@ const purpose = computed(() =>
 )
 const allowed = computed(() => (purpose.value ? [...allowedTypes(purpose.value)] : []))
 const engineProblems = computed(() =>
-  draft.value ? checkDefinition(draft.value.definition.value) : [],
+  draft.value ? checkDefinition(draft.value.definition.value, PLATFORM_CHECKS) : [],
 )
 const ruleProblems = computed(() =>
   draft.value ? policyProblems(draft.value.definition.value, draft.value.settings.value) : [],

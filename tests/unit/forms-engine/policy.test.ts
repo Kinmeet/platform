@@ -16,8 +16,11 @@ import type { Definition, Question } from '../../../shared/forms/engine'
 import { QUESTION_TYPES } from '../../../shared/forms/engine/types'
 import { blankQuestion } from '../../../shared/forms/builder/edit'
 import {
+  FILE_STORAGE_READY,
+  PLATFORM_CHECKS,
   hasFreeText,
   needsSecondApproval,
+  readsFacts,
   classesFor,
   minimumClass,
   needsTurnstile,
@@ -125,7 +128,7 @@ describe('a question is never marked less sensitive than its type (FE-02)', () =
   })
   it('names a minimum for every type where people write or give details', () => {
     expect(minimumClass('text.long')).toBe('free-text')
-    for (const type of ['text.short', 'email', 'phone', 'url', 'address'] as const)
+    for (const type of ['text.short', 'email', 'phone', 'url', 'address', 'file'] as const)
       expect(minimumClass(type)).toBe('personal')
     for (const type of ['yesno', 'choice.single', 'consent', 'number'] as const)
       expect(minimumClass(type)).toBe('public')
@@ -630,5 +633,90 @@ describe('the founding-trustee application', () => {
   it('uses Turnstile, being a public form, and offers the hand-over, having free text', () => {
     expect(needsTurnstile(trusteeApplicationSettings)).toBe(true)
     expect(hasFreeText(trusteeApplication)).toBe(true)
+  })
+})
+
+describe('the features brought back stay behind the policy (ADR-0011 amendment, #332)', () => {
+  const staffOnly: FormSettings = { ...hello, audience: 'role', audienceRoles: ['secretary'] }
+  const factOn = (left: object): Question =>
+    q('a', 'text.short', { visibleWhen: { left, op: 'is', right: { value: true } } as never })
+
+  it('refuses a file question where the purpose has no files, while files have nowhere to go, and on a public form', () => {
+    expect(FILE_STORAGE_READY).toBe(false)
+    expect(codes(form([q('f', 'file')]), hello)).toEqual([
+      'question-type-not-allowed@f',
+      'file-storage-missing@f',
+      'file-not-public@f',
+    ])
+    // A form for named roles is still refused, for the purpose and the storage.
+    expect(codes(form([q('f', 'file')]), staffOnly)).toEqual([
+      'question-type-not-allowed@f',
+      'file-storage-missing@f',
+    ])
+    // No purpose allows files yet; adding one is a reviewed change to purposes.ts.
+    for (const purpose of Object.values(purposes))
+      expect(purpose.fieldTypes as readonly string[]).not.toContain('file')
+  })
+  it('refuses a file question below personal', () => {
+    expect(codes(form([q('f', 'file', { dataClass: 'internal' })]), staffOnly)).toContain(
+      'class-below-minimum@f',
+    )
+  })
+  it('allows facts and attributes only on a form for named roles', () => {
+    for (const left of [{ fact: 'member.active' }, { attribute: 'group.open' }]) {
+      const def = form([q('x', 'text.short'), factOn(left)])
+      expect(readsFacts(def)).toBe(true)
+      expect(codes(def, hello)).toContain('facts-internal-only@form')
+      expect(codes(def, { ...hello, audience: 'signed_in' })).toContain('facts-internal-only@form')
+      expect(codes(def, staffOnly)).not.toContain('facts-internal-only@form')
+    }
+  })
+  it('finds a fact in a calculation, and nothing when there is none', () => {
+    const plain = form([q('a', 'text.short')])
+    expect(readsFacts(plain)).toBe(false)
+    const calculated: Definition = {
+      ...plain,
+      calculations: [
+        { id: 'c', key: 'c', type: 'number', expression: { attribute: 'group.size' } },
+      ],
+    }
+    expect(readsFacts(calculated)).toBe(true)
+    expect(codes(calculated, hello)).toContain('facts-internal-only@form')
+  })
+  it('refuses on publish a fact or attribute the server does not resolve yet', () => {
+    expect(PLATFORM_CHECKS.facts).toEqual([])
+    expect(PLATFORM_CHECKS.attributes).toEqual([])
+    const def = form([q('x', 'text.short'), factOn({ fact: 'member.active' })])
+    expect(checkDefinition(def, PLATFORM_CHECKS).map((p) => p.code)).toContain('unknown-fact')
+  })
+  it('allows a guarded free pattern on publish, and refuses an unsafe one', () => {
+    const withPattern = (value: string) =>
+      checkDefinition(
+        form([q('a', 'text.short', { validation: [{ rule: 'regex', value }] })]),
+        PLATFORM_CHECKS,
+      ).map((p) => p.code)
+    expect(withPattern('^[A-Z]{2}\\d{4}$')).toEqual([])
+    expect(withPattern('(a+)+$')).toEqual(['unsafe-pattern'])
+  })
+  it('needs a second approver to add or change a pattern or a fact condition', () => {
+    const plain = { definition: form([q('a', 'text.short')]), settings: staffOnly }
+    const patterned = (value: string) => ({
+      definition: form([q('a', 'text.short', { validation: [{ rule: 'regex', value }] })]),
+      settings: staffOnly,
+    })
+    expect(needsSecondApproval(plain, patterned('^a$'))).toBe(true)
+    expect(needsSecondApproval(patterned('^a$'), patterned('^b$'))).toBe(true)
+    expect(needsSecondApproval(patterned('^a$'), patterned('^a$'))).toBe(false)
+    const facted = (name: string) => ({
+      definition: form([q('x', 'text.short'), factOn({ fact: name })]),
+      settings: staffOnly,
+    })
+    const unconditional = {
+      definition: form([q('x', 'text.short'), q('a', 'text.short')]),
+      settings: staffOnly,
+    }
+    expect(needsSecondApproval(unconditional, facted('member.active'))).toBe(true)
+    expect(needsSecondApproval(facted('member.active'), facted('member.new'))).toBe(true)
+    expect(needsSecondApproval(facted('member.active'), facted('member.active'))).toBe(false)
   })
 })

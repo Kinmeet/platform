@@ -2,8 +2,9 @@
 // from the same definition, and the server's answer is the one that counts. An issue names its rule;
 // the words shown are the author's own message where the rule has one, the platform's otherwise.
 import { OTHER, PATTERNS } from './types'
-import type { Address, Context, Issue, Question, Rule, Value } from './types'
+import type { Address, Context, FileRef, Issue, Question, Rule, Value } from './types'
 import { addDays, isDate, isDateTime, isEmpty, isTime } from './values'
+import { safePattern } from './pattern-guard'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PHONE = /^\+?[\d\s().-]{6,24}$/
@@ -43,6 +44,11 @@ export const LENGTH_MAX = {
   url: 2048,
   address: { line1: 200, line2: 200, town: 200, county: 200, postcode: 16, country: 200 },
 } as const satisfies Record<string, number | Record<keyof Address, number>>
+/**
+ * The most files one question may take, and the longest a file's name, id and type may be,
+ * whatever its rules say: a question's own `maxFiles` may only lower the count.
+ */
+export const FILE_MAX = { files: 10, name: 255, id: 100, type: 100 } as const
 /**
  * An answer over the ceiling, told as the lowest limit that applies, with the author's own words
  * for it: the question's own `maxLength` when it is lower, so the person is given the number they
@@ -167,11 +173,39 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
       }
       return null
     }
+    case 'file': {
+      if (!Array.isArray(value)) return wrong
+      const one = (f: unknown) => {
+        const file = f as FileRef
+        return (
+          !!f &&
+          typeof f === 'object' &&
+          !Array.isArray(f) &&
+          Object.keys(f).every((k) => ['id', 'name', 'size', 'type'].includes(k)) &&
+          typeof file.id === 'string' &&
+          file.id.length > 0 &&
+          file.id.length <= FILE_MAX.id &&
+          typeof file.name === 'string' &&
+          file.name.length > 0 &&
+          file.name.length <= FILE_MAX.name &&
+          typeof file.type === 'string' &&
+          file.type.length <= FILE_MAX.type &&
+          Number.isSafeInteger(file.size) &&
+          file.size >= 0
+        )
+      }
+      if (!value.every(one)) return wrong
+      if (new Set(value.map((f: FileRef) => f.id)).size !== value.length) return wrong
+      return value.length > FILE_MAX.files
+        ? { rule: 'maxFiles', params: { max: FILE_MAX.files } }
+        : null
+    }
   }
 }
 
 function broken(
   rule: Rule,
+  q: Question,
   value: Value,
   context: Context,
 ): Record<string, string | number> | null {
@@ -214,11 +248,41 @@ function broken(
       return Array.isArray(value) && n !== null && length! > n ? { max: n } : null
     case 'pattern': {
       const pattern =
-        typeof rule.value === 'string' ? PATTERNS[rule.value as keyof typeof PATTERNS] : undefined
+        typeof rule.value === 'string' && Object.hasOwn(PATTERNS, rule.value)
+          ? PATTERNS[rule.value as keyof typeof PATTERNS]
+          : undefined
       return typeof value === 'string' && pattern && !pattern.test(value.trim())
         ? { pattern: rule.value as string }
         : null
     }
+    case 'regex': {
+      // Only on free text, and only after `shape` has held the answer to its type's ceiling, so
+      // the guard's sums for that ceiling hold. A pattern the guard refuses is never run; publishing
+      // refuses it first (`unsafe-pattern`).
+      if (q.type !== 'text.short' && q.type !== 'text.long') return null
+      if (typeof value !== 'string' || typeof rule.value !== 'string') return null
+      const pattern = safePattern(rule.value, TEXT_MAX[q.type])
+      return pattern && !pattern.test(value.trim()) ? {} : null
+    }
+    case 'fileTypes': {
+      if (q.type !== 'file' || !Array.isArray(rule.value)) return null
+      const allowed = rule.value.map((t) => t.toLowerCase())
+      const fits = (f: FileRef) =>
+        allowed.some((t) =>
+          t.startsWith('.')
+            ? f.name.toLowerCase().endsWith(t)
+            : t.endsWith('/*')
+              ? f.type.toLowerCase().startsWith(t.slice(0, -1))
+              : f.type.toLowerCase() === t,
+        )
+      return (value as FileRef[]).every(fits) ? null : { types: allowed.join(', ') }
+    }
+    case 'maxFileSize':
+      return q.type === 'file' && n !== null && (value as FileRef[]).some((f) => f.size > n)
+        ? { max: n }
+        : null
+    case 'maxFiles':
+      return q.type === 'file' && n !== null && length! > n ? { max: n } : null
   }
 }
 
@@ -235,7 +299,7 @@ export function check(
   if (misshapen) return [misshapen]
   const issues: Issue[] = []
   for (const rule of q.validation ?? []) {
-    const params = broken(rule, value, context)
+    const params = broken(rule, q, value, context)
     if (params)
       issues.push({
         rule: rule.rule,
