@@ -28,7 +28,11 @@ If personal data may have been exposed, this is also a suspected breach: tell th
    bunx wrangler rollback <version-id> --name platform --message "<reason>"
    ```
 
-   **Secrets:** the older version runs with the Worker's current secrets. If a secret was added after that version, the older code simply doesn't read it. That is harmless, but don't be surprised that removing or rolling back a version never removes a secret.
+   **Secrets:** each version keeps the secrets it was deployed with, because changing a secret creates a new version ([Versions](https://developers.cloudflare.com/workers/versions-and-deployments/#versions)). So the rolled-back version runs with its **old** secret values, not the current ones. If a secret changed after the target version, Cloudflare asks for an extra confirmation before the rollback ([changelog, 20 June 2024](https://developers.cloudflare.com/workers/platform/changelog/#2024-06-20)). The dashboard shows a warning, and `wrangler rollback` lists the changed secret names and asks you to confirm.
+   - If secrets are listed, **stop** and check whether any was rotated for a security reason (a leaked or retired value, for example `AUTH_SECRET`, `OIDC_CLIENT_SECRET` or a hashing key). Confirming would bring the retired value back.
+   - If one was, don't confirm. Roll back to a version from after the rotation instead, or fix forward, and tell the founder.
+   - If none was rotated for a security reason (for example a secret was only added), you may confirm. The older code simply doesn't read the new one.
+   - The safeguarding keys are founder-only ([safeguarding data rule](../../.claude/rules/safeguarding-data.md)). If `SAFEGUARDING_KEY` or `SAFEGUARDING_KEY_PREVIOUS` is listed, only the founder decides whether to go ahead.
 
    Cloudflare refuses a rollback to a version whose R2 bucket, KV namespace or queue no longer exists ([Rollbacks, limits](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#limits)). If that happens, roll back to a later version that still matches, or fix forward.
 
