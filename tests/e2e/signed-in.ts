@@ -26,9 +26,15 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   OIDC_CLIENT_SECRET: 'e2e-made-up-value',
   OIDC_ADDRESS_DOMAIN: 'example.org',
   AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
+  // Made-up standard-tier keys (ADR-0015), so the people admin can open names (#230).
+  DATA_KEY: 'v1.ZTJlLW1hZGUtdXAtZGF0YS1rZXktbG9jYWwtb25seSE=',
+  BLIND_INDEX_KEY: 'e2e-made-up-blind-index-key-local-runs-only',
   // The site's own address, so actions (such as signing out) pass the same-origin check (#208).
   SITE_ORIGIN: `http://127.0.0.1:${SIGNED_IN_PORT}`,
 }
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */
 export const DRAFT_FORM = '00000000-0000-4000-8000-0000000f0005'
+
+/** A made-up local group for the groups admin scan (#230). */
+export const SAMPLE_GROUP = '00000000-0000-4000-8000-0000000f0301'

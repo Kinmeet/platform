@@ -259,3 +259,44 @@ test('a disabled icon button in the builder still looks unavailable', async ({ p
   expect(faded.length).toBeGreaterThan(0)
   for (const opacity of faded) expect(opacity).toBeLessThan(1)
 })
+
+// The people admin (#230 part 2). The seeded secretary has not confirmed with a passkey, so
+// adding an own-email helper works, and adding a managed account asks for the passkey first.
+test('adding a person shows them on the list and their page, which pass the scan', async ({
+  page,
+}) => {
+  await open(page, '/admin/people/new')
+  await page.getByRole('radio', { name: 'Their own email address, as a helper' }).check()
+  await page.getByRole('textbox', { name: 'Community name' }).fill('Test Helper')
+  await page.getByRole('textbox', { name: 'Their email address' }).fill('test.helper@example.com')
+  await page.getByRole('button', { name: 'Add this person' }).click()
+  await expect(page.getByRole('heading', { name: 'Test Helper has been added.' })).toBeFocused()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('link', { name: 'Open their page' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Test Helper' })).toBeVisible()
+  await expect(page.getByText('Own email address', { exact: true })).toBeVisible()
+  // Never the address itself.
+  await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+  await expectNoAxeFailures(page)
+
+  await open(page, '/admin/people')
+  await expect(page.getByRole('link', { name: 'Test Helper' }).first()).toBeVisible()
+  await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+})
+
+test('adding a managed account asks for a passkey check first, and the refusal passes the scan', async ({
+  page,
+}) => {
+  await open(page, '/admin/people/new')
+  await page.getByRole('textbox', { name: 'Community name' }).fill('Test Organiser')
+  await page.getByRole('textbox', { name: 'Kinmeet address' }).fill('test.organiser')
+  await page.getByRole('button', { name: 'Add this person' }).click()
+  await expect(
+    page.getByText('This needs you to confirm it is you, with your passkey.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Confirm it is you with your passkey' }),
+  ).toHaveAttribute('href', /^\/api\/auth\/sign-in\?confirm=1&next=%2Fadmin%2Fpeople%2Fnew$/)
+  await expectNoAxeFailures(page)
+})

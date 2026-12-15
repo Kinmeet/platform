@@ -1,0 +1,649 @@
+import { env } from 'cloudflare:test'
+import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import adminSignIn from '../../../../server/middleware/10.admin-sign-in'
+import listPeople from '../../../../server/api/admin/people/index.get'
+import invite from '../../../../server/api/admin/people/index.post'
+import onePerson from '../../../../server/api/admin/people/[id]/index.get'
+import enrolmentLink from '../../../../server/api/admin/people/[id]/enrolment-link.post'
+import suspend from '../../../../server/api/admin/people/[id]/suspend.post'
+import reinstate from '../../../../server/api/admin/people/[id]/reinstate.post'
+import close from '../../../../server/api/admin/people/[id]/close.post'
+import grant from '../../../../server/api/admin/people/[id]/roles.post'
+import endRoleRoute from '../../../../server/api/admin/people/[id]/roles/[aid]/end.post'
+import listGroupsRoute from '../../../../server/api/admin/groups/index.get'
+import createGroupRoute from '../../../../server/api/admin/groups/index.post'
+import oneGroup from '../../../../server/api/admin/groups/[id]/index.get'
+import setMemberRoute from '../../../../server/api/admin/groups/[id]/members.post'
+import removeMemberRoute from '../../../../server/api/admin/groups/[id]/members/[pid]/remove.post'
+import { people as peopleTable } from '../../../../server/db/schema/identity'
+import { peekEnrolmentLink } from '../../../../server/identity/passkeys/enrolment'
+import { createGroup } from '../../../../server/identity/groups'
+import { getPerson, invitePerson } from '../../../../server/identity/people'
+import { activeGrants, grantRoleToPerson, grantRoleToTeam } from '../../../../server/identity/roles'
+import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
+import type { P4Role } from '../../../../shared/privacy/roles'
+import { AUTH_ENV, TEST_SUBJECT, cookie, signedIn } from '../utils/auth/signed-in'
+
+// The people and groups admin (#230 part 2, ADR-0016 "Who may do what"), through the real admin
+// middleware and routes. Made-up people, addresses and keys only. The audit log can't be
+// cleared, so assertions on it look only at ids a test made.
+const ORIGIN = 'https://preview.kinmeet.org.uk'
+const TEST_DATA_KEY = `v1.${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`
+const TEST_BLIND_INDEX_KEY = 'made-up blind index key for tests, 32 chars or more'
+const KEYS = { DATA_KEY: TEST_DATA_KEY, BLIND_INDEX_KEY: TEST_BLIND_INDEX_KEY }
+const SEEDER = 'mail:test-seeder'
+
+type Reply = Record<string, unknown> & { ok?: boolean; error?: string }
+
+let store: IdentityStore
+
+beforeEach(async () => {
+  store = (await identityStoreFromEnv({ DB: env.DB, ...KEYS }))!
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM enrolment_links'),
+    env.DB.prepare('DELETE FROM role_assignments'),
+    env.DB.prepare('DELETE FROM group_members'),
+    env.DB.prepare('DELETE FROM group_subgroups'),
+    env.DB.prepare('DELETE FROM groups'),
+    env.DB.prepare('DELETE FROM people'),
+  ])
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+function app() {
+  const router = createRouter()
+  const routes: [string, string, EventHandler][] = [
+    ['get', '/api/admin/people', listPeople],
+    ['post', '/api/admin/people', invite],
+    ['get', '/api/admin/people/:id', onePerson],
+    ['post', '/api/admin/people/:id/enrolment-link', enrolmentLink],
+    ['post', '/api/admin/people/:id/suspend', suspend],
+    ['post', '/api/admin/people/:id/reinstate', reinstate],
+    ['post', '/api/admin/people/:id/close', close],
+    ['post', '/api/admin/people/:id/roles', grant],
+    ['post', '/api/admin/people/:id/roles/:aid/end', endRoleRoute],
+    ['get', '/api/admin/groups', listGroupsRoute],
+    ['post', '/api/admin/groups', createGroupRoute],
+    ['get', '/api/admin/groups/:id', oneGroup],
+    ['post', '/api/admin/groups/:id/members', setMemberRoute],
+    ['post', '/api/admin/groups/:id/members/:pid/remove', removeMemberRoute],
+  ]
+  for (const [method, path, handler] of routes)
+    (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
+  const instance = createApp()
+  instance.use(adminSignIn)
+  instance.use(router)
+  return toWebHandler(instance)
+}
+
+async function call(
+  method: string,
+  path: string,
+  { body, session, keys = true }: { body?: unknown; session?: string; keys?: boolean } = {},
+) {
+  const headers: Record<string, string> = { Origin: ORIGIN }
+  if (session) headers.Cookie = cookie(session)
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await app()(
+    new Request(`${ORIGIN}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+    {
+      cloudflare: {
+        env: {
+          DB: env.DB,
+          SITE_ORIGIN: ORIGIN,
+          KINMEET_ENV: 'staging',
+          ...AUTH_ENV,
+          ...(keys ? KEYS : {}),
+        },
+      },
+    },
+  )
+  const text = await response.text()
+  const parsed = (text ? JSON.parse(text) : null) as Reply & { data?: Reply }
+  // h3 puts a thrown error's data under `data`; a returned body is the reply itself.
+  return { status: response.status, body: parsed?.data ?? parsed }
+}
+
+const as = (roles: P4Role[], fresh = true) => signedIn(env.DB, { roles, fresh })
+
+async function person(kind: 'managed' | 'own_email' = 'managed', name = 'Test Volunteer') {
+  return kind === 'managed'
+    ? invitePerson(
+        store,
+        {
+          kind,
+          callName: name,
+          mailbox: name.toLowerCase().replace(/\s+/g, '.'),
+          domain: 'example.org',
+        },
+        SEEDER,
+      )
+    : invitePerson(store, { kind, callName: name, address: 'test.helper@example.com' }, SEEDER)
+}
+
+async function audited(targetId: string | null, action: string): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM audit_log WHERE action = ? AND target_id IS ?`,
+  )
+    .bind(action, targetId)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
+describe('the list of people', () => {
+  it('needs a sign-in', async () => {
+    expect((await call('GET', '/api/admin/people')).status).toBe(401)
+  })
+
+  it('is refused to a role without people.read', async () => {
+    for (const role of ['treasurer', 'developer', 'chair', 'organiser'] as P4Role[]) {
+      const reply = await call('GET', '/api/admin/people', { session: await as([role]) })
+      expect(reply.status).toBe(403)
+      expect(reply.body.error).toBe('forbidden')
+    }
+  })
+
+  it('fails closed when the keys are not set up', async () => {
+    const reply = await call('GET', '/api/admin/people', {
+      session: await as(['secretary']),
+      keys: false,
+    })
+    expect(reply.status).toBe(503)
+  })
+
+  it('shows community names, kinds, roles and groups, never an own-email address, and is audited', async () => {
+    const managed = await person('managed', 'Test Organiser')
+    await person('own_email', 'Test Helper')
+    const leeds = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    await grantRoleToPerson(store, managed, { role: 'organiser', scopeGroupId: leeds }, SEEDER)
+    const before = await audited(null, 'view_people')
+
+    const reply = await call('GET', '/api/admin/people', {
+      session: await as(['central_team'], false),
+    })
+    expect(reply.status).toBe(200)
+    const people = reply.body.people as {
+      callName: string
+      kind: string
+      mailbox: string | null
+      roles: { role: string; groupId: string | null }[]
+    }[]
+    expect(people.map((p) => p.callName)).toEqual(['Test Helper', 'Test Organiser'])
+    expect(people[1]).toMatchObject({ kind: 'managed', mailbox: 'test.organiser' })
+    expect(people[1]!.roles).toEqual([
+      expect.objectContaining({ role: 'organiser', groupId: leeds }),
+    ])
+    expect(JSON.stringify(reply.body)).not.toContain('test.helper@example.com')
+    expect(reply.body.groups).toEqual([
+      { id: leeds, kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+    ])
+    expect(await audited(null, 'view_people')).toBe(before + 1)
+  })
+
+  it('opens one person, audited, and says whether they have a passkey', async () => {
+    const id = await person()
+    const reply = await call('GET', `/api/admin/people/${id}`, { session: await as(['trustee']) })
+    expect(reply.status).toBe(200)
+    expect(reply.body).toMatchObject({ passkey: false, person: { id, status: 'invited' } })
+    expect(await audited(id, 'view_person')).toBe(1)
+    const missing = await call('GET', `/api/admin/people/${crypto.randomUUID()}`, {
+      session: await as(['trustee']),
+    })
+    expect(missing.status).toBe(404)
+  })
+})
+
+describe('adding a person', () => {
+  it('adds an own-email account without a fresh passkey, and audits it', async () => {
+    const reply = await call('POST', '/api/admin/people', {
+      session: await as(['secretary'], false),
+      body: { kind: 'own_email', callName: 'Test Helper', address: 'test.helper@example.com' },
+    })
+    expect(reply.status).toBe(200)
+    expect(reply.body.link).toBeNull()
+    const id = reply.body.id as string
+    expect((await getPerson(store, id))?.status).toBe('invited')
+    expect(await audited(id, 'invite_person')).toBe(1)
+  })
+
+  it('adds a managed account with a one-time enrolment link, which needs a fresh passkey', async () => {
+    const body = { kind: 'managed', callName: 'Test Organiser', mailbox: 'test.organiser' }
+    const stale = await call('POST', '/api/admin/people', {
+      session: await as(['secretary'], false),
+      body,
+    })
+    expect(stale.status).toBe(403)
+    expect(stale.body.error).toBe('step_up_required')
+    // Refused before anything is stored.
+    expect(await store.db.select().from(peopleTable)).toEqual([])
+
+    const reply = await call('POST', '/api/admin/people', {
+      session: await as(['secretary']),
+      body,
+    })
+    expect(reply.status).toBe(200)
+    const id = reply.body.id as string
+    const link = reply.body.link as { url: string; expiresAt: number }
+    expect(link.url).toMatch(new RegExp(`^${ORIGIN}/passkey/enrol#[A-Za-z0-9_-]{32,}$`))
+    const token = link.url.split('#')[1]
+    expect(await peekEnrolmentLink(store, token, Math.floor(Date.now() / 1000))).toEqual({
+      personId: id,
+      kind: 'first',
+    })
+    expect(await audited(id, 'invite_person')).toBe(1)
+    expect(await audited(id, 'issue_enrolment_link')).toBe(1)
+  })
+
+  it('is refused without people.invite, and with a bad body or a taken mailbox', async () => {
+    const denied = await call('POST', '/api/admin/people', {
+      session: await as(['central_team']),
+      body: { kind: 'own_email', callName: 'Test Helper', address: 'test.helper@example.com' },
+    })
+    expect(denied.status).toBe(403)
+    expect(denied.body.error).toBe('forbidden')
+
+    const bad = await call('POST', '/api/admin/people', {
+      session: await as(['secretary']),
+      body: { kind: 'someone', callName: 'Test' },
+    })
+    expect(bad.status).toBe(400)
+    expect(bad.body.error).toBe('invalid')
+
+    await person('managed', 'Test Organiser')
+    const taken = await call('POST', '/api/admin/people', {
+      session: await as(['secretary']),
+      body: { kind: 'managed', callName: 'Another Test', mailbox: 'test.organiser' },
+    })
+    expect(taken.status).toBe(409)
+    expect(['address_taken', 'mailbox_taken']).toContain(taken.body.error)
+
+    const reserved = await call('POST', '/api/admin/people', {
+      session: await as(['secretary']),
+      body: { kind: 'managed', callName: 'Test Admin', mailbox: 'admin' },
+    })
+    expect(reserved.status).toBe(400)
+    expect(reserved.body.error).toBe('mailbox_invalid')
+  })
+})
+
+describe('enrolment links', () => {
+  it('issues a fresh link for a managed account, needs a fresh passkey, and is audited', async () => {
+    const id = await person()
+    const stale = await call('POST', `/api/admin/people/${id}/enrolment-link`, {
+      session: await as(['trustee'], false),
+    })
+    expect(stale.body.error).toBe('step_up_required')
+    const denied = await call('POST', `/api/admin/people/${id}/enrolment-link`, {
+      session: await as(['central_team']),
+    })
+    expect(denied.body.error).toBe('forbidden')
+
+    const reply = await call('POST', `/api/admin/people/${id}/enrolment-link`, {
+      session: await as(['trustee']),
+    })
+    expect(reply.status).toBe(200)
+    expect((reply.body.link as { url: string }).url).toContain('/passkey/enrol#')
+    expect(await audited(id, 'issue_enrolment_link')).toBe(1)
+  })
+
+  it('refuses an own-email account, and the safeguarding lead without a second person', async () => {
+    const helper = await person('own_email')
+    const own = await call('POST', `/api/admin/people/${helper}/enrolment-link`, {
+      session: await as(['secretary']),
+    })
+    expect(own.status).toBe(400)
+    expect(own.body.error).toBe('enrolment_not_for_own_email')
+
+    const lead = await person('managed', 'Test Lead')
+    await grantRoleToPerson(
+      store,
+      lead,
+      { role: 'safeguarding_lead', confirmedBy: 'mail:test-deputy' },
+      SEEDER,
+    )
+    const alone = await call('POST', `/api/admin/people/${lead}/enrolment-link`, {
+      session: await as(['secretary']),
+    })
+    expect(alone.status).toBe(403)
+    expect(alone.body.error).toBe('two_people_required')
+  })
+})
+
+describe('suspending, reinstating and closing', () => {
+  it('lets only people.suspend suspend, with a fresh passkey, and reinstate', async () => {
+    const id = await person()
+    const denied = await call('POST', `/api/admin/people/${id}/suspend`, {
+      session: await as(['secretary']),
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const stale = await call('POST', `/api/admin/people/${id}/suspend`, {
+      session: await as(['safeguarding_lead'], false),
+    })
+    expect(stale.body.error).toBe('step_up_required')
+
+    const done = await call('POST', `/api/admin/people/${id}/suspend`, {
+      session: await as(['safeguarding_lead']),
+    })
+    expect(done.status).toBe(200)
+    expect((await getPerson(store, id))?.status).toBe('suspended')
+    expect(await audited(id, 'suspend_person')).toBe(1)
+
+    const back = await call('POST', `/api/admin/people/${id}/reinstate`, {
+      session: await as(['safeguarding_lead']),
+    })
+    expect(back.status).toBe(200)
+    expect((await getPerson(store, id))?.status).toBe('active')
+    expect(await audited(id, 'reinstate_person')).toBe(1)
+  })
+
+  it('refuses to suspend the safeguarding lead without a second person', async () => {
+    const lead = await person('managed', 'Test Lead')
+    await grantRoleToPerson(
+      store,
+      lead,
+      { role: 'safeguarding_lead', confirmedBy: 'mail:test-deputy' },
+      SEEDER,
+    )
+    const reply = await call('POST', `/api/admin/people/${lead}/suspend`, {
+      session: await as(['safeguarding_lead']),
+    })
+    expect(reply.status).toBe(403)
+    expect(reply.body.error).toBe('two_people_required')
+    expect((await getPerson(store, lead))?.status).toBe('invited')
+  })
+
+  it('closes an account and ends its roles, with a fresh passkey', async () => {
+    const id = await person()
+    await grantRoleToPerson(store, id, { role: 'central_team' }, SEEDER)
+    const denied = await call('POST', `/api/admin/people/${id}/close`, {
+      session: await as(['safeguarding_lead']),
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const stale = await call('POST', `/api/admin/people/${id}/close`, {
+      session: await as(['trustee'], false),
+    })
+    expect(stale.body.error).toBe('step_up_required')
+
+    const done = await call('POST', `/api/admin/people/${id}/close`, {
+      session: await as(['trustee']),
+    })
+    expect(done.status).toBe(200)
+    expect((await getPerson(store, id))?.status).toBe('closed')
+    expect(await activeGrants(store, id)).toEqual([])
+    expect(await audited(id, 'close_person')).toBe(1)
+  })
+
+  it('refuses any of these on your own account', async () => {
+    const self = await invitePerson(
+      store,
+      {
+        kind: 'managed',
+        callName: 'Test Self',
+        mailbox: 'test.self',
+        domain: 'example.org',
+        oidcSub: TEST_SUBJECT,
+      },
+      SEEDER,
+    )
+    const session = await as(['secretary', 'safeguarding_lead', 'trustee'])
+    for (const action of ['suspend', 'close', 'enrolment-link']) {
+      const reply = await call('POST', `/api/admin/people/${self}/${action}`, { session })
+      expect(reply.status).toBe(403)
+      expect(reply.body.error).toBe('own_account')
+    }
+    const role = await call('POST', `/api/admin/people/${self}/roles`, {
+      session,
+      body: { role: 'central_team' },
+    })
+    expect(role.body.error).toBe('own_account')
+  })
+})
+
+describe('roles', () => {
+  it('grants and ends a role, with a fresh passkey, audited', async () => {
+    const id = await person()
+    const denied = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['central_team']),
+      body: { role: 'central_team' },
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const stale = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['secretary'], false),
+      body: { role: 'central_team' },
+    })
+    expect(stale.body.error).toBe('step_up_required')
+
+    const granted = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['secretary']),
+      body: { role: 'central_team' },
+    })
+    expect(granted.status).toBe(200)
+    const assignment = granted.body.id as string
+    expect(await activeGrants(store, id)).toEqual([{ role: 'central_team', groupId: null }])
+    expect(await audited(assignment, 'grant_role')).toBe(1)
+
+    const ended = await call('POST', `/api/admin/people/${id}/roles/${assignment}/end`, {
+      session: await as(['secretary']),
+    })
+    expect(ended.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([])
+    expect(await audited(assignment, 'end_role')).toBe(1)
+
+    const again = await call('POST', `/api/admin/people/${id}/roles/${assignment}/end`, {
+      session: await as(['secretary']),
+    })
+    expect(again.status).toBe(404)
+  })
+
+  it('scopes a local-group role to a group, and refuses one without', async () => {
+    const id = await person()
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    const session = await as(['trustee'])
+    const unscoped = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'organiser', approvalRef: 'Board meeting 12 January 2027, item 4' },
+    })
+    expect(unscoped.status).toBe(400)
+    expect(unscoped.body.error).toBe('role_needs_scope')
+    // F4: an organiser appointment needs a reference to the board's approval.
+    const unapproved = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'organiser', scopeGroupId: group },
+    })
+    expect(unapproved.status).toBe(400)
+    expect(unapproved.body.error).toBe('approval_required')
+    const address = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'organiser', scopeGroupId: group, approvalRef: 'test@example.org' },
+    })
+    expect(address.body.error).toBe('approval_required')
+    expect(await activeGrants(store, id)).toEqual([])
+
+    const scoped = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: {
+        role: 'organiser',
+        scopeGroupId: group,
+        approvalRef: '  Board meeting 12 January 2027,   item 4 ',
+      },
+    })
+    expect(scoped.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([{ role: 'organiser', groupId: group }])
+    const listed = await call('GET', `/api/admin/people/${id}`, { session })
+    expect((listed.body.person as { roles: unknown[] }).roles).toEqual([
+      expect.objectContaining({
+        role: 'organiser',
+        approvalRef: 'Board meeting 12 January 2027, item 4',
+      }),
+    ])
+  })
+
+  it("refuses an unknown role, the lead role without a second person, and a role on someone else's assignment id", async () => {
+    const id = await person()
+    const other = await person('managed', 'Test Other')
+    const session = await as(['secretary'])
+    expect(
+      (await call('POST', `/api/admin/people/${id}/roles`, { session, body: { role: 'owner' } }))
+        .body.error,
+    ).toBe('role_unknown')
+    expect(
+      (
+        await call('POST', `/api/admin/people/${id}/roles`, {
+          session,
+          body: { role: 'safeguarding_lead' },
+        })
+      ).body.error,
+    ).toBe('two_people_required')
+    const theirs = await grantRoleToPerson(store, other, { role: 'central_team' }, SEEDER)
+    const reply = await call('POST', `/api/admin/people/${id}/roles/${theirs}/end`, { session })
+    expect(reply.status).toBe(404)
+    expect(await activeGrants(store, other)).toEqual([{ role: 'central_team', groupId: null }])
+  })
+})
+
+describe('groups', () => {
+  it('creates a group with groups.manage, audited, and refuses without it', async () => {
+    const denied = await call('POST', '/api/admin/groups', {
+      session: await as(['trustee']),
+      body: { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const made = await call('POST', '/api/admin/groups', {
+      session: await as(['central_team'], false),
+      body: { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+    })
+    expect(made.status).toBe(200)
+    const id = made.body.id as string
+    expect(await audited(id, 'create_group')).toBe(1)
+    const taken = await call('POST', '/api/admin/groups', {
+      session: await as(['central_team']),
+      body: { kind: 'team', slug: 'sample', name: 'Sample Team' },
+    })
+    expect(taken.status).toBe(409)
+    const list = await call('GET', '/api/admin/groups', { session: await as(['central_team']) })
+    expect(list.body.groups).toEqual([
+      { id, kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+    ])
+  })
+
+  it('adds and removes members of a group that carries no roles, without a fresh passkey', async () => {
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    const id = await person()
+    const session = await as(['central_team'], false)
+    const added = await call('POST', `/api/admin/groups/${group}/members`, {
+      session,
+      body: { personId: id, role: 'manager' },
+    })
+    expect(added.status).toBe(200)
+    expect(await audited(`${group}/${id}`, 'set_group_member')).toBe(1)
+    const view = await call('GET', `/api/admin/groups/${group}`, { session })
+    expect(view.body.members).toEqual([
+      { id, callName: 'Test Volunteer', status: 'invited', kind: 'managed', role: 'manager' },
+    ])
+    expect(await audited(group, 'view_group')).toBe(1)
+
+    const removed = await call('POST', `/api/admin/groups/${group}/members/${id}/remove`, {
+      session,
+    })
+    expect(removed.status).toBe(200)
+    expect(await audited(`${group}/${id}`, 'remove_group_member')).toBe(1)
+    const gone = await call('POST', `/api/admin/groups/${group}/members/${id}/remove`, { session })
+    expect(gone.status).toBe(404)
+  })
+
+  it('treats joining a team that carries roles as a role grant', async () => {
+    const team = await createGroup(
+      store,
+      { kind: 'team', slug: 'board', name: 'Sample Board' },
+      SEEDER,
+    )
+    await grantRoleToTeam(store, team, { role: 'trustee' }, SEEDER)
+    const id = await person()
+    const body = { personId: id, role: 'member' }
+
+    const manager = await call('POST', `/api/admin/groups/${team}/members`, {
+      session: await as(['central_team']),
+      body,
+    })
+    expect(manager.status).toBe(403)
+    expect(manager.body.error).toBe('membership_is_role_grant')
+    const stale = await call('POST', `/api/admin/groups/${team}/members`, {
+      session: await as(['secretary'], false),
+      body,
+    })
+    expect(stale.body.error).toBe('step_up_required')
+    const done = await call('POST', `/api/admin/groups/${team}/members`, {
+      session: await as(['secretary']),
+      body,
+    })
+    expect(done.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([{ role: 'trustee', groupId: null }])
+  })
+
+  it('refuses joining a team that carries a role needing board approval (F4)', async () => {
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    const team = await createGroup(
+      store,
+      { kind: 'team', slug: 'organisers', name: 'Sample Organisers' },
+      SEEDER,
+    )
+    await grantRoleToTeam(store, team, { role: 'organiser', scopeGroupId: group }, SEEDER)
+    const id = await person()
+    const reply = await call('POST', `/api/admin/groups/${team}/members`, {
+      session: await as(['secretary']),
+      body: { personId: id, role: 'member' },
+    })
+    expect(reply.status).toBe(400)
+    expect(reply.body.error).toBe('approval_required')
+    expect(await activeGrants(store, id)).toEqual([])
+  })
+
+  it('refuses an unknown group or person, and a closed person', async () => {
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    const session = await as(['central_team'])
+    const nobody = await call('POST', `/api/admin/groups/${group}/members`, {
+      session,
+      body: { personId: crypto.randomUUID(), role: 'member' },
+    })
+    expect(nobody.status).toBe(404)
+    const missing = await call('GET', `/api/admin/groups/${crypto.randomUUID()}`, { session })
+    expect(missing.status).toBe(404)
+    const id = await person()
+    await env.DB.prepare(`UPDATE people SET status = 'closed', closed_at = 1 WHERE id = ?`)
+      .bind(id)
+      .run()
+    const closed = await call('POST', `/api/admin/groups/${group}/members`, {
+      session,
+      body: { personId: id, role: 'member' },
+    })
+    expect(closed.status).toBe(409)
+    expect(closed.body.error).toBe('person_closed')
+  })
+})
