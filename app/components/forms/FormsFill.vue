@@ -61,6 +61,25 @@ watchEffect(() => {
 })
 const page = computed(() => props.definition.pages.find((p) => p.id === pageId.value)!)
 const at = computed(() => evaluation.value.route.indexOf(pageId.value))
+// The step list follows the answers as they stood when the person last moved page, never an
+// answer still being chosen, so an answer that will end the form changes nothing until they
+// continue (#316). Going Back keeps the answers they settled, so the list doesn't change either
+// (Robin, #317).
+const copy = (value: Answers): Answers => JSON.parse(JSON.stringify(value))
+const settled = ref<Answers>(copy(answers.value))
+const settle = () => (settled.value = copy(answers.value))
+// Starting again sets the list itself: under v-model the cleared answers only come back from
+// the parent after this page change, so copying them here would keep the old ones (Theo, #317).
+let restarting = false
+watch(pageId, () => {
+  if (restarting) restarting = false
+  else settle()
+})
+const stepRoute = computed(() => {
+  const route = evaluate(props.definition, settled.value, props.context).route
+  // A builder edit can take the open page off the settled route; the live one always has it.
+  return route.includes(pageId.value) ? route : evaluation.value.route
+})
 type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
 // after midnight, say). Shown against their questions in our own words until anything changes.
@@ -221,7 +240,10 @@ function restart() {
   return go(() => {
     answers.value = {}
     ended.value = null
-    pageId.value = props.definition.pages[0]!.id
+    const first = props.definition.pages[0]!.id
+    restarting = pageId.value !== first
+    pageId.value = first
+    settled.value = {}
   })
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
@@ -289,7 +311,7 @@ const issueText = (path: string) => {
 }
 // The step list's names for the pages on the person's route.
 const stepTitles = computed(() =>
-  evaluation.value.route.map((id) => {
+  stepRoute.value.map((id) => {
     const p = props.definition.pages.find((each) => each.id === id)!
     return p.title || t('forms.fill.page_n', { n: props.definition.pages.indexOf(p) + 1 })
   }),
@@ -319,9 +341,9 @@ const headingClass = computed(
     <div v-if="variant === 'steps' && !stored" class="forms-fill__side">
       <p v-if="eyebrow" class="forms-eyebrow">{{ eyebrow }}</p>
       <FormsSteps
-        v-if="!ended && evaluation.route.length > 1"
+        v-if="!ended && stepRoute.length > 1"
         :titles="stepTitles"
-        :at="at"
+        :at="stepRoute.indexOf(pageId)"
         :text-lang="textLang"
       />
     </div>
@@ -376,8 +398,8 @@ const headingClass = computed(
         :text="definition.presentation.introduction"
       />
       <div class="forms-fill__heading-block">
-        <p v-if="variant !== 'steps' && evaluation.route.length > 1" class="forms-fill__step">
-          {{ t('forms.fill.step', { n: at + 1, count: evaluation.route.length }) }}
+        <p v-if="variant !== 'steps' && stepRoute.length > 1" class="forms-fill__step">
+          {{ t('forms.fill.step', { n: stepRoute.indexOf(pageId) + 1, count: stepRoute.length }) }}
         </p>
         <component
           :is="variant === 'steps' ? 'h1' : 'h2'"
