@@ -515,4 +515,294 @@ describe('form builder', () => {
     await button(wrapper, 'Add a route').trigger('click')
     expect(wrapper.find('.forms-route').exists()).toBe(true)
   })
+  it('shows a repeating group with its questions, and the checks that suit each', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      min: 1,
+      items: [
+        {
+          kind: 'question',
+          id: 'q-age',
+          key: 'age',
+          type: 'number',
+          label: 'Age',
+          dataClass: 'personal',
+        },
+      ],
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const inner = wrapper.find('.forms-outline__inner .forms-outline__pick')
+    expect(inner.text()).toContain('Age')
+    await wrapper.findAll('.forms-outline__items .forms-outline__pick')[0]!.trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Repeating group')
+    expect(wrapper.find('.forms-details').text()).toContain('people')
+
+    await inner.trigger('click')
+    const checks = wrapper.find('.forms-rules').text()
+    expect(checks).toContain('Lowest number')
+    expect(checks).toContain('Whole numbers only')
+    expect(checks).not.toContain('Fewest characters')
+    await wrapper
+      .find('.forms-rules input[type="checkbox"], .forms-rules button[role="checkbox"]')
+      .trigger('click')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const group = saves.at(-1)!.definition.pages[0]!.items[0]
+    expect(group?.kind === 'group' && group.items[0]?.validation).toEqual([{ rule: 'whole' }])
+  })
+
+  it('builds a calculation from rows', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Add a calculation').trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Calculation')
+    expect(wrapper.findAll('.forms-formula li')).toHaveLength(1)
+    await button(wrapper, 'Add a row').trigger('click')
+    expect(wrapper.findAll('.forms-formula li')).toHaveLength(2)
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    expect(saves.at(-1)!.definition.calculations?.[0]?.expression).toEqual({
+      fn: 'add',
+      args: [{ value: 0 }, { value: 0 }],
+    })
+  })
+
+  it('adds stages, where a decision asks for a reason', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const section = wrapper.find('.forms-stages')
+    expect(section.text()).toContain('Answers start here.')
+    expect(section.findAll('.forms-stages__item')).toHaveLength(7)
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const workflow = saves.at(-1)!.definition.workflow!
+    expect(workflow.stages.map((s) => s.kind)).toEqual([
+      'pending',
+      'in_review',
+      'approved',
+      'declined',
+    ])
+    expect(workflow.transitions.filter((m) => m.needsReason).map((m) => m.key)).toEqual([
+      'approve',
+      'decline',
+    ])
+  })
+
+  it('names each stage and move, and every decision asks for a reason with no way to turn it off', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const section = wrapper.find('.forms-stages')
+    const legends = section.findAll('legend').map((l: { text: () => string }) => l.text())
+    expect(legends).toContain('Stage 2: In review')
+    expect(legends).toContain('Move 2: Accept')
+    expect(section.text()).not.toContain('Ask for a reason')
+    // The remove button is named by what it removes, with no visible text to contradict it.
+    const remove = button(wrapper, 'Remove Start review')
+    expect(remove.text()).toBe('')
+
+    // Pointing "Start review" at Accepted makes it a decision, so it asks for a reason.
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const before = saves.length
+    const to = section.findAll('fieldset.forms-stages__item')[4]!
+    expect(to.find('legend').text()).toBe('Move 1: Start review')
+    await remove.trigger('click')
+    await flushPromises()
+    // Focus goes to the move now in its place.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove Accept')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(before), { timeout: 3000 })
+    const workflow = saves.at(-1)!.definition.workflow!
+    expect(workflow.transitions.map((m) => [m.key, m.needsReason])).toEqual([
+      ['approve', true],
+      ['decline', true],
+    ])
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('keeps a group’s export key once the form has been published', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      min: 1,
+      items: [
+        {
+          kind: 'question',
+          id: 'q-age',
+          key: 'age',
+          type: 'number',
+          label: 'Age',
+          dataClass: 'personal',
+        },
+      ],
+    })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const wrapper = await mount(FormBuilder, `/admin/forms/${LIVE_ID}`)
+      await wrapper.findAll('.forms-outline__items .forms-outline__pick')[0]!.trigger('click')
+      await wrapper.find('.forms-details input').setValue('Attendee')
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.waitFor(() => expect(saves).toHaveLength(1))
+      expect(saves[0]!.definition.pages[0]!.items[0]).toMatchObject({
+        key: 'people',
+        label: 'Attendee',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps focus after removing a question from a group', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      items: [
+        {
+          kind: 'question',
+          id: 'q-a',
+          key: 'a',
+          type: 'text.short',
+          label: 'First made-up',
+          dataClass: 'internal',
+        },
+        {
+          kind: 'question',
+          id: 'q-b',
+          key: 'b',
+          type: 'text.short',
+          label: 'Second made-up',
+          dataClass: 'internal',
+        },
+      ],
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // Moving the first to the end of the group: its down arrow is off, so focus is on its up.
+    await button(wrapper, 'Move First made-up down').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-up-q-a$/)
+    // Removing it leaves focus on the question now before it. The element itself is checked,
+    // because the body holds the same text (Kit, #183).
+    await button(wrapper, 'Remove First made-up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-q-b$/)
+  })
+
+  it('says visibly why a calculation can’t be removed, and keeps focus after a row goes', async () => {
+    start.calculations = [
+      { id: 'c-one', key: 'one', label: 'Made-up total', type: 'number', expression: { value: 1 } },
+      {
+        id: 'c-two',
+        key: 'two',
+        label: 'Made-up double',
+        type: 'number',
+        expression: { fn: 'add', args: [{ calculation: 'c-one' }, { calculation: 'c-one' }] },
+      },
+    ]
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Remove Made-up total').trigger('click')
+    expect(wrapper.find('.forms-outline').text()).toContain(
+      "Made-up total can't be removed because the form's logic refers to it.",
+    )
+    // In the second, focus stays in the formula once a row goes.
+    const pick = wrapper
+      .findAll('.forms-outline__pick')
+      .find((b: { text: () => string }) => b.text().includes('Made-up double'))!
+    await pick.trigger('click')
+    await button(wrapper, 'Remove row 1').trigger('click')
+    await flushPromises()
+    // One row is left, which can't be removed, so focus goes to adding a row.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(button(wrapper, 'Add a row').element)
+  })
+
+  it('keeps focus on a calculation that moves or goes', async () => {
+    start.calculations = [
+      { id: 'c-one', key: 'one', label: 'Made-up total', type: 'number', expression: { value: 1 } },
+      { id: 'c-two', key: 'two', label: 'Made-up extra', type: 'number', expression: { value: 2 } },
+    ]
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // Now first, its up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move Made-up extra up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-down-c-two$/)
+    // Removing it leaves focus on the calculation now in its place.
+    await button(wrapper, 'Remove Made-up extra').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-c-one$/)
+  })
+
+  it('keeps focus on a stage that moves or goes', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    await button(wrapper, 'Move Received down').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-down-received$/)
+    // Removing In review, now first, leaves focus on the stage now in its place.
+    await button(wrapper, 'Remove In review').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-remove-received$/)
+  })
+
+  it('keeps every decision asking for a reason, whatever made it one', async () => {
+    // Made before the rule: a decision with no flag, and a non-decision with one.
+    start.workflow = {
+      stages: [
+        { key: 'new', name: 'Made-up new', kind: 'pending' },
+        { key: 'yes', name: 'Made-up yes', kind: 'approved' },
+        { key: 'look', name: 'Made-up look', kind: 'in_review' },
+      ],
+      transitions: [
+        { key: 'accept', from: 'new', to: 'yes', label: 'Made-up accept', who: 'staff' },
+        {
+          key: 'peek',
+          from: 'new',
+          to: 'look',
+          label: 'Made-up peek',
+          who: 'staff',
+          needsReason: true,
+        },
+      ],
+    }
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    const flags = async (after: number) => {
+      await vi.waitFor(() => expect(saves.length).toBeGreaterThan(after), { timeout: 3000 })
+      return saves.at(-1)!.definition.workflow!.transitions.map((m) => [m.key, m.needsReason])
+    }
+    // Any change tidies every move, not only the one edited.
+    await button(wrapper, 'Add a stage').trigger('click')
+    expect(await flags(0)).toEqual([
+      ['accept', true],
+      ['peek', undefined],
+    ])
+    // Made-up yes stops being a decision: its move no longer asks (Theo, #183).
+    const kind = wrapper
+      .findAllComponents({ name: 'USelect' })
+      .find((c) => c.props('modelValue') === 'approved')!
+    const before = saves.length
+    kind.vm.$emit('update:modelValue', 'in_review')
+    await flushPromises()
+    expect(await flags(before)).toEqual([
+      ['accept', undefined],
+      ['peek', undefined],
+    ])
+    // So nothing is left blocking publishing that the author has no control to fix.
+    expect(wrapper.find('.forms-stages').text()).not.toContain(
+      'Only a move to an approved or declined stage can ask for a reason.',
+    )
+  })
 })

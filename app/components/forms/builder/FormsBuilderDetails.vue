@@ -17,6 +17,7 @@ import type {
   DataClass,
   Definition,
   Ending,
+  Group,
   Page,
   Question,
   Route,
@@ -41,6 +42,12 @@ const question = computed(() =>
     ? found.value.item
     : null,
 )
+const group = computed(() =>
+  found.value?.kind === 'item' && found.value.item.kind === 'group' ? found.value.item : null,
+)
+const calculation = computed(
+  () => def.value.calculations?.find((c) => c.id === props.selected) ?? null,
+)
 const content = computed(() =>
   found.value?.kind === 'item' && found.value.item.kind === 'content' ? found.value.item : null,
 )
@@ -55,7 +62,7 @@ const pageIndex = computed(() => (found.value?.kind === 'page' ? found.value.pag
 const sentence = (c: Condition | undefined) =>
   c ? formsConditionSentence(c, def.value, t) : t('forms.builder.logic.always')
 function setVisible(c: Condition | undefined) {
-  edit<Page | Question | Content>((target) => {
+  edit<Page | Question | Content | Group>((target) => {
     if (c) target.visibleWhen = c
     else delete target.visibleWhen
   })
@@ -108,7 +115,10 @@ const classItems = computed(() =>
   CLASSES.map((value) => ({ value, label: t(`forms.builder.classes.${value}`) })),
 )
 
-function edit<T extends Page | Question | Content>(fn: (target: T) => void, field?: string) {
+function edit<T extends Page | Question | Content | Group>(
+  fn: (target: T) => void,
+  field?: string,
+) {
   draft.apply(
     { definition: change<T>(def.value, props.selected, fn) },
     field ? `${props.selected}:${field}` : undefined,
@@ -117,6 +127,28 @@ function edit<T extends Page | Question | Content>(fn: (target: T) => void, fiel
 const editPage = (fn: (p: Page) => void, field?: string) => edit<Page>(fn, field)
 const editQuestion = (fn: (q: Question) => void, field?: string) => edit<Question>(fn, field)
 const editContent = (fn: (c: Content) => void, field?: string) => edit<Content>(fn, field)
+const editGroup = (fn: (g: Group) => void, field?: string) => edit<Group>(fn, field)
+function setGroupLabel(value: string) {
+  editGroup((g) => {
+    g.label = value
+    // As for questions, the export name stays put once the form has been published.
+    if (!props.published) g.key = keyFrom(def.value, value || 'group', g.id)
+  }, 'label')
+}
+/** An empty box takes the limit away; the least is never below none. */
+function setLimit(which: 'min' | 'max', value: number | null | undefined) {
+  editGroup((g) => {
+    if (value === null || value === undefined || Number.isNaN(value))
+      Reflect.deleteProperty(g, which)
+    else g[which] = Math.max(0, Math.round(value))
+  }, which)
+}
+function setRules(rules: Question['validation'], field: string) {
+  editQuestion((q) => {
+    if (rules) q.validation = rules
+    else delete q.validation
+  }, field)
+}
 
 function setOptional<T extends object>(target: T, key: keyof T, value: string) {
   if (value === '') Reflect.deleteProperty(target, key)
@@ -407,6 +439,8 @@ const problemTitle = (problem: AnyProblem) =>
           />
         </fieldset>
 
+        <FormsBuilderRules :question="question" @change="setRules" />
+
         <UFormField
           :label="t('forms.builder.logic.shown_when')"
           :help="sentence(question.visibleWhen)"
@@ -432,6 +466,72 @@ const problemTitle = (problem: AnyProblem) =>
           {{ t('forms.builder.details.key', { key: question.key }) }}
         </p>
       </template>
+
+      <template v-else-if="group">
+        <h2 id="forms-details-heading">{{ t('forms.builder.kinds.group') }}</h2>
+        <p class="forms-settings__note">{{ t('forms.builder.group.help') }}</p>
+        <UFormField :label="t('forms.builder.group.label')" required>
+          <UInput
+            :model-value="group.label"
+            class="w-full"
+            @update:model-value="setGroupLabel(String($event))"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('forms.builder.details.help')"
+          :help="t('forms.builder.details.help_help')"
+        >
+          <UTextarea
+            :model-value="group.help ?? ''"
+            autoresize
+            class="w-full"
+            @update:model-value="editGroup((g) => setOptional(g, 'help', String($event)), 'help')"
+          />
+        </UFormField>
+        <div class="forms-details__pair">
+          <UFormField
+            :label="t('forms.builder.group.min')"
+            :help="t('forms.builder.group.min_help')"
+          >
+            <UInputNumber
+              :model-value="group.min"
+              :min="0"
+              class="w-32"
+              @update:model-value="setLimit('min', $event)"
+            />
+          </UFormField>
+          <UFormField
+            :label="t('forms.builder.group.max')"
+            :help="t('forms.builder.group.max_help')"
+          >
+            <UInputNumber
+              :model-value="group.max"
+              :min="1"
+              class="w-32"
+              @update:model-value="setLimit('max', $event)"
+            />
+          </UFormField>
+        </div>
+        <UFormField
+          :label="t('forms.builder.logic.shown_when')"
+          :help="sentence(group.visibleWhen)"
+        >
+          <FormsBuilderCondition
+            :model-value="group.visibleWhen"
+            :questions="before"
+            @update:model-value="setVisible"
+          />
+        </UFormField>
+        <p class="forms-details__key">
+          {{ t('forms.builder.details.key', { key: group.key }) }}
+        </p>
+      </template>
+
+      <FormsBuilderCalculation
+        v-else-if="calculation"
+        :calculation="calculation"
+        :published="published"
+      />
 
       <template v-else-if="content">
         <h2 id="forms-details-heading">{{ t('forms.builder.details.text_block') }}</h2>
