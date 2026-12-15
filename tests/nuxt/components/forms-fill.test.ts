@@ -1113,6 +1113,25 @@ describe('"check and send" (#310)', () => {
     expect(wrapper.find('h1').text()).toBe('Check and send')
   })
 
+  it('goes back to the page an answer the server turned down is on, from the check (Kit, #331)', async () => {
+    const server = useNuxtApp().$i18n.t('forms.issues.server')
+    const wrapper = await fill({
+      definition: checked,
+      variant: 'steps',
+      send: async () => ({ issues: { colour: [{ rule: 'server' }] } }),
+    })
+    await toReview(wrapper)
+    await press(wrapper, 'Send my sample')
+    expect(wrapper.find('section.forms-check').exists()).toBe(false)
+    expect(wrapper.find('h1').text()).toBe('Page one')
+    expect(wrapper.find('ol [aria-current="step"] .forms-steps__title').text()).toBe('Page one')
+    // The summary takes focus, as for any refusal, and the message sits against the question.
+    const summary = wrapper.find('[data-testid="error-summary"]')
+    expect(document.activeElement).toBe(summary.element)
+    expect(summary.text()).toContain(`Sample colour: ${server}`)
+    expect(wrapper.find('#answer-colour').text()).toContain(server)
+  })
+
   it('goes Back to the last page', async () => {
     const wrapper = await fill({ definition: checked })
     await toReview(wrapper)
@@ -1276,6 +1295,10 @@ describe('a consent question with a heading (#310, #312)', () => {
     expect(link.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(link.closest('label')).toBeNull()
     expect(group.find('label').text()).toContain('I have read the sample rules.')
+    // Required, and marked on the statement as an unheaded box is, not on the heading (Robin, #331).
+    expect(group.find('[role="checkbox"]').attributes('aria-required')).toBe('true')
+    expect(group.find('[data-slot="label"]').classes().join(' ')).toContain("after:content-['*']")
+    expect(group.find('legend').classes()).not.toContain('forms-required')
     // The hint stays in the tile, under the statement, and isn't drawn twice.
     expect(wrapper.findAll('.forms-question__hint')).toHaveLength(0)
     expect(wrapper.text().split('A made-up hint.')).toHaveLength(2)
@@ -1296,6 +1319,8 @@ describe('a consent question with a heading (#310, #312)', () => {
     const wrapper = await question({ question: plain as Question, required: true })
     expect(wrapper.find('fieldset').exists()).toBe(false)
     expect(wrapper.find('legend').exists()).toBe(false)
+    expect(wrapper.find('[role="checkbox"]').attributes('aria-required')).toBe('true')
+    expect(wrapper.find('[data-slot="label"]').classes().join(' ')).toContain("after:content-['*']")
   })
 
   it('names the answer by its heading on the check step, or by its label without one', async () => {

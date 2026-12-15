@@ -910,7 +910,7 @@
     },
     "where_it_goes": {
       "heading": "Where this goes",
-      "body": "Your application is stored securely by Kinmeet, and only the founder reads it. If you're not appointed, we delete it 6 months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
+      "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair and the safeguarding lead read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
       "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
     }
   },

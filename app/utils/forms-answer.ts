@@ -17,7 +17,11 @@ export interface AnswerWords {
 
 const ADDRESS_PARTS = ['line1', 'line2', 'town', 'county', 'postcode', 'country'] as const
 
-/** UK dates, such as 25 October 2026, read as calendar dates whatever the browser's time zone. */
+/**
+ * UK dates, such as 25 October 2026, read as calendar dates whatever the browser's time zone.
+ * Always `en-GB`, not the site's locale: our copy rules want UK dates, and the engine stores a
+ * plain calendar date, so it is read at midnight UTC and shown in UTC to keep the same day.
+ */
 function ukDate(date: string): string {
   const parsed = new Date(`${date}T00:00:00Z`)
   if (Number.isNaN(parsed.getTime())) return date
@@ -62,6 +66,7 @@ export function answerWords(t: Translate, q: Question, value: Value, other?: str
         empty: false,
       }
     }
+    // Whole pence, shown in pounds in the UK style (£1,234.50), whatever the browser's locale.
     case 'money':
       return typeof value === 'number'
         ? ours(

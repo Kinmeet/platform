@@ -5,7 +5,8 @@
 // 404. The route is a form page, so the spam check may load, but it loads only on the last page,
 // once it's needed (#81). The frame around the form is the application's own, as before the
 // engine (#308): the step list beside it, and once it is sent, what happens next.
-import { roleKey } from '#shared/forms/roles'
+import { roleKey, trustee } from '#shared/forms/roles'
+import { purposes } from '#shared/privacy/purposes'
 import { hasPage } from '#shared/site-nav'
 
 definePageMeta({ layout: 'focused' })
@@ -15,6 +16,10 @@ const route = useRoute()
 const role = requirePublishedRole(route.params.role)
 const key = roleKey(role.slug)
 const sayHello = hasPage('/say-hello')
+// "Where this goes" is written for the trustee application only, so another role's check step
+// never says "trustee record". Its keeping time comes from P3, as the privacy notice's does.
+const whereItGoes = role.slug === trustee.slug
+const keptMonths = purposes.trustee_application.retention.months
 </script>
 
 <template>
@@ -28,10 +33,10 @@ const sayHello = hasPage('/say-hello')
   >
     <!-- Fixed text, as before the engine (#310): where the application goes, then where a
          disclosure goes (SG6). Shown on "check and send", once the form has that step. -->
-    <template #review-note>
-      <div class="note">
+    <template v-if="whereItGoes" #review-note>
+      <div class="note" data-testid="where-it-goes">
         <p class="forms-note__title">{{ t('apply.where_it_goes.heading') }}</p>
-        <p>{{ t('apply.where_it_goes.body') }}</p>
+        <p>{{ t('apply.where_it_goes.body', { months: keptMonths }) }}</p>
         <p>{{ t('apply.where_it_goes.safety') }}</p>
       </div>
     </template>

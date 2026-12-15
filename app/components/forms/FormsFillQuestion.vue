@@ -348,6 +348,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :model-value="model === true"
       :label="name"
       :description="q.help"
+      :required="required"
       :aria-invalid="error ? 'true' : undefined"
       :ui="{ root: choiceUi }"
       @update:model-value="model = $event === true ? true : undefined"

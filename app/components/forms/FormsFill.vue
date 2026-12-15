@@ -134,7 +134,18 @@ const last = computed(() => {
   const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
   return !('page' in step) && !('review' in step) && (!('ending' in step) || step.ending.submits)
 })
-const review = computed(() => (reviewing.value ? reviewOf(props.definition, evaluation.value) : []))
+// Each answer's words are worked out once per line, not once per place the template reads them.
+const review = computed(() =>
+  reviewing.value
+    ? reviewOf(props.definition, evaluation.value).map((part) => ({
+        ...part,
+        lines: part.lines.map((line) => ({
+          ...line,
+          shown: answerWords(t, line.question, line.value, line.other),
+        })),
+      }))
+    : [],
+)
 const top = useTemplateRef<HTMLElement>('top')
 const heading = useTemplateRef<HTMLElement>('heading')
 // The page's heading names the form, so it is a form landmark (Robin, #247).
@@ -374,8 +385,6 @@ const ourStep = computed(() => (reviewStep.value ? stepRoute.value.length : -1))
  */
 const lineName = (line: ReviewLine) =>
   (line.question as Question & { heading?: string }).heading?.trim() || line.question.label.trim()
-/** One answer's words on the check step, and whether they are in the author's language. */
-const shownAnswer = (line: ReviewLine) => answerWords(t, line.question, line.value, line.other)
 const headingClass = computed(
   () =>
     ({
@@ -536,11 +545,8 @@ const headingClass = computed(
                   {{ lineName(line) || t('forms.fill.untitled') }}
                 </span>
               </dt>
-              <dd
-                :class="{ 'forms-answers__empty': shownAnswer(line).empty }"
-                :lang="shownAnswer(line).authors ? textLang : undefined"
-              >
-                {{ shownAnswer(line).text }}
+              <dd :lang="line.shown.authors ? textLang : undefined">
+                {{ line.shown.text }}
               </dd>
             </template>
           </dl>
