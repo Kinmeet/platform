@@ -24,6 +24,7 @@ Status: stub (Sprint 0). Owner: Tech Lead until the Docs Writer takes them over.
 | `rotate-safeguarding-key.md`   | Rotate the interim safeguarding store's key (#95), keeping old records readable                                           | Drafted (re-encryption task not built) |
 | `safeguarding-key-recovery.md` | Use the recovery key with two trustees to re-wrap safeguarding records (target: 1 week)                                   | Planned (M2c)                          |
 | `reseed-previews.md`           | Empty the shared Preview database, which the deletion job never reaches                                                   | Written (#115)                         |
+| `pr-reviews.md`                | Record a reviewer's verdict on a pull request as the reviewer bot                                                         | Written (needs `REVIEWER_TOKEN`)       |
 
 ## Template
 

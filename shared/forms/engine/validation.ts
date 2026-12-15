@@ -22,6 +22,8 @@ export function unanswered(q: Question, value: unknown): boolean {
 }
 
 const wrong: Issue = { rule: 'type' }
+/** The longest an "Other" answer's own words may be. */
+export const OTHER_MAX = 500
 /** Whether the value is the right shape for its question, before any of the author's rules. */
 function shape(q: Question, value: unknown, other: unknown): Issue | null {
   const options = new Set((q.options ?? []).map((o) => o.id))
@@ -29,8 +31,14 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
     typeof v === 'string' && (options.has(v) || (q.allowOther === true && v === OTHER))
   const many = (v: unknown, each: (x: unknown) => boolean) =>
     Array.isArray(v) && v.every(each) && new Set(v).size === v.length
-  const needsOther = (chosen: boolean): Issue | null =>
-    chosen && isEmpty(other) ? { rule: 'other' } : null
+  // The words of an "Other" answer: a string of reasonable length, and only when Other is chosen
+  // (anything sent without it is dropped before this, in the evaluation's clean step).
+  const needsOther = (chosen: boolean): Issue | null => {
+    if (!chosen) return null
+    if (isEmpty(other)) return { rule: 'other' }
+    if (typeof other !== 'string') return wrong
+    return other.length > OTHER_MAX ? { rule: 'maxLength', params: { max: OTHER_MAX } } : null
+  }
   switch (q.type) {
     case 'text.short':
     case 'text.long':

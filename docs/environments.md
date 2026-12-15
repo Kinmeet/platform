@@ -12,7 +12,7 @@ Resource ids are not secrets. They live in [`wrangler.jsonc`](../wrangler.jsonc)
 | Old staging (until step 6)  | `env.staging`          | `platform-staging`              | `main`                              | `kinmeet-staging` | `kinmeet-staging` | `kinmeet-staging` | made-up |
 | Old Previews (until step 6) | `env.staging.previews` | Previews of `platform-staging`  | any branch except `main` and `live` | `kinmeet-preview` | `kinmeet-preview` | `kinmeet-preview` | made-up |
 
-The Preview of `main` is staging: https://main-platform.kinmeet.workers.dev. Every Preview shares the `kinmeet-staging` resources, which have only ever held made-up data (on 27 October 2026 its `hello_messages`, `applications` and `email_log` tables were empty). The two "old" rows go when the founder retires the old Workers ([deploys.md](deploys.md), step 6); a follow-up removes `env.staging` and the `kinmeet-preview` resources then.
+The Preview of `main` is staging: https://preview.kinmeet.org.uk, which redirects to https://main.preview.kinmeet.org.uk ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). Every Preview shares the `kinmeet-staging` resources, which have only ever held made-up data (on 27 October 2026 its `hello_messages`, `applications` and `email_log` tables were empty). The two "old" rows go when the founder retires the old Workers ([deploys.md](deploys.md), step 6); a follow-up removes `env.staging` and the `kinmeet-preview` resources then.
 
 `KINMEET_ENV` is set to `preview` or `live` (and `staging` on the old staging Worker) so the app can tell where it is running.
 

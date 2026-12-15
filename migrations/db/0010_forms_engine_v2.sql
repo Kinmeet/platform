@@ -80,13 +80,18 @@ CREATE UNIQUE INDEX forms_versions_one_working ON forms_versions (form_id)
 CREATE UNIQUE INDEX forms_versions_number ON forms_versions (form_id, number)
   WHERE number IS NOT NULL;
 
--- A published version never changes, except to be superseded by the next.
+-- A published version never changes, except that its state becomes superseded by the next:
+-- every other column is compared, so nothing else can change in the same statement.
 CREATE TRIGGER forms_versions_published_fixed BEFORE UPDATE ON forms_versions
 WHEN OLD.state IN ('published', 'superseded')
   AND NOT (
     OLD.state = 'published' AND NEW.state = 'superseded'
+    AND NEW.id IS OLD.id AND NEW.form_id IS OLD.form_id
     AND NEW.definition IS OLD.definition AND NEW.settings IS OLD.settings
-    AND NEW.number IS OLD.number AND NEW.published_at IS OLD.published_at
+    AND NEW.number IS OLD.number AND NEW.edit_revision IS OLD.edit_revision
+    AND NEW.edited_at IS OLD.edited_at AND NEW.edited_by IS OLD.edited_by
+    AND NEW.requested_by IS OLD.requested_by AND NEW.approved_by IS OLD.approved_by
+    AND NEW.published_at IS OLD.published_at AND NEW.published_by IS OLD.published_by
   )
 BEGIN
   SELECT RAISE(ABORT, 'forms_versions_published');
@@ -111,6 +116,12 @@ CREATE TABLE forms_responses (
   stage TEXT NOT NULL CHECK (length(stage) BETWEEN 1 AND 64),
   received_at INTEGER NOT NULL,
   decided_at INTEGER CHECK (decided_at IS NULL OR decided_at >= received_at),
+  -- The P3 events that restart the keeping time, for the purposes that count from them:
+  -- the last reply sent, and when the outcome of a decision was told.
+  replied_at INTEGER CHECK (replied_at IS NULL OR replied_at >= received_at),
+  outcome_told_at INTEGER CHECK (
+    outcome_told_at IS NULL OR (decided_at IS NOT NULL AND outcome_told_at >= decided_at)
+  ),
   delete_after INTEGER NOT NULL CHECK (delete_after > received_at)
 ) STRICT;
 
@@ -168,8 +179,11 @@ CREATE TABLE audit_log_new (
     )
   ),
   target_table TEXT NOT NULL CHECK (
-    (action = 'mark_replied' AND target_table IN ('hello_messages', 'form_submissions'))
-    OR (action = 'mark_outcome_told' AND target_table IN ('applications', 'form_submissions'))
+    (action = 'mark_replied' AND target_table IN ('hello_messages', 'form_submissions', 'forms_responses'))
+    OR (
+      action = 'mark_outcome_told'
+      AND target_table IN ('applications', 'form_submissions', 'forms_responses')
+    )
     OR (action = 'view_hello_messages' AND target_table = 'hello_messages')
     OR (action = 'view_applications' AND target_table = 'applications')
     OR (

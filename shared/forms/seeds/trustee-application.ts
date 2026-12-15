@@ -3,7 +3,8 @@ import type { FormSettings } from '../policy'
 
 /**
  * The founding-trustee application (F8), as the first form in the engine's format. Its wording is
- * the reviewed version 1 text of the ADR-0010 `trustee` form; only the shape is new. The first
+ * the reviewed version 1 text of the ADR-0010 `trustee` form; only the shape is new. Stored text
+ * is shown as plain text, so the GOV.UK rules link is written out as its address. The first
  * stage asks for a community name and an address to reply to, and nothing else about the person.
  *
  * The two answers that stop an application (under 18, or not independent of the founding team) now
@@ -40,7 +41,7 @@ export const trusteeApplication: Definition = {
           key: 'connection_to_founders',
           type: 'choice.single',
           label: 'Are you connected to anyone already on the founding team?',
-          help: "Trustees, including the treasurer and safeguarding lead, need to be independent of each other. Roles that aren't trustee roles don't have this rule.",
+          help: "Trustees, including the treasurer and safeguarding lead, need to be independent of each other. Roles that aren't trustee roles, like the artists and pilot group leads, don't have this rule.",
           required: true,
           dataClass: 'internal',
           options: [
@@ -72,7 +73,7 @@ export const trusteeApplication: Definition = {
           type: 'consent',
           label:
             "I've read the Charity Commission's rules on who can't be a trustee, and as far as I know none apply to me.",
-          help: 'The rules are on GOV.UK, under "automatic disqualification rules for charity trustees".',
+          help: 'Read the rules on GOV.UK: https://www.gov.uk/guidance/automatic-disqualification-rules-for-charity-trustees-and-charity-senior-positions',
           required: true,
           dataClass: 'internal',
         },
@@ -139,7 +140,7 @@ export const trusteeApplication: Definition = {
         {
           kind: 'content',
           id: 'dbs_note',
-          text: "This role needs a basic DBS check, which we arrange and pay for. Something on your record doesn't automatically rule you out; we'd talk it through in confidence. We never keep a copy of the certificate, only that we saw it, the date and the outcome.",
+          text: "This role needs a basic DBS check, which we arrange and pay for. If our checking body confirms the role is eligible for an enhanced check, we'll arrange that instead. Something on your record doesn't automatically rule you out; we'd talk it through in confidence. We never keep a copy of the certificate, only that we saw it, the date and the outcome.",
         },
       ],
     },

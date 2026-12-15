@@ -9,7 +9,7 @@
 // It fails if:
 // - the bindings (names, ids, jurisdiction), the Worker name, compatibility
 //   flags, crons, required secrets, logging (observability, logpush),
-//   exposure (workers_dev, preview_urls) or vars names differ from the
+//   exposure (workers_dev, preview_urls, routes) or vars names differ from the
 //   committed snapshot, at the top level or in `previews`;
 // - the config has a key that isn't on the known lists below, so a new kind
 //   of binding (services, queues, ai and so on) can't arrive unreviewed;
@@ -43,6 +43,8 @@ const KNOWN_KEYS = new Set([
   'previews',
   'r2_buckets',
   'ratelimits',
+  // Custom domains (#184): exposure, so part of the snapshot.
+  'routes',
   'secrets',
   'triggers',
   'vars',
@@ -70,6 +72,7 @@ interface Level {
   main?: string
   workers_dev?: boolean
   preview_urls?: boolean
+  routes?: unknown[]
   observability?: unknown
   logpush?: boolean
   vars?: Record<string, string>
@@ -117,6 +120,7 @@ function summary(config: Level) {
     main: config.main ?? null,
     workers_dev: config.workers_dev ?? null,
     preview_urls: config.preview_urls ?? null,
+    routes: config.routes ?? [],
     compatibility_flags: config.compatibility_flags ?? [],
     crons: config.triggers?.crons ?? [],
     required_secrets: config.secrets?.required ?? [],

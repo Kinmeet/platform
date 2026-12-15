@@ -21,6 +21,7 @@ import {
   retentionMonths,
   type FormSettings,
 } from '../../../shared/forms/policy'
+import { hasSensitiveTerm } from '../../../shared/forms/publish'
 import {
   trusteeApplication,
   trusteeApplicationSettings,
@@ -203,9 +204,39 @@ describe('forms in Welsh', () => {
       'translation-unknown@item:a.option:online',
     ])
   })
-  it('does not need a second approver for a translation alone', () => {
-    const before = { definition: english, settings }
+  it('does not need a second approver for a plain Welsh page title alone', () => {
+    const before = { definition: welsh(english), settings }
+    const retitled = translate(welsh(english), 'cy', 'page:p1.title', 'Amdanoch chi')
+    expect(needsSecondApproval(before, { definition: retitled, settings })).toBe(false)
+  })
+  it('needs a second approver for new or changed Welsh asking text, which the term list cannot read', () => {
+    // Made-up Welsh for "your health and medication": the English term list sees nothing in it.
+    const sensitive = translate(
+      welsh(english),
+      'cy',
+      'item:a.label',
+      'Eich iechyd a’ch meddyginiaeth',
+    )
+    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    const before = { definition: welsh(english), settings }
+    expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
+    // A Welsh translation added to a form that had none.
+    const englishOnly = { definition: english, settings }
+    expect(needsSecondApproval(englishOnly, { definition: welsh(english), settings })).toBe(true)
+    // The same Welsh again needs nobody else.
     expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
+  })
+  it('needs a second approver to turn a language on, but not to turn it off', () => {
+    const englishSettings: FormSettings = { ...settings, locales: ['en-GB'] }
+    const off = { definition: welsh(english), settings: englishSettings }
+    const on = { definition: welsh(english), settings }
+    expect(needsSecondApproval(off, on)).toBe(true)
+    expect(needsSecondApproval(on, off)).toBe(false)
+  })
+  it('needs a second approver when a translation brings in a sensitive term, in any language', () => {
+    const before = { definition: english, settings }
+    const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
+    expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
   })
 })
 
@@ -229,9 +260,91 @@ describe('a second approver', () => {
   it('is needed for a new form', () => {
     expect(needsSecondApproval(null, base)).toBe(true)
   })
-  it('is not needed for a change of wording alone', () => {
-    const reworded = form([q('a', 'text.short', { label: 'Your message to us' })])
-    expect(needsSecondApproval(base, { ...base, definition: reworded })).toBe(false)
+  it('is not needed for a change of a page title alone', () => {
+    const retitled: Definition = {
+      ...base.definition,
+      pages: [{ ...base.definition.pages[0]!, title: 'Your message' }],
+    }
+    expect(needsSecondApproval(base, { ...base, definition: retitled })).toBe(false)
+  })
+  it('is not needed for a plain rewording of a label, hint or options (founder, 15 December 2026)', () => {
+    const changed = (question: Question) =>
+      needsSecondApproval(base, { ...base, definition: form([question]) })
+    expect(changed(q('a', 'text.short', { label: 'Your message to us' }))).toBe(false)
+    expect(changed(q('a', 'text.short', { help: 'A few words is plenty.' }))).toBe(false)
+    const options = (yes: string) =>
+      form([
+        q('a', 'choice.single', {
+          options: [
+            { id: 'o1', label: yes },
+            { id: 'o2', label: 'No' },
+          ],
+        }),
+      ])
+    const choice = { definition: options('Yes'), settings: hello }
+    expect(needsSecondApproval(choice, { ...choice, definition: options('Yes, please') })).toBe(
+      false,
+    )
+  })
+  it('is needed when a rewording brings in a sensitive term', () => {
+    const reworded = form([q('a', 'text.short', { label: 'Any health needs we should know?' })])
+    expect(needsSecondApproval(base, { ...base, definition: reworded })).toBe(true)
+  })
+  it('is needed when a stop is added or taken away', () => {
+    const stop = { id: 'stop', title: 'Sorry', submits: false }
+    const withStop = { ...base, definition: { ...base.definition, endings: [stop] } }
+    expect(needsSecondApproval(base, withStop)).toBe(true)
+    expect(needsSecondApproval(withStop, base)).toBe(true)
+  })
+  it('is needed when a route leads somewhere else, an ending starts storing, or the email question is added', () => {
+    const routed = (to: { page: string } | { ending: string }, submits = false): Definition => ({
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [q('a', 'yesno')],
+          routes: [{ when: { left: { answer: 'a' }, op: 'is', right: { value: false } }, to }],
+        },
+        { id: 'p2', title: 'Two', items: [q('b', 'text.short')] },
+      ],
+      endings: [{ id: 'stop', title: 'Sorry', submits }],
+    })
+    const before = { definition: routed({ ending: 'stop' }), settings: hello }
+    expect(
+      needsSecondApproval(before, { definition: routed({ page: 'p2' }), settings: hello }),
+    ).toBe(true)
+    expect(
+      needsSecondApproval(before, {
+        definition: routed({ ending: 'stop' }, true),
+        settings: hello,
+      }),
+    ).toBe(true)
+    const withEmail: Definition = {
+      ...base.definition,
+      pages: [
+        {
+          ...base.definition.pages[0]!,
+          items: [...base.definition.pages[0]!.items, { kind: 'respondent', id: 'respondent' }],
+        },
+      ],
+    }
+    expect(needsSecondApproval(base, { ...base, definition: withEmail })).toBe(true)
+  })
+  it('is needed when the stages or their moves change', () => {
+    const staged = (to: string): Definition => ({
+      ...base.definition,
+      workflow: {
+        stages: [
+          { key: 'new', name: 'New', kind: 'pending' },
+          { key: 'yes', name: 'Accepted', kind: 'approved' },
+          { key: 'no', name: 'Declined', kind: 'declined' },
+        ],
+        transitions: [{ key: 'm', from: 'new', to, label: 'Move', who: 'staff' }],
+      },
+    })
+    const before = { ...base, definition: staged('no') }
+    expect(needsSecondApproval(before, { ...base, definition: staged('yes') })).toBe(true)
   })
   it('is needed for a new question, a changed type, a changed purpose, readers or audience', () => {
     const changed = (definition: Definition, settings: Partial<FormSettings> = {}) =>

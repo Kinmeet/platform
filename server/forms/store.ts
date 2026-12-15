@@ -14,6 +14,7 @@ import {
 } from '../../shared/forms/policy'
 import { RESERVED_SLUGS, SLUG_PATTERN, settingsSchema } from '../../shared/forms/settings'
 import { findPurpose } from '../../shared/privacy/purposes'
+import { logFormCode } from '../utils/forms/handler'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
 
 /**
@@ -105,21 +106,6 @@ function toVersion(row: VersionRow): StoredVersion {
   }
 }
 
-const audit = (
-  db: D1Database,
-  action: string,
-  table: 'forms_forms' | 'forms_responses',
-  targetId: string,
-  actor: string,
-  now: number,
-) =>
-  db
-    .prepare(
-      `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(crypto.randomUUID(), now, actor, action, table, targetId, auditLogDeleteAfter(now))
-
 /** An audit entry written only if the version did get published in the same batch. */
 const publishedAudit = (
   db: D1Database,
@@ -168,6 +154,24 @@ export async function liveVersion(db: D1Database, form: StoredForm): Promise<Sto
     .bind(form.id, form.liveVersion)
     .first<VersionRow>()
   return row ? toVersion(row) : null
+}
+
+/**
+ * The live version, if the purpose rules still allow it. `purposes.ts` can change under a live
+ * form (a purpose loses free text, a reader role goes, the retention shortens): until it is
+ * published again under the new rules, nobody answers it or reads its responses, and a code is
+ * logged so the team knows to fix it. ADR-0011 runs the rules on every read, not only on publish.
+ */
+export async function usableLiveVersion(
+  db: D1Database,
+  form: StoredForm,
+): Promise<StoredVersion | null> {
+  const live = await liveVersion(db, form)
+  if (live && policyProblems(live.definition, live.settings).length > 0) {
+    logFormCode('form_version_policy')
+    return null
+  }
+  return live
 }
 
 export async function versionById(db: D1Database, id: string): Promise<StoredVersion | null> {
@@ -283,23 +287,37 @@ export async function saveDraft(
     return { ok: false, error: 'invalid' }
   const working = await workingVersion(db, formId)
   if (working === null) {
-    // After a publish there is no draft: the first save starts one from what was sent.
-    if ((await findForm(db, formId)) === null) return { ok: false, error: 'not_found' }
-    await db
-      .prepare(
-        `INSERT INTO forms_versions (id, form_id, state, definition, settings, edited_at, edited_by)
-         VALUES (?, ?, 'draft', ?, ?, ?, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        formId,
-        JSON.stringify(parsed.definition),
-        JSON.stringify(settings.data),
-        now,
-        actor,
-      )
-      .run()
-    return { ok: true, revision: 1, problems: problemsOf(parsed.definition, settings.data) }
+    // After a publish there is no draft: the first save starts one from what was sent, but only
+    // from the revision that was published. An editor still holding an older copy is told it
+    // changed, so the last edits before the publish are never quietly taken back out.
+    const form = await findForm(db, formId)
+    if (form === null) return { ok: false, error: 'not_found' }
+    const live = await liveVersion(db, form)
+    const from = live?.editRevision ?? 0
+    if (input.revision !== from) return { ok: false, error: 'changed' }
+    try {
+      await db
+        .prepare(
+          `INSERT INTO forms_versions (id, form_id, state, definition, settings, edit_revision,
+                                       edited_at, edited_by)
+           VALUES (?, ?, 'draft', ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          formId,
+          JSON.stringify(parsed.definition),
+          JSON.stringify(settings.data),
+          from + 1,
+          now,
+          actor,
+        )
+        .run()
+    } catch (error) {
+      // Two first saves at once: the one working version per form index lets one through.
+      if (String(error).includes('UNIQUE constraint failed')) return { ok: false, error: 'changed' }
+      throw error
+    }
+    return { ok: true, revision: from + 1, problems: problemsOf(parsed.definition, settings.data) }
   }
   if (working.state === 'pending') return { ok: false, error: 'pending' }
   const { meta } = await db
@@ -342,6 +360,9 @@ function publishStatements(
   actor: string,
   now: number,
   approvedBy: string | null,
+  options: { audit: 'publish_form_version' | 'approve_form_version' } = {
+    audit: 'publish_form_version',
+  },
 ) {
   const number = (form.liveVersion ?? 0) + 1
   return {
@@ -367,7 +388,7 @@ function publishStatements(
              AND EXISTS (SELECT 1 FROM forms_versions WHERE id = ? AND state = 'published')`,
         )
         .bind(number, form.id, form.liveVersion, version.id),
-      publishedAudit(db, 'publish_form_version', form.id, version.id, actor, now),
+      publishedAudit(db, options.audit, form.id, version.id, actor, now),
     ],
   }
 }
@@ -394,15 +415,33 @@ export async function requestPublish(
   const live = await liveVersion(db, form)
   const previous = live && { definition: live.definition, settings: live.settings }
   if (needsSecondApproval(previous, working)) {
-    const { meta } = await db
-      .prepare(
-        `UPDATE forms_versions SET state = 'pending', requested_by = ?
-         WHERE id = ? AND state = 'draft' AND edit_revision = ?`,
-      )
-      .bind(actor, working.id, working.editRevision)
-      .run()
-    if (meta.changes !== 1) return { ok: false, error: 'changed' }
-    await audit(db, 'request_second_approval', 'forms_forms', form.id, actor, now).run()
+    // One batch: the audit entry is written only if this request froze the version.
+    const [frozen] = await db.batch([
+      db
+        .prepare(
+          `UPDATE forms_versions SET state = 'pending', requested_by = ?
+           WHERE id = ? AND state = 'draft' AND edit_revision = ?`,
+        )
+        .bind(actor, working.id, working.editRevision),
+      db
+        .prepare(
+          `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+           SELECT ?, ?, ?, 'request_second_approval', 'forms_forms', ?, ?
+           WHERE EXISTS (SELECT 1 FROM forms_versions WHERE id = ? AND state = 'pending'
+                         AND requested_by = ? AND edit_revision = ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          now,
+          actor,
+          form.id,
+          auditLogDeleteAfter(now),
+          working.id,
+          actor,
+          working.editRevision,
+        ),
+    ])
+    if ((frozen?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
     return { ok: true, result: 'awaiting_approval' }
   }
 
@@ -433,18 +472,12 @@ export async function approve(
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }
-  const { number, statements } = publishStatements(
-    db,
-    form,
-    working,
-    working.requestedBy!,
-    now,
-    actor,
-  )
-  const results = await db.batch([
-    ...statements,
-    publishedAudit(db, 'approve_form_version', form.id, working.id, actor, now),
-  ])
+  // The approver publishes, so the version records them, with the person who asked already on
+  // record as `requested_by` and in the `request_second_approval` entry.
+  const { number, statements } = publishStatements(db, form, working, actor, now, actor, {
+    audit: 'approve_form_version',
+  })
+  const results = await db.batch(statements)
   if ((results[1]?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
   return { ok: true, result: 'published', number }
 }

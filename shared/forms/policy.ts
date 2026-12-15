@@ -4,7 +4,7 @@ import type { FieldType } from './definition'
 import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
 import { SOURCE_LOCALE } from './engine/types'
-import type { DataClass, Definition, Locale, QuestionType } from './engine/types'
+import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './publish'
 
 /**
@@ -165,7 +165,7 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   return problems
 }
 
-/** What a question is, for comparing two versions: a changed label alone does not count. */
+/** What a question is, for comparing two versions: its type, sensitivity, options and "Other". */
 function shape(def: Definition): Map<string, string> {
   return new Map(
     questionsOf(def).map(({ question }) => [
@@ -180,14 +180,70 @@ function shape(def: Definition): Map<string, string> {
   )
 }
 
+/**
+ * Everything that decides who is asked what, who is stored and where a response goes: conditions,
+ * routes and where they lead, groups and their limits, endings and whether they store, the email
+ * question, calculations and the stages with their moves. Wording is checked for sensitive terms instead.
+ */
+function logicOf(def: Definition): string {
+  return JSON.stringify({
+    conditions: conditionsOf(def),
+    routes: def.pages.map((p) => [p.id, p.routes ?? []]),
+    items: def.pages.map((p) =>
+      p.items
+        .filter((i) => i.kind === 'group' || i.kind === 'respondent')
+        .map((i) => (i.kind === 'group' ? [i.id, i.min ?? null, i.max ?? null] : [i.id])),
+    ),
+    endings: (def.endings ?? []).map((e) => [e.id, e.submits]),
+    calculations: (def.calculations ?? []).map((c) => [c.id, c.type, c.expression, c.page ?? null]),
+    stages: (def.workflow?.stages ?? []).map((s) => [s.key, s.kind, s.review ?? null]),
+    moves: (def.workflow?.transitions ?? []).map(({ label: _label, ...move }) => move),
+  })
+}
+
+/** Every piece of a form's text, in the source language and every translation. */
+function allText(def: Definition): string[] {
+  return [
+    ...textEntries(def).map((e) => e.text),
+    ...Object.values(def.translations ?? {}).flatMap((t) =>
+      Object.values(t ?? {}).map((entry) => entry.text),
+    ),
+  ]
+}
+
+/**
+ * Languages whose sensitive-term list no speaker has reviewed yet. The list in `publish.ts` is
+ * English, so in these languages the check can't see a sensitive term: until a reviewed list
+ * exists, any new or changed asking text in them, and turning one on, needs a second person.
+ */
+export const UNCHECKED_TERM_LOCALES: readonly Locale[] = ['cy']
+
+/** The asking text (questions, their help and options) in the languages the term check can't read. */
+function uncheckedAskingText(def: Definition): string {
+  return JSON.stringify(
+    UNCHECKED_TERM_LOCALES.map((locale) => [
+      locale,
+      Object.entries(def.translations?.[locale as TranslatedLocale] ?? {})
+        .filter(([key]) => key.startsWith('item:'))
+        .map(([key, { text }]) => [key, text])
+        .sort(([a], [b]) => a!.localeCompare(b!)),
+    ]),
+  )
+}
+
 /** The data classes that make a form's content sensitive enough always to need a second person. */
 const SENSITIVE_CLASSES: readonly DataClass[] = ['special']
 
 /**
  * Whether publishing this version needs a second approver: someone else holding
  * `forms.approve_second`. A new form; a change of purpose, readers or audience; a question added
- * or changed in what it collects; a special-category question; or a sensitive term (children,
- * health, criminal records and the like) anywhere in its text. Wording changes alone do not.
+ * or changed in what it collects; a change of logic, including where a route leads, whether an
+ * ending stores, the email question and the stages; a special-category question; or a sensitive
+ * term (children, health, criminal records and the like) in any of its text, in any language.
+ * Rewording or translating alone does not need one unless it brings in a sensitive term (the
+ * founder's decision of 15 December 2026, replacing the ADR-0010 ruling on #160). The term list is
+ * English, so until a speaker has reviewed one for Welsh, new or changed Welsh asking text and
+ * turning a language on need a second person too.
  */
 export function needsSecondApproval(
   previous: { definition: Definition; settings: FormSettings } | null,
@@ -199,21 +255,17 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (textEntries(next.definition).some(({ text }) => hasSensitiveTerm({ 'en-GB': { text } })))
-    return true
+  if (allText(next.definition).some((text) => hasSensitiveTerm({ 'en-GB': { text } }))) return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true
-  // Translations and the languages offered can change without a second person: they say the
-  // same thing in another language, and ids, logic and what is collected stay as they were.
   if ([...a.readers].sort().join() !== [...b.readers].sort().join()) return true
   if ([...(a.audienceRoles ?? [])].sort().join() !== [...(b.audienceRoles ?? [])].sort().join())
     return true
+  const offered = new Set(a.locales ?? [])
+  if ((b.locales ?? []).some((locale) => !offered.has(locale))) return true
+  if (uncheckedAskingText(previous.definition) !== uncheckedAskingText(next.definition)) return true
   const before = shape(previous.definition)
   for (const [id, now] of shape(next.definition)) if (before.get(id) !== now) return true
-  // A condition can change who is asked what, so a change of logic needs a second look too.
-  return (
-    JSON.stringify(conditionsOf(previous.definition)) !==
-    JSON.stringify(conditionsOf(next.definition))
-  )
+  return logicOf(previous.definition) !== logicOf(next.definition)
 }
