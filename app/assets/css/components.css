@@ -14,7 +14,7 @@
   background: var(--colour-cream);
   box-shadow: var(--shadow-button);
   color: var(--colour-bark);
-  font: var(--weight-display) 1.1875rem / 1 var(--font-display);
+  font: var(--weight-display) var(--text-button) / 1 var(--font-display);
   text-align: center;
   text-decoration: none;
   cursor: pointer;
@@ -40,37 +40,6 @@
 
 .button--secondary {
   background: var(--colour-elevated);
-}
-
-.button--green {
-  border-color: var(--colour-wilder-green);
-  background: var(--colour-wilder-green);
-  box-shadow: 4px 4px 0 var(--colour-sunwarm);
-  color: var(--colour-cream);
-}
-
-.button--green:hover {
-  box-shadow: 2px 2px 0 var(--colour-sunwarm);
-  color: var(--colour-cream);
-}
-
-/* A link styled to sit beside buttons. */
-.button--ghost {
-  padding: 0 var(--space-2);
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--colour-link);
-  text-decoration: underline;
-  text-decoration-thickness: 3px;
-  text-underline-offset: 5px;
-}
-
-.button--ghost:hover,
-.button--ghost:active {
-  color: var(--colour-link-hover);
-  transform: none;
-  box-shadow: none;
 }
 
 /* Smaller buttons in headers and lists; still a 44px target. */
@@ -105,10 +74,6 @@
   border-radius: var(--radius-patch);
   background: var(--colour-elevated);
   box-shadow: var(--shadow-patch);
-}
-
-.patch--flat {
-  box-shadow: none;
 }
 
 /* A coloured band, such as "Here as a parent?". Wilder-green, bark-muted and
@@ -167,24 +132,6 @@
   color: var(--colour-cream);
 }
 
-.tag--ok {
-  background: var(--colour-meadow);
-}
-
-.tag--warn {
-  background: var(--colour-sunwarm);
-}
-
-.tag--off {
-  border-color: var(--colour-stone);
-  background: var(--colour-sand);
-  color: var(--colour-bark-muted);
-}
-
-.tag--group {
-  color: var(--colour-wilder-green);
-}
-
 .tag-list {
   display: flex;
   flex-wrap: wrap;
@@ -208,20 +155,7 @@
   transform: rotate(-3deg);
 }
 
-.sticker--meadow {
-  background: var(--colour-meadow);
-}
-
 /* Text styles */
-.eyebrow {
-  color: var(--colour-heading);
-  font-family: var(--font-display);
-  font-size: var(--text-eyebrow);
-  font-weight: var(--weight-display);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
 .lede {
   max-width: var(--measure);
   font-size: var(--text-lede);
@@ -241,7 +175,7 @@
 }
 
 /* Wilder-green surfaces such as the footer. The role tokens are re-pointed,
-   so headings, eyebrows, hints, links and the focus ring turn cream and
+   so headings, hints, links and the focus ring turn cream and
    errors light coral, while buttons and tags keep their own colours. */
 .on-dark {
   --colour-text: var(--colour-cream);
@@ -256,22 +190,17 @@
   color: var(--colour-text);
 }
 
-/* Light surfaces put the role tokens back, so a patch, note or field inside
-   the footer or a meadow band still reads as it does on cream. */
-:is(.patch, .note, .error-summary, .input, .choice) {
+/* Light surfaces put the role tokens back, so a patch or note inside the
+   footer or a meadow band still reads as it does on cream. Rings inside them
+   sit on white, so they go back to bark. */
+:is(.patch, .note) {
   --colour-text: var(--colour-bark);
   --colour-text-muted: var(--colour-bark-muted);
   --colour-heading: var(--colour-wilder-green);
   --colour-link: var(--colour-wilder-green);
   --colour-link-hover: var(--colour-wilder-green-deep);
   --colour-error: var(--colour-error-base);
+  --colour-focus: var(--colour-bark);
 
   color: var(--colour-text);
-}
-
-/* Rings inside these boxes sit on white, so they go back to bark. Fields and
-   choices draw their ring outside themselves, on the surrounding surface, so
-   they keep the surface's ring colour. */
-:is(.patch, .note, .error-summary) {
-  --colour-focus: var(--colour-bark);
 }

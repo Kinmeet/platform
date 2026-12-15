@@ -67,9 +67,19 @@
   padding: 0 var(--gutter);
 }
 
-.home-roles > h2,
+.home-roles > :is(h1, h2),
 .home-roles > p {
   margin: 0;
+}
+
+/* The open roles list (#301) uses the home page's roles section on its own. */
+.roles-page {
+  padding-top: 28px;
+  padding-bottom: var(--space-7);
+}
+
+.roles-page h1 {
+  font-size: var(--text-title);
 }
 
 .role-list {
@@ -97,7 +107,7 @@
   gap: 6px;
 }
 
-.role-list__about :is(h3, p) {
+.role-list__about :is(h2, h3, p) {
   margin: 0;
 }
 

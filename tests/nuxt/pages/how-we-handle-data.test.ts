@@ -1,146 +1,136 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { purposes } from '../../../shared/privacy/purposes'
 
-// The privacy notice (#144) is a 404 until it's published, so the end-to-end
-// tests can't load it yet. This mounts it with the flag on, to check what the
-// founder's review will see and what a reader gets once it's live. Made-up
-// address only.
-const page = vi.hoisted(() => ({
-  path: '/how-we-handle-data',
-  published: true,
-  lastUpdated: null as string | null,
-  address: null as string | null,
-}))
-vi.mock('../../../shared/pages/privacy', () => ({ privacyPage: page }))
+// How we handle data (#302) is a 404 until it's published, so the end-to-end
+// tests can't load it yet. This mounts it with the flag on and checks that it
+// says exactly what the purposes registry says (plan 15.1).
+const page = vi.hoisted(() => ({ path: '/how-we-handle-data', published: true }))
+vi.mock('../../../shared/pages/data', () => ({ dataPage: page }))
 
-const { default: PrivacyPage } = await import('../../../app/pages/how-we-handle-data.vue')
+// Whether the notice's page exists is decided when the routes load, so the
+// shown case stands in for a published notice through `hasPage`.
+const notice = vi.hoisted(() => ({ published: false }))
+vi.mock('../../../shared/site-nav', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../shared/site-nav')>()
+  return {
+    ...actual,
+    hasPage: (path: string, routes?: Parameters<typeof actual.hasPage>[1]) =>
+      (notice.published && path === '/privacy') || actual.hasPage(path, routes),
+  }
+})
+
+const { default: DataPage } = await import('../../../app/pages/how-we-handle-data.vue')
 
 let wrappers: { unmount: () => void }[] = []
 afterEach(() => {
+  notice.published = false
   for (const wrapper of wrappers) wrapper.unmount()
   wrappers = []
-  page.lastUpdated = null
-  page.address = null
 })
 
 async function mount() {
-  const wrapper = await mountSuspended(PrivacyPage)
+  const wrapper = await mountSuspended(DataPage)
   wrappers.push(wrapper)
   return wrapper
 }
 
-function copy(key: string, params?: Record<string, string>): string {
+function copy(key: string, params?: Record<string, string | number>): string {
   const text = useNuxtApp().$i18n.t(key, params ?? {})
   expect(text, `${key} is missing`).not.toBe(key)
   return text
 }
 
-describe('privacy notice', () => {
-  it('has one main heading and a heading for each part', async () => {
+describe('how we handle data', () => {
+  it('has one main heading', async () => {
     const wrapper = await mount()
-    expect(wrapper.findAll('h1').map((h) => h.text())).toEqual([copy('privacy.title')])
-    expect(wrapper.findAll('h2').map((h) => h.text())).toEqual(
-      [
-        'controller',
-        'collect',
-        'never',
-        'why',
-        'others',
-        'keep',
-        'rights',
-        'under_18',
-        'changes',
-      ].map((part) => copy(`privacy.${part}.heading`)),
+    expect(wrapper.findAll('h1').map((h) => h.text())).toEqual([copy('data_page.title')])
+  })
+
+  it('has one row for each purpose in the registry, and no others', async () => {
+    const wrapper = await mount()
+    expect(wrapper.findAll('tbody tr').map((row) => row.attributes('data-purpose'))).toEqual(
+      Object.keys(purposes),
     )
   })
 
-  it('lets a reader jump to what we collect, how long we keep it and their rights', async () => {
+  it.each(Object.entries(purposes))(
+    'says how long %s is kept and who can read it, from the registry',
+    async (id, purpose) => {
+      const wrapper = await mount()
+      const row = wrapper.find(`tbody tr[data-purpose="${id}"]`)
+      expect(row.find('th').text()).toBe(copy(`privacy.why.${id}.what`))
+
+      const retention: { base: string; months: number; backstop?: string } = purpose.retention
+      const months = retention.months
+      expect(row.findAll('[data-column="keep"] p').map((line) => line.text())).toEqual([
+        copy(`data_page.keep.${retention.base}`, { months }),
+        ...(retention.backstop ? [copy(`data_page.keep.${retention.backstop}`, { months })] : []),
+        ...(id === 'trustee_application' ? [copy('privacy.keep.trustee_record')] : []),
+      ])
+      expect(row.find('[data-column="keep"]').text()).toContain(String(months))
+
+      expect(row.findAll('[data-column="readers"] li').map((item) => item.text())).toEqual(
+        purpose.readers.map((role) => copy(`data_page.readers.${role}`)),
+      )
+    },
+  )
+
+  // An application taken forward becomes part of the trustee record (P3), so the row must not
+  // read as though every application is deleted.
+  it('says a trustee application taken forward joins the trustee record', async () => {
     const wrapper = await mount()
-    for (const [id, part] of [
-      ['what-we-collect', 'collect'],
-      ['how-long-we-keep-it', 'keep'],
-      ['your-rights', 'rights'],
-    ]) {
-      expect(wrapper.find(`h2#${id}`).text()).toBe(copy(`privacy.${part}.heading`))
-    }
+    const keep = wrapper.find('tbody tr[data-purpose="trustee_application"] [data-column="keep"]')
+    expect(keep.text()).toContain(copy('privacy.keep.trustee_record'))
   })
 
-  it('names the founder by role only', async () => {
+  // SG6: a message about someone at risk goes to the safeguarding lead and deputy only, and the
+  // deletion job never touches the safeguarding store, so the page must say so.
+  it('says messages about someone at risk go to the safeguarding lead and are not deleted automatically', async () => {
     const wrapper = await mount()
-    expect(wrapper.text()).toContain(copy('privacy.controller.not_yet'))
+    expect(wrapper.find('[data-testid="data-safeguarding"]').text()).toBe(
+      copy('data_page.safeguarding'),
+    )
   })
 
-  it('leaves out the contact sentences and the date while they are gaps', async () => {
+  it('says the founder holds every role until there are trustees', async () => {
     const wrapper = await mount()
-    const text = wrapper.text()
-    expect(text).not.toContain('{address}')
-    expect(text).not.toContain('{date}')
-    expect(text).not.toContain('Last updated')
-    expect(text).not.toContain('Email ')
-    expect(text).not.toContain('You can contact us at')
+    expect(wrapper.text()).toContain(copy('data_page.founder_roles'))
   })
 
-  it('shows the contact address and the date once they are set', async () => {
-    page.address = 'privacy@example.org'
-    page.lastUpdated = '2026-10-28'
+  it('leaves out the privacy notice link while the notice is unpublished', async () => {
     const wrapper = await mount()
-    const text = wrapper.text()
-    expect(text).toContain(copy('privacy.last_updated', { date: '28 October 2026' }))
-    expect(text).toContain(copy('privacy.controller.contact', { address: 'privacy@example.org' }))
-    expect(text).toContain(copy('privacy.rights.email', { address: 'privacy@example.org' }))
+    expect(wrapper.find('a[href="/privacy"]').exists()).toBe(false)
   })
 
-  it('shows each proposed P9 edit in its place, marked as a draft', async () => {
+  it('links to the privacy notice once the notice is published', async () => {
+    notice.published = true
     const wrapper = await mount()
-    const drafts = wrapper.findAll('.privacy-draft').map((node) => node.text())
-    expect(drafts).toEqual([
-      copy('privacy.draft.collect_trustee', { label: copy('privacy.collect.trustee_label') }),
-      copy('privacy.draft.scrambled_ip'),
-      `${copy('privacy.draft.safety_what')}${copy('privacy.draft.safety_why')}`,
-      copy('privacy.draft.keep_hello'),
-      copy('privacy.draft.keep_email_log'),
-      copy('privacy.draft.keep_safety'),
-      copy('privacy.draft.backups'),
-      copy('privacy.draft.under_18_private'),
-    ])
-    const firstColumn = wrapper.findAll('tbody th').map((cell) => cell.text())
-    expect(firstColumn).toEqual([
-      copy('privacy.why.hello.what'),
-      copy('privacy.why.trustee.what'),
-      copy('privacy.draft.turnstile_what'),
-      copy('privacy.draft.safety_what'),
-    ])
+    const link = wrapper.find('a[href="/privacy"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toBe(copy('data_page.privacy_link'))
   })
 
-  it('replaces the P9 text a draft would change, rather than showing both', async () => {
-    const text = (await mount()).text()
-    expect(text).not.toContain(copy('privacy.keep.hello'))
-    expect(text).not.toContain(copy('privacy.under_18.private'))
-    expect(text).not.toContain('your contact details')
-  })
-
-  it('keeps the 999 signpost for young people', async () => {
+  // A literal check, so a mistake shared by the page and the registry-driven
+  // test above can't pass both.
+  it('keeps a trustee application 6 months, with the trustee record line after', async () => {
     const wrapper = await mount()
-    const section = wrapper.find('h2#if-you-are-under-18').element.parentElement!
-    expect(section.textContent).toContain(copy('privacy.under_18.danger'))
-    expect(section.textContent).toContain('999')
+    const lines = wrapper
+      .findAll('tbody tr[data-purpose="trustee_application"] [data-column="keep"] p')
+      .map((line) => line.text())
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('6 months')
+    expect(lines[1]).toContain('6 months')
   })
 
   it('gives the table column and row headers', async () => {
     const wrapper = await mount()
-    expect(wrapper.findAll('thead th[scope="col"]')).toHaveLength(3)
-    expect(wrapper.findAll('tbody th[scope="row"]')).toHaveLength(4)
-    expect(wrapper.find('table').attributes('aria-labelledby')).toBe('why-we-use-it')
-    // Explicit roles, because the rows stack on a narrow screen.
-    expect(wrapper.findAll('[role="columnheader"]')).toHaveLength(3)
-    expect(wrapper.findAll('[role="rowheader"]')).toHaveLength(4)
+    const rows = Object.keys(purposes).length
+    expect(wrapper.findAll('thead th[scope="col"]')).toHaveLength(4)
+    expect(wrapper.findAll('tbody th[scope="row"]')).toHaveLength(rows)
+    expect(wrapper.find('table').attributes('aria-labelledby')).toBe('what-our-forms-collect')
     expect(wrapper.findAll('td[role="cell"]').every((cell) => cell.attributes('data-label'))).toBe(
       true,
     )
-  })
-
-  it('names no regions but the table, so landmarks stay few', async () => {
-    const wrapper = await mount()
-    expect(wrapper.findAll('section[aria-labelledby], section[aria-label]')).toHaveLength(0)
   })
 })

@@ -58,6 +58,7 @@
   --text-body: 1.0625rem; /* 17px */
   --text-body-large: 1.125rem; /* 18px */
   --text-small: 0.9375rem; /* 15px */
+  --text-button: 1.1875rem; /* 19px: the main button, .button and Nuxt UI's lg */
   --text-eyebrow: 0.875rem; /* 14px */
   --leading-tight: 1.05;
   --leading-body: 1.5;
@@ -84,6 +85,7 @@
   --radius-band: 24px;
   --radius-patch: 22px;
   --radius-note: 16px;
+  /* Text fields and choice tiles, including Nuxt UI's (app.config.ts). */
   --radius-field: 14px;
   --shadow-button: 4px 4px 0 var(--colour-outline);
   --shadow-button-small: 3px 3px 0 var(--colour-outline);
