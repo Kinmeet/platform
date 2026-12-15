@@ -15,19 +15,23 @@
 ## Before you start
 
 - Find the offline copy of the current key. Its first part, before the dot, is its version, for example `v1`. Pick the next, for example `v2`. Versions only go up.
-- Do it on staging first (`--env staging`), then on live.
+- Do it on the staging Preview first, then on live. There is no `staging` Worker: never pass `--env staging`, which makes Wrangler create a stray Worker. Every command passes `--env live --config wrangler.jsonc` and differs only in its start:
+  - live: `bunx wrangler secret put NAME --env live --config wrangler.jsonc`;
+  - the staging Preview: `bunx wrangler preview secret put NAME --name main --env live --config wrangler.jsonc`;
+  - new Previews: `bunx wrangler preview base-config secret put NAME --env live --config wrangler.jsonc`.
+- The steps below show live. For the staging Preview, use its start instead.
 - Keep every key value off the screen and out of shell history, as in the [safeguarding key runbook](rotate-safeguarding-key.md).
 
 ## Steps
 
 1. **Keep the current key readable.** Set it as the previous key, pasting it at Wrangler's hidden prompt from the password manager:
-   `bunx wrangler secret put DATA_KEY_PREVIOUS --env live`
+   `bunx wrangler secret put DATA_KEY_PREVIOUS --env live --config wrangler.jsonc`
 2. **Make the new key** into a shell variable so it is never shown:
    `key="$(printf 'v2.%s' "$(openssl rand -base64 32)")"`
 3. **Save the offline copy first,** in the password manager with MFA (from the clipboard, then clear it).
-4. **Set the new key:** `printf '%s' "$key" | bunx wrangler secret put DATA_KEY --env live`, then `unset key`.
+4. **Set the new key:** `printf '%s' "$key" | bunx wrangler secret put DATA_KEY --env live --config wrangler.jsonc`, then `unset key`.
 5. **Wait for the daily job** (03:17 UTC). Each run moves up to 500 values of each kind to the new key and logs `{"code":"reseal_done","sealed":{...}}`. Repeat daily until a run's counts are all 0.
-6. **Remove the old key** only then: `bunx wrangler secret delete DATA_KEY_PREVIOUS --env live`. Keep its offline copy until D1 Time Travel and every backup taken before step 4 have expired, then destroy it.
+6. **Remove the old key** only then: `bunx wrangler secret delete DATA_KEY_PREVIOUS --env live --config wrangler.jsonc`. Keep its offline copy until D1 Time Travel and every backup taken before step 4 have expired, then destroy it.
 
 ## Check it worked
 
