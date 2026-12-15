@@ -32,3 +32,14 @@
 .skip-link:focus-visible {
   outline-color: var(--colour-bark);
 }
+
+/*
+ * A Nuxt UI radio or tick box drawn as a tile (app.config.ts): the ring goes
+ * round the whole tile, as the site's old choices did, so the small control
+ * inside it draws none. Only tiles are labels; a plain list keeps the ring on
+ * the control.
+ */
+label[data-slot='item'] [role='radio']:focus-visible,
+label[data-slot='root'] [role='checkbox']:focus-visible {
+  outline: none;
+}

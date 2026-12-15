@@ -22,9 +22,11 @@
 
 /*
  * Tailwind and Nuxt UI (ADR-0013). Tailwind's preflight reset is left out,
- * so the pages built before Nuxt UI keep their look.
+ * so the pages built before Nuxt UI keep their look. reset.css stands in for
+ * the part of it Nuxt UI's controls need, in the `base` layer, below `legacy`.
  */
 @import 'tailwindcss/theme.css' layer(theme);
+@import './reset.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import '@nuxt/ui';
 
