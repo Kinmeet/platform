@@ -94,15 +94,6 @@ function startingClass(type: QuestionType): DataClass {
   return classRank(floor) > classRank('internal') ? floor : 'internal'
 }
 
-/**
- * The least the policy allows, and never below `internal`: an author may raise it, or lower a
- * closed question to `public` on purpose.
- */
-function startingClass(type: QuestionType): DataClass {
-  const floor = minimumClass(type)
-  return classRank(floor) > classRank('internal') ? floor : 'internal'
-}
-
 export function blankQuestion(def: Definition, type: QuestionType, label = ''): Question {
   const id = freshId(def, 'q')
   const q: Question = {
