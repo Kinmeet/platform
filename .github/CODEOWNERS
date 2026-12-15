@@ -1,0 +1,25 @@
+# Paths that decide what reaches live or what agents may do (M0 audit INF-09,
+# #119, #201). Every agent works through the founder's account, so a persona's
+# approval is an attestation, not a control. These paths need the founder's
+# own review.
+#
+# This enforces nothing until the founder turns on "Require review from Code
+# Owners" in the main branch ruleset. Agents never change that ruleset.
+
+# Deploy and environment config
+wrangler*.jsonc @MattA-Official
+shared/deploy-env.ts @MattA-Official
+scripts/d1-migrate.sh @MattA-Official
+scripts/check-*.sh @MattA-Official
+scripts/check-*.ts @MattA-Official
+
+# CI, workflows, Dependabot and this file
+/.github/ @MattA-Official
+
+# What agents may do
+/.claude/hooks/ @MattA-Official
+/.claude/settings.json @MattA-Official
+
+# The interim safeguarding store and the schema it lives in
+/server/safeguarding/ @MattA-Official
+/migrations/ @MattA-Official

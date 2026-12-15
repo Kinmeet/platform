@@ -19,10 +19,18 @@ on:
         required: true
         type: choice
         options: [APPROVE, REQUEST_CHANGES, COMMENT]
+      # A fixed list of the reviewer personas in docs/personas.md (M0 audit
+      # INF-09), so a verdict can't be recorded under a builder's name.
       reviewer:
-        description: 'Persona and role, for example "Theo Marsh, Tech Lead"'
+        description: The reviewer persona
         required: true
-        type: string
+        type: choice
+        options:
+          - Nadia Haddad, Security Reviewer
+          - Ezra Quinn, Privacy and Safeguarding Reviewer
+          - Robin Achterberg, Accessibility Reviewer
+          - Kit Morgan, Test Engineer
+          - Theo Marsh, Tech Lead
       body:
         description: Short summary of the review (findings stay in the reviewer's comments)
         required: true
@@ -62,14 +70,28 @@ jobs:
             echo "::error::Not a pull request number: $PR"
             exit 1
           fi
-          state=$(gh api "repos/$REPO/pulls/$PR" --jq .state)
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          state=$(jq -r .state pr.json)
           if [[ "$state" != "open" ]]; then
             echo "::error::Pull request #$PR is $state, not open."
             exit 1
           fi
+          # A reviewer never reviews work they built. The description's
+          # "Built by" line names the builder; the PR text is untrusted, so it
+          # stays in files and variables and is only compared, never run.
+          built_by=$(jq -r '.body // ""' pr.json | tr -d '\r' | grep -m1 -i '^Built by ' || true)
+          if [[ -z "$built_by" ]]; then
+            echo "::error::Pull request #$PR has no \"Built by\" line, so the reviewer can't be checked against the builder."
+            exit 1
+          fi
+          persona="${REVIEWER%%,*}"
+          if grep -qiF -- "$persona" <<< "$built_by"; then
+            echo "::error::$persona built pull request #$PR, so they can't record its review verdict."
+            exit 1
+          fi
           # Review the commit the reviewer saw, so a later push shows as
           # unreviewed rather than inheriting the approval.
-          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          head=$(jq -r .head.sha pr.json)
           printf '%s\n\n— %s\n\n_Verdict recorded by the reviewer bot at %s, dispatched by %s._\n' \
             "$BODY" "$REVIEWER" "${head:0:8}" "$ACTOR" > body.md
           jq -n --arg event "$VERDICT" --arg commit "$head" --rawfile body body.md \
