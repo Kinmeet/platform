@@ -273,6 +273,32 @@ describe('enrolling and signing in with a passkey', () => {
     expect(await check(await authenticator.signIn(signIn), 'b3RoZXItY2hhbGxlbmdlLXZhbHVl')).toBe(
       'passkey_invalid',
     )
+    // A passkey enrolled with user verification, used without it.
+    expect(await check(await authenticator.signIn(signIn, { skipUserVerification: true }))).toBe(
+      'passkey_invalid',
+    )
+    // A response made for the live RP ID, sent to a Preview.
+    expect(await check(await authenticator.signIn(signIn, { rpID: LIVE_RP_ID }))).toBe(
+      'passkey_invalid',
+    )
+    // None of those refusals moved the counter or the last-used time.
+    expect((await listPasskeys(store, person))[0]).toMatchObject({ counter: 0, lastUsedAt: null })
+  })
+
+  it('lets only one of two uses with the same counter through when they arrive together', async () => {
+    const person = await managed('sample.one')
+    const { authenticator } = await enrol(person)
+    const first = await authenticationOptions(CONFIG)
+    const second = await authenticationOptions(CONFIG)
+    // A cloned key: two responses carrying the same counter, each for its own challenge.
+    const a = await authenticator.signIn(first, { counter: 3 })
+    const b = await authenticator.signIn(second, { counter: 3 })
+    const results = await Promise.all([
+      code(verifyPasskey(store, CONFIG, { challenge: first.challenge, response: a, now: NOW })),
+      code(verifyPasskey(store, CONFIG, { challenge: second.challenge, response: b, now: NOW })),
+    ])
+    expect(results.sort()).toEqual(['no_error', 'passkey_counter_stale'])
+    expect((await listPasskeys(store, person))[0]).toMatchObject({ counter: 3 })
   })
 
   it('refuses a sign-in with the wrong user handle, a stale counter or an unknown passkey', async () => {
@@ -493,6 +519,46 @@ describe('enrolment links', () => {
         issueEnrolmentLink(store, { personId: two, kind: 'recovery', issuedBy: ACTOR, now: NOW }),
       ),
     ).toBe('cannot_sign_in')
+  })
+
+  it('refuses enrolment and an outstanding link once the person is suspended', async () => {
+    // Suspending someone leaves their links in place, so these checks are what stop them.
+    const person = await managed('sample.one')
+    const { token } = await issueEnrolmentLink(store, {
+      personId: person,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: NOW,
+    })
+    const enrolled = await enrol(person)
+    await suspendPerson(store, person, NOW + 1)
+
+    expect(
+      await code(
+        useEnrolmentLink(store, token, {
+          personId: person,
+          keepPasskeyId: enrolled.passkey.id,
+          now: NOW + 2,
+        }),
+      ),
+    ).toBe('cannot_sign_in')
+
+    const options = await registrationOptions(store, CONFIG, {
+      id: person,
+      userName: 'sample@example.org',
+      displayName: 'Sample Person',
+    })
+    expect(
+      await code(
+        enrolPasskey(store, CONFIG, {
+          personId: person,
+          challenge: options.challenge,
+          response: await new SoftAuthenticator(CONFIG).register(options),
+          now: NOW + 3,
+        }),
+      ),
+    ).toBe('cannot_sign_in')
+    expect(await listPasskeys(store, person)).toHaveLength(1)
   })
 
   it('replaces an earlier link, keeps only a hash, and refuses one longer than 24 hours', async () => {

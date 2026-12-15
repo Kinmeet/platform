@@ -135,12 +135,20 @@ export class SoftAuthenticator {
 
   async signIn(
     options: PublicKeyCredentialRequestOptionsJSON,
-    overrides: { origin?: string; userHandle?: string; counter?: number } = {},
+    overrides: {
+      origin?: string
+      rpID?: string
+      userHandle?: string
+      counter?: number
+      /** Leave the user-verified flag off for this sign-in only. */
+      skipUserVerification?: boolean
+    } = {},
   ): Promise<AuthenticationResponseJSON> {
     this.counter = overrides.counter ?? this.counter + 1
+    const skipUv = overrides.skipUserVerification ?? this.options.skipUserVerification
     const authData = concat(
-      await this.rpIdHash(),
-      new Uint8Array([this.options.skipUserVerification ? UP : UP_UV]),
+      await this.rpIdHash(overrides.rpID),
+      new Uint8Array([skipUv ? UP : UP_UV]),
       uint32(this.counter),
     )
     const clientDataJSON = await this.clientData(
