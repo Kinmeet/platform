@@ -259,3 +259,80 @@ test('a disabled icon button in the builder still looks unavailable', async ({ p
   expect(faded.length).toBeGreaterThan(0)
   for (const opacity of faded) expect(opacity).toBeLessThan(1)
 })
+
+// The admin is organised by what each form is for (#321): say hello messages in one place and
+// applications in another, with no link to a list of every form. Each area finds its forms by
+// purpose, and the screens they lead to come back to the same area.
+test.describe('the admin areas', () => {
+  test('the home links to say hello messages and applications, not to every form', async ({
+    page,
+  }) => {
+    await open(page, '/admin')
+    const main = page.locator('main')
+    await expect(main.getByRole('link', { name: 'Say hello messages' })).toHaveAttribute(
+      'href',
+      '/admin/hello',
+    )
+    await expect(main.getByRole('link', { name: 'Applications' })).toHaveAttribute(
+      'href',
+      '/admin/applications',
+    )
+    await expect(page.locator('a[href="/admin/forms"]')).toHaveCount(0)
+    await main.getByRole('link', { name: 'Say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+    await expect(page.locator('h1')).toHaveText('Say hello messages')
+  })
+
+  test('say hello shows the say hello form, and its screens come back to it', async ({ page }) => {
+    await open(page, '/admin/hello')
+    await expect(page.getByRole('heading', { name: 'The say hello form at /f/hello' })).toHaveCount(
+      1,
+    )
+    const read = page.getByRole('link', { name: 'Read the messages from /f/hello' })
+    await expect(read).toHaveAttribute('href', /^\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
+    await read.click()
+    await expect(page).toHaveURL(/\/responses$/)
+    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+
+    await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
+    await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
+    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+  })
+
+  test('applications lists the application forms only, and their screens come back to it', async ({
+    page,
+  }) => {
+    await open(page, '/admin/applications')
+    const table = page.locator('main table')
+    await expect(table.getByRole('rowheader').first()).toContainText('Founding trustee')
+    await expect(table).not.toContainText('/f/hello')
+    const row = table.getByRole('row').filter({ hasText: '/f/sample-form' })
+    await expect(row).toContainText('Open')
+    // One made-up application, not yet decided: waiting and kept.
+    await expect(row.getByRole('cell').nth(1)).toHaveText('1')
+    await expect(row.getByRole('cell').nth(2)).toHaveText('1')
+    await expect(table.getByRole('row').filter({ hasText: '/f/sample-draft' })).toContainText(
+      'Not published',
+    )
+    await expect(
+      page.getByRole('heading', { name: 'Open applications for another role' }),
+    ).toBeVisible()
+
+    await row.getByRole('link', { name: 'Read applications' }).click()
+    await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
+    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+
+    await row.getByRole('link', { name: 'Change the questions' }).click()
+    await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
+    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+  })
+
+  test('the forms list still works, though nothing links to it', async ({ page }) => {
+    await open(page, '/admin/forms')
+    await expect(page.locator('main table')).toContainText('/f/hello')
+  })
+})
