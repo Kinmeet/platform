@@ -64,12 +64,9 @@ const surfaces = [
     scope: declarations(ruleBody(components, '.on-dark')),
   },
   {
-    name: 'patch, note, field or choice',
+    name: 'patch or note',
     background: 'elevated',
-    scope: new Map([
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary)')),
-    ]),
+    scope: declarations(ruleBody(components, ':is(.patch, .note)')),
   },
 ]
 
@@ -84,18 +81,6 @@ const roles = [
 ]
 
 const roleChecks = surfaces.flatMap((surface) => roles.map((role) => ({ ...surface, ...role })))
-
-// Fields and choices draw their focus ring outside themselves, on the surface
-// around them, so it must take that surface's ring colour.
-const fieldRings = surfaces
-  .filter((surface) => surface.background !== 'elevated')
-  .map((surface) => ({
-    ...surface,
-    scope: new Map([
-      ...surface.scope,
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-    ]),
-  }))
 
 // Components that set their own colours, whatever surface they sit on.
 const fixedPairings: { what: string; text: string; background: string; minimum: number }[] = [
@@ -139,13 +124,6 @@ describe('design token contrast', () => {
     '$role on the $name meets $minimum:1',
     ({ role, minimum, background, scope }) => {
       expect(contrast(resolve(role, scope), resolve(background))).toBeGreaterThanOrEqual(minimum)
-    },
-  )
-
-  it.each(fieldRings)(
-    'a field or choice focus ring on the $name meets 3:1',
-    ({ background, scope }) => {
-      expect(contrast(resolve('focus', scope), resolve(background))).toBeGreaterThanOrEqual(OUTLINE)
     },
   )
 

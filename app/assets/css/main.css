@@ -1,4 +1,16 @@
 /*
+ * The cascade layers, lowest first (#209). Our own stylesheets from before
+ * Nuxt UI sit in `legacy`: above Tailwind's theme and Nuxt UI's base rules,
+ * so the public pages keep their look, and below `utilities`, so a Tailwind
+ * or Nuxt UI class on an element always beats our element rules (a
+ * `fieldset` keeps its `border p-4`; a radio label keeps `font-medium`).
+ * Without this list, the layers would be ordered by where each first
+ * appears, which put `base` above `utilities`. `properties` is Tailwind's
+ * fallback for browsers without `@property`, and must come first.
+ */
+@layer properties, theme, base, legacy, components, utilities;
+
+/*
  * Fonts are bundled with the app and served from our own origin (ADR-0007).
  * Each package splits its files by unicode-range, so browsers only download
  * the Latin Extended file on pages that use it. Only Atkinson has Welsh ŵ and
@@ -10,26 +22,30 @@
 
 /*
  * Tailwind and Nuxt UI (ADR-0013). Tailwind's preflight reset is left out,
- * so the pages built before Nuxt UI keep their look. Our own files below are
- * not in a cascade layer, so they win over Tailwind's layered rules.
+ * so the pages built before Nuxt UI keep their look.
  */
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import '@nuxt/ui';
 
+/*
+ * Custom properties only, so they stay outside the layers: our tokens, and
+ * Nuxt UI's colours pointed at them, which must beat Nuxt UI's own values
+ * in its `theme` layer.
+ */
 @import './tokens.css';
 @import './nuxt-ui-theme.css';
-@import './base.css';
-@import './components.css';
-@import './forms.css';
-@import './forms-fill.css';
-@import './forms-builder.css';
-@import './layout.css';
-@import './home.css';
-@import './role-page.css';
-@import './apply.css';
-@import './hello.css';
-@import './error-page.css';
-@import './promise.css';
-@import './privacy.css';
-@import './statement.css';
+
+@import './base.css' layer(legacy);
+@import './components.css' layer(legacy);
+@import './forms.css' layer(legacy);
+@import './turnstile.css' layer(legacy);
+@import './forms-fill.css' layer(legacy);
+@import './forms-builder.css' layer(legacy);
+@import './layout.css' layer(legacy);
+@import './home.css' layer(legacy);
+@import './role-page.css' layer(legacy);
+@import './error-page.css' layer(legacy);
+@import './promise.css' layer(legacy);
+@import './privacy.css' layer(legacy);
+@import './statement.css' layer(legacy);
