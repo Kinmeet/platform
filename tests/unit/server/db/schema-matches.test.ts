@@ -2,11 +2,12 @@ import { env } from 'cloudflare:test'
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
 import * as identity from '../../../../server/db/schema/identity'
+import * as passkeys from '../../../../server/db/schema/passkeys'
 
 // ADR-0017: Drizzle schemas describe tables that reviewed SQL migrations
 // create. This checks every described table against the migrated database,
 // so a schema can't drift from the SQL that actually runs.
-const tables = Object.values(identity).filter(
+const tables = [...Object.values(identity), ...Object.values(passkeys)].filter(
   (value): value is SQLiteTable =>
     typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value,
 )
@@ -18,13 +19,16 @@ interface ColumnInfo {
 }
 
 describe('Drizzle schemas match the migrated database', () => {
-  it('describes at least the identity tables', () => {
+  it('describes at least the identity and passkey tables', () => {
     expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual([
+      'enrolment_links',
       'group_members',
       'group_subgroups',
       'groups',
+      'passkeys',
       'people',
       'role_assignments',
+      'webauthn_ceremonies',
     ])
   })
 
