@@ -689,3 +689,86 @@ describe('the page’s frame and states (#308)', () => {
     expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
   })
 })
+
+describe('the step list (#316)', () => {
+  const page = (id: string, title: string, extra: object = {}) => ({
+    id,
+    title,
+    items: [
+      {
+        kind: 'question' as const,
+        id: `${id}q`,
+        key: `${id}q`,
+        type: 'yesno' as const,
+        label: `A made-up question on ${title}`,
+        required: true,
+        dataClass: 'internal' as const,
+      },
+    ],
+    ...extra,
+  })
+  // Page Two skips Three when its answer is yes.
+  const routed: Definition = {
+    format: 1,
+    presentation: { title: 'Sample application', confirmation: 'A made-up thank you.' },
+    pages: [
+      page('p1', 'One'),
+      page('p2', 'Two', {
+        routes: [
+          {
+            when: { left: { answer: 'p2q' }, op: 'is', right: { value: true } },
+            to: { page: 'p4' },
+          },
+        ],
+      }),
+      page('p3', 'Three'),
+      page('p4', 'Four'),
+    ],
+  }
+  const steps = (wrapper: Awaited<ReturnType<typeof fill>>) =>
+    wrapper
+      .find('ol[aria-label="Application steps"]')
+      .findAll('li')
+      .map((li) => li.find('.forms-steps__title').text())
+  const current = (wrapper: Awaited<ReturnType<typeof fill>>) =>
+    wrapper.find('ol [aria-current="step"] .forms-steps__title').text()
+  const choose = async (wrapper: Awaited<ReturnType<typeof fill>>, answer: 0 | 1) => {
+    await wrapper.findAll('[role="radio"]')[answer]!.trigger('click')
+    await flushPromises()
+  }
+
+  it('changes only once the person continues, and stays the same on Back (Robin, #317)', async () => {
+    const wrapper = await fill({ definition: routed, variant: 'steps' })
+    await choose(wrapper, 0)
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Two')
+    // Choosing the answer that skips a page leaves the list as it was.
+    await choose(wrapper, 0)
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Four')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    // Back with no answer changed keeps the list the answers give.
+    await press(wrapper, 'Back')
+    expect(current(wrapper)).toBe('Two')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    // A new answer still waits for Continue.
+    await choose(wrapper, 1)
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    await press(wrapper, 'Continue')
+    expect(current(wrapper)).toBe('Three')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+  })
+
+  it('stays while an answer that ends the form is chosen, and is the same after leaving the ending', async () => {
+    const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(steps(wrapper)).toEqual(['About you', 'Last page'])
+    await press(wrapper, 'Continue')
+    expect(wrapper.find('h1').text()).toBe('A made-up stop')
+    await press(wrapper, 'Back')
+    expect(steps(wrapper)).toEqual(['About you', 'Last page'])
+  })
+})

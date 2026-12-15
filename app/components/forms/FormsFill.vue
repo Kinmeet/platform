@@ -61,6 +61,19 @@ watchEffect(() => {
 })
 const page = computed(() => props.definition.pages.find((p) => p.id === pageId.value)!)
 const at = computed(() => evaluation.value.route.indexOf(pageId.value))
+// The step list follows the answers as they stood when the person last moved page, never an
+// answer still being chosen, so an answer that will end the form changes nothing until they
+// continue (#316). Going Back keeps the answers they settled, so the list doesn't change either
+// (Robin, #317). Before the engine, the role applications' steps held still in the same way.
+const copy = (value: Answers): Answers => JSON.parse(JSON.stringify(value))
+const settled = ref<Answers>(copy(answers.value))
+const settle = () => (settled.value = copy(answers.value))
+watch(pageId, settle)
+const stepRoute = computed(() => {
+  const route = evaluate(props.definition, settled.value, props.context).route
+  // A builder edit can take the open page off the settled route; the live one always has it.
+  return route.includes(pageId.value) ? route : evaluation.value.route
+})
 type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
 // after midnight, say). Shown against their questions in our own words until anything changes.
@@ -222,6 +235,7 @@ function restart() {
     answers.value = {}
     ended.value = null
     pageId.value = props.definition.pages[0]!.id
+    settle()
   })
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
@@ -287,21 +301,6 @@ const issueText = (path: string) => {
   const issue = issues.value[path]?.[0]
   return issue ? issueMessage(t, issue) : ''
 }
-// The answer keys a page owns: its questions, groups, the halves of its rows and its address.
-const keysOf = (id: string) =>
-  props.definition.pages
-    .find((p) => p.id === id)!
-    .items.flatMap((it) => (it.kind === 'row' ? it.items.map((q) => q.id) : [it.id]))
-// The step list follows the answers on the pages already passed, never the one being answered,
-// so an answer that will end the form changes nothing until the person continues (#316). Before
-// the engine, the role applications' steps held still in the same way.
-const stepRoute = computed(() => {
-  const passed = new Set(evaluation.value.route.slice(0, Math.max(at.value, 0)).flatMap(keysOf))
-  const settled = Object.fromEntries(
-    Object.entries(answers.value).filter(([key]) => passed.has(key)),
-  )
-  return evaluate(props.definition, settled, props.context).route
-})
 // The step list's names for the pages on the person's route.
 const stepTitles = computed(() =>
   stepRoute.value.map((id) => {
