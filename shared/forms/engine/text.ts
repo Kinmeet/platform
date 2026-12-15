@@ -43,8 +43,6 @@ function slots(def: Definition): Slot[] {
     for (const rule of q.validation ?? []) at(`item:${q.id}.rule:${rule.rule}`, rule, 'message')
     at(`item:${q.id}.scale.min`, q.scale, 'minLabel')
     at(`item:${q.id}.scale.max`, q.scale, 'maxLabel')
-    at(`item:${q.id}.feedback.right`, q.answer?.feedback, 'right')
-    at(`item:${q.id}.feedback.wrong`, q.answer?.feedback, 'wrong')
   }
   for (const page of def.pages) {
     at(`page:${page.id}.title`, page, 'title')

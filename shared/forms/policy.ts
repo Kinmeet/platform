@@ -5,17 +5,7 @@ import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
 import { TEXT_MAX } from './engine/validation'
 import { DATA_CLASSES, SOURCE_LOCALE } from './engine/types'
-import type {
-  Condition,
-  DataClass,
-  Definition,
-  Expression,
-  Locale,
-  Mover,
-  Operand,
-  QuestionType,
-  TranslatedLocale,
-} from './engine/types'
+import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './copy'
 
 /**
@@ -57,7 +47,6 @@ export interface PolicyProblem {
     | 'free-text-not-allowed'
     | 'special-category'
     | 'class-below-minimum'
-    | 'feature-not-supported'
     | 'length-limit-too-long'
     | 'reader-not-allowed'
     | 'no-readers'
@@ -78,7 +67,7 @@ export interface PolicyProblem {
 /**
  * The engine's question types each P3 field type covers. A purpose lists field types in P3's own
  * words; a question is allowed when its engine type is covered by one of them. A type that no
- * field type covers (a file, a date, a record picker) can't be collected until a purpose allows it.
+ * field type covers (a date, a number, an address) can't be collected until a purpose allows it.
  */
 const COVERS: Record<FieldType, readonly QuestionType[]> = {
   short_text: ['text.short'],
@@ -109,8 +98,6 @@ const MINIMUM_CLASS: Partial<Record<QuestionType, DataClass>> = {
   phone: 'personal',
   url: 'personal',
   address: 'personal',
-  file: 'personal',
-  record: 'internal',
 }
 
 /** Where a class sits from least (`public`) to most (`special`) sensitive. */
@@ -127,87 +114,6 @@ export function minimumClass(type: QuestionType): DataClass {
 export function classesFor(type: QuestionType): DataClass[] {
   const floor = classRank(minimumClass(type))
   return DATA_CLASSES.filter((cls) => cls !== 'special' && classRank(cls) >= floor)
-}
-
-/**
- * Engine features the platform does not run (FE-01). The engine can describe them, but nothing on
- * the server marks answers, makes a move by itself or for the person who answered, runs an outcome
- * action or knows a fact or attribute, so a form that used one would show a stage or a move that
- * never happens. The policy refuses them until a purpose or module turns one on.
- */
-export const UNSUPPORTED_FEATURES = [
-  'marking',
-  'automatic-move',
-  'submitter-move',
-  'outcome-action',
-  'fact',
-  'attribute',
-] as const
-export type UnsupportedFeature = (typeof UNSUPPORTED_FEATURES)[number]
-
-/**
- * Whether the platform runs moves by this mover: only staff moves. A mover the engine gains later
- * fails to compile here until someone decides, so it can't slip through as allowed.
- */
-function moverFeature(who: Mover): [] | [UnsupportedFeature] {
-  switch (who) {
-    case 'staff':
-      return []
-    case 'system':
-      return ['automatic-move']
-    case 'submitter':
-      return ['submitter-move']
-    default: {
-      const unknown: never = who
-      throw new Error(`unknown mover ${String(unknown)}`)
-    }
-  }
-}
-
-/** Where a definition uses a feature the platform does not run, by the id or key at fault. */
-export function unsupportedFeatures(
-  def: Definition,
-): { at: string; feature: UnsupportedFeature }[] {
-  const found: { at: string; feature: UnsupportedFeature }[] = []
-  const seen = new Set<string>()
-  const add = (at: string, feature: UnsupportedFeature) => {
-    if (seen.has(`${at} ${feature}`)) return
-    seen.add(`${at} ${feature}`)
-    found.push({ at, feature })
-  }
-  const operand = (o: Operand, at: string) => {
-    if ('fact' in o) add(at, 'fact')
-    else if ('attribute' in o) add(at, 'attribute')
-    else if ('marking' in o) add(at, 'marking')
-  }
-  const condition = (c: Condition, at: string): void => {
-    if ('all' in c) c.all.forEach((x) => condition(x, at))
-    else if ('any' in c) c.any.forEach((x) => condition(x, at))
-    else if ('none' in c) c.none.forEach((x) => condition(x, at))
-    else {
-      operand(c.left, at)
-      for (const right of Array.isArray(c.right) ? c.right : c.right ? [c.right] : [])
-        operand(right, at)
-    }
-  }
-  const expression = (e: Expression, at: string): void => {
-    if (!('fn' in e)) operand(e, at)
-    else if (e.fn === 'choose') {
-      condition(e.when, at)
-      expression(e.then, at)
-      expression(e.else, at)
-    } else if ('args' in e) e.args.forEach((a) => expression(a, at))
-  }
-
-  if (def.marking) add('form', 'marking')
-  for (const { question } of questionsOf(def)) if (question.answer) add(question.id, 'marking')
-  for (const { condition: c, owner } of conditionsOf(def)) condition(c, owner)
-  for (const c of def.calculations ?? []) expression(c.expression, c.id)
-  for (const move of def.workflow?.transitions ?? []) {
-    for (const feature of moverFeature(move.who)) add(move.key, feature)
-    if (move.actions?.length) add(move.key, 'outcome-action')
-  }
-  return found
 }
 
 export function allowedTypes(purpose: Purpose): Set<QuestionType> {
@@ -268,8 +174,6 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
     else if (classRank(question.dataClass) < classRank(minimumClass(question.type)))
       add('class-below-minimum', question.id, { minimum: minimumClass(question.type) })
   }
-  for (const { at, feature } of unsupportedFeatures(def))
-    add('feature-not-supported', at, { feature })
   // The respondent item (the address of somebody signed out) is the "about you" contact every
   // purpose already includes, as in ADR-0010, so it is not one of the purpose's field types.
   if (hasFreeText(def) && !purpose.freeText) add('free-text-not-allowed', 'form')
