@@ -121,6 +121,15 @@ test.describe('say hello', () => {
     const summary = errorSummary(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
+    // A field's error is drawn above it, under its hint, as before the engine (#308). The error
+    // follows the control in the DOM, so only a real layout can show this (Kit, #313).
+    const field = page.getByLabel(/What should we call you/)
+    const error = page
+      .locator('.forms-question')
+      .filter({ has: field })
+      .locator('[data-slot="error"]')
+    await expect(error).toBeVisible()
+    expect((await error.boundingBox())!.y).toBeLessThan((await field.boundingBox())!.y)
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(0)
   })
@@ -173,6 +182,18 @@ test.describe('the trustee application', () => {
       page.getByText(en.apply.applying_for.replace('{role}', en.roles.trustee.title)),
     ).toBeVisible()
     await expect(page.locator('footer')).toHaveCount(0)
+    // One of the two progress views shows at a time: the step list from 56rem, the line and bar
+    // on a phone (Kit, #313).
+    const list = page.getByRole('list', { name: en.apply.steps_label })
+    const line = page.getByText(
+      en.apply.progress
+        .replace('{step}', '1')
+        .replace('{count}', String(trusteeApplication.pages.length))
+        .replace('{title}', checks!.title!),
+    )
+    const wide = page.viewportSize()!.width >= 56 * 16
+    await expect(wide ? list : line).toBeVisible()
+    await expect(wide ? line : list).toBeHidden()
   })
 
   test('sends, then says what happens next, and the header stops offering to leave (#308)', async ({
@@ -198,9 +219,20 @@ test.describe('the trustee application', () => {
     await expect(page.getByRole('heading', { level: 1, name: fill.sent })).toBeFocused()
     await expect(page.getByRole('heading', { level: 2, name: en.apply.sent.next })).toBeVisible()
     await expect(page.getByRole('link', { name: en.site.leave })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: en.apply.sent.back_to_roles })).toHaveCount(2)
+    const back = page.getByRole('link', { name: en.apply.sent.back_to_roles })
+    await expect(back).toHaveCount(2)
+    // Both go to the roles list (#303, Theo on #313).
+    for (const link of await back.all()) await expect(link).toHaveAttribute('href', '/roles')
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
+
+    // A new application, reached by links, offers to leave again (Kit, #313).
+    await back.first().click()
+    await expect(page).toHaveURL(/\/roles$/)
+    await page.locator('a[href="/roles/trustee"]').filter({ visible: true }).first().click()
+    await page.locator('a[href="/roles/trustee/apply"]').filter({ visible: true }).first().click()
+    await expect(page).toHaveURL(/\/roles\/trustee\/apply$/)
+    await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
   })
 
   test('loads the spam check on its last page, and not before (Nadia, #81)', async ({ page }) => {

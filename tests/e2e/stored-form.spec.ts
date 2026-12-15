@@ -230,6 +230,9 @@ test.describe('filling it in', () => {
     await expect(summary.getByRole('link')).toHaveText(/What should we call you/)
     // The summary link and the field both say what to do (#308).
     await expect(summary.getByRole('link')).toContainText(en.forms.issues.server)
+    await expect(
+      page.locator('[data-slot="error"]', { hasText: en.forms.issues.server }),
+    ).toBeVisible()
     await expect(page.getByLabel(/What should we call you/)).toHaveAccessibleDescription(
       new RegExp(en.forms.issues.server.replace(/[.?]/g, '\\$&')),
     )

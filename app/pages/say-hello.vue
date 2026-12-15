@@ -18,9 +18,9 @@ const privacyLink = hasPage(PRIVACY_PATH)
   <FormsPage slug="hello" indexed :contact="HELLO_ADDRESS" layout="card">
     <!-- Both notes come before the questions (plan 6.3, go-live condition 2): danger first, then
          how the message is kept. On a wide screen they sit beside the form, as before the engine
-         (#308), but stay first in reading order. That second note is true only of messages sent through the form,
-         so it shows only where the form can run: not when it can't load, and not with JavaScript
-         off, when the page offers email instead (ADR-0018, #259). -->
+         (#308), but stay first in reading order. That second note is true only of messages
+         sent through the form, so it shows only where the form can run: not when it can't load,
+         and not with JavaScript off, when the page offers email instead (ADR-0018, #259). -->
     <template #before="{ hasForm }">
       <div class="note">
         <h2 class="forms-note__title">{{ t('hello.danger.heading') }}</h2>

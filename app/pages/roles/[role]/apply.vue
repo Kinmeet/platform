@@ -30,7 +30,7 @@ const sayHello = hasPage('/say-hello')
         <h2 id="sent-next">{{ t('apply.sent.next') }}</h2>
         <RoleNextSteps :role="role" />
       </section>
-      <NuxtLink to="/#roles" class="button button--secondary self-start">
+      <NuxtLink to="/roles" class="button button--secondary self-start">
         {{ t('apply.sent.back_to_roles') }}
       </NuxtLink>
       <template v-if="sayHello">

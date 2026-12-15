@@ -44,7 +44,9 @@ describe('a scale question', () => {
     })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toContain(scale.label)
-    expect(group.attributes('aria-invalid')).toBe('true')
+    // Wrong answers are marked on the radio group itself, where the arrow keys move; ARIA 1.2
+    // gives aria-invalid no meaning on a plain group (Robin, #313).
+    expect(wrapper.find('[role="radiogroup"]').attributes('aria-invalid')).toBe('true')
     const describedBy = group.attributes('aria-describedby') ?? ''
     expect(describedBy).not.toBe('')
     const radios = wrapper.findAll('[role="radio"]')
@@ -626,6 +628,14 @@ describe('the page’s frame and states (#308)', () => {
     )
     expect(order.slice(0, 4)).toEqual(['legend', 'hint', 'error', 'choices'])
     expect(describedBy(group.element)).toContain('Another made-up hint.')
+
+    // The radio group inside is named by the question and described by its hint and error, so
+    // a screen reader that skips the outer group's description still hears them (Robin, #313).
+    const radios = group.find('[role="radiogroup"]').element
+    expect(nameOf(radios)).toBe('Second on the page')
+    expect(describedBy(radios)).toContain('Another made-up hint.')
+    expect(describedBy(radios)).toContain('Answer this question.')
+    expect(radios.getAttribute('aria-invalid')).toBe('true')
   })
 
   it('draws a note in the form as a note', async () => {

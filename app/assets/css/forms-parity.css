@@ -259,20 +259,6 @@
   font-weight: var(--weight-bold);
 }
 
-/* A single control (UFormField): its error moves above the control, under the hint, where the
-   grouped questions have theirs. It stays tied to the control by aria-describedby. */
-.forms-question > div:not([data-slot]) {
-  display: flex;
-  flex-direction: column;
-}
-
-.forms-question > div:not([data-slot]) > [data-slot='error'] {
-  order: -1;
-  margin-bottom: var(--space-2);
-  font-size: var(--text-small);
-  font-weight: var(--weight-bold);
-}
-
 /* The summary of what to fix, and the box for a send that didn't work. Light surfaces, so the
    role tokens go back to their light values, as in a patch. */
 .forms-error-summary,

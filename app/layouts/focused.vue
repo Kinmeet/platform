@@ -22,7 +22,7 @@ const leaveTo = computed(() => {
     <SkipLink />
     <header class="site-header">
       <SiteWordmark />
-      <NuxtLink v-if="sent" to="/#roles" class="site-header__leave">
+      <NuxtLink v-if="sent" to="/roles" class="site-header__leave">
         {{ t('apply.sent.back_to_roles') }}
       </NuxtLink>
       <NuxtLink v-else :to="leaveTo" class="site-header__leave">

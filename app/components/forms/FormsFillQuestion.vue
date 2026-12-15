@@ -149,6 +149,7 @@ const setDateTime = (date: string, time: string) => {
 
 // A grouped question draws its own fieldset, so the hint and the error sit under the question and
 // above its choices, as on the site's forms before the engine (#308). Every part points at both.
+const legendId = `${uid}-legend`
 const hintId = `${uid}-hint`
 const errorId = `${uid}-error`
 const describedBy = computed(
@@ -162,15 +163,17 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
 
 <template>
   <!-- A grouped question: the legend names it, then its hint, then its error, then its choices or
-       parts, in reading order. The error and hint are tied to the group and to every part. -->
+       parts, in reading order. The error and hint are tied to the group and to every part. The
+       choices' own radio group (Nuxt UI's) is named by the legend and described by the same
+       hint and error, and says when the answer is wrong, so VoiceOver, which may skip the outer
+       group's description, still hears them where the arrow keys move (Robin, #313). -->
   <fieldset
     v-if="grouped"
     class="forms-question forms-question--group"
-    :aria-invalid="error ? 'true' : undefined"
     :aria-describedby="describedBy"
   >
     <legend class="forms-question__legend" :class="required ? 'forms-required' : ''">
-      <span :lang="nameLang">{{ name }}</span>
+      <span :id="legendId" :lang="nameLang">{{ name }}</span>
     </legend>
     <p v-if="q.help" :id="hintId" class="forms-question__hint" :lang="textLang">{{ q.help }}</p>
     <p
@@ -233,6 +236,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </div>
     <URadioGroup
       v-else-if="q.type === 'choice.single'"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
       :ui="{ item: choiceUi }"
       :model-value="typeof model === 'string' ? model : undefined"
       :items="options"
@@ -245,6 +251,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <UCheckboxGroup
       v-else-if="q.type === 'choice.multiple'"
       v-model="list"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
       :ui="{ item: choiceUi }"
       :items="options"
     >
@@ -254,6 +263,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </UCheckboxGroup>
     <URadioGroup
       v-else-if="q.type === 'yesno'"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
       :ui="{ item: choiceUi }"
       :model-value="typeof model === 'boolean' ? String(model) : undefined"
       :items="[
@@ -264,6 +276,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     />
     <URadioGroup
       v-else
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
       :ui="{ fieldset: 'flex-wrap gap-2', item: choiceUi }"
       orientation="horizontal"
       variant="card"
@@ -291,11 +306,15 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </div>
   </fieldset>
   <!-- One control: its label, then the hint (the field's description, above the control), then
-       the error, which the stylesheet draws above the control too (forms-parity.css). Both are
-       tied to the control, and every id they name is on the page (#248). -->
+       the error, which `order-first` draws above the control too. Both are tied to the control,
+       and every id they name is on the page (#248). -->
   <UFormField
     v-else
     class="forms-question"
+    :ui="{
+      container: 'flex flex-col',
+      error: 'order-first mt-0 mb-2 text-(length:--text-small) font-bold',
+    }"
     :label="q.type === 'consent' ? undefined : name"
     :description="q.type === 'consent' ? undefined : q.help"
     :required="required && q.type !== 'consent'"
