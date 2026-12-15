@@ -114,13 +114,17 @@
       "triggers": { "crons": ["17 3 * * *"] },
       "secrets": {
         // AUTH_SECRET and OIDC_CLIENT_SECRET: without them sign-in is off and
-        // every admin request answers 503 (#174, #199).
+        // every admin request answers 503 (#174, #199). DATA_KEY and
+        // BLIND_INDEX_KEY: without them forms answer 503 and store nothing
+        // (ADR-0015, #224); the founder sets them.
         "required": [
           "TURNSTILE_SECRET_KEY",
           "RATE_LIMIT_HMAC_KEY",
           "EMAIL_LOG_HMAC_KEY",
           "AUTH_SECRET",
           "OIDC_CLIENT_SECRET",
+          "DATA_KEY",
+          "BLIND_INDEX_KEY",
         ],
       },
       "d1_databases": [
