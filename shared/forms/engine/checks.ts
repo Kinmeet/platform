@@ -352,6 +352,8 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
         problems.push({ level: 'warning', code: 'stage-unreachable', at })
       else if (
         !isFinal(stage.kind) &&
+        // A returned stage already has its own problem (`returned-no-way-back`), which says what
+        // to do; one fault gets one message.
         stage.kind !== 'returned' &&
         !transitions.some((t) => t.from === stage.key)
       )
