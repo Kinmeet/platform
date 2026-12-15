@@ -2,8 +2,19 @@ import { findPurpose, type FieldType, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
 import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
+import { TEXT_MAX } from './engine/validation'
 import { DATA_CLASSES, SOURCE_LOCALE } from './engine/types'
-import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
+import type {
+  Condition,
+  DataClass,
+  Definition,
+  Expression,
+  Locale,
+  Mover,
+  Operand,
+  QuestionType,
+  TranslatedLocale,
+} from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './copy'
 
 /**
@@ -45,6 +56,8 @@ export interface PolicyProblem {
     | 'free-text-not-allowed'
     | 'special-category'
     | 'class-below-minimum'
+    | 'feature-not-supported'
+    | 'length-limit-too-long'
     | 'reader-not-allowed'
     | 'no-readers'
     | 'retention-too-long'
@@ -113,6 +126,87 @@ export function classesFor(type: QuestionType): DataClass[] {
   return DATA_CLASSES.filter((cls) => cls !== 'special' && classRank(cls) >= floor)
 }
 
+/**
+ * Engine features the platform does not run (FE-01). The engine can describe them, but nothing on
+ * the server marks answers, makes a move by itself or for the person who answered, runs an outcome
+ * action or knows a fact or attribute, so a form that used one would show a stage or a move that
+ * never happens. The policy refuses them until a purpose or module turns one on.
+ */
+export const UNSUPPORTED_FEATURES = [
+  'marking',
+  'automatic-move',
+  'submitter-move',
+  'outcome-action',
+  'fact',
+  'attribute',
+] as const
+export type UnsupportedFeature = (typeof UNSUPPORTED_FEATURES)[number]
+
+/**
+ * Whether the platform runs moves by this mover: only staff moves. A mover the engine gains later
+ * fails to compile here until someone decides, so it can't slip through as allowed.
+ */
+function moverFeature(who: Mover): [] | [UnsupportedFeature] {
+  switch (who) {
+    case 'staff':
+      return []
+    case 'system':
+      return ['automatic-move']
+    case 'submitter':
+      return ['submitter-move']
+    default: {
+      const unknown: never = who
+      throw new Error(`unknown mover ${String(unknown)}`)
+    }
+  }
+}
+
+/** Where a definition uses a feature the platform does not run, by the id or key at fault. */
+export function unsupportedFeatures(
+  def: Definition,
+): { at: string; feature: UnsupportedFeature }[] {
+  const found: { at: string; feature: UnsupportedFeature }[] = []
+  const seen = new Set<string>()
+  const add = (at: string, feature: UnsupportedFeature) => {
+    if (seen.has(`${at} ${feature}`)) return
+    seen.add(`${at} ${feature}`)
+    found.push({ at, feature })
+  }
+  const operand = (o: Operand, at: string) => {
+    if ('fact' in o) add(at, 'fact')
+    else if ('attribute' in o) add(at, 'attribute')
+    else if ('marking' in o) add(at, 'marking')
+  }
+  const condition = (c: Condition, at: string): void => {
+    if ('all' in c) c.all.forEach((x) => condition(x, at))
+    else if ('any' in c) c.any.forEach((x) => condition(x, at))
+    else if ('none' in c) c.none.forEach((x) => condition(x, at))
+    else {
+      operand(c.left, at)
+      for (const right of Array.isArray(c.right) ? c.right : c.right ? [c.right] : [])
+        operand(right, at)
+    }
+  }
+  const expression = (e: Expression, at: string): void => {
+    if (!('fn' in e)) operand(e, at)
+    else if (e.fn === 'choose') {
+      condition(e.when, at)
+      expression(e.then, at)
+      expression(e.else, at)
+    } else if ('args' in e) e.args.forEach((a) => expression(a, at))
+  }
+
+  if (def.marking) add('form', 'marking')
+  for (const { question } of questionsOf(def)) if (question.answer) add(question.id, 'marking')
+  for (const { condition: c, owner } of conditionsOf(def)) condition(c, owner)
+  for (const c of def.calculations ?? []) expression(c.expression, c.id)
+  for (const move of def.workflow?.transitions ?? []) {
+    for (const feature of moverFeature(move.who)) add(move.key, feature)
+    if (move.actions?.length) add(move.key, 'outcome-action')
+  }
+  return found
+}
+
 export function allowedTypes(purpose: Purpose): Set<QuestionType> {
   return new Set(purpose.fieldTypes.flatMap((type) => COVERS[type]))
 }
@@ -157,10 +251,22 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   for (const { question } of questionsOf(def)) {
     if (!allowed.has(question.type))
       add('question-type-not-allowed', question.id, { type: question.type })
+    // The engine never takes a text answer longer than `TEXT_MAX`; a rule may only lower it.
+    if (question.type === 'text.short' || question.type === 'text.long') {
+      const cap = TEXT_MAX[question.type]
+      if (
+        (question.validation ?? []).some(
+          (r) => r.rule === 'maxLength' && (typeof r.value !== 'number' || r.value > cap),
+        )
+      )
+        add('length-limit-too-long', question.id, { most: String(cap) })
+    }
     if (question.dataClass === 'special') add('special-category', question.id)
     else if (classRank(question.dataClass) < classRank(minimumClass(question.type)))
       add('class-below-minimum', question.id, { minimum: minimumClass(question.type) })
   }
+  for (const { at, feature } of unsupportedFeatures(def))
+    add('feature-not-supported', at, { feature })
   // The respondent item (the address of somebody signed out) is the "about you" contact every
   // purpose already includes, as in ADR-0010, so it is not one of the purpose's field types.
   if (hasFreeText(def) && !purpose.freeText) add('free-text-not-allowed', 'form')
@@ -204,7 +310,11 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   return problems
 }
 
-/** What a question is, for comparing two versions: its type, sensitivity, options and "Other". */
+/**
+ * What a question collects, for comparing two versions: its type, sensitivity, options, "Other",
+ * whether more than one may be chosen, its scale and its rules with their values (FE-07). A rule's
+ * own wording is left out: rewording is checked for sensitive terms instead.
+ */
 function shape(def: Definition): Map<string, string> {
   return new Map(
     questionsOf(def).map(({ question }) => [
@@ -214,6 +324,9 @@ function shape(def: Definition): Map<string, string> {
         question.dataClass,
         (question.options ?? []).map((o) => o.id),
         question.allowOther ?? false,
+        question.multiple ?? false,
+        question.scale ? [question.scale.min ?? null, question.scale.max] : null,
+        (question.validation ?? []).map((r) => [r.rule, r.value ?? null]),
       ]),
     ]),
   )

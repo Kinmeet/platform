@@ -1026,5 +1026,18 @@ describe('admin routes on responses', () => {
       expect(await responseIds(id)).toEqual([])
       expect((await call('POST', at(id, rid), { session: secretary, env: key })).status).toBe(404)
     })
+
+    it('writes no view entry for its own read, which would link the item to the response (#264)', async () => {
+      const { id, rid } = await answered()
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      const key = { SAFEGUARDING_KEY: makeTestKey() }
+      expect((await call('POST', at(id, rid), { session: secretary, env: key })).status).toBe(200)
+      const { results } = await env.DB.prepare(
+        `SELECT action FROM audit_log WHERE action = 'view_form_response' AND target_id = ?`,
+      )
+        .bind(rid)
+        .all()
+      expect(results).toEqual([])
+    })
   })
 })
