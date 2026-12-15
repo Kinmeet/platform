@@ -12,6 +12,8 @@ const baseURL = `http://127.0.0.1:${port}`
 const workerSpecs = /(deletion-job|body-limits)\.spec\.ts/
 // The signed-in admin scan runs against its own Worker, with made-up sign-in settings (#192).
 const signedInSpecs = /admin-signed-in\.spec\.ts/
+// Public pages with scripts off (plan 17.2, "No JS fallback").
+const noJavaScriptSpecs = /no-javascript\.spec\.ts/
 
 /** A fresh local D1 with every migration and the made-up forms, in its own folder. */
 const freshDatabase = (dir: string, ...seeds: string[]) => [
@@ -44,9 +46,18 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: [workerSpecs, signedInSpecs],
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs],
     },
-    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: [workerSpecs, signedInSpecs] },
+    {
+      name: 'mobile',
+      use: { ...devices['Pixel 7'] },
+      testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs],
+    },
+    {
+      name: 'no-javascript',
+      use: { ...devices['Desktop Chrome'], javaScriptEnabled: false },
+      testMatch: noJavaScriptSpecs,
+    },
     { name: 'worker', testMatch: workerSpecs },
     {
       name: 'signed-in',
