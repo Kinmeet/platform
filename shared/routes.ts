@@ -105,6 +105,7 @@ export const accessRoutes: readonly string[] = [
   '/admin/forms/reviews',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001',
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
+  '/admin/safeguarding',
 ]
 
 /**
