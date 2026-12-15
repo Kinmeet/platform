@@ -188,7 +188,6 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
                 v-if="problem"
                 ref="problemBox"
                 tabindex="-1"
-                role="alert"
                 class="rounded-md border-2 border-error p-4"
               >
                 <p>{{ t(problem) }}</p>

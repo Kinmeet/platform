@@ -4,7 +4,7 @@ import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { trusteeApplication } from '../../shared/forms/seeds/trustee-application'
 import { storedFormExample } from '../../shared/routes'
 import { TURNSTILE_ORIGIN } from '../../shared/turnstile'
-import { allowedOrigins, waitForApp, watchPage } from './helpers'
+import { allowedOrigins, formProblem, waitForApp, watchPage } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn, watchOwnRequests, watchRealTurnstile } from './turnstile'
 import { welshFormPath, welshText } from './welsh-form'
 
@@ -108,7 +108,7 @@ test.describe('filling it in', () => {
     await useTurnstileStandIn(page)
     await open(page)
     await page.getByRole('button', { name: fill.continue }).click()
-    const summary = page.getByRole('alert')
+    const summary = formProblem(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
     await expectNoAxeViolations(page)
@@ -120,6 +120,24 @@ test.describe('filling it in', () => {
         .getByRole('radio')
         .first(),
     ).toBeFocused()
+  })
+
+  test('goes on when Enter is pressed in a field, and checks the page first (#211)', async ({
+    page,
+  }) => {
+    await useTurnstileStandIn(page)
+    await open(page)
+    await firstPage(page)
+    await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
+    await page.getByLabel(/What should we call you/).press('Enter')
+    // Still here, with the summary focused, and not announced a second time as an alert.
+    await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
+    await expect(formProblem(page)).toBeFocused()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.getByLabel(/What should we call you/).fill('Sample Fox')
+    await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
+    await page.getByLabel(/Your email address/).press('Enter')
+    await expect(page.getByRole('heading', { level: 2, name: answers!.title })).toBeVisible()
   })
 
   test('ends without sending when the answers say so', async ({ page }) => {
@@ -180,7 +198,8 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
-    await expect(page.getByRole('alert')).toContainText(fill.failed)
+    await expect(formProblem(page)).toContainText(fill.failed)
+    await expect(formProblem(page)).toBeFocused()
     await expect(page.getByLabel(/Why would you like/)).toHaveValue('A made-up reason for a test.')
     await expectNoAxeViolations(page)
   })
@@ -204,7 +223,7 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     // Back on the page with the answer, which says what to do.
     await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
-    const summary = page.getByRole('alert')
+    const summary = formProblem(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveText(/What should we call you/)
     await expect(page.getByText(en.forms.issues.server)).toBeVisible()

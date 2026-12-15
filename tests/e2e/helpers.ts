@@ -91,3 +91,12 @@ export async function waitForApp(page: Page) {
     Boolean((document.querySelector('#__nuxt') as { __vue_app__?: unknown } | null)?.__vue_app__),
   )
 }
+
+/**
+ * A public form's error summary, or the box saying why sending failed. Focus moves to each when
+ * it appears, so neither is a live alert as well (APP-14, #211): they are found as the form's
+ * focusable boxes instead of by role.
+ */
+export function formProblem(page: Page) {
+  return page.locator('form > div[tabindex="-1"]')
+}

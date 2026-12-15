@@ -1,4 +1,5 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
@@ -164,8 +165,10 @@ describe('a repeating group', () => {
       .findAll('button')
       .find((b) => b.text() === 'Send')!
       .trigger('click')
-    await nextTick()
-    const summary = wrapper.find('[role="alert"]')
+    await flushPromises()
+    // The focused error summary (it is no longer an alert, APP-14).
+    const summary = wrapper.find('form [tabindex="-1"]:not(h2)')
+    expect(document.activeElement).toBe(summary.element)
     expect(summary.findAll('li').map((li) => li.text().replace(/\s+/g, ' '))).toEqual([
       'Entry 1: Enw',
       'Entry 2: Enw',
@@ -198,5 +201,175 @@ describe('the language of the author’s words', () => {
     expect(add.attributes('lang')).toBeUndefined()
     const send = wrapper.findAll('button').find((b) => b.text() === 'Send')!
     expect(send.attributes('lang')).toBeUndefined()
+  })
+})
+
+const twoPages: Definition = {
+  format: 1,
+  pages: [
+    {
+      id: 'p1',
+      title: 'About you',
+      items: [
+        {
+          kind: 'question',
+          id: 'call',
+          key: 'call',
+          type: 'text.short',
+          label: 'What should we call you?',
+          required: true,
+          dataClass: 'personal',
+        },
+      ],
+    },
+    {
+      id: 'p2',
+      title: 'Your answers',
+      items: [
+        {
+          kind: 'question',
+          id: 'why',
+          key: 'why',
+          type: 'text.long',
+          label: 'Why would you like to come?',
+          required: false,
+          dataClass: 'internal',
+        },
+      ],
+    },
+  ],
+}
+
+/**
+ * What a browser does when Enter is pressed in a text field: it submits the field's form with
+ * the form's default button, its first submit button (HTML's implicit submission). happy-dom
+ * does not do this on a key press, so the test does it the same way.
+ */
+function pressEnterIn(input: HTMLInputElement) {
+  const form = input.form
+  expect(form, 'the field should be in a form').not.toBeNull()
+  form!.requestSubmit(form!.querySelector<HTMLButtonElement>('button[type="submit"]'))
+}
+
+describe('the form element (#211)', () => {
+  it('is a real form, so Enter in a text field goes on to the next page', async () => {
+    const wrapper = await fill({ definition: twoPages })
+    const form = wrapper.find('form')
+    expect(form.exists()).toBe(true)
+    // Our own checks and messages, not the browser's.
+    expect((form.element as HTMLFormElement).noValidate).toBe(true)
+    // Enter presses the first submit button, so that must be Continue.
+    expect(form.find('button[type="submit"]').text()).toBe('Continue')
+
+    await wrapper.find('input').setValue('Sample Fox')
+    pressEnterIn(wrapper.find('input').element as HTMLInputElement)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('Your answers')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([{ call: 'Sample Fox' }])
+  })
+
+  it('checks the page when Enter is pressed with an answer missing, and focuses the summary without announcing it twice', async () => {
+    const wrapper = await fill({ definition: twoPages })
+    pressEnterIn(wrapper.find('input').element as HTMLInputElement)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('About you')
+    const summary = wrapper.find('form [tabindex="-1"]:not(h2)')
+    expect(summary.text()).toContain('One answer on this page needs a look.')
+    expect(document.activeElement).toBe(summary.element)
+    // Focus already takes a screen reader to it; a live alert as well reads it twice (APP-14).
+    expect(summary.attributes('role')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('has one submit button, and every other button only does its own job', async () => {
+    const busy: Definition = {
+      format: 1,
+      pages: [
+        twoPages.pages[0]!,
+        {
+          id: 'p2',
+          title: 'Lots of controls',
+          items: [
+            {
+              kind: 'question',
+              id: 'heard',
+              key: 'heard',
+              type: 'choice.single',
+              label: 'Where did you hear about us?',
+              required: false,
+              dataClass: 'internal',
+              allowOther: true,
+              options: [{ id: 'friend', label: 'A friend' }],
+            },
+            {
+              kind: 'question',
+              id: 'order',
+              key: 'order',
+              type: 'choice.ranking',
+              label: 'Put these in order',
+              required: false,
+              dataClass: 'internal',
+              options: [
+                { id: 'a', label: 'Sample A' },
+                { id: 'b', label: 'Sample B' },
+              ],
+            },
+            {
+              kind: 'question',
+              id: 'pick',
+              key: 'pick',
+              type: 'choice.dropdown',
+              label: 'Pick one',
+              required: false,
+              dataClass: 'internal',
+              options: [{ id: 'x', label: 'Sample X' }],
+            },
+            {
+              kind: 'question',
+              id: 'count',
+              key: 'count',
+              type: 'number',
+              label: 'How many?',
+              required: false,
+              dataClass: 'internal',
+            },
+            {
+              kind: 'question',
+              id: 'ok',
+              key: 'ok',
+              type: 'consent',
+              label: 'I agree to a made-up thing',
+              required: false,
+              dataClass: 'internal',
+            },
+            ...grouped.pages[0]!.items,
+          ],
+        },
+      ],
+    }
+    const wrapper = await fill({
+      definition: busy,
+      modelValue: { call: 'Sample Fox', heard: 'other', people: [{}] },
+    })
+    pressEnterIn(wrapper.find('input').element as HTMLInputElement)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('Lots of controls')
+    const buttons = wrapper.find('form').findAll('button')
+    expect(buttons.length).toBeGreaterThan(5)
+    expect(buttons.filter((b) => b.attributes('type') === 'submit').map((b) => b.text())).toEqual([
+      'Send',
+    ])
+    // A button with no type in a form is a submit button, so each must say it is not one.
+    expect(
+      buttons
+        .filter((b) => b.attributes('type') !== 'submit')
+        .filter((b) => b.attributes('type') !== 'button')
+        .map((b) => b.html()),
+    ).toEqual([])
+
+    // Back is not a submit, so it goes back without checking anything.
+    await buttons.find((b) => b.text() === 'Back')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('About you')
   })
 })

@@ -248,7 +248,9 @@ const issueText = (path: string) => {
       />
       <slot name="ended" :ending="ended" />
     </div>
-    <div v-else key="asking" class="space-y-6">
+    <!-- A real form, so Enter in a field goes on and the page is a form to assistive technology.
+         Our own checks and messages, not the browser's (APP-07, #211). -->
+    <form v-else key="asking" class="space-y-6" novalidate @submit.prevent="next">
       <FormsText
         v-if="at === 0 && definition.presentation?.introduction"
         :lang="textLang"
@@ -268,11 +270,11 @@ const issueText = (path: string) => {
         </h2>
         <p v-if="page.help" class="text-muted" :lang="textLang">{{ page.help }}</p>
       </div>
+      <!-- Focused, so not also an alert, which many screen readers would read twice (APP-14). -->
       <div
         v-if="checked && Object.keys(issues).length"
         ref="summary"
         tabindex="-1"
-        role="alert"
         class="rounded-md border-2 border-error p-4"
       >
         <p class="font-semibold">
@@ -365,6 +367,7 @@ const issueText = (path: string) => {
               {{ t('forms.fill.entry', { n: i + 1 }) }}
             </legend>
             <UButton
+              type="button"
               class="absolute end-3 top-3"
               icon="i-lucide-trash-2"
               size="sm"
@@ -393,6 +396,7 @@ const issueText = (path: string) => {
           <UButton
             v-if="item.max === undefined || entries(item).length < item.max"
             :id="`add-${item.id}`"
+            type="button"
             :label="t('forms.fill.add_entry')"
             icon="i-lucide-plus"
             color="neutral"
@@ -415,6 +419,7 @@ const issueText = (path: string) => {
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
         <UButton
           v-if="at > 0"
+          type="button"
           class="justify-center"
           :label="t('forms.fill.back')"
           icon="i-lucide-arrow-left"
@@ -433,11 +438,11 @@ const issueText = (path: string) => {
           :trailing-icon="last ? undefined : 'i-lucide-arrow-right'"
           size="lg"
           class="justify-center"
+          type="submit"
           :loading="sending"
-          @click="next"
         />
       </div>
       <slot name="after-send" :last="last" />
-    </div>
+    </form>
   </div>
 </template>
