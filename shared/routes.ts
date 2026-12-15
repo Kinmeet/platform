@@ -100,7 +100,12 @@ export const draftRoutes: readonly string[] = draftablePages
  * not signed in, with the P5 headers and no third-party requests. A page here
  * must not also be in `publicRoutes`.
  */
-export const accessRoutes: readonly string[] = ['/admin']
+export const accessRoutes: readonly string[] = [
+  '/admin',
+  '/admin/forms',
+  '/admin/forms/00000000-0000-4000-8000-0000000f0001',
+  '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
+]
 
 /**
  * A form built in the forms builder (ADR-0011, #173), at `/f/<slug>`. Which forms exist is in

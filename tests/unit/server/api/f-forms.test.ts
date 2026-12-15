@@ -599,7 +599,12 @@ describe('admin routes', () => {
     expect(list.status).toBe(200)
     expect(JSON.stringify(list.body)).not.toContain('sample.fox@example.org')
     const one = await call('GET', `/api/admin/f/${id}/responses/${rid}`, { session: secretary })
-    expect(one.body).toMatchObject({ ok: true, response: { address: 'sample.fox@example.org' } })
+    expect(one.body).toMatchObject({
+      ok: true,
+      response: { address: 'sample.fox@example.org' },
+      // The keeping time follows the response's own version, which the screen shows controls for.
+      version: { number: 1, retentionBase: 'outcome_told' },
+    })
 
     const looks = await env.DB.prepare(
       `SELECT action, target_id FROM audit_log WHERE target_id IN (?, ?) AND action LIKE 'view_form_%'`,

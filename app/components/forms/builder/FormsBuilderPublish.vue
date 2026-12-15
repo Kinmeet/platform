@@ -1,0 +1,179 @@
+<script setup lang="ts">
+// Publishing, approving and opening a form (ADR-0011). Publishing runs the engine's checks and
+// the purpose rules on the server again. Where the purpose needs a second approver, the version
+// waits for someone who neither asked for it nor last edited it. Publishing and approving ask for
+// the passkey again.
+import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
+
+const props = defineProps<{
+  form: {
+    id: string
+    slug: string
+    status: 'draft' | 'open' | 'closed'
+    liveVersion: number | null
+  }
+  working: { state: 'draft' | 'pending'; editRevision: number } | null
+  problems: readonly AnyProblem[]
+  publishable: boolean
+  publicPage: boolean
+}>()
+const emit = defineEmits<{ changed: [said: string] }>()
+const draft = inject(FORM_DRAFT)!
+const { t } = useI18n()
+
+const busy = ref(false)
+const said = ref<{ tone: 'success' | 'error'; text: string } | null>(null)
+const stepUp = ref(false)
+const confirmLink = computed(
+  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${props.form.id}`)}`,
+)
+const errors = computed(() => props.problems.filter((p) => p.level === 'error'))
+const warnings = computed(() => props.problems.filter((p) => p.level === 'warning'))
+
+async function act(
+  path: string,
+  // Read after the flush, so a publish names the revision that save produced.
+  body: () => Record<string, unknown> | undefined,
+  done: (r: Record<string, unknown>) => string,
+) {
+  if (busy.value) return
+  busy.value = true
+  said.value = null
+  stepUp.value = false
+  try {
+    await draft.flush()
+    // Only what was saved can be published, so a change that did not save stops here, with the
+    // save's own message, rather than publishing the older version under the person's eyes.
+    const state = draft.state.value
+    if (state !== 'saved' && state !== 'pending') {
+      said.value = { tone: 'error', text: t(`forms.builder.save.${state}`) }
+      return
+    }
+    const result = await $fetch<Record<string, unknown>>(
+      `/api/admin/f/${encodeURIComponent(props.form.id)}/${path}`,
+      { method: 'POST', body: body() },
+    )
+    // The page reloads the form, so it says what happened above the tabs.
+    emit('changed', done(result))
+  } catch (error) {
+    const code = refusalOf(error) ?? 'failed'
+    stepUp.value = code === 'step_up_required'
+    said.value = { tone: 'error', text: t(`forms.builder.refusals.${code}`) }
+  } finally {
+    busy.value = false
+  }
+}
+const publish = () =>
+  act(
+    'publish',
+    () => ({ revision: draft.revision.value }),
+    (r) =>
+      r.result === 'awaiting_approval'
+        ? t('forms.builder.publish.awaiting')
+        : t('forms.builder.publish.published', { n: Number(r.number) }),
+  )
+const approve = () =>
+  act(
+    'approve',
+    () => ({ revision: props.working?.editRevision }),
+    (r) => t('forms.builder.publish.published', { n: Number(r.number) }),
+  )
+const withdraw = () =>
+  act(
+    'withdraw',
+    () => undefined,
+    () => t('forms.builder.publish.withdrawn'),
+  )
+const setStatus = (status: 'open' | 'closed') =>
+  act(
+    'status',
+    () => ({ status }),
+    () => t(`forms.builder.publish.now_${status}`),
+  )
+</script>
+
+<template>
+  <section class="forms-publish" aria-labelledby="forms-publish-heading">
+    <h2 id="forms-publish-heading">{{ t('forms.builder.publish.heading') }}</h2>
+    <dl class="forms-publish__facts">
+      <dt>{{ t('forms.builder.publish.live') }}</dt>
+      <dd>
+        {{
+          form.liveVersion === null
+            ? t('forms.builder.publish.never')
+            : t('forms.builder.version', { n: form.liveVersion })
+        }}
+      </dd>
+      <dt>{{ t('forms.builder.publish.status') }}</dt>
+      <dd>{{ t(`forms.builder.status.${form.status}`) }}</dd>
+    </dl>
+    <p v-if="form.status === 'open' && publicPage">
+      <NuxtLink :to="`/f/${form.slug}`">{{
+        t('forms.builder.publish.open_page', { slug: form.slug })
+      }}</NuxtLink>
+    </p>
+
+    <div role="status" aria-live="polite">
+      <UAlert v-if="said" :color="said.tone" variant="subtle" :title="said.text">
+        <template v-if="stepUp" #description>
+          <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+        </template>
+      </UAlert>
+    </div>
+
+    <template v-if="working?.state === 'pending'">
+      <p>{{ t('forms.builder.publish.pending') }}</p>
+      <div class="forms-publish__actions">
+        <UButton :loading="busy" :label="t('forms.builder.publish.approve')" @click="approve" />
+        <UButton
+          variant="outline"
+          :disabled="busy"
+          :label="t('forms.builder.publish.withdraw')"
+          @click="withdraw"
+        />
+      </div>
+    </template>
+    <template v-else>
+      <h3>{{ t('forms.builder.publish.checks') }}</h3>
+      <p v-if="errors.length === 0">{{ t('forms.builder.publish.ready') }}</p>
+      <ul v-else class="forms-publish__problems">
+        <li v-for="(problem, n) in errors" :key="n">
+          {{ t(problemKey(problem), problem.params ?? {}) }}
+        </li>
+      </ul>
+      <template v-if="warnings.length">
+        <h3>{{ t('forms.builder.publish.warnings') }}</h3>
+        <ul class="forms-publish__problems">
+          <li v-for="(problem, n) in warnings" :key="n">
+            {{ t(problemKey(problem), problem.params ?? {}) }}
+          </li>
+        </ul>
+      </template>
+      <UButton
+        :loading="busy"
+        :disabled="!publishable || !working || draft.state.value !== 'saved'"
+        :label="t('forms.builder.publish.publish')"
+        @click="publish"
+      />
+    </template>
+
+    <div v-if="form.liveVersion !== null" class="forms-publish__actions">
+      <h3>{{ t('forms.builder.publish.opening') }}</h3>
+      <UButton
+        v-if="form.status !== 'open'"
+        variant="outline"
+        :disabled="busy"
+        :label="t('forms.builder.publish.open')"
+        @click="setStatus('open')"
+      />
+      <UButton
+        v-else
+        variant="outline"
+        color="error"
+        :disabled="busy"
+        :label="t('forms.builder.publish.close')"
+        @click="setStatus('closed')"
+      />
+    </div>
+  </section>
+</template>

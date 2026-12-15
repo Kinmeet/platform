@@ -1,0 +1,373 @@
+<script setup lang="ts">
+// The form builder (ADR-0011, #173): the outline and details of a form's draft, its settings,
+// its translations, a preview that runs the same engine as the form's own page, and publishing.
+// Changes save on their own. Every check here runs again on the server.
+import { problemsByTarget } from '#shared/forms/builder/problems'
+import {
+  checkDefinition,
+  localise,
+  publishable as engineAllows,
+  SOURCE_LOCALE,
+  type Definition,
+  type Locale,
+} from '#shared/forms/engine'
+import { allowedTypes, policyProblems, type FormSettings } from '#shared/forms/policy'
+import { findPurpose } from '#shared/privacy/purposes'
+
+interface Version {
+  id: string
+  state: 'draft' | 'pending' | 'published' | 'superseded'
+  number: number | null
+  definition: Definition
+  settings: FormSettings
+  editRevision: number
+}
+interface Loaded {
+  ok: true
+  form: {
+    id: string
+    slug: string
+    status: 'draft' | 'open' | 'closed'
+    liveVersion: number | null
+  }
+  live: Version | null
+  working: (Version & { state: 'draft' | 'pending' }) | null
+  /** The revision a save starts from: the draft's, else the live version's (#180). */
+  revision: number
+}
+
+const { t } = useI18n()
+const route = useRoute()
+const id = computed(() => String(route.params.id))
+
+const { data, error, status, refresh } = useFetch<Loaded>(
+  () => `/api/admin/f/${encodeURIComponent(id.value)}`,
+  { server: false, key: `admin:form:${id.value}` },
+)
+const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
+
+useHead({
+  title: () =>
+    t('forms.builder.page_title', {
+      slug: data.value?.form.slug ?? '',
+    }),
+  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+})
+
+// The draft is made once, from the first load: later loads refresh the form's state, never the
+// words someone is typing.
+const draft = shallowRef<FormDraft | null>(null)
+let scope = effectScope()
+watch(
+  data,
+  (loaded) => {
+    if (!loaded || draft.value) return
+    const from = loaded.working ?? loaded.live
+    if (!from) return
+    draft.value = scope.run(() =>
+      useFormDraft(loaded.form.id, {
+        definition: from.definition,
+        settings: from.settings,
+        // A first save after a publish carries the live version's revision, or the server
+        // refuses it as changed (Theo, #180).
+        revision: loaded.revision,
+      }),
+    )!
+  },
+  { immediate: true },
+)
+// Leaving with a change not yet saved asks first; leaving within the app saves it on the way.
+const warn = (event: BeforeUnloadEvent) => {
+  if (draft.value?.unsaved()) event.preventDefault()
+}
+onMounted(() => window.addEventListener('beforeunload', warn))
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', warn)
+  void draft.value?.flush()
+  scope.stop()
+})
+/**
+ * After publishing, approving or withdrawing, the working copy starts again from the server's,
+ * unless a change of the person's did not save: then it is kept, and saving says why. The notice
+ * goes into a status region that stays on the page, and focus goes to it, as the button pressed
+ * is gone (Robin, #182).
+ */
+const notice = ref('')
+const noticeBox = useTemplateRef<HTMLElement>('noticeBox')
+async function reload(said: string) {
+  notice.value = said
+  await draft.value?.flush()
+  if (
+    !draft.value ||
+    draft.value.state.value === 'saved' ||
+    draft.value.state.value === 'pending'
+  ) {
+    scope.stop()
+    scope = effectScope()
+    draft.value = null
+  }
+  await refresh()
+  await nextTick()
+  noticeBox.value?.focus()
+}
+/** Said to screen readers only; routine saving is shown, not spoken, so typing is not talked over. */
+const spoken = ref('')
+function say(text: string) {
+  spoken.value = ''
+  void nextTick(() => (spoken.value = text))
+}
+// Saving is announced once a run of edits has saved, not at each step of it.
+watch(
+  () => draft.value?.state.value,
+  (state, was) => {
+    if (state === 'saved' && was === 'saving') say(t('forms.builder.save.saved'))
+  },
+)
+function undo() {
+  if (!draft.value?.canUndo.value) return
+  draft.value.undo()
+  say(t('forms.builder.undone'))
+}
+function redo() {
+  if (!draft.value?.canRedo.value) return
+  draft.value.redo()
+  say(t('forms.builder.redone'))
+}
+const trouble = computed(() =>
+  draft.value && (draft.value.state.value === 'changed' || draft.value.state.value === 'failed')
+    ? draft.value.state.value
+    : null,
+)
+/** After someone else saved, the only way on is their version: reload the form from the server. */
+async function reloadForm() {
+  scope.stop()
+  scope = effectScope()
+  draft.value = null
+  await refresh()
+}
+provide(
+  FORM_DRAFT,
+  new Proxy({} as FormDraft, { get: (_, key) => draft.value?.[key as keyof FormDraft] }),
+)
+
+const locked = computed(() => data.value?.working?.state === 'pending')
+const purpose = computed(() =>
+  draft.value ? findPurpose(draft.value.settings.value.purpose) : undefined,
+)
+const allowed = computed(() => (purpose.value ? [...allowedTypes(purpose.value)] : []))
+const engineProblems = computed(() =>
+  draft.value ? checkDefinition(draft.value.definition.value) : [],
+)
+const ruleProblems = computed(() =>
+  draft.value ? policyProblems(draft.value.definition.value, draft.value.settings.value) : [],
+)
+const problems = computed(() => [...engineProblems.value, ...ruleProblems.value])
+const byTarget = computed(() => problemsByTarget(problems.value))
+const canPublish = computed(
+  () => engineAllows(engineProblems.value) && ruleProblems.value.length === 0,
+)
+const errorCount = computed(() => problems.value.filter((p) => p.level === 'error').length)
+
+// The first save after a publish starts a new draft on the server, so the page learns of it.
+watch(
+  () => draft.value?.state.value,
+  (state) => {
+    if (state === 'saved' && data.value && !data.value.working) void refresh()
+  },
+)
+
+const selected = ref('form')
+const tab = ref('build')
+const tabs = computed(() => [
+  { value: 'build', label: t('forms.builder.tabs.build'), slot: 'build' as const },
+  { value: 'settings', label: t('forms.builder.tabs.settings'), slot: 'settings' as const },
+  {
+    value: 'translations',
+    label: t('forms.builder.tabs.translations'),
+    slot: 'translations' as const,
+  },
+  { value: 'preview', label: t('forms.builder.tabs.preview'), slot: 'preview' as const },
+  {
+    value: 'publish',
+    label: t('forms.builder.tabs.publish'),
+    slot: 'publish' as const,
+    badge: errorCount.value
+      ? {
+          label: t('forms.builder.problem_count', { count: errorCount.value }, errorCount.value),
+          icon: 'i-lucide-circle-alert',
+          color: 'error' as const,
+        }
+      : undefined,
+  },
+])
+
+const previewLocale = ref<Locale>(SOURCE_LOCALE)
+const previewKey = ref(0)
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+const previewed = computed(() =>
+  draft.value ? localise(draft.value.definition.value, previewLocale.value) : null,
+)
+const previewLocales = computed(() => draft.value?.settings.value.locales ?? [SOURCE_LOCALE])
+
+function onKey(event: KeyboardEvent) {
+  if (
+    !draft.value ||
+    locked.value ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 'z'
+  )
+    return
+  const target = event.target as HTMLElement | null
+  // Inside a text box, the browser's own undo comes first.
+  if (target?.closest('input, textarea, [contenteditable]')) return
+  event.preventDefault()
+  if (event.shiftKey) redo()
+  else undo()
+}
+</script>
+
+<template>
+  <div class="admin-page forms-builder" @keydown="onKey">
+    <p>
+      <NuxtLink to="/admin/forms">{{ t('forms.builder.back') }}</NuxtLink>
+    </p>
+    <p class="sr-only" role="status">{{ spoken }}</p>
+    <div ref="noticeBox" tabindex="-1" role="status">
+      <UAlert v-if="notice" color="success" variant="subtle" :title="notice" />
+    </div>
+    <p v-if="status === 'pending' && !data" role="status">{{ t('forms.fill.loading') }}</p>
+    <UAlert
+      v-else-if="error"
+      color="error"
+      variant="subtle"
+      :title="t(`forms.builder.refusals.${refusal ?? 'failed'}`)"
+    >
+      <template #actions>
+        <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
+      </template>
+    </UAlert>
+    <template v-else-if="data && draft">
+      <header class="forms-builder__head">
+        <h1>{{ draft.definition.value.presentation?.title || `/f/${data.form.slug}` }}</h1>
+        <p class="forms-builder__address">
+          /f/{{ data.form.slug }} ·
+          <NuxtLink :to="`/admin/forms/${data.form.id}/responses`">
+            {{ t('forms.builder.responses_link') }}
+          </NuxtLink>
+        </p>
+        <div class="forms-builder__bar">
+          <p v-if="!trouble" aria-live="off" class="forms-builder__saving">
+            {{ t(`forms.builder.save.${draft.state.value}`) }}
+          </p>
+          <UButton
+            icon="i-lucide-undo-2"
+            variant="ghost"
+            :disabled="!draft.canUndo.value || locked"
+            :aria-label="t('forms.builder.undo')"
+            @click="undo"
+          />
+          <UButton
+            icon="i-lucide-redo-2"
+            variant="ghost"
+            :disabled="!draft.canRedo.value || locked"
+            :aria-label="t('forms.builder.redo')"
+            @click="redo"
+          />
+        </div>
+        <div role="alert">
+          <UAlert
+            v-if="trouble"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-x"
+            :title="t(`forms.builder.save.${trouble}`)"
+          >
+            <template #actions>
+              <UButton
+                v-if="trouble === 'changed'"
+                variant="outline"
+                :label="t('forms.builder.reload')"
+                @click="reloadForm"
+              />
+              <UButton
+                v-else
+                variant="outline"
+                :label="t('forms.fill.try_again')"
+                @click="draft.flush()"
+              />
+            </template>
+          </UAlert>
+        </div>
+        <UAlert v-if="locked" color="info" variant="subtle" :title="t('forms.builder.locked')" />
+      </header>
+
+      <UTabs v-model="tab" :items="tabs" :unmount-on-hide="false" class="forms-builder__tabs">
+        <template #build>
+          <div class="forms-builder__build">
+            <FormsBuilderOutline
+              v-model:selected="selected"
+              :allowed="allowed"
+              :problems="byTarget"
+              :locked="locked"
+            />
+            <FormsBuilderDetails
+              :selected="selected"
+              :problems="byTarget"
+              :locked="locked"
+              :published="data.form.liveVersion !== null"
+            />
+          </div>
+        </template>
+        <template #settings>
+          <FormsBuilderSettings :problems="ruleProblems" :locked="locked" />
+        </template>
+        <template #translations>
+          <FormsBuilderTranslations :locked="locked" />
+        </template>
+        <template #preview>
+          <section class="forms-preview" aria-labelledby="forms-preview-heading">
+            <h2 id="forms-preview-heading">{{ t('forms.builder.preview.heading') }}</h2>
+            <p>{{ t('forms.builder.preview.lead') }}</p>
+            <div class="forms-preview__bar">
+              <USelect
+                v-if="previewLocales.length > 1"
+                v-model="previewLocale"
+                :items="
+                  previewLocales.map((value) => ({
+                    value,
+                    label: t(`forms.builder.languages.${value}`),
+                  }))
+                "
+                :aria-label="t('forms.fill.language')"
+              />
+              <UButton
+                variant="outline"
+                :label="t('forms.builder.preview.restart')"
+                @click="previewKey++"
+              />
+            </div>
+            <div class="forms-preview__page">
+              <FormsFill
+                v-if="previewed"
+                :key="previewKey"
+                :definition="previewed"
+                :context="{ today, guest: true }"
+                :text-lang="previewLocale === SOURCE_LOCALE ? undefined : previewLocale"
+              />
+            </div>
+          </section>
+        </template>
+        <template #publish>
+          <FormsBuilderPublish
+            :form="data.form"
+            :working="data.working"
+            :problems="problems"
+            :publishable="canPublish"
+            :public-page="draft.settings.value.audience === 'anyone'"
+            @changed="reload"
+          />
+        </template>
+      </UTabs>
+    </template>
+  </div>
+</template>

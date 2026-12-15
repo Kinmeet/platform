@@ -1,0 +1,303 @@
+/* The forms list and builder in the admin area (ADR-0011, #173). */
+.admin-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+.admin-page section {
+  margin-top: 2rem;
+}
+
+.forms-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.forms-table th,
+.forms-table td {
+  text-align: left;
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--colour-rule);
+}
+
+.forms-new {
+  display: grid;
+  gap: 1rem;
+  max-width: 32rem;
+}
+.forms-problem {
+  color: var(--colour-error);
+}
+
+.forms-builder__head {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.forms-builder__address {
+  color: var(--colour-text-muted);
+}
+.forms-builder__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.forms-builder__saving {
+  margin: 0;
+  color: var(--colour-text-muted);
+}
+
+.forms-builder__build {
+  display: grid;
+  gap: 2rem;
+  margin-top: 1rem;
+}
+@media (min-width: 56rem) {
+  .forms-builder__build {
+    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    align-items: start;
+  }
+}
+
+.forms-outline {
+  display: grid;
+  gap: 0.75rem;
+}
+.forms-outline ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.forms-outline__pages {
+  display: grid;
+  gap: 1rem;
+}
+.forms-outline__page {
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  background: var(--colour-elevated);
+}
+.forms-outline__items {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0.5rem 0.75rem;
+}
+.forms-outline__row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.forms-outline__pick {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: left;
+  padding: 0.375rem 0.5rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+.forms-outline__pick:hover {
+  background: var(--colour-sand);
+}
+/* Selected: a tint, and a solid bar down the left edge that shows against white (3:1 and more,
+   WCAG 1.4.11), so the open item never relies on the faint tint or on bold, which pages have
+   anyway (Robin, #182). */
+.forms-outline__pick[aria-current='true'] {
+  background: var(--colour-selected);
+  box-shadow: inset 4px 0 0 var(--colour-wilder-green);
+  font-weight: var(--weight-bold);
+}
+.forms-outline__pick--page {
+  font-weight: var(--weight-bold);
+}
+.forms-outline__name {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.forms-outline__type {
+  color: var(--colour-text-muted);
+  font-size: 0.875rem;
+  font-weight: var(--weight-regular);
+}
+.forms-outline__tools {
+  display: flex;
+  gap: 0.125rem;
+}
+.forms-outline__add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.forms-details,
+.forms-settings,
+.forms-translations,
+.forms-publish {
+  display: grid;
+  gap: 1rem;
+}
+.forms-details__fields {
+  display: grid;
+  gap: 1rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.forms-details__problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-details__options {
+  display: grid;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.forms-details__options ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-details__option {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.forms-details__key,
+.forms-settings__note {
+  color: var(--colour-text-muted);
+}
+
+.forms-translations__list {
+  display: grid;
+  gap: 1rem;
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+.forms-preview__bar,
+.forms-publish__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.forms-preview__page {
+  margin-top: 1rem;
+  padding: 1.5rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+  background: var(--colour-cream);
+}
+.forms-publish__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.forms-publish__facts dd {
+  margin: 0;
+}
+.forms-publish__problems {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.forms-outline__heading {
+  font-size: 1rem;
+  margin: 0.25rem 0.5rem;
+}
+
+.forms-condition {
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-condition__part {
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+.forms-condition__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.forms-condition__subject {
+  min-width: 10rem;
+  flex: 1;
+}
+.forms-condition__mode {
+  justify-self: start;
+}
+.forms-condition__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.forms-route {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+
+.forms-responses__layout {
+  display: grid;
+  gap: 2rem;
+  margin-top: 1rem;
+}
+@media (min-width: 56rem) {
+  .forms-responses__layout {
+    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    align-items: start;
+  }
+}
+.forms-responses__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.forms-responses__detail {
+  display: grid;
+  gap: 1rem;
+}
+.forms-responses__answers {
+  display: grid;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.forms-responses__answers dt {
+  color: var(--colour-text-muted);
+}
+.forms-responses__answers dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 40rem) {
+  .forms-responses__answers {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .forms-responses__answers dd {
+    margin-bottom: 0;
+  }
+}

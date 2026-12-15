@@ -1,0 +1,518 @@
+import { flushPromises } from '@vue/test-utils'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { defineEventHandler, readBody, setResponseStatus } from 'h3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axe from 'axe-core'
+import { ref } from 'vue'
+import FormsList from '../../../app/pages/admin/forms/index.vue'
+import FormBuilder from '../../../app/pages/admin/forms/[id]/index.vue'
+import FormsBuilderPublish from '../../../app/components/forms/builder/FormsBuilderPublish.vue'
+import { FORM_DRAFT } from '../../../app/composables/useFormDraft'
+import type { Definition } from '../../../shared/forms/engine'
+
+// The forms list and builder (ADR-0011, #173), against mocked admin routes. Made-up data only.
+const FORM_ID = '00000000-0000-4000-8000-00000000f0aa'
+/** A published form with no draft, so the builder must start from the live revision. */
+const LIVE_ID = '00000000-0000-4000-8000-00000000f0bb'
+
+const blank = (): Definition => ({
+  format: 1,
+  pages: [{ id: 'page-1', title: 'Page 1', items: [] }],
+})
+
+let start: Definition
+let created: unknown[]
+let saves: { revision: number; definition: Definition }[]
+let saveStatus: number
+let publishRefusal: string | null
+let publishCount: (body: { revision?: number }) => void
+let wrappers: { unmount: () => void }[] = []
+
+beforeEach(() => {
+  start = blank()
+  created = []
+  saves = []
+  saveStatus = 200
+  publishRefusal = null
+  publishCount = () => {}
+})
+afterEach(() => {
+  for (const wrapper of wrappers) wrapper.unmount()
+  wrappers = []
+})
+
+registerEndpoint('/api/admin/f', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    forms: [{ id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 }],
+  })),
+})
+registerEndpoint('/api/admin/f', {
+  method: 'POST',
+  handler: defineEventHandler(async (event) => {
+    const body = await readBody(event)
+    created.push(body)
+    if (body.slug === 'taken-form') {
+      setResponseStatus(event, 409)
+      return { ok: false, error: 'slug_taken' }
+    }
+    setResponseStatus(event, 201)
+    return { ok: true, id: FORM_ID }
+  }),
+})
+registerEndpoint(`/api/admin/f/${FORM_ID}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+    live: null,
+    working: {
+      id: 'version-1',
+      state: 'draft',
+      number: null,
+      definition: start,
+      settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      editRevision: 4,
+    },
+    revision: 4,
+  })),
+})
+registerEndpoint(`/api/admin/f/${LIVE_ID}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: { id: LIVE_ID, slug: 'sample-live', status: 'open', liveVersion: 1 },
+    live: {
+      id: 'version-live',
+      state: 'published',
+      number: 1,
+      definition: start,
+      settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      editRevision: 7,
+    },
+    working: null,
+    revision: 7,
+  })),
+})
+registerEndpoint(`/api/admin/f/${LIVE_ID}/draft`, {
+  method: 'PUT',
+  handler: defineEventHandler(async (event) => {
+    const body = await readBody(event)
+    saves.push(body)
+    return { ok: true, revision: body.revision + 1 }
+  }),
+})
+
+/** axe on the mounted screen, for the WCAG 2.2 AA rules a DOM without layout can check (Kit, #182). */
+async function expectNoAxeViolations(element: Element) {
+  const results = await axe.run(element, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+    // Colour contrast needs real layout and colours, which this DOM doesn't have; the e2e scan
+    // and the reviewer's check cover it.
+    rules: { 'color-contrast': { enabled: false } },
+  })
+  expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
+}
+registerEndpoint(`/api/admin/f/${FORM_ID}/draft`, {
+  method: 'PUT',
+  handler: defineEventHandler(async (event) => {
+    const body = await readBody(event)
+    saves.push(body)
+    if (saveStatus !== 200) {
+      setResponseStatus(event, saveStatus)
+      return { ok: false, error: 'changed' }
+    }
+    return { ok: true, revision: body.revision + 1 }
+  }),
+})
+registerEndpoint(`/api/admin/f/${FORM_ID}/publish`, {
+  method: 'POST',
+  handler: defineEventHandler(async (event) => {
+    publishCount((await readBody(event)) as { revision?: number })
+    if (publishRefusal) {
+      setResponseStatus(event, 403)
+      return { ok: false, error: publishRefusal }
+    }
+    return { ok: true, result: 'published', number: 1 }
+  }),
+})
+
+type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
+async function mount(page: typeof FormsList | typeof FormBuilder, route: string) {
+  const wrapper = await mountSuspended(page, { route, attachTo: document.body })
+  wrappers.push(wrapper)
+  await flushPromises()
+  return wrapper
+}
+const button = (wrapper: Wrapper, text: string) => {
+  const found = wrapper
+    .findAll('button')
+    .find(
+      (b: { text: () => string; attributes: (name: string) => string | undefined }) =>
+        b.text() === text || b.attributes('aria-label') === text,
+    )
+  if (!found) throw new Error(`no button "${text}"`)
+  return found
+}
+
+describe('forms list', () => {
+  it('lists the forms with their state', async () => {
+    const wrapper = await mount(FormsList, '/admin/forms')
+    expect(wrapper.find('h1').text()).toBe('Forms')
+    const row = wrapper.find('tbody tr')
+    expect(row.text()).toContain('/f/sample-form')
+    expect(row.text()).toContain('Open')
+    expect(row.text()).toContain('version 2')
+    expect(row.find('a').attributes('href')).toBe(`/admin/forms/${FORM_ID}`)
+  })
+
+  it('asks for a purpose before starting a form', async () => {
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await wrapper.find('form.forms-new').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toBe('Choose what the form is for.')
+    expect(created).toEqual([])
+  })
+
+  it('refuses an address the website uses, before sending anything', async () => {
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await wrapper.find('input[name="slug"], input[autocomplete="off"]').setValue('admin')
+    await flushPromises()
+    expect(wrapper.text()).toContain('That address is used by the website.')
+  })
+})
+
+describe('form builder', () => {
+  it('opens the draft with the form words chosen', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    expect(wrapper.find('h1').text()).toBe('/f/sample-form')
+    expect(wrapper.find('#forms-details-heading').text()).toBe("The form's own words")
+    // Routine saving is shown, not spoken, so it does not talk over typing (Robin, #182).
+    const saving = wrapper.find('.forms-builder__saving')
+    expect(saving.text()).toBe('All changes saved')
+    expect(saving.attributes('aria-live')).toBe('off')
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('starts saving a published form with no draft from the live revision', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const wrapper = await mount(FormBuilder, `/admin/forms/${LIVE_ID}`)
+      await wrapper.find('.forms-details input').setValue('Sample form title')
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.waitFor(() => expect(saves).toHaveLength(1))
+      expect(saves[0]!.revision).toBe(7)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a question’s export key once the form has been published', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: 'Sample',
+      dataClass: 'internal',
+    })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const wrapper = await mount(FormBuilder, `/admin/forms/${LIVE_ID}`)
+      await wrapper.find('.forms-outline__items .forms-outline__pick').trigger('click')
+      await wrapper.find('.forms-details input').setValue('A reworded sample')
+      expect(wrapper.find('.forms-details__key').text()).toContain('sample')
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.waitFor(() => expect(saves).toHaveLength(1))
+      const saved = saves[0]!.definition.pages[0]!.items[0] as { key: string; label: string }
+      expect(saved).toMatchObject({ key: 'sample', label: 'A reworded sample' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('saves a change on its own, from the revision it started with', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+      await wrapper.find('.forms-details input').setValue('Sample form title')
+      expect(wrapper.find('h1').text()).toBe('Sample form title')
+      expect(wrapper.find('.forms-builder__saving').text()).toBe('Saving soon…')
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+      await vi.waitFor(() => expect(saves).toHaveLength(1))
+      expect(saves[0]!.revision).toBe(4)
+      expect(saves[0]!.definition.presentation?.title).toBe('Sample form title')
+      await vi.waitFor(() =>
+        expect(wrapper.find('.forms-builder__saving').text()).toBe('All changes saved'),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('undoes an edit, and says so', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    expect(wrapper.find('h1').text()).toBe('Sample form title')
+    await button(wrapper, 'Undo').trigger('click')
+    expect(wrapper.find('h1').text()).toBe('/f/sample-form')
+    await vi.waitFor(() => expect(wrapper.find('p.sr-only[role="status"]').text()).toBe('Undone.'))
+  })
+
+  it('stops saving and says so when someone else saved first', async () => {
+    saveStatus = 409
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    await vi.waitFor(() => expect(saves).toHaveLength(1), { timeout: 3000 })
+    // A conflict is an alert, with the way on: reload the form.
+    await vi.waitFor(() =>
+      expect(wrapper.find('[role="alert"]').text()).toContain('Someone else saved'),
+    )
+    expect(button(wrapper, 'Reload the form').exists()).toBe(true)
+  })
+
+  it('does not publish when the latest change could not be saved', async () => {
+    let published = 0
+    publishCount = () => (published += 1)
+    // The button shows as ready while the page last said "saved"; the save it waits for fails.
+    const state = ref<string>('saved')
+    const draft = {
+      state,
+      revision: ref(4),
+      flush: async () => {
+        state.value = 'failed'
+      },
+    }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Your latest change could not be saved.'),
+    )
+    expect(published).toBe(0)
+  })
+
+  it('publishes the revision that the last save produced', async () => {
+    const sent: (number | undefined)[] = []
+    publishCount = (body) => sent.push(body.revision)
+    const state = ref<string>('saved')
+    const revision = ref(4)
+    const draft = {
+      state,
+      revision,
+      flush: async () => {
+        revision.value = 5
+      },
+    }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() => expect(sent).toEqual([5]))
+  })
+
+  it('keeps focus in the outline after removing an item, and says visibly why one cannot go', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-first',
+        key: 'first',
+        type: 'yesno',
+        label: 'Are you 18 or over?',
+        dataClass: 'internal',
+      },
+      {
+        kind: 'question',
+        id: 'q-second',
+        key: 'second',
+        type: 'text.short',
+        label: 'A made-up follow-up',
+        dataClass: 'internal',
+        visibleWhen: { left: { answer: 'q-first' }, op: 'is', right: { value: true } },
+      },
+      {
+        kind: 'question',
+        id: 'q-third',
+        key: 'third',
+        type: 'text.short',
+        label: 'A third made-up question',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // The first is read by the second, so it can't go, and the outline shows why.
+    await button(wrapper, 'Remove Are you 18 or over?').trigger('click')
+    expect(wrapper.find('.forms-outline').text()).toContain(
+      "Are you 18 or over? can't be removed because the form's logic refers to it.",
+    )
+    expect(saves).toHaveLength(0)
+    // Removing the second leaves focus on the row now in its place.
+    await button(wrapper, 'Remove A made-up follow-up').trigger('click')
+    await flushPromises()
+    // The element itself is checked, because the body holds the same text (Kit, #182).
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-pick-q-third$/)
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('keeps focus on the moved item, on its other arrow at the end of the page', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-first',
+        key: 'first',
+        type: 'text.short',
+        label: 'A first made-up question',
+        dataClass: 'internal',
+      },
+      {
+        kind: 'question',
+        id: 'q-second',
+        key: 'second',
+        type: 'text.short',
+        label: 'A second made-up question',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Move A first made-up question down').trigger('click')
+    await flushPromises()
+    // Now last on the only page, its down arrow is off, so focus is on its up arrow.
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(/-up-q-first$/)
+    // Back at the top, the up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move A first made-up question up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toMatch(/-down-q-first$/)
+  })
+
+  it('names each settings group by its own legend', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // axe has no rule for a group's name, so the legends are checked directly (Kit, #182).
+    const legends = () =>
+      wrapper
+        .findAll('.forms-settings fieldset')
+        .map((set) => set.element.querySelector(':scope > legend')?.textContent?.trim())
+    expect(legends()).toEqual(
+      expect.arrayContaining(['Who reads the answers', 'Who can open the form', 'Languages']),
+    )
+    const role = wrapper
+      .findAll('.forms-settings [role="radio"]')
+      .find((r) => r.attributes('value') === 'role')
+    await role!.trigger('click')
+    await flushPromises()
+    expect(legends()).toContain('Roles who can open it')
+  })
+
+  it('shows what stops publishing, by where it is', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: '',
+      dataClass: 'internal',
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const item = wrapper.find('.forms-outline__items .forms-outline__pick')
+    expect(item.find('.forms-outline__type').text()).toBe('Short answer')
+    // A count with an icon and words, not a bare red number (Robin, #182).
+    expect(item.text()).toContain('1 problem')
+    await item.trigger('click')
+    expect(wrapper.find('.forms-details__problems').text()).toBe('Must fix: Needs its wording.')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
+  })
+
+  it('asks for the passkey again when publishing needs it', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: 'A made-up question',
+      dataClass: 'internal',
+    })
+    publishRefusal = 'step_up_required'
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Publish').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('.forms-publish').text()).toContain(
+        'Publishing needs you to confirm it is you.',
+      ),
+    )
+    const link = wrapper.find('.forms-publish a[href^="/api/auth/sign-in"]')
+    expect(link.attributes('href')).toBe(
+      `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
+    )
+  })
+
+  it('shows a question only when an earlier answer fits, and says so in words', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-first',
+        key: 'first',
+        type: 'yesno',
+        label: 'Are you 18 or over?',
+        dataClass: 'internal',
+      },
+      {
+        kind: 'question',
+        id: 'q-second',
+        key: 'second',
+        type: 'text.short',
+        label: 'A made-up follow-up',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const picks = wrapper.findAll('.forms-outline__items .forms-outline__pick')
+    await picks[1]!.trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain('Always shown.')
+    await button(wrapper, 'Add a condition').trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain('Are you 18 or over? is Yes')
+    // Removing a condition leaves focus on the one now in its place.
+    await button(wrapper, 'Add a condition').trigger('click')
+    await button(wrapper, 'Remove condition 1').trigger('click')
+    await flushPromises()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(button(wrapper, 'Remove condition 1').element)
+    // The first question has nothing before it to look at.
+    await picks[0]!.trigger('click')
+    expect(wrapper.find('.forms-details').text()).toContain(
+      'There are no earlier questions to look at.',
+    )
+  })
+
+  it('adds an ending a route can lead to', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Add an ending').trigger('click')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Ending')
+    await wrapper.find('.forms-details input').setValue('Sorry, you need to be 18')
+    // Its heading is checked like any other wording, and the page can now route to it.
+    await wrapper.findAll('.forms-outline__pick--page')[0]!.trigger('click')
+    await button(wrapper, 'Add a route').trigger('click')
+    expect(wrapper.find('.forms-route').exists()).toBe(true)
+  })
+})
