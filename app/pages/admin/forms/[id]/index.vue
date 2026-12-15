@@ -13,6 +13,7 @@ import {
 } from '#shared/forms/engine'
 import { allowedTypes, policyProblems, type FormSettings } from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
+import { backToArea } from '#shared/forms/areas'
 
 /** The builder's tabs: plain when not chosen, white on the site's green when chosen. */
 const TAB_TRIGGER =
@@ -243,7 +244,7 @@ function onKey(event: KeyboardEvent) {
 <template>
   <div class="admin-page forms-builder" @keydown="onKey">
     <p>
-      <NuxtLink to="/admin/forms">{{ t('forms.builder.back') }}</NuxtLink>
+      <NuxtLink :to="backToArea(data).to">{{ t(backToArea(data).label) }}</NuxtLink>
     </p>
     <p class="sr-only" role="status">{{ spoken }}</p>
     <div ref="noticeBox" tabindex="-1" role="status">
