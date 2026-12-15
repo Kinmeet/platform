@@ -20,12 +20,15 @@ function tokenFrom(hash: string): string | null {
   return value && /^[A-Za-z0-9_-]{32,100}$/.test(value) ? value : null
 }
 
-onMounted(() => {
+onMounted(async () => {
   token.value = tokenFrom(window.location.hash)
   if (window.location.hash) {
     history.replaceState(history.state, '', window.location.pathname + window.location.search)
   }
-  if (!token.value) failure.value = 'link_missing'
+  if (!token.value) {
+    failure.value = 'link_missing'
+    await focusFirst('sign-in-link-announcement')
+  }
 })
 
 async function signIn() {

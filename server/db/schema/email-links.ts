@@ -4,7 +4,8 @@
  * Migration `0020_email_sign_in_links.sql` creates this table; this file
  * describes it for Drizzle (ADR-0017), and a test checks the two match.
  * Only the SHA-256 of a link's token is kept. A link works for 15 minutes and
- * once; the row is kept for an hour, as the count for the per-address limit.
+ * once (using it deletes the row); an unused row is kept for an hour, as the
+ * count for the per-person limit.
  * Times are Unix seconds.
  */
 import { sql } from 'drizzle-orm'
@@ -21,8 +22,6 @@ export const emailSignInLinks = sqliteTable(
       .references(() => people.id, { onDelete: 'cascade' }),
     createdAt: integer('created_at').notNull(),
     expiresAt: integer('expires_at').notNull(),
-    /** Set, once, when the link signs someone in. */
-    usedAt: integer('used_at'),
     deleteAfter: integer('delete_after').notNull(),
   },
   (table) => [

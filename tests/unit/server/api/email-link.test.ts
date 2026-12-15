@@ -23,10 +23,16 @@ import { grantRoleToPerson } from '../../../../server/identity/roles'
 import type { P4Role } from '../../../../shared/privacy/roles'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
 import { sha256Hex } from '../../../../server/utils/auth/crypto'
-import { OWN_EMAIL_SESSION_SECONDS, SESSION_COOKIE } from '../../../../server/utils/auth/sessions'
+import {
+  OWN_EMAIL_SESSION_SECONDS,
+  SESSION_COOKIE,
+  startPersonSession,
+} from '../../../../server/utils/auth/sessions'
 import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
 import {
   EMAIL_LINK_PAGE,
+  SIGN_IN_LINK_TEMPLATE,
+  captureMailer,
   sendFailureCode,
   signInLinkMessage,
   signInMailer,
@@ -61,7 +67,13 @@ vi.mock('../../../../server/identity/roles', async (original) => {
   }
 })
 
-const ORIGIN = 'https://preview.kinmeet.org.uk'
+// Live, where the real send binding is; Previews and staging use the capture
+// transport (tested below with PREVIEW).
+const ORIGIN = 'https://kinmeet.org.uk'
+const PREVIEW = {
+  origin: 'https://main.preview.kinmeet.org.uk',
+  extraEnv: { KINMEET_ENV: 'preview', SITE_ORIGIN: 'https://*.preview.kinmeet.org.uk' },
+}
 const ACTOR = 'person:test-secretary'
 const FROM = 'no-reply@example.org'
 const HELPER_ADDRESS = 'test.helper@example.com'
@@ -127,7 +139,7 @@ function routeEnv(extra: Record<string, unknown> = {}) {
   return {
     DB: env.DB,
     SITE_ORIGIN: ORIGIN,
-    KINMEET_ENV: 'staging',
+    KINMEET_ENV: 'live',
     DATA_KEY: TEST_DATA_KEY,
     BLIND_INDEX_KEY: TEST_BLIND_INDEX_KEY,
     RATE_LIMIT_HMAC_KEY: 'made-up rate limit key for tests only',
@@ -164,7 +176,7 @@ async function call(
     headers['Content-Type'] = 'application/json'
   }
   return app()(
-    new Request(`${ORIGIN}${path}`, {
+    new Request(`${origin}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -230,7 +242,6 @@ async function linkRows() {
     person_id: string
     created_at: number
     expires_at: number
-    used_at: number | null
     delete_after: number
   }>()
   return results
@@ -275,7 +286,6 @@ describe('asking for a link', () => {
     expect(row!.created_at).toBeGreaterThanOrEqual(before)
     expect(row!.expires_at - row!.created_at).toBe(EMAIL_LINK_SECONDS)
     expect(row!.delete_after - row!.created_at).toBe(EMAIL_LINK_KEEP_SECONDS)
-    expect(row!.used_at).toBeNull()
   })
 
   it('answers the same for an unknown address, a managed account, and a suspended or closed helper', async () => {
@@ -339,6 +349,49 @@ describe('asking for a link', () => {
     expect(id).toBeTruthy()
   })
 
+  it('sends no more than the limit when requests arrive together', async () => {
+    await helper()
+    const answers = await Promise.all(
+      Array.from({ length: 2 * EMAIL_LINKS_PER_HOUR }, () => ask(HELPER_ADDRESS)),
+    )
+    expect(answers.map((a) => a.status)).toEqual(answers.map(() => 200))
+    expect(await linkRows()).toHaveLength(EMAIL_LINKS_PER_HOUR)
+    expect(sender.sent).toHaveLength(EMAIL_LINKS_PER_HOUR)
+  })
+
+  it('deletes everyone’s rows past their hour whenever a link is asked for', async () => {
+    const first = await helper()
+    await helper('test.second@example.com')
+    const at = now()
+    await requestEmailLink(store, HELPER_ADDRESS, at - EMAIL_LINK_KEEP_SECONDS)
+    await requestEmailLink(store, HELPER_ADDRESS, at - EMAIL_LINK_KEEP_SECONDS + 60)
+    expect(await linkRows()).toHaveLength(2)
+    await requestEmailLink(store, 'test.second@example.com', at)
+    const rows = await linkRows()
+    // The row past its hour is gone; the one still inside it stays, as the count.
+    expect(rows.map((r) => r.created_at).sort()).toEqual([at - EMAIL_LINK_KEEP_SECONDS + 60, at])
+    expect(rows.filter((r) => r.person_id === first)).toHaveLength(1)
+  })
+
+  it('captures instead of sending on Previews and staging, logging the template id only', async () => {
+    await helper()
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const response = await ask(HELPER_ADDRESS, PREVIEW)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    // The binding is never used outside live, even if one is there.
+    expect(sender.sent).toEqual([])
+    expect(logs.mock.calls).toEqual([
+      [JSON.stringify({ code: 'email_captured', template: SIGN_IN_LINK_TEMPLATE })],
+    ])
+    // Without a binding, Previews still answer as normal rather than 503.
+    const without = await ask('nobody@example.com', {
+      ...PREVIEW,
+      extraEnv: { ...PREVIEW.extraEnv, SIGN_IN_EMAIL: undefined, SIGN_IN_EMAIL_FROM: undefined },
+    })
+    expect(without.status).toBe(200)
+  })
+
   it('answers 429 when the per-network limit applies, whatever the address', async () => {
     await helper()
     allowRate = false
@@ -354,6 +407,9 @@ describe('asking for a link', () => {
     await helper()
     for (const extraEnv of [
       { SIGN_IN_EMAIL: undefined },
+      // A missing or misspelt environment counts as live, never as capture.
+      { SIGN_IN_EMAIL: undefined, KINMEET_ENV: undefined },
+      { SIGN_IN_EMAIL: undefined, KINMEET_ENV: 'Staging' },
       { SIGN_IN_EMAIL_FROM: undefined },
       { SIGN_IN_EMAIL_FROM: 'not an address' },
     ]) {
@@ -438,6 +494,38 @@ describe('signing in with a link', () => {
     expect(me.status).toBe(200)
   })
 
+  it('ends the session the browser already had, so it can’t carry over to the new person', async () => {
+    const other = await managed()
+    const old = await startPersonSession(env.DB, { personId: other, kind: 'managed', now: now() })
+    const id = await helper()
+    await ask(HELPER_ADDRESS)
+    const response = await redeem(lastToken(), { cookies: [`${SESSION_COOKIE}=${old.token}`] })
+    expect(response.status).toBe(200)
+    const fresh = cookieValue(response, SESSION_COOKIE)!
+    expect(fresh.value).not.toBe(old.token)
+    const { results } = await env.DB.prepare('SELECT id_hash, person_id FROM sessions').all<{
+      id_hash: string
+      person_id: string
+    }>()
+    expect(results).toEqual([{ id_hash: await sha256Hex(fresh.value), person_id: id }])
+  })
+
+  it('ends the old session and clears its cookie when the link’s person has no role', async () => {
+    const other = await managed()
+    const old = await startPersonSession(env.DB, { personId: other, kind: 'managed', now: now() })
+    await helper(HELPER_ADDRESS, { role: false })
+    await ask(HELPER_ADDRESS)
+    const response = await redeem(lastToken(), { cookies: [`${SESSION_COOKIE}=${old.token}`] })
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ ok: false, error: 'no_role' })
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM sessions').first('n')).toBe(0)
+    const cleared = response.headers
+      .getSetCookie()
+      .find((line) => line.startsWith(`${SESSION_COOKIE}=`))
+    expect(cleared).toMatch(/^__Host-kinmeet_session=;/)
+    expect(cleared).toMatch(/Max-Age=0/i)
+  })
+
   it('works once only', async () => {
     await helper()
     await ask(HELPER_ADDRESS)
@@ -446,7 +534,8 @@ describe('signing in with a link', () => {
     const again = await redeem(token)
     expect(again.status).toBe(410)
     expect(await again.json()).toEqual({ ok: false, error: 'link_expired' })
-    expect((await linkRows())[0]!.used_at).not.toBeNull()
+    // Nothing of a used link is kept.
+    expect(await linkRows()).toEqual([])
   })
 
   it('lets only one of two clicks at the same moment sign in', async () => {
@@ -558,21 +647,22 @@ describe('the database keeps link rows short', () => {
 })
 
 describe('retention of link rows (P3 "accounts", ADR-0016)', () => {
-  it('deletes rows, used or not, once their hour has passed, and not before', async () => {
+  it('deletes a used link at once, and an unused one once its hour has passed', async () => {
     await helper()
     const at = now()
-    const issued = await requestEmailLink(store, HELPER_ADDRESS, at)
-    if (issued.outcome !== 'send') throw new Error('expected a link')
+    const used = await requestEmailLink(store, HELPER_ADDRESS, at)
+    if (used.outcome !== 'send') throw new Error('expected a link')
     await requestEmailLink(store, HELPER_ADDRESS, at)
-    await redeemEmailLink(store, issued.token, at + 1)
+    await redeemEmailLink(store, used.token, at + 1)
+    expect(await linkRows()).toHaveLength(1)
 
     expect(
       (await deleteExpiredRows(env.DB, at + EMAIL_LINK_KEEP_SECONDS - 1)).email_sign_in_links,
     ).toBe(0)
-    expect(await linkRows()).toHaveLength(2)
+    expect(await linkRows()).toHaveLength(1)
     expect(
       (await deleteExpiredRows(env.DB, at + EMAIL_LINK_KEEP_SECONDS)).email_sign_in_links,
-    ).toBe(2)
+    ).toBe(1)
     expect(await linkRows()).toEqual([])
   })
 
@@ -603,6 +693,37 @@ describe('the mailer', () => {
       signInMailer({ SIGN_IN_EMAIL: sender, SIGN_IN_EMAIL_FROM: 'Name <a@example.org>' }),
     ).toBeNull()
     expect(signInMailer({ SIGN_IN_EMAIL: sender, SIGN_IN_EMAIL_FROM: FROM })).not.toBeNull()
+  })
+
+  it('captures on local runs, tests, Previews and staging, and nowhere else', async () => {
+    for (const KINMEET_ENV of ['local', 'test', 'preview', 'staging']) {
+      const mailer = signInMailer({ KINMEET_ENV })!
+      expect(mailer).not.toBeNull()
+      await mailer.send({ to: HELPER_ADDRESS, origin: ORIGIN, token: 'x' })
+    }
+    expect(signInMailer({ KINMEET_ENV: 'live' })).toBeNull()
+    expect(signInMailer({ KINMEET_ENV: 'production' })).toBeNull()
+    expect(sender.sent).toEqual([])
+  })
+
+  it('keeps a captured message only in a buffer a test passes in', async () => {
+    const buffer: OutgoingEmail[] = []
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await captureMailer(buffer).send({ to: HELPER_ADDRESS, origin: ORIGIN, token: 'abc' })
+    expect(buffer).toHaveLength(1)
+    expect(buffer[0]!.to).toBe(HELPER_ADDRESS)
+    expect(buffer[0]!.text).toContain(`${ORIGIN}${EMAIL_LINK_PAGE}#abc`)
+    for (const [line] of logs.mock.calls) {
+      expect(String(line)).not.toContain('example.com')
+      expect(String(line)).not.toContain('abc')
+    }
+    await expect(
+      captureMailer(buffer).send({
+        to: 'a@example.com\nBcc: b@example.com',
+        origin: ORIGIN,
+        token: 'x',
+      }),
+    ).rejects.toThrow('email_invalid_address')
   })
 
   it('refuses an address that could add a header', async () => {

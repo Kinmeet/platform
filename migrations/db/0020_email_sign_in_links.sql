@@ -6,15 +6,18 @@
 --
 -- - `token_hash` is the SHA-256 of the link's token. The token itself is only
 --   ever in the email.
--- - A link works for 15 minutes (`expires_at`) and once (`used_at`, set in
---   the same statement that checks it, so two clicks can't both sign in).
--- - The row is kept for 1 hour from `created_at` (`delete_after`), used or
---   not, because the rows are also the count for the per-address limit: a
---   few links an hour for one person. Nothing else is kept: no address, no
---   IP address, no browser details. The person is found by the blind index
---   of their sign-in address (a keyed HMAC), and the row holds only their id.
--- - Rows go with the person (ON DELETE CASCADE), and the daily deletion job
---   removes them once `delete_after` has passed.
+-- - A link works for 15 minutes (`expires_at`) and once: using it deletes
+--   the row in the same statement that checks it, so two clicks can't both
+--   sign in, and nothing of a used link is kept.
+-- - An unused row is kept for 1 hour from `created_at` (`delete_after`),
+--   because the rows are also the count for the per-person limit: a few
+--   links an hour. Nothing else is kept: no address, no IP address, no
+--   browser details. The person is found by the blind index of their
+--   sign-in address (a keyed HMAC), and the row holds only their id.
+-- - Every request for a link deletes rows past `delete_after`, the daily
+--   deletion job does the same, and rows go with the person (ON DELETE
+--   CASCADE). So an unused row lasts an hour, or until the next request or
+--   the daily job after that: about 25 hours at the very most.
 --
 -- Described for Drizzle in server/db/schema/email-links.ts (ADR-0017); a test
 -- checks the two match.
@@ -26,7 +29,6 @@ CREATE TABLE email_sign_in_links (
   person_id TEXT NOT NULL REFERENCES people (id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  used_at INTEGER,
   delete_after INTEGER NOT NULL,
   CONSTRAINT email_sign_in_links_short CHECK (
     expires_at > created_at AND expires_at <= created_at + 900

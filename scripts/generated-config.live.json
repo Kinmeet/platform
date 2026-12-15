@@ -101,7 +101,6 @@
       "OIDC_ADDRESS_DOMAIN",
       "OIDC_CLIENT_ID",
       "OIDC_ISSUER",
-      "SIGN_IN_EMAIL_FROM",
       "SITE_ORIGIN"
     ],
     "d1": [
@@ -135,11 +134,6 @@
         "namespace_id": "1402"
       }
     ],
-    "send_email": [
-      {
-        "name": "SIGN_IN_EMAIL",
-        "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"]
-      }
-    ]
+    "send_email": []
   }
 }
