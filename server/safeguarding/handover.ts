@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
-import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import { nowSeconds, safeguardingAuditDeleteAfter } from '../utils/retention'
 import { storeFromEnv, type HandoverStore } from './store'
 
 /**
@@ -14,6 +14,10 @@ import { storeFromEnv, type HandoverStore } from './store'
  * check the copy, never to return it, so the admin role can never read from
  * the store.
  *
+ * The item's id is an HMAC of the response's id (#117, SRV-04), so the audit entries for the item
+ * can't be matched to the response's own entries (views, moves, replies) without the key. Who
+ * passed it on is sealed inside the item, for the lead, not written in clear.
+ *
  * Insert, then verify, then delete (Nadia's condition 5 on #95):
  * 1. encrypt the row into the store (doing nothing if the copy already
  *    exists),
@@ -24,7 +28,7 @@ import { storeFromEnv, type HandoverStore } from './store'
  *    through (Ezra, #95).
  * A failure part-way leaves the row in the main database, visible and
  * retryable, and never in neither. A retry finds the copy from step 1 and
- * carries on.
+ * carries on. The audit entry is written once, guarded on the item id.
  */
 
 export type HandoverResult = 'handed_over' | 'not_found' | 'unavailable'
@@ -42,7 +46,7 @@ export async function handOverResponse(
   main: D1Database,
   store: HandoverStore,
   item: { id: string; content: string; receivedAt: number },
-  actor: string,
+  actor: { id: string; name: string },
   now = nowSeconds(),
 ): Promise<'handed_over' | 'not_found'> {
   // Nothing goes into the store, which never deletes, for a response that is not here.
@@ -51,14 +55,28 @@ export async function handOverResponse(
     .bind(item.id)
     .first()
   if (!there) return 'not_found'
-  await store.insert({
-    id: item.id,
-    sourceForm: 'form',
-    content: item.content,
-    receivedAt: item.receivedAt,
-    handedOverAt: now,
-  })
-  const copy = await store.readBack(item.id)
+  // A retry, even one across a key rotation, finds the copy it already made and checks that.
+  const candidates = await store.idsFor(`forms_responses:${item.id}`)
+  let itemId = candidates[0]!
+  let copy = null
+  for (const candidate of candidates) {
+    copy = await store.readBack(candidate)
+    if (copy) {
+      itemId = candidate
+      break
+    }
+  }
+  if (!copy) {
+    await store.insert({
+      id: itemId,
+      sourceForm: 'form',
+      content: item.content,
+      receivedAt: item.receivedAt,
+      handedOverAt: now,
+      handedOverBy: { id: actor.id, name: actor.name },
+    })
+    copy = await store.readBack(itemId)
+  }
   if (
     copy === null ||
     copy.sourceForm !== 'form' ||
@@ -81,7 +99,15 @@ export async function handOverResponse(
              SELECT 1 FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?
            )`,
       )
-      .bind(crypto.randomUUID(), now, actor, item.id, auditLogDeleteAfter(now), item.id, item.id),
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor.id,
+        itemId,
+        safeguardingAuditDeleteAfter(now),
+        item.id,
+        itemId,
+      ),
   ])
   return (removed?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
 }
@@ -94,7 +120,7 @@ export async function handOverResponse(
 export async function handOverResponseFromEvent(
   event: H3Event,
   item: { id: string; content: string; receivedAt: number },
-  actor: string,
+  actor: { id: string; name: string },
 ): Promise<HandoverResult> {
   const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env
   const store = await storeFromEnv(env)

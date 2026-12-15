@@ -22,6 +22,11 @@
 export interface SafeguardingKey {
   version: number
   key: CryptoKey
+  /**
+   * HMAC-SHA-256 key for item ids (#117, SRV-04), derived from the same secret with HKDF and its
+   * own label, so it never touches the encryption key's use and needs no second secret.
+   */
+  idKey: CryptoKey
 }
 
 /** The key new records use, and optionally the one before it, during a rotation. */
@@ -51,7 +56,32 @@ export async function importSafeguardingKey(
     'encrypt',
     'decrypt',
   ])
-  return { version: Number(match[1]), key }
+  const material = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey'])
+  const idKey = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(32),
+      info: new TextEncoder().encode('kinmeet:safeguarding_items:id'),
+    },
+    material,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['sign'],
+  )
+  return { version: Number(match[1]), key, idKey }
+}
+
+/**
+ * The store's id for an item handed over from `source`, the table and id of the row it came from
+ * such as `forms_responses:<id>` (#117, SRV-04, plan 09.4): an HMAC of it, so the audit log's entries for the item can't be matched to that row's
+ * entries without the key. The same source always gives the same id under one key, so a retried
+ * hand-over finds the copy it already made. `hi_` plus 43 base64url characters.
+ */
+export async function itemIdFor(key: SafeguardingKey, source: string): Promise<string> {
+  const mac = await crypto.subtle.sign('HMAC', key.idKey, new TextEncoder().encode(source))
+  const text = btoa(String.fromCharCode(...new Uint8Array(mac)))
+  return `hi_${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`
 }
 
 /**

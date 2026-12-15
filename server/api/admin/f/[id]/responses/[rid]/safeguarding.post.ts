@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const result = await handOverResponseFromEvent(
     event,
     { id, content: handoverContent(form, version, detail), receivedAt: detail.receivedAt },
-    actor.id,
+    actor,
   )
   if (result !== 'handed_over') setResponseStatus(event, result === 'not_found' ? 404 : 503)
   return result === 'handed_over' ? { ok: true } : { ok: false, error: result }

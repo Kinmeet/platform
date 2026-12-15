@@ -49,6 +49,7 @@ registerEndpoint(`/api/admin/safeguarding/${ITEM}`, {
         sourceForm: 'form',
         receivedAt: 1_798_000_000,
         handedOverAt: 1_798_000_600,
+        handedOverBy: { id: 'mail:usr_test', name: 'Test Organiser' },
         content: JSON.stringify({
           form: 'sample-form',
           version: 2,
@@ -87,6 +88,8 @@ describe('the safeguarding lead’s view', () => {
     expect(page.text()).toContain('Anything else?')
     expect(page.text()).toContain('/f/sample-form')
     expect(page.text()).toContain('test.fox@example.org')
+    expect(page.text()).toContain('Passed on by')
+    expect(page.text()).toContain('Test Organiser')
     expect(page.get('.forms-responses__list button').text()).toContain('Opened')
     expect(document.activeElement?.id).toBe('safeguarding-item')
   })

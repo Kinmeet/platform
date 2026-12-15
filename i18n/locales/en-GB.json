@@ -933,7 +933,8 @@
         "unavailable": "This can't be opened just now. Try again later, and if it keeps happening, tell the founder.",
         "not_found": "That item isn't there any more.",
         "failed": "Something went wrong. Try again."
-      }
+      },
+      "handed_over_by": "Passed on by"
     }
   },
   "error_page": {
