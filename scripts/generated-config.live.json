@@ -19,10 +19,11 @@
     },
     "logpush": false,
     "var_names": [
-      "ACCESS_AUD",
-      "ACCESS_TEAM_DOMAIN",
       "KINMEET_ENV",
       "NUXT_PUBLIC_TURNSTILE_SITE_KEY",
+      "OIDC_ADDRESS_DOMAIN",
+      "OIDC_CLIENT_ID",
+      "OIDC_ISSUER",
       "SITE_ORIGIN"
     ],
     "d1": [
@@ -70,10 +71,11 @@
     },
     "logpush": false,
     "var_names": [
-      "ACCESS_AUD",
-      "ACCESS_TEAM_DOMAIN",
       "KINMEET_ENV",
       "NUXT_PUBLIC_TURNSTILE_SITE_KEY",
+      "OIDC_ADDRESS_DOMAIN",
+      "OIDC_CLIENT_ID",
+      "OIDC_ISSUER",
       "SITE_ORIGIN"
     ],
     "d1": [
