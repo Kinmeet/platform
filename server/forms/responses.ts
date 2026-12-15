@@ -94,13 +94,14 @@ export async function recordEvent(
   const told = name === 'outcome_told'
   if (told && row.decided_at === null) return 'not_decided'
   if (told && row.outcome_told_at !== null) return 'already_told'
-  const column = told ? 'outcome_told_at' : 'replied_at'
-  // The told guard is in the statement too, so two clicks at once record it once.
-  const guard = told ? 'AND outcome_told_at IS NULL AND decided_at IS NOT NULL' : ''
+  // Two fixed statements, never one built from strings. The told guard is in the statement too,
+  // so two clicks at once record it once.
+  const update = told
+    ? `UPDATE forms_responses SET outcome_told_at = ?, delete_after = ?
+       WHERE id = ? AND outcome_told_at IS NULL AND decided_at IS NOT NULL`
+    : `UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?`
   const [updated] = await db.batch([
-    db
-      .prepare(`UPDATE forms_responses SET ${column} = ?, delete_after = ? WHERE id = ? ${guard}`)
-      .bind(now, deleteAfterEvent(rule, now), responseId),
+    db.prepare(update).bind(now, deleteAfterEvent(rule, now), responseId),
     db
       .prepare(
         `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
