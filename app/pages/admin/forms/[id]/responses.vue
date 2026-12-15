@@ -12,7 +12,7 @@ import {
   type Transition,
 } from '#shared/forms/engine'
 import { hasFreeText, type FormSettings } from '#shared/forms/policy'
-import { findPurpose } from '#shared/privacy/purposes'
+import type { RetentionBase } from '#shared/privacy/purposes'
 
 interface Summary {
   id: string
@@ -71,7 +71,12 @@ const listDefinition = computed(
 const stageName = (def: Definition | undefined, key: string) =>
   (def && stageOf(def, key)?.name) || (key === RECEIVED ? t('forms.responses.stage_received') : key)
 
-const open = ref<{ response: Detail; definition: Definition; number: number | null } | null>(null)
+const open = ref<{
+  response: Detail
+  definition: Definition
+  number: number | null
+  retentionBase: RetentionBase | null
+} | null>(null)
 const opening = ref<string | null>(null)
 const said = ref<{ tone: 'success' | 'error'; text: string; stepUp?: boolean } | null>(null)
 const busy = ref(false)
@@ -99,13 +104,18 @@ async function show(summary: Summary) {
     const got = await $fetch<{
       ok: true
       response: Detail
-      version: { number: number | null; definition: Definition } | null
+      version: {
+        number: number | null
+        definition: Definition
+        retentionBase?: RetentionBase
+      } | null
     }>(`${base.value}/responses/${encodeURIComponent(summary.id)}`)
     if (!got.version) throw new Error('no version')
     open.value = {
       response: got.response,
       definition: got.version.definition,
       number: got.version.number,
+      retentionBase: got.version.retentionBase ?? null,
     }
     await nextTick()
     heading.value?.focus()
@@ -133,11 +143,10 @@ const needsReason = computed(() => moves.value.some(asksReason))
 const reasonError = ref('')
 const reasonId = useId()
 
-// The P3 event this form's purpose counts its keeping time from, which staff record here.
-const retentionBase = computed(() => {
-  const settings = form.value?.live?.settings ?? form.value?.working?.settings
-  return settings ? findPurpose(settings.purpose)?.retention.base : undefined
-})
+// The P3 event this response's keeping time counts from, which staff record here. It comes from
+// the version the response was given on, as the server checks, not the form's current purpose,
+// which may have changed since (Ezra, #182).
+const retentionBase = computed(() => open.value?.retentionBase ?? undefined)
 const decided = computed(
   () =>
     !!open.value &&

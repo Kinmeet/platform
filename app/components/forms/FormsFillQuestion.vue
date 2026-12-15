@@ -292,8 +292,9 @@ const setDateTime = (date: string, time: string) => {
       </template>
     </USelectMenu>
     <div v-else-if="q.type === 'choice.ranking'">
-      <!-- Named by the question, in its own language; the buttons' names are ours. -->
-      <span :id="`${uid}-rank-name`" class="sr-only" :lang="nameLang">{{ name }}</span>
+      <!-- Named by the question, in its own language; the buttons' names are ours. The name is
+           hidden, since the visible label already reads it (Robin, #181). -->
+      <span :id="`${uid}-rank-name`" hidden :lang="nameLang">{{ name }}</span>
       <ol :aria-labelledby="`${uid}-rank-name`" class="space-y-1.5">
         <li
           v-for="(id, i) in ranking"
