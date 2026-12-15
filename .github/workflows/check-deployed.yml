@@ -27,16 +27,11 @@ jobs:
           # served on kinmeet.org.uk (#184).
           # Its Previews, staging included, sit behind Cloudflare Access, so
           # a runner can't load them.
+          # Its public pages may be indexed (D-14).
           - worker: platform
             branch: live
             url: https://kinmeet.org.uk
-          # The old Workers, until the founder retires them (docs/deploys.md).
-          - worker: platform-staging
-            branch: main
-            url: https://platform-staging.kinmeet.workers.dev
-          - worker: platform-live
-            branch: live
-            url: https://platform-live.kinmeet.workers.dev
+            robots: indexed
     steps:
       - name: Skip builds for other Workers or branches
         id: match
@@ -57,6 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - if: steps.match.outputs.run == 'true'
-        run: scripts/check-deployed.sh "$URL"
+        run: scripts/check-deployed.sh "$URL" "$ROBOTS"
         env:
           URL: ${{ matrix.url }}
+          ROBOTS: ${{ matrix.robots }}
