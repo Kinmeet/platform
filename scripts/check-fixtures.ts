@@ -20,6 +20,11 @@ const allowances: Allowance[] = [
     reason: 'Tests that Gmail variants of one inbox count as one',
   },
   {
+    file: 'tests/unit/scripts/fixture-lint.test.ts',
+    domain: /^(?:kinmeet\.org\.uk|example\.com\.evil\.org|notexample\.org|test\.org|gmail\.com)$/,
+    reason: "The lint's own tests: made-up addresses at domains it must refuse",
+  },
+  {
     file: 'tests/unit/forms-engine/policy.test.ts',
     domain: /^settings\.\w+$/,
     reason: 'Policy problem codes are written code@field, such as unknown-purpose@settings.purpose',
