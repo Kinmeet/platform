@@ -5,6 +5,9 @@
 -- Opening the list of people is audited without a row; opening one person, or one group's
 -- members, names its id.
 --
+-- The OpenID Connect client actions from 0021 (#233) are included too, so this list is a
+-- superset whichever of the two merges first.
+--
 -- #228 will move these rules out of the CHECK so new actions need no rebuild. Until then,
 -- `audit_log` is rebuilt as in 0012: create the new table, copy every entry unchanged, drop,
 -- rename, then recreate its indexes and append-only triggers. The old action names stay valid,
@@ -34,6 +37,9 @@ CREATE TABLE audit_log_new (
       'move_form_response',
       'delete_form_response',
       'export_form_responses',
+      'register_oidc_client',
+      'rotate_oidc_client_secret',
+      'remove_oidc_client',
       'view_people',
       'view_person',
       'invite_person',
@@ -77,6 +83,10 @@ CREATE TABLE audit_log_new (
     OR (
       action IN ('pass_to_safeguarding', 'open_safeguarding_item')
       AND target_table = 'safeguarding_items'
+    )
+    OR (
+      action IN ('register_oidc_client', 'rotate_oidc_client_secret', 'remove_oidc_client')
+      AND target_table = 'oidc_clients'
     )
     OR (
       action IN (
