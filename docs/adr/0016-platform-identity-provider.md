@@ -4,7 +4,7 @@
 - **Date:** 15 December 2026
 - **Author:** Sami Virtanen (Identity Engineer)
 - **Reviewers:** Nadia Haddad (Security), Ezra Quinn (Privacy and Safeguarding), Robin Achterberg (Accessibility, for the sign-in pages), Theo Marsh (Tech Lead, last)
-- **Related:** issue #229, build issues #230 to #234; plan sections 05 (identity and access), 08.3 and 08.5 (mail port, chunk 2), 18.5 (break-glass), 22 (encryption); decisions D-19, D-45, D-47, D-49, F4; ADR-0006 (email sending), ADR-0009 (NuxtHub), ADR-0012 (sign-in through Kinmeet mail, which this supersedes in stages), ADR-0014 (hostnames), ADR-0015 (standard-tier encryption, #238), ADR-0017 (Drizzle schemas, proposed in #263); #165 (P4 role checks), #177 (roles through groups), #197 (AGPL-3.0), #228 (audit log without rebuilds)
+- **Related:** issue #229, build issues #230 to #234; plan sections 05 (identity and access), 08.3 and 08.5 (mail port, chunk 2), 18.5 (break-glass), 22 (encryption); decisions D-19, D-45, D-47, D-49, F4; ADR-0006 (email sending), ADR-0009 (NuxtHub), ADR-0012 (sign-in through Kinmeet mail, which this supersedes in stages), ADR-0014 (hostnames), ADR-0015 (standard-tier encryption, #238), ADR-0017 (Drizzle schemas, #263); #165 (P4 role checks), #177 (roles through groups), #197 (AGPL-3.0), #228 (audit log without rebuilds)
 
 ## Context
 
@@ -23,7 +23,7 @@ The founder's rules for accounts (plan 5.1, 15 December):
 - There are no helper passes.
 - The public never signs in.
 
-General tools stay general, and Kinmeet's parts are a management layer on top (plan 08.3). The platform is becoming AGPL-3.0 (D-49, #197), so code from the fork can be copied once that lands. New tables use Drizzle through NuxtHub's `hub:db` (the founder, 15 December; ADR-0017, proposed in #263).
+General tools stay general, and Kinmeet's parts are a management layer on top (plan 08.3). The platform is becoming AGPL-3.0 (D-49, #197), so code from the fork can be copied once that lands. New tables use Drizzle through NuxtHub's `hub:db` (the founder, 15 December; ADR-0017, #263).
 
 ## Decision
 

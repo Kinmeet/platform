@@ -97,6 +97,7 @@ describe('deleteExpiredRows (retention)', () => {
       audit_log: 0,
       sessions: 0,
       forms_responses: 2,
+      people: 0,
     })
 
     for (const table of ['forms_responses', 'email_log']) {
@@ -123,6 +124,7 @@ describe('deleteExpiredRows (retention)', () => {
       audit_log: 0,
       sessions: 0,
       forms_responses: 0,
+      people: 0,
     })
   })
 })
@@ -203,17 +205,15 @@ describe('deletion schedule', () => {
     expect(cron).toBe('17 3 * * *')
   })
 
-  it('has the same cron at the top level (local) and in staging and live, by name', () => {
+  it('has the same cron at the top level (local) and in live, by name', () => {
     expect(config.triggers?.crons).toEqual([cron])
-    expect(config.env.staging?.triggers?.crons).toEqual([cron])
     expect(config.env.live?.triggers?.crons).toEqual([cron])
   })
 
   it('has no cron in Previews or any other environment', () => {
     // Cloudflare runs Cron Triggers on production only, so one here would be
     // misleading: the deletion job never runs on Previews (ADR-0001).
-    expect(config.env.staging?.previews?.triggers).toBeUndefined()
     expect(config.env.live?.previews?.triggers).toBeUndefined()
-    expect(Object.keys(config.env).sort()).toEqual(['live', 'staging'])
+    expect(Object.keys(config.env)).toEqual(['live'])
   })
 })
