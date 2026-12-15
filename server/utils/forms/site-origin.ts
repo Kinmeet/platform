@@ -5,7 +5,7 @@
  *
  * Staging and live are exact. Previews have no fixed host, so their
  * `SITE_ORIGIN` is a pattern such as
- * `https://*-platform.kinmeet.workers.dev`, where `*` stands for
+ * `https://*.preview.kinmeet.org.uk` (ADR-0014), where `*` stands for
  * exactly one DNS label (the preview name). The pattern is honoured only when
  * `KINMEET_ENV` is `preview`; anywhere else a `*` matches nothing.
  */

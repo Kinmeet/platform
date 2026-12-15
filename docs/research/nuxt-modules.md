@@ -124,7 +124,7 @@ Owner: Services (Ade, for #51), reviewed by Nadia.
 
 ### Email templates (reject a module)
 
-`nuxt-email-renderer` 2.11.2 renders Vue components to email HTML. ADR-0006 keeps templates as fixed text from `i18n/locales/`, with no links, images or remote styles, so that a form can't be used to send chosen words. `server/email/templates.ts` is under 100 lines. A component renderer adds surface area without removing a risk.
+`nuxt-email-renderer` 2.11.2 renders Vue components to email HTML. ADR-0006 keeps templates as fixed text from `i18n/locales/`, with no links, images or remote styles, so that a form can't be used to send chosen words. `server/email/templates.ts` (removed in #203) is under 100 lines. A component renderer adds surface area without removing a risk.
 
 ### Scheduled deletion job (no module)
 
