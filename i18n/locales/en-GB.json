@@ -1056,7 +1056,8 @@
       "opening": "Opening…",
       "unlabelled": "(No question)",
       "comments": "Reviewers' comments",
-      "comment_by": "{reviewer}, reviewing at the {stage} stage"
+      "comment_by": "{reviewer}, reviewing at the {stage} stage",
+      "handed_over_by": "Passed on by"
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened"
   },

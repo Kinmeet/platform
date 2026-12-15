@@ -21,6 +21,7 @@ beforeEach(() => {
   key = makeTestKey()
 })
 
+const ACTOR = { id: EDITOR, name: 'Test Editor' }
 const store = async () => (await storeFromEnv({ DB: env.DB, SAFEGUARDING_KEY: key }))!
 
 async function oneResponse() {
@@ -72,13 +73,22 @@ describe('passing a form response to safeguarding', () => {
         env.DB,
         s,
         { id: detail.id, content, receivedAt: detail.receivedAt },
-        EDITOR,
+        { id: EDITOR, name: 'Test Editor' },
         NOW,
       ),
     ).toBe('handed_over')
 
-    const copy = await s.readBack(detail.id)
-    expect(copy).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
+    const [itemId] = await s.idsFor(`forms_responses:${detail.id}`)
+    // The item's id is an HMAC of the response's id, never the id itself (#117).
+    expect(itemId).toMatch(/^hi_[A-Za-z0-9_-]{43}$/)
+    expect(await s.readBack(detail.id)).toBeNull()
+    const copy = await s.readBack(itemId!)
+    expect(copy).toEqual({
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverBy: { id: EDITOR, name: 'Test Editor' },
+    })
     const parsed = JSON.parse(copy!.content) as {
       address: string
       answers: { question: string; answer: unknown }[]
@@ -109,9 +119,16 @@ describe('passing a form response to safeguarding', () => {
     const audit = await env.DB.prepare(
       `SELECT actor, target_table FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
     )
-      .bind(detail.id)
+      .bind(itemId)
       .all()
     expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
+    // No safeguarding entry names the response itself, so its own entries can't be matched.
+    const named = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE target_table = 'safeguarding_items' AND target_id = ?`,
+    )
+      .bind(detail.id)
+      .first<{ n: number }>()
+    expect(named?.n).toBe(0)
     // Nothing from the response is in the audit log.
     expect(JSON.stringify(audit.results)).not.toContain('example.org')
   })
@@ -147,9 +164,15 @@ describe('passing a form response to safeguarding', () => {
     })
     const s = await store()
     const item = { id: review, content, receivedAt: NOW, comment: 'A made-up worry.' }
-    const stored = crypto.randomUUID()
-    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW, stored)).toBe('handed_over')
-    expect(await s.readBack(stored)).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
+    expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('handed_over')
+    // The item's id is keyed on the review, the comment's time and its words (#117).
+    const [stored] = await s.idsFor(`forms_reviews:${review}:${NOW}:A made-up worry.`)
+    expect(await s.readBack(stored!)).toEqual({
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverBy: ACTOR,
+    })
     expect(JSON.parse(content)).toEqual({
       form: form.slug,
       response: detail.id,
@@ -177,7 +200,49 @@ describe('passing a form response to safeguarding', () => {
     expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
     expect(JSON.stringify(audit.results)).not.toContain('made-up worry')
     // Once blanked there is nothing left to pass.
-    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('not_found')
+    expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('not_found')
+  })
+
+  it('finishes a comment hand-over that stopped after the copy, under the same item', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const content = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      stage: 'chatting',
+      comment: 'A made-up worry.',
+    })
+    const s = await store()
+    // The first try stored its copy, then stopped before the comment was blanked.
+    const [first] = await s.idsFor(`forms_reviews:${review}:${NOW}:A made-up worry.`)
+    await s.insert({
+      id: first!,
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+      handedOverBy: ACTOR,
+    })
+    const item = { id: review, content, receivedAt: NOW, comment: 'A made-up worry.' }
+    expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('handed_over')
+    const audit = await env.DB.prepare(
+      `SELECT target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(first)
+      .all()
+    expect(audit.results).toHaveLength(1)
+    expect(
+      await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
+    ).toEqual({ comment: null })
   })
 
   it('keeps a comment written after the copy was made', async () => {
@@ -195,7 +260,7 @@ describe('passing a form response to safeguarding', () => {
     ])
     const s = await store()
     const item = { id: review, content: '{}', receivedAt: NOW, comment: 'An older made-up note.' }
-    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('not_found')
+    expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('not_found')
     expect(
       await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
     ).toEqual({ comment: 'A newer made-up note.' })
@@ -215,13 +280,13 @@ describe('passing a form response to safeguarding', () => {
       ).bind(review, round, detail.id, NOW),
     ])
     const s = await store()
-    const broken = { insert: s.insert, readBack: async () => null }
+    const broken = { idsFor: s.idsFor, insert: s.insert, readBack: async () => null }
     await expect(
       handOverReviewComment(
         env.DB,
         broken,
         { id: review, content: '{}', receivedAt: NOW, comment: 'A made-up worry.' },
-        EDITOR,
+        ACTOR,
         NOW,
       ),
     ).rejects.toThrow('handover_copy_mismatch')
@@ -239,10 +304,11 @@ describe('passing a form response to safeguarding', () => {
         env.DB,
         s,
         { id: unknown, content: '{}', receivedAt: NOW },
-        EDITOR,
+        { id: EDITOR, name: 'Test Editor' },
         NOW,
       ),
     ).toBe('not_found')
-    expect(await s.readBack(unknown)).toBeNull()
+    const [itemId] = await s.idsFor(`forms_responses:${unknown}`)
+    expect(await s.readBack(itemId!)).toBeNull()
   })
 })

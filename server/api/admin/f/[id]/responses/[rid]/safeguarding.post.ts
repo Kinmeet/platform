@@ -17,7 +17,9 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'safeguarding.hand_over')
   const db = useDb(event)
   const id = getRouterParam(event, 'rid') ?? ''
-  const detail = await readResponse(db, form.id, id, actor.id)
+  // Read to encrypt, not to show: no `view_form_response` entry, which would sit in the same second
+  // as `pass_to_safeguarding` and link the item's id back to this response (Ezra, #264).
+  const detail = await readResponse(db, form.id, id, actor.id, undefined, { audit: false })
   const version = detail ? await versionById(db, detail.versionId) : null
   if (!detail || !version) refuse(404, 'not_found')
   if (!canHandOver(version)) refuse(409, 'no_free_text')
@@ -28,7 +30,7 @@ export default defineEventHandler(async (event) => {
       content: handoverContent(form, version, detail, await reviewCommentsFor(db, id)),
       receivedAt: detail.receivedAt,
     },
-    actor.id,
+    actor,
   )
   if (result !== 'handed_over') setResponseStatus(event, result === 'not_found' ? 404 : 503)
   return result === 'handed_over' ? { ok: true } : { ok: false, error: result }
