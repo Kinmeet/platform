@@ -2,7 +2,7 @@
 // document per form version. Nothing in this folder imports
 // from the platform, so the same files run in the browser and in the Worker.
 
-/** The definition format this engine writes. Older formats are read through `upgradeDefinition`. */
+/** The definition format this engine writes and reads. There is only one so far. */
 export const FORMAT = 1
 
 export const QUESTION_TYPES = [
