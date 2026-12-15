@@ -228,7 +228,11 @@ test.describe('filling it in', () => {
     const summary = errorSummary(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveText(/What should we call you/)
-    await expect(page.getByText(en.forms.issues.server)).toBeVisible()
+    // The summary link and the field both say what to do (#308).
+    await expect(summary.getByRole('link')).toContainText(en.forms.issues.server)
+    await expect(page.getByLabel(/What should we call you/)).toHaveAccessibleDescription(
+      new RegExp(en.forms.issues.server.replace(/[.?]/g, '\\$&')),
+    )
     await expect(page.getByLabel(/What should we call you/)).toHaveValue('Sample Fox')
   })
 })

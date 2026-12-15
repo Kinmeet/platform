@@ -84,6 +84,7 @@ test.describe('say hello', () => {
     await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
     await expect(page.getByText(sayHello.presentation!.confirmation!)).toBeVisible()
+    await expect(page.getByText(fill.sent_label, { exact: true })).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({ version: 1, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
@@ -92,6 +93,26 @@ test.describe('say hello', () => {
       respondent: 'test.organiser@example.com',
       message: 'A made-up message for testing.',
     })
+  })
+
+  test('starts a new message after sending, which is sent as a new one (#308)', async ({
+    page,
+  }) => {
+    const bodies = await mockSend(page, 'hello')
+    const write = async (message: string) => {
+      await page.getByLabel(/What should we call you/).fill('Test Organiser')
+      await page.getByLabel(/Email address/).fill('test.organiser@example.com')
+      await page.getByLabel(/Your message/).fill(message)
+      await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
+      await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
+    }
+    await write('A made-up message for testing.')
+    await page.getByRole('button', { name: hello.sent.again }).click()
+    await expect(page.getByRole('heading', { level: 2, name: 'Write to us' })).toBeFocused()
+    await expect(page.getByLabel(/Your message/)).toHaveValue('')
+    await write('Another made-up message.')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]!.submissionId).not.toBe(bodies[0]!.submissionId)
   })
 
   test('asks for what is missing, and sends nothing', async ({ page }) => {
@@ -146,11 +167,40 @@ test.describe('the trustee application', () => {
   })
 
   test('has its own form, in the focused layout', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      trusteeApplication.presentation!.title!,
-    )
-    await expect(page.getByRole('heading', { level: 2, name: checks!.title })).toBeVisible()
+    // Each step's title is the page's heading, under what the application is for (#308).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(checks!.title!)
+    await expect(
+      page.getByText(en.apply.applying_for.replace('{role}', en.roles.trustee.title)),
+    ).toBeVisible()
     await expect(page.locator('footer')).toHaveCount(0)
+  })
+
+  test('sends, then says what happens next, and the header stops offering to leave (#308)', async ({
+    page,
+  }) => {
+    const bodies = await mockSend(page, 'trustee')
+    await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
+    await page
+      .getByRole('group', { name: /18 or over/ })
+      .getByLabel(fill.yes)
+      .check()
+    await page
+      .getByRole('group', { name: /connected to anyone/ })
+      .getByLabel('No', { exact: true })
+      .check()
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: fill.continue }).click()
+    await page.getByLabel(/What should we call you/).fill('Test Applicant')
+    await page.getByLabel(/Your email address/).fill('test.applicant@example.org')
+    await page.getByRole('button', { name: fill.continue }).click()
+    await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await expect(page.getByRole('heading', { level: 1, name: fill.sent })).toBeFocused()
+    await expect(page.getByRole('heading', { level: 2, name: en.apply.sent.next })).toBeVisible()
+    await expect(page.getByRole('link', { name: en.site.leave })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: en.apply.sent.back_to_roles })).toHaveCount(2)
+    await expectNoAxeViolations(page)
+    expect(bodies).toHaveLength(1)
   })
 
   test('loads the spam check on its last page, and not before (Nadia, #81)', async ({ page }) => {
@@ -173,7 +223,7 @@ test.describe('the trustee application', () => {
     await fresh.getByLabel(/Your email address/).fill('test.applicant@example.org')
     expect(turnstile.hits(), 'no spam check before the last page').toBe(0)
     await fresh.getByRole('button', { name: fill.continue }).click()
-    await expect(fresh.getByRole('heading', { level: 2, name: /Your answers/ })).toBeVisible()
+    await expect(fresh.getByRole('heading', { level: 1, name: /Your answers/ })).toBeVisible()
     await expect.poll(() => turnstile.hits(), { message: 'spam check should load' }).toBe(1)
     // The last page, with its answers read back and the spam check, passes the scan (Kit, #194).
     await expectNoAxeViolations(fresh)
@@ -192,11 +242,15 @@ test.describe('the trustee application', () => {
       .check()
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: fill.continue }).click()
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       trusteeApplication.endings![0]!.title,
     )
     expect(bodies).toHaveLength(0)
     await expectNoAxeViolations(page)
+    // Back, in case the answer was a slip, with the answers still there (#16, #308).
+    await page.getByRole('button', { name: fill.back }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(checks!.title!)
+    await expect(page.getByRole('checkbox')).toBeChecked()
   })
 })
 

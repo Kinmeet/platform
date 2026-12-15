@@ -41,6 +41,7 @@
 @import './forms.css' layer(legacy);
 @import './turnstile.css' layer(legacy);
 @import './forms-fill.css' layer(legacy);
+@import './forms-parity.css' layer(legacy);
 @import './forms-builder.css' layer(legacy);
 @import './layout.css' layer(legacy);
 @import './home.css' layer(legacy);

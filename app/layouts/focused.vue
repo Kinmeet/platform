@@ -5,9 +5,11 @@ import { findRole } from '#shared/forms/roles'
 // distract from the form (W2, W6). Leave goes back to the role's page if
 // that role is published, otherwise to the home page. The answers are held
 // only by the form on the page, so leaving empties them, as its label
-// promises.
+// promises. Once an application is sent there's nothing to leave, so it
+// becomes "Back to the roles" (#17, #308).
 const { t } = useI18n()
 const route = useRoute()
+const sent = useFormSent()
 const leaveTo = computed(() => {
   const slug = route.params.role
   const role = typeof slug === 'string' ? findRole(slug) : undefined
@@ -20,7 +22,10 @@ const leaveTo = computed(() => {
     <SkipLink />
     <header class="site-header">
       <SiteWordmark />
-      <NuxtLink :to="leaveTo" class="site-header__leave">
+      <NuxtLink v-if="sent" to="/#roles" class="site-header__leave">
+        {{ t('apply.sent.back_to_roles') }}
+      </NuxtLink>
+      <NuxtLink v-else :to="leaveTo" class="site-header__leave">
         {{ t('site.leave') }}
       </NuxtLink>
     </header>
