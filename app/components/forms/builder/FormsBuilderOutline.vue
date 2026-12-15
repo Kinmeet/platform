@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The form's outline: its pages and what is on each, in order. Choosing one opens it in the
 // details panel; buttons move, add and remove. Every change is a new definition, so it can be
-// undone. Moving is by button rather than dragging, so it works the same from a keyboard.
+// undone. Moving is by button rather than dragging, so it works the same from a keyboard. Each
+// page, item and calculation is drawn by FormsBuilderOutlineRow; this decides what its buttons do.
 import {
   addCalculation,
   addItem,
@@ -280,149 +281,60 @@ function remove(id: string, name: string, isPage = false) {
     <ol class="forms-outline__pages">
       <li v-for="(page, p) in def.pages" :key="page.id" class="forms-outline__page">
         <div class="forms-outline__row">
-          <button
-            :id="idOf('pick', page.id)"
-            type="button"
-            class="forms-outline__pick forms-outline__pick--page"
-            :aria-current="selected === page.id ? 'true' : undefined"
-            @click="selected = page.id"
-          >
-            {{ pageName(page, p) }}
-            <UBadge
-              v-if="count(page.id)"
-              color="error"
-              variant="subtle"
-              icon="i-lucide-circle-alert"
-              :label="problemLabel(count(page.id)!)"
-            />
-          </button>
-          <span v-if="!locked" class="forms-outline__tools">
-            <UButton
-              :id="idOf('up', page.id)"
-              icon="i-lucide-arrow-up"
-              variant="ghost"
-              size="xs"
-              :disabled="p === 0"
-              :aria-label="t('forms.builder.outline.move_up', { name: pageName(page, p) })"
-              @click="shiftPage(page, -1)"
-            />
-            <UButton
-              :id="idOf('down', page.id)"
-              icon="i-lucide-arrow-down"
-              variant="ghost"
-              size="xs"
-              :disabled="p === def.pages.length - 1"
-              :aria-label="t('forms.builder.outline.move_down', { name: pageName(page, p) })"
-              @click="shiftPage(page, 1)"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              variant="ghost"
-              size="xs"
-              color="error"
-              :disabled="def.pages.length === 1"
-              :aria-label="t('forms.builder.outline.remove', { name: pageName(page, p) })"
-              @click="remove(page.id, pageName(page, p), true)"
-            />
-          </span>
+          <FormsBuilderOutlineRow
+            :id="page.id"
+            :prefix="uid"
+            page
+            :name="pageName(page, p)"
+            :count="count(page.id)"
+            :current="selected === page.id"
+            :tools="!locked"
+            :can-up="p > 0"
+            :can-down="p < def.pages.length - 1"
+            :can-remove="def.pages.length > 1"
+            @pick="selected = page.id"
+            @up="shiftPage(page, -1)"
+            @down="shiftPage(page, 1)"
+            @remove="remove(page.id, pageName(page, p), true)"
+          />
         </div>
         <ol class="forms-outline__items">
           <li v-for="(item, i) in page.items" :key="item.id" class="forms-outline__row">
-            <button
-              :id="idOf('pick', item.id)"
-              type="button"
-              class="forms-outline__pick"
-              :aria-current="selected === item.id ? 'true' : undefined"
-              @click="selected = item.id"
-            >
-              <span class="forms-outline__name">{{ itemName(item) }}</span>
-              <span class="forms-outline__type">{{ itemType(item) }}</span>
-              <UBadge
-                v-if="count(item.id)"
-                color="error"
-                variant="subtle"
-                icon="i-lucide-circle-alert"
-                :label="problemLabel(count(item.id)!)"
-              />
-            </button>
-            <span v-if="!locked" class="forms-outline__tools">
-              <UButton
-                :id="idOf('up', item.id)"
-                icon="i-lucide-arrow-up"
-                variant="ghost"
-                size="xs"
-                :disabled="p === 0 && i === 0"
-                :aria-label="t('forms.builder.outline.move_up', { name: itemName(item) })"
-                @click="shift(page, item, -1)"
-              />
-              <UButton
-                :id="idOf('down', item.id)"
-                icon="i-lucide-arrow-down"
-                variant="ghost"
-                size="xs"
-                :disabled="p === def.pages.length - 1 && i === page.items.length - 1"
-                :aria-label="t('forms.builder.outline.move_down', { name: itemName(item) })"
-                @click="shift(page, item, 1)"
-              />
-              <UButton
-                icon="i-lucide-trash-2"
-                variant="ghost"
-                size="xs"
-                color="error"
-                :aria-label="t('forms.builder.outline.remove', { name: itemName(item) })"
-                @click="remove(item.id, itemName(item))"
-              />
-            </span>
+            <FormsBuilderOutlineRow
+              :id="item.id"
+              :prefix="uid"
+              :name="itemName(item)"
+              :type="itemType(item)"
+              :count="count(item.id)"
+              :current="selected === item.id"
+              :tools="!locked"
+              :can-up="p > 0 || i > 0"
+              :can-down="p < def.pages.length - 1 || i < page.items.length - 1"
+              @pick="selected = item.id"
+              @up="shift(page, item, -1)"
+              @down="shift(page, item, 1)"
+              @remove="remove(item.id, itemName(item))"
+            />
             <ol
               v-if="item.kind === 'group' || item.kind === 'row'"
               class="forms-outline__items forms-outline__inner"
             >
               <li v-for="(inner, n) in item.items" :key="inner.id" class="forms-outline__row">
-                <button
-                  :id="idOf('pick', inner.id)"
-                  type="button"
-                  class="forms-outline__pick"
-                  :aria-current="selected === inner.id ? 'true' : undefined"
-                  @click="selected = inner.id"
-                >
-                  <span class="forms-outline__name">{{ itemName(inner) }}</span>
-                  <span class="forms-outline__type">{{ itemType(inner) }}</span>
-                  <UBadge
-                    v-if="count(inner.id)"
-                    color="error"
-                    variant="subtle"
-                    icon="i-lucide-circle-alert"
-                    :label="problemLabel(count(inner.id)!)"
-                  />
-                </button>
-                <span v-if="!locked" class="forms-outline__tools">
-                  <UButton
-                    :id="idOf('up', inner.id)"
-                    icon="i-lucide-arrow-up"
-                    variant="ghost"
-                    size="xs"
-                    :disabled="n === 0"
-                    :aria-label="t('forms.builder.outline.move_up', { name: itemName(inner) })"
-                    @click="shiftInner(item, inner, -1)"
-                  />
-                  <UButton
-                    :id="idOf('down', inner.id)"
-                    icon="i-lucide-arrow-down"
-                    variant="ghost"
-                    size="xs"
-                    :disabled="n === item.items.length - 1"
-                    :aria-label="t('forms.builder.outline.move_down', { name: itemName(inner) })"
-                    @click="shiftInner(item, inner, 1)"
-                  />
-                  <UButton
-                    icon="i-lucide-trash-2"
-                    variant="ghost"
-                    size="xs"
-                    color="error"
-                    :aria-label="t('forms.builder.outline.remove', { name: itemName(inner) })"
-                    @click="remove(inner.id, itemName(inner))"
-                  />
-                </span>
+                <FormsBuilderOutlineRow
+                  :id="inner.id"
+                  :prefix="uid"
+                  :name="itemName(inner)"
+                  :type="itemType(inner)"
+                  :count="count(inner.id)"
+                  :current="selected === inner.id"
+                  :tools="!locked"
+                  :can-up="n > 0"
+                  :can-down="n < item.items.length - 1"
+                  @pick="selected = inner.id"
+                  @up="shiftInner(item, inner, -1)"
+                  @down="shiftInner(item, inner, 1)"
+                  @remove="remove(inner.id, itemName(inner))"
+                />
               </li>
               <li v-if="item.kind === 'group' && !locked">
                 <form class="forms-outline__add" @submit.prevent="add(item.id)">
@@ -515,53 +427,21 @@ function remove(id: string, name: string, isPage = false) {
       <p class="forms-settings__note">{{ t('forms.builder.calculations.lead') }}</p>
       <ol class="forms-outline__items">
         <li v-for="(calc, c) in def.calculations ?? []" :key="calc.id" class="forms-outline__row">
-          <button
-            :id="idOf('pick', calc.id)"
-            type="button"
-            class="forms-outline__pick"
-            :aria-current="selected === calc.id ? 'true' : undefined"
-            @click="selected = calc.id"
-          >
-            <span class="forms-outline__name">{{ calculationName(calc) }}</span>
-            <span class="forms-outline__type">
-              {{ t(`forms.builder.calculations.types.${calc.type}`) }}
-            </span>
-            <UBadge
-              v-if="count(calc.id)"
-              color="error"
-              variant="subtle"
-              icon="i-lucide-circle-alert"
-              :label="problemLabel(count(calc.id)!)"
-            />
-          </button>
-          <span v-if="!locked" class="forms-outline__tools">
-            <UButton
-              :id="idOf('up', calc.id)"
-              icon="i-lucide-arrow-up"
-              variant="ghost"
-              size="xs"
-              :disabled="c === 0"
-              :aria-label="t('forms.builder.outline.move_up', { name: calculationName(calc) })"
-              @click="shiftCalculation(calc, -1)"
-            />
-            <UButton
-              :id="idOf('down', calc.id)"
-              icon="i-lucide-arrow-down"
-              variant="ghost"
-              size="xs"
-              :disabled="c === (def.calculations?.length ?? 0) - 1"
-              :aria-label="t('forms.builder.outline.move_down', { name: calculationName(calc) })"
-              @click="shiftCalculation(calc, 1)"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              variant="ghost"
-              size="xs"
-              color="error"
-              :aria-label="t('forms.builder.outline.remove', { name: calculationName(calc) })"
-              @click="dropCalculation(calc)"
-            />
-          </span>
+          <FormsBuilderOutlineRow
+            :id="calc.id"
+            :prefix="uid"
+            :name="calculationName(calc)"
+            :type="t(`forms.builder.calculations.types.${calc.type}`)"
+            :count="count(calc.id)"
+            :current="selected === calc.id"
+            :tools="!locked"
+            :can-up="c > 0"
+            :can-down="c < (def.calculations?.length ?? 0) - 1"
+            @pick="selected = calc.id"
+            @up="shiftCalculation(calc, -1)"
+            @down="shiftCalculation(calc, 1)"
+            @remove="dropCalculation(calc)"
+          />
         </li>
       </ol>
       <UButton
