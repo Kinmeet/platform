@@ -11,26 +11,19 @@
  */
 import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
 import { p4Roles, type P4Role } from '../../shared/privacy/roles'
-import { people, roleAssignments, type PersonKind } from '../db/schema/identity'
-import { effectiveGroupIds, getGroup } from './groups'
+import { groupMembers, people, roleAssignments, type PersonKind } from '../db/schema/identity'
+import { effectiveGroupIds, getGroup, hasSubgroups } from './groups'
+import {
+  groupScopedRoles,
+  ownEmailRoles,
+  requireTwoPeople,
+  SAFEGUARDING_TEAM_SLUG,
+  twoPersonRoles,
+} from './rules'
 import { getPerson } from './people'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
-/** Roles that act in one local group only, so a grant must name the group. */
-export const groupScopedRoles: ReadonlySet<P4Role> = new Set<P4Role>([
-  'organiser',
-  'group_safeguarding_contact',
-])
-
-/**
- * Roles an own-email account may hold. Every other role is sensitive or
- * frequent and needs a managed account (plan 5.4). Empty until the
- * `helper` role exists (#231), so own-email accounts hold nothing yet.
- */
-export const ownEmailRoles: ReadonlySet<P4Role> = new Set<P4Role>([])
-
-/** Only this team may hold the safeguarding lead's role as a team (#177 point 4). */
-export const SAFEGUARDING_TEAM_SLUG = 'safeguarding'
+export { groupScopedRoles, ownEmailRoles, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
 
 export interface Grant {
   role: P4Role
@@ -69,6 +62,8 @@ export interface GrantInput {
   scopeGroupId?: string | null
   /** For a role that ends on a known date, such as a fixed term. */
   endsAt?: number | null
+  /** A second person who confirmed with a fresh passkey; needed for two-person roles. */
+  confirmedBy?: string | null
 }
 
 /** Gives a person a role. The caller has checked the actor may grant it. */
@@ -84,6 +79,7 @@ export async function grantRoleToPerson(
   if (!person) throw new IdentityError('person_not_found')
   if (person.status === 'closed') throw new IdentityError('person_closed')
   if (!canHold(person.kind, input.role)) throw new IdentityError('role_not_for_own_email')
+  requireTwoPeople([input.role], actorId, input)
   const scope = input.scopeGroupId ?? null
   await checkScope(store, input.role, scope)
   const id = crypto.randomUUID()
@@ -111,9 +107,12 @@ export async function grantRoleToTeam(
   const team = await getGroup(store, teamId)
   if (!team) throw new IdentityError('group_not_found')
   if (team.kind !== 'team') throw new IdentityError('not_a_team')
-  if (input.role === 'safeguarding_lead' && team.slug !== SAFEGUARDING_TEAM_SLUG) {
-    throw new IdentityError('role_team_not_allowed')
+  if (input.role === 'safeguarding_lead') {
+    if (team.slug !== SAFEGUARDING_TEAM_SLUG) throw new IdentityError('role_team_not_allowed')
+    // Members of a subgroup would hold it too; only the team's own members may.
+    if (await hasSubgroups(store, teamId)) throw new IdentityError('safeguarding_team_not_nestable')
   }
+  requireTwoPeople([input.role], actorId, input)
   const scope = input.scopeGroupId ?? null
   await checkScope(store, input.role, scope)
   const id = crypto.randomUUID()
@@ -129,13 +128,28 @@ export async function grantRoleToTeam(
   return id
 }
 
-/** Ends one assignment now. The caller ends affected sessions' roles in the same request. */
+/**
+ * Ends one assignment now. The caller ends affected sessions' roles in the
+ * same request. Ending a two-person role needs `confirmedBy`.
+ */
 export async function endRole(
   store: IdentityStore,
   assignmentId: string,
   actorId: string,
   now: number = nowSeconds(),
+  confirmation: { confirmedBy?: string | null } = {},
 ): Promise<void> {
+  const [assignment] = await store.db
+    .select({ role: roleAssignments.role })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.id, assignmentId),
+        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+      ),
+    )
+  if (!assignment) throw new IdentityError('assignment_not_found')
+  if (isP4Role(assignment.role)) requireTwoPeople([assignment.role], actorId, confirmation)
   const ended = await store.db
     .update(roleAssignments)
     .set({ endsAt: now, endedBy: actorId })
@@ -196,19 +210,34 @@ export async function activeGrants(
   if (!row || (row.status !== 'active' && row.status !== 'invited')) return []
 
   const teams = await effectiveGroupIds(store, personId)
+  const direct = new Set(
+    (
+      await store.db
+        .select({ groupId: groupMembers.groupId })
+        .from(groupMembers)
+        .where(eq(groupMembers.personId, personId))
+    ).map((membership) => membership.groupId),
+  )
   const holder =
     teams.length > 0
       ? or(eq(roleAssignments.personId, personId), inArray(roleAssignments.teamId, teams))
       : eq(roleAssignments.personId, personId)
   const rows = await store.db
-    .select({ role: roleAssignments.role, groupId: roleAssignments.scopeGroupId })
+    .select({
+      role: roleAssignments.role,
+      groupId: roleAssignments.scopeGroupId,
+      teamId: roleAssignments.teamId,
+    })
     .from(roleAssignments)
     .where(and(holder, current(now)))
 
   const seen = new Set<string>()
   const grants: Grant[] = []
-  for (const { role, groupId } of rows) {
+  for (const { role, groupId, teamId } of rows) {
     if (!isP4Role(role) || !canHold(row.kind, role)) continue
+    // A two-person role held by a team reaches only that team's own members,
+    // never members of a group nested inside it (ADR-0016).
+    if (teamId !== null && twoPersonRoles.has(role) && !direct.has(teamId)) continue
     const key = `${role}:${groupId ?? ''}`
     if (seen.has(key)) continue
     seen.add(key)
