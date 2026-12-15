@@ -16,6 +16,7 @@ interface Item {
   content: string
   receivedAt: number
   handedOverAt: number
+  handedOverBy?: { id: string; name: string }
 }
 
 const { t, te } = useI18n()
@@ -158,6 +159,10 @@ async function show(summary: Summary) {
           {{ t('admin.safeguarding.heading', { when: at(open.handedOverAt) }) }}
         </h2>
         <dl class="forms-publish__facts">
+          <template v-if="open.handedOverBy">
+            <dt>{{ t('admin.safeguarding.handed_over_by') }}</dt>
+            <dd>{{ visibleText(open.handedOverBy.name) }}</dd>
+          </template>
           <dt>{{ t('admin.safeguarding.received') }}</dt>
           <dd>{{ at(open.receivedAt) }}</dd>
           <template v-if="content.form">
