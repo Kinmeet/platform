@@ -36,7 +36,7 @@ describe('copy problems', () => {
 })
 
 describe('sensitive terms', () => {
-  const inEnglish = (words: string) => hasSensitiveTerm({ 'en-GB': { title: words } })
+  const inEnglish = (words: string) => hasSensitiveTerm(words)
 
   it.each([
     'Tell us about your health',
@@ -80,14 +80,7 @@ describe('sensitive terms', () => {
     },
   )
 
-  it('looks in every language, as closely as en-GB (Ezra, #163)', () => {
-    expect(hasSensitiveTerm({ 'en-GB': { title: 'A sample' }, cy: { title: 'Your health' } })).toBe(
-      true,
-    )
-  })
-
-  it('finds nothing in text that is not a set of languages', () => {
-    for (const text of [null, 'Your health', ['Your health'], { 'en-GB': 'Your health' }])
-      expect(hasSensitiveTerm(text)).toBe(false)
+  it('reads text as the other checks do, so spacing and look-alike letters cannot hide a term', () => {
+    expect(hasSensitiveTerm('Your   \uff48\uff45\uff41\uff4c\uff54\uff48')).toBe(true)
   })
 })
