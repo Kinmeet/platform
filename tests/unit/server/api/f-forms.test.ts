@@ -15,6 +15,12 @@ import responsesHandler from '../../../../server/api/admin/f/[id]/responses/inde
 import responseHandler from '../../../../server/api/admin/f/[id]/responses/[rid].get'
 import moveHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/move.post'
 import deleteHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/delete.post'
+import eventHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/event.post'
+import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/safeguarding.post'
+import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
+import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
+import { findPurpose } from '../../../../shared/privacy/purposes'
+import { makeTestKey } from '../safeguarding/test-key'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
 import { trusteeApplicationSettings } from '../../../../shared/forms/seeds/trustee-application'
@@ -62,10 +68,13 @@ function app() {
     ['post', '/api/admin/f/:id/publish', publishHandler],
     ['post', '/api/admin/f/:id/approve', approveHandler],
     ['post', '/api/admin/f/:id/status', statusHandler],
+    ['post', '/api/admin/f/:id/withdraw', withdrawHandler],
     ['get', '/api/admin/f/:id/responses', responsesHandler],
     ['get', '/api/admin/f/:id/responses/:rid', responseHandler],
     ['post', '/api/admin/f/:id/responses/:rid/move', moveHandler],
     ['post', '/api/admin/f/:id/responses/:rid/delete', deleteHandler],
+    ['post', '/api/admin/f/:id/responses/:rid/event', eventHandler],
+    ['post', '/api/admin/f/:id/responses/:rid/safeguarding', handOverHandler],
   ]
   for (const [method, path, handler] of routes)
     (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
@@ -78,19 +87,36 @@ function app() {
 async function call(
   method: string,
   path: string,
-  { body, session }: { body?: unknown; session?: string } = {},
+  {
+    body,
+    session,
+    raw,
+    headers: extra = {},
+    env: more = {},
+  }: {
+    body?: unknown
+    session?: string
+    /** A body sent exactly as given, in place of `body`. */
+    raw?: string
+    /** Headers to add or, with `undefined`, to leave out. */
+    headers?: Record<string, string | undefined>
+    env?: Record<string, unknown>
+  } = {},
 ) {
   const headers: Record<string, string> = {
     Origin: ORIGIN,
     'CF-Connecting-IP': '192.0.2.10',
   }
   if (session) headers.Cookie = cookie(session)
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (body !== undefined || raw !== undefined) headers['Content-Type'] = 'application/json'
+  for (const [name, value] of Object.entries(extra))
+    if (value === undefined) Reflect.deleteProperty(headers, name)
+    else headers[name] = value
   const response = await app()(
     new Request(`${ORIGIN}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
     }),
     {
       cloudflare: {
@@ -103,6 +129,7 @@ async function call(
           FORM_RATE_LIMITER: limiter,
           FORM_GLOBAL_RATE_LIMITER: allow,
           ...AUTH_ENV,
+          ...more,
         },
       },
     },
@@ -122,6 +149,12 @@ const envelope = (version = 1, answers: Record<string, unknown> = trusteeAnswers
   answers,
   turnstileToken: 'XXXX.DUMMY.TOKEN.XXXX',
 })
+
+async function findOpen(formId: string) {
+  return (await env.DB.prepare(`SELECT status FROM forms_forms WHERE id = ?`)
+    .bind(formId)
+    .first<{ status: string }>())!
+}
 
 async function responseIds(formId: string) {
   const { results } = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
@@ -145,6 +178,26 @@ describe('GET /api/f/<slug>', () => {
     expect(text).not.toContain('trustee_application')
     expect(text).not.toContain('readers')
     expect(text).not.toContain('translations')
+    // Stages, moves and reviewers are for staff, not the public page.
+    expect(text).not.toContain('workflow')
+    expect(text).not.toContain('appointed')
+  })
+
+  it('does not serve a form whose purpose no longer allows its settings', async () => {
+    const { slug } = await openForm(env.DB)
+    siteverify.action = slug
+    // As if a reviewed change to the purposes had narrowed who may read these responses.
+    const purpose = findPurpose('trustee_application') as { readers: readonly string[] }
+    const readers = purpose.readers
+    purpose.readers = ['chair']
+    try {
+      expect((await call('GET', `/api/f/${slug}`)).status).toBe(404)
+      expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(404)
+    } finally {
+      purpose.readers = readers
+    }
+    expect(logs.some((line) => line.includes('form_version_policy'))).toBe(true)
+    expect((await call('GET', `/api/f/${slug}`)).status).toBe(200)
   })
 
   it('says a draft or unknown form is not found, and a closed one is closed', async () => {
@@ -265,6 +318,79 @@ describe('POST /api/f/<slug>', () => {
     })
   })
 
+  it('refuses a cross-site post or one that is not JSON, and keeps nothing', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    expect(
+      (
+        await call('POST', `/api/f/${slug}`, {
+          body: envelope(),
+          headers: { Origin: 'https://attacker.example.com' },
+        })
+      ).status,
+    ).toBe(400)
+    expect(
+      (
+        await call('POST', `/api/f/${slug}`, {
+          body: envelope(),
+          headers: { 'Content-Type': undefined },
+        })
+      ).status,
+    ).toBe(400)
+    expect(await responseIds(id)).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('refuses a body over the cap before the spam check, and keeps nothing', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    const sent = JSON.stringify(envelope())
+    const raw = sent.slice(0, -1) + ' '.repeat(RESPONSE_BODY_CAP + 1 - sent.length) + '}'
+    expect(raw.length).toBe(RESPONSE_BODY_CAP + 1)
+    expect(await call('POST', `/api/f/${slug}`, { raw })).toMatchObject({
+      status: 400,
+      body: { ok: false, error: 'bad_request' },
+    })
+    expect(await responseIds(id)).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('says it is unavailable when the spam check cannot be reached, and keeps nothing', async () => {
+    const { id, slug } = await openForm(env.DB)
+    vi.mocked(fetch).mockImplementation(async () => {
+      throw new TypeError('network down')
+    })
+    expect(await call('POST', `/api/f/${slug}`, { body: envelope() })).toMatchObject({
+      status: 503,
+      body: { ok: false, error: 'unavailable' },
+    })
+    expect(await responseIds(id)).toEqual([])
+    expect(logs.some((line) => line.includes('response_turnstile_unavailable'))).toBe(true)
+  })
+
+  it('refuses an answer longer than its question allows', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    const answers = { ...trusteeAnswers(), why: 'x'.repeat(2001) }
+    const reply = await call('POST', `/api/f/${slug}`, { body: envelope(1, answers) })
+    expect(reply.status).toBe(422)
+    expect(reply.body.issues).toMatchObject({ why: [{ rule: 'maxLength' }] })
+    expect(await responseIds(id)).toEqual([])
+  })
+
+  it('answers a retry as received after the last place has been taken', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    await env.DB.prepare(`UPDATE forms_forms SET response_cap = 1 WHERE id = ?`).bind(id).run()
+    const sent = envelope()
+    expect((await call('POST', `/api/f/${slug}`, { body: sent })).status).toBe(201)
+    expect(await call('POST', `/api/f/${slug}`, { body: sent })).toMatchObject({
+      status: 200,
+      body: { ok: true, result: 'received' },
+    })
+    expect(await responseIds(id)).toHaveLength(1)
+  })
+
   it('has a body limit in the Worker entry that fits the route', () => {
     expect(bodyLimitFor('POST', '/api/f/sample-form')).toBe(160 * 1024)
   })
@@ -336,6 +462,104 @@ describe('admin routes', () => {
     ).toMatchObject({ status: 200, body: { ok: true } })
   })
 
+  it('asks a fresh passkey and the right to approve of a second approver', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary'] })
+    const created = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 1, definition: plain, settings },
+    })
+    await call('POST', `/api/admin/f/${id}/publish`, { session: editor, body: { revision: 2 } })
+
+    const stale = await signedIn(env.DB, {
+      roles: ['trustee'],
+      subject: 'usr_teststale',
+      fresh: false,
+    })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: stale, body: { revision: 2 } }),
+    ).toMatchObject({ status: 403, body: { data: { error: 'step_up_required' } } })
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testsec' })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, {
+        session: secretary,
+        body: { revision: 2 },
+      }),
+    ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+  })
+
+  it('does not let the last editor approve, even when someone else asked', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary', 'trustee'] })
+    const created = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 1, definition: plain, settings },
+    })
+    const asker = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testasker' })
+    expect(
+      await call('POST', `/api/admin/f/${id}/publish`, { session: asker, body: { revision: 2 } }),
+    ).toMatchObject({ status: 200, body: { result: 'awaiting_approval' } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: editor, body: { revision: 2 } }),
+    ).toMatchObject({ status: 403, body: { error: 'same_person' } })
+    const other = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testother' })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: other, body: { revision: 2 } }),
+    ).toMatchObject({ status: 200, body: { result: 'published' } })
+  })
+
+  it('withdraws a version waiting for approval once', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary'] })
+    const created = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 1, definition: plain, settings },
+    })
+    await call('POST', `/api/admin/f/${id}/publish`, { session: editor, body: { revision: 2 } })
+    expect(await call('POST', `/api/admin/f/${id}/withdraw`, { session: editor })).toMatchObject({
+      status: 200,
+      body: { ok: true },
+    })
+    expect(await call('POST', `/api/admin/f/${id}/withdraw`, { session: editor })).toMatchObject({
+      status: 409,
+      body: { ok: false, error: 'not_pending' },
+    })
+  })
+
+  it.each([['treasurer'], ['central_team']] as const)(
+    'refuses every builder route to a %s',
+    async (role) => {
+      const { id } = await openForm(env.DB)
+      const session = await signedIn(env.DB, { roles: [role], subject: `usr_test${role}` })
+      const routes: [string, string, unknown][] = [
+        ['POST', '/api/admin/f', { slug: sampleSlug(), settings }],
+        ['PUT', `/api/admin/f/${id}/draft`, { revision: 1, definition: plain, settings }],
+        ['POST', `/api/admin/f/${id}/publish`, { revision: 1 }],
+        ['POST', `/api/admin/f/${id}/approve`, { revision: 1 }],
+        ['POST', `/api/admin/f/${id}/status`, { status: 'closed' }],
+        ['POST', `/api/admin/f/${id}/withdraw`, undefined],
+      ]
+      for (const [method, path, body] of routes)
+        expect(await call(method, path, { session, body }), `${method} ${path}`).toMatchObject({
+          status: 403,
+          body: { data: { error: 'forbidden' } },
+        })
+      expect((await findOpen(id)).status).toBe('open')
+    },
+  )
+
   it('refuses a role without the permission', async () => {
     const volunteer = await signedIn(env.DB, { roles: ['treasurer'] })
     expect(
@@ -389,5 +613,188 @@ describe('admin routes', () => {
       await call('POST', `/api/admin/f/${id}/responses/${rid}/delete`, { session: secretary }),
     ).toMatchObject({ status: 200, body: { ok: true } })
     expect(await responseIds(id)).toEqual([])
+  })
+})
+
+describe('admin routes on responses', () => {
+  const withDecision: Definition = {
+    format: 1,
+    pages: [
+      {
+        id: 'p1',
+        title: 'Your message',
+        items: [
+          {
+            kind: 'question',
+            id: 'message',
+            key: 'message',
+            type: 'text.long',
+            label: 'Your message',
+            required: true,
+            dataClass: 'free-text',
+          },
+        ],
+      },
+    ],
+    workflow: {
+      stages: [
+        { key: 'received', name: 'Received', kind: 'pending' },
+        { key: 'accepted', name: 'Accepted', kind: 'approved' },
+      ],
+      transitions: [
+        { key: 'accept', from: 'received', to: 'accepted', label: 'Accept', who: 'staff' },
+      ],
+    },
+  }
+  const helloSettings = {
+    purpose: 'say_hello',
+    readers: ['central_team'],
+    audience: 'anyone',
+  } as const
+
+  async function answered(
+    options: Parameters<typeof openForm>[1] = {},
+    answers: Record<string, unknown> = trusteeAnswers(),
+  ) {
+    const { id, slug } = await openForm(env.DB, options)
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope(1, answers) })).status).toBe(201)
+    const [rid] = await responseIds(id)
+    return { id, rid: rid! }
+  }
+
+  it('does not reach a response through another form', async () => {
+    const a = await answered()
+    const b = await answered()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const routes: [string, string, unknown][] = [
+      ['GET', `/api/admin/f/${b.id}/responses/${a.rid}`, undefined],
+      ['POST', `/api/admin/f/${b.id}/responses/${a.rid}/move`, { transition: 'chat' }],
+      ['POST', `/api/admin/f/${b.id}/responses/${a.rid}/event`, { event: 'outcome_told' }],
+      ['POST', `/api/admin/f/${b.id}/responses/${a.rid}/delete`, undefined],
+      ['POST', `/api/admin/f/${b.id}/responses/${a.rid}/safeguarding`, undefined],
+    ]
+    for (const [method, path, body] of routes)
+      expect(
+        (
+          await call(method, path, {
+            session: secretary,
+            body,
+            env: { SAFEGUARDING_KEY: makeTestKey() },
+          })
+        ).status,
+        `${method} ${path}`,
+      ).toBe(404)
+    expect(await responseIds(a.id)).toEqual([a.rid])
+  })
+
+  it('refuses a decision to someone who may only move, and a delete to someone who may not', async () => {
+    const { id, rid } = await answered(
+      { definition: withDecision, settings: helloSettings },
+      { message: 'A made-up message.' },
+    )
+    const team = await signedIn(env.DB, { roles: ['central_team'] })
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: team,
+        body: { transition: 'accept', reason: 'Made-up reason.' },
+      }),
+    ).toMatchObject({ status: 403, body: { ok: false, error: 'decide_needed' } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/responses/${rid}/delete`, { session: team }),
+    ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+
+    // Someone who may decide and delete, but is not one of this form's readers.
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testsec' })
+    for (const action of ['move', 'delete'])
+      expect(
+        (
+          await call('POST', `/api/admin/f/${id}/responses/${rid}/${action}`, {
+            session: secretary,
+            body: { transition: 'accept', reason: 'Made-up reason.' },
+          })
+        ).status,
+      ).toBe(404)
+    expect(await responseIds(id)).toEqual([rid])
+  })
+
+  it('records a reply on a say hello message, and only the event its purpose counts from', async () => {
+    const { id, rid } = await answered(
+      { definition: withDecision, settings: helloSettings },
+      { message: 'A made-up message.' },
+    )
+    const team = await signedIn(env.DB, { roles: ['central_team'] })
+    const at = `/api/admin/f/${id}/responses/${rid}/event`
+    expect(await call('POST', at, { session: team, body: { event: 'replied' } })).toMatchObject({
+      status: 200,
+      body: { ok: true },
+    })
+    expect(
+      await call('POST', at, { session: team, body: { event: 'outcome_told' } }),
+    ).toMatchObject({ status: 422, body: { ok: false, error: 'not_counted' } })
+    expect((await call('POST', at, { body: { event: 'replied' } })).status).toBe(401)
+  })
+
+  describe('passing a response to safeguarding', () => {
+    const at = (id: string, rid: string) => `/api/admin/f/${id}/responses/${rid}/safeguarding`
+
+    it('needs a signed-in reader of the form', async () => {
+      const { id, rid } = await answered()
+      expect((await call('POST', at(id, rid))).status).toBe(401)
+      const team = await signedIn(env.DB, { roles: ['central_team'] })
+      expect((await call('POST', at(id, rid), { session: team })).status).toBe(404)
+      expect(await responseIds(id)).toEqual([rid])
+    })
+
+    it('refuses a form with nothing written in people’s own words', async () => {
+      const choicesOnly: Definition = {
+        format: 1,
+        pages: [
+          {
+            id: 'p1',
+            title: 'About you',
+            items: [
+              {
+                kind: 'question',
+                id: 'over_18',
+                key: 'over_18',
+                type: 'yesno',
+                label: 'Are you 18 or over?',
+                required: true,
+                dataClass: 'internal',
+              },
+            ],
+          },
+        ],
+      }
+      const { id, rid } = await answered({ definition: choicesOnly }, { over_18: true })
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      expect(
+        await call('POST', at(id, rid), {
+          session: secretary,
+          env: { SAFEGUARDING_KEY: makeTestKey() },
+        }),
+      ).toMatchObject({ status: 409, body: { data: { error: 'no_free_text' } } })
+      expect(await responseIds(id)).toEqual([rid])
+    })
+
+    it('keeps the response when there is no key to encrypt with', async () => {
+      const { id, rid } = await answered()
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      expect((await call('POST', at(id, rid), { session: secretary })).status).toBe(503)
+      expect(await responseIds(id)).toEqual([rid])
+    })
+
+    it('moves it into the encrypted store once, and deletes it here', async () => {
+      const { id, rid } = await answered()
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      const key = { SAFEGUARDING_KEY: makeTestKey() }
+      expect(await call('POST', at(id, rid), { session: secretary, env: key })).toMatchObject({
+        status: 200,
+        body: { ok: true },
+      })
+      expect(await responseIds(id)).toEqual([])
+      expect((await call('POST', at(id, rid), { session: secretary, env: key })).status).toBe(404)
+    })
   })
 })

@@ -3,12 +3,10 @@ import {
   evaluate,
   firstStage,
   isDecision,
-  isFinal,
   localise,
   movesFrom,
   questionsOf,
   respondentAddress,
-  stageOf,
   withoutRespondent,
   type Answers,
   type DataClass,
@@ -63,9 +61,71 @@ export function deleteAfterReceived(form: StoredForm, version: StoredVersion, at
   return deleteAfterReceipt(ruleOf(version), at, form.closesAt ?? at)
 }
 
-/** When a decided response is deleted: the period again, from the decision. */
-export function deleteAfterDecided(version: StoredVersion, at: number): number {
-  return deleteAfterEvent(ruleOf(version), at)
+/** The P3 events that restart a response's keeping time, each for the purposes that count from it. */
+export const RETENTION_EVENTS = ['replied', 'outcome_told'] as const
+export type RetentionEvent = (typeof RETENTION_EVENTS)[number]
+
+export type EventResult = 'recorded' | 'not_found' | 'not_counted' | 'not_decided' | 'already_told'
+
+/**
+ * Records a reply sent, or the outcome told, and restarts the keeping time from it, as P3 counts
+ * it (the founder's decision of 15 December 2026). Only the event the purpose names restarts the
+ * clock: a say hello message from each reply, an application from when the outcome is told. A move
+ * into a final stage does not restart it by itself. The outcome is told once, after a decision.
+ */
+export async function recordEvent(
+  db: D1Database,
+  version: StoredVersion,
+  responseId: string,
+  name: unknown,
+  actor: string,
+  now = nowSeconds(),
+): Promise<EventResult> {
+  if (!RETENTION_EVENTS.includes(name as RetentionEvent)) return 'not_counted'
+  const rule = ruleOf(version)
+  if (rule.base !== name) return 'not_counted'
+  const row = await db
+    .prepare(
+      `SELECT stage, decided_at, outcome_told_at FROM forms_responses WHERE id = ? AND version_id = ?`,
+    )
+    .bind(responseId, version.id)
+    .first<{ stage: string; decided_at: number | null; outcome_told_at: number | null }>()
+  if (!row) return 'not_found'
+  const told = name === 'outcome_told'
+  if (told && row.decided_at === null) return 'not_decided'
+  if (told && row.outcome_told_at !== null) return 'already_told'
+  const column = told ? 'outcome_told_at' : 'replied_at'
+  // The told guard is in the statement too, so two clicks at once record it once.
+  const guard = told ? 'AND outcome_told_at IS NULL AND decided_at IS NOT NULL' : ''
+  const [updated] = await db.batch([
+    db
+      .prepare(`UPDATE forms_responses SET ${column} = ?, delete_after = ? WHERE id = ? ${guard}`)
+      .bind(now, deleteAfterEvent(rule, now), responseId),
+    db
+      .prepare(
+        `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
+         SELECT ?, ?, ?, ?, ?, NULL, ?, ? WHERE changes() = 1`,
+      )
+      .bind(crypto.randomUUID(), responseId, `@${name}`, row.stage, row.stage, actor, now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, ?, 'forms_responses', ?, ?
+         WHERE EXISTS (SELECT 1 FROM forms_moves WHERE response_id = ? AND transition = ? AND at = ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        now,
+        actor,
+        told ? 'mark_outcome_told' : 'mark_replied',
+        responseId,
+        auditLogDeleteAfter(now),
+        responseId,
+        `@${name}`,
+        now,
+      ),
+  ])
+  return (updated?.meta.changes ?? 0) === 1 ? 'recorded' : 'already_told'
 }
 
 /** Each kept answer with its question's data class, ready to store. A group is stored as one answer. */
@@ -92,8 +152,27 @@ function answerRows(
   })
 }
 
+/** The most one stored answer may come to, as its column allows (`forms_answers.value`). */
+export const ANSWER_MAX = 65_536
+/** The longest reply address, as its column allows (`forms_responses.address`). */
+export const ADDRESS_MAX = 254
+
+/** Whether this form already holds a response with this id, so a retry is answered as sent. */
+export async function hasSubmission(
+  db: D1Database,
+  formId: string,
+  submissionId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS found FROM forms_responses WHERE submission_id = ? AND form_id = ?`)
+    .bind(submissionId, formId)
+    .first<{ found: number }>()
+  return row !== null
+}
+
 export type StoreOutcome =
   | { result: 'stored' | 'duplicate' }
+  | { result: 'refused' }
   | { result: 'ended'; ending: string }
   | { result: 'invalid'; issues: Evaluation['issues'] }
   | { result: 'full' }
@@ -118,6 +197,15 @@ export async function storeResponse(
   const id = crypto.randomUUID()
   const address = respondentAddress(def, result.answers)
   const answers = answerRows(def, withoutRespondent(def, result.answers))
+  // Answers the engine accepts but the columns could not hold are refused here as too long,
+  // rather than failing in the database and being mistaken for a full form.
+  const tooLong: Evaluation['issues'] = {}
+  for (const a of answers)
+    if (a.value.length > ANSWER_MAX)
+      tooLong[a.id] = [{ rule: 'maxLength', params: { max: ANSWER_MAX } }]
+  if (address !== null && address.length > ADDRESS_MAX)
+    tooLong.respondent = [{ rule: 'maxLength', params: { max: ADDRESS_MAX } }]
+  if (Object.keys(tooLong).length) return { result: 'invalid', issues: tooLong }
   const stmts = [
     db
       .prepare(
@@ -155,9 +243,18 @@ export async function storeResponse(
     const [inserted] = await db.batch(stmts)
     return { result: (inserted?.meta.changes ?? 0) === 1 ? 'stored' : 'duplicate' }
   } catch (error) {
-    // The cap's CHECK refused the count, and with it the whole batch.
-    if (String(error).includes('CHECK constraint failed')) return { result: 'full' }
-    throw error
+    if (!String(error).includes('CHECK constraint failed')) throw error
+    // The cap's CHECK refuses the count, and with it the whole batch. Any other CHECK is not the
+    // form being full, so it is answered as a fault, not passed off as a closed form.
+    const counts = await db
+      .prepare(`SELECT response_count, response_cap FROM forms_forms WHERE id = ?`)
+      .bind(form.id)
+      .first<{ response_count: number; response_cap: number | null }>()
+    const full =
+      counts !== null &&
+      counts.response_cap !== null &&
+      counts.response_count >= counts.response_cap
+    return { result: full ? 'full' : 'refused' }
   }
 }
 
@@ -292,8 +389,8 @@ export type MoveResult =
 
 /**
  * A staff move from the response's stage. A move to an approved or declined stage is a decision:
- * it needs `canDecide` and a reason. Reaching a stage that ends the journey starts the retention
- * period again from that moment, as P3 counts it from the outcome.
+ * it needs `canDecide` and a reason, and records when it was decided. A move never changes the
+ * deletion date: only the event the purpose counts from does (`recordEvent`).
  */
 export async function moveResponse(
   db: D1Database,
@@ -319,24 +416,14 @@ export async function moveResponse(
       ? input.reason.trim().slice(0, 2000)
       : null
   if ((decision || move.needsReason) && reason === null) return 'reason_needed'
-  const final = isFinal(stageOf(version.definition, move.to)?.kind)
   const [updated] = await db.batch([
     db
       .prepare(
         `UPDATE forms_responses SET stage = ?,
-                decided_at = CASE WHEN ? THEN ? ELSE decided_at END,
-                delete_after = CASE WHEN ? THEN ? ELSE delete_after END
+                decided_at = CASE WHEN ? AND outcome_told_at IS NULL THEN ? ELSE decided_at END
          WHERE id = ? AND stage = ?`,
       )
-      .bind(
-        move.to,
-        final ? 1 : 0,
-        now,
-        final ? 1 : 0,
-        deleteAfterDecided(version, now),
-        responseId,
-        row.stage,
-      ),
+      .bind(move.to, decision ? 1 : 0, now, responseId, row.stage),
     db
       .prepare(
         `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
