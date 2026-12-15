@@ -140,6 +140,11 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
         !filled(a.postcode)
       )
         return wrong
+      // Only the known parts, and only as strings: anything else would skip every ceiling below.
+      for (const [part, v] of Object.entries(a)) {
+        if (!Object.hasOwn(LENGTH_MAX.address, part)) return wrong
+        if (v !== undefined && v !== null && typeof v !== 'string') return wrong
+      }
       // Each part has its own ceiling; the first one over it is named, so the person knows which.
       for (const [part, max] of Object.entries(LENGTH_MAX.address)) {
         const v = a[part as keyof Address]

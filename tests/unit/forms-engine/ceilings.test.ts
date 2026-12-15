@@ -105,4 +105,23 @@ describe('length ceilings on typed answers', () => {
       { rule: 'type' },
     ])
   })
+
+  it('refuses a present part that is not text, so it cannot skip its ceiling', () => {
+    expect(issues(q('a', 'address'), { ...sample, line2: ['x'.repeat(60000)] })).toEqual([
+      { rule: 'type' },
+    ])
+    expect(issues(q('a', 'address'), { ...sample, county: 42 })).toEqual([{ rule: 'type' }])
+  })
+
+  it('refuses a key that is not an address part, so nothing unchecked is stored', () => {
+    expect(issues(q('a', 'address'), { ...sample, notes: 'y'.repeat(60000) })).toEqual([
+      { rule: 'type' },
+    ])
+    expect(issues(q('a', 'address'), { ...sample, notes: '' })).toEqual([{ rule: 'type' }])
+  })
+
+  it('still takes an optional part left out or empty', () => {
+    expect(issues(q('a', 'address'), { ...sample, line2: undefined })).toBeUndefined()
+    expect(issues(q('a', 'address'), { ...sample, line2: '' })).toBeUndefined()
+  })
 })
