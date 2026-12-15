@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
-// person may do in it is checked again on the server. Today that is the forms and their
-// responses (ADR-0011), and, for the safeguarding lead and deputy only, what has been passed to
-// safeguarding, with how many items nobody has opened yet (#93); and, for whoever manages them,
-// the apps that sign people in through the platform (#233). The admin layout sets noindex.
+// person may do in it is checked again on the server. Today that is say hello messages
+// and applications (#322), the reviews waiting for this person, and, for the safeguarding lead and
+// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93),
+// and, for whoever manages them, the apps that sign people in through the platform (#233). The
+// admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
@@ -22,12 +23,15 @@ const managesApps = computed(() => me.value?.permissions.includes('apps.manage')
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
 // view is its own ticket (#325).
 const forms = computed(() => me.value?.permissions.includes('forms.edit') ?? false)
+// The reviews waiting for this person follow `submissions.read`, as their route does (#196).
+const reviews = computed(() => me.value?.permissions.includes('submissions.read') ?? false)
 const nothing = computed(
   () =>
     me.value !== undefined &&
     me.value !== null &&
     !forms.value &&
     !lead.value &&
+    !reviews.value &&
     !managesApps.value,
 )
 </script>
@@ -48,6 +52,12 @@ const nothing = computed(
           <p class="text-sm">{{ t('admin.applications_help') }}</p>
         </li>
       </template>
+      <li v-if="reviews">
+        <NuxtLink to="/admin/forms/reviews" class="underline">{{
+          t('admin.reviews_link')
+        }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.reviews_help') }}</p>
+      </li>
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.passkey_help') }}</p>
