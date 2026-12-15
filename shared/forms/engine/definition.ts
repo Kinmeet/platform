@@ -295,6 +295,22 @@ export function questionsOf(
   return out
 }
 
+/** Every id a definition uses (pages, items, the questions inside rows and groups, calculations
+ * and endings), so a new one can be made that collides with none of them. */
+export function idsOf(def: Definition): Set<string> {
+  const out = new Set<string>()
+  for (const page of def.pages) {
+    out.add(page.id)
+    for (const item of page.items) {
+      out.add(item.id)
+      if (item.kind === 'group' || item.kind === 'row') for (const q of item.items) out.add(q.id)
+    }
+  }
+  for (const c of def.calculations ?? []) out.add(c.id)
+  for (const e of def.endings ?? []) out.add(e.id)
+  return out
+}
+
 export function conditionDepth(c: Condition): number {
   const inner = 'all' in c ? c.all : 'any' in c ? c.any : 'none' in c ? c.none : null
   return inner ? 1 + Math.max(0, ...inner.map(conditionDepth)) : 0

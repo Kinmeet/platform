@@ -5,6 +5,7 @@ export * from './types'
 export {
   parseDefinition,
   questionsOf,
+  idsOf,
   conditionsOf,
   conditionDepth,
   publicDefinition,

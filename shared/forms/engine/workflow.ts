@@ -26,7 +26,11 @@ export const hasStages = (def: Definition): boolean => !!def.workflow?.stages.le
 export const firstStage = (def: Definition): Stage => workflowOf(def).stages[0]!
 export const stageOf = (def: Definition, key: string | null | undefined): Stage | undefined =>
   workflowOf(def).stages.find((s) => s.key === key)
-/** A response in a stage of one of these kinds has reached its end, and its retention period runs. */
+/**
+ * A response in a stage of one of these kinds has reached its end: no move leads on from it. This
+ * says nothing about deletion. A response keeps the deletion date it was given when stored, and a
+ * move never changes it (the founder's ruling of 15 December 2026).
+ */
 export const isFinal = (kind: StageKind | string | null | undefined): boolean =>
   kind === 'approved' || kind === 'declined' || kind === 'closed'
 /** The moves open from a stage to one kind of mover. Staff are the only movers (ADR-0011 amendment). */

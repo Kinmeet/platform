@@ -367,7 +367,7 @@ describe('forms in Welsh', () => {
       'item:a.label',
       'Eich iechyd a’ch meddyginiaeth',
     )
-    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    expect(hasSensitiveTerm('Eich iechyd a’ch meddyginiaeth')).toBe(false)
     const before = { definition: welsh(english), settings }
     expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
     // A Welsh translation added to a form that had none.

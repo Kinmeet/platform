@@ -103,20 +103,7 @@ const SENSITIVE_TERMS = new RegExp(
   'i',
 )
 
-/** Every locale's entries, so a translation can't carry what en-GB doesn't. */
-function localeText(text: unknown): Map<string, unknown> {
-  const all = new Map<string, unknown>()
-  if (typeof text !== 'object' || text === null || Array.isArray(text)) return all
-  for (const [locale, entries] of Object.entries(text)) {
-    if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) continue
-    for (const [key, value] of Object.entries(entries)) all.set(`${locale}\u0000${key}`, value)
-  }
-  return all
-}
-
-/** Whether a version has a sensitive term anywhere in its text. */
-export function hasSensitiveTerm(text: unknown): boolean {
-  return [...localeText(text).values()].some(
-    (value) => typeof value === 'string' && SENSITIVE_TERMS.test(normaliseForChecks(value)),
-  )
+/** Whether a piece of text has a sensitive term in it, read as the other checks read it. */
+export function hasSensitiveTerm(text: string): boolean {
+  return SENSITIVE_TERMS.test(normaliseForChecks(text))
 }
