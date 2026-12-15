@@ -991,14 +991,14 @@
     "sections": {
       "what": {
         "heading": "What Kinmeet is",
-        "network": "Kinmeet is a network of local groups for the alterhuman community, run by volunteers.",
-        "meets": "Each group holds small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
-        "never": "Meets are never paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
+        "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
+        "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
+        "never": "Meets will never be paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
         "where": "We are starting in England and Wales."
       },
       "when": {
         "heading": "When meets start",
-        "charity": "We are registering Kinmeet as a charity (a CIO) as soon as we can.",
+        "charity": "We are registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
         "no_meets": "There will be no public meets until Kinmeet is a registered charity and has insurance."
       },
       "run": {
@@ -1006,7 +1006,7 @@
         "board": "A board of 3 to 5 trustees runs Kinmeet. They are adults who are not related to each other.",
         "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
         "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
-        "reserved": "Some decisions are always made by the whole board: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
+        "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
         "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
       },
       "open": {

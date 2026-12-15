@@ -42,10 +42,8 @@ describe('about page', () => {
   it('shows every paragraph of each section, in order', async () => {
     const wrapper = await mount()
     for (const section of aboutPage.sections) {
-      const shown = wrapper
-        .find(`h2#about-${section.id}`)
-        .element.parentElement!.querySelectorAll('p')
-      expect([...shown].map((p) => p.textContent?.trim())).toEqual(
+      const shown = wrapper.findAll(`section:has(> h2#about-${section.id}) p`)
+      expect(shown.map((p) => p.text().trim())).toEqual(
         section.paragraphs.map((paragraph) => copy(`about.sections.${section.id}.${paragraph}`)),
       )
     }

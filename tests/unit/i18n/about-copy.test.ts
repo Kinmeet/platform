@@ -37,7 +37,7 @@ describe('about copy', () => {
 
   // Firm rule 3: people appear by role title only. The words name no one, and
   // say that the website never gives a legal name.
-  it('names people by role only', () => {
+  it('says the website names people by role and community name only', () => {
     expect(sections.open?.names).toContain('role and community name only')
   })
 })
