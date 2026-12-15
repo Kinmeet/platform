@@ -5,7 +5,8 @@
 // so what the page accepts is what the server stores. Every page that draws one is a form page
 // (shared/routes.ts): the spam check loads with it, and moving onto or off it loads a new
 // document (#20). Answers are held in memory only, and kept on any failure.
-import type { Answers, Definition, Locale } from '#shared/forms/engine'
+import { isEmpty, type Answers, type Definition, type Locale } from '#shared/forms/engine'
+import { ukToday } from '#shared/dates'
 
 const props = withDefaults(
   defineProps<{
@@ -103,7 +104,7 @@ const textLang = computed(() =>
 )
 
 // The engine reads dates in UK time, as the server does.
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+const today = ukToday()
 const answers = ref<Answers>({})
 const submissionId = ref(import.meta.client ? crypto.randomUUID() : '')
 const problem = ref<string | null>(null)
@@ -176,9 +177,13 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
 // Once the answers are kept, an application's header stops offering to leave it (#17, #308).
 const sent = useFormSent()
 const fill = useTemplateRef<{ restart: () => Promise<void> }>('fill')
+const ended = ref(false)
 function onEnded(ending: { submits: boolean } | 'sent' | null) {
   sent.value = ending === 'sent' || ending?.submits === true
+  ended.value = ending !== null
 }
+// Leaving with answers typed but not sent asks first (APP-17, #216).
+useLeaveWarning(() => !ended.value && !isEmpty(answers.value))
 /** Starts a new set of answers, with an id of its own, so it isn't taken for the last one. */
 async function again() {
   submissionId.value = crypto.randomUUID()
