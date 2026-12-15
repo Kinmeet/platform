@@ -181,28 +181,6 @@ function shape(def: Definition): Map<string, string> {
 }
 
 /**
- * The words that tell somebody what to put in an answer (ADR-0010, #160): every piece of text on a
- * question, option, group or the email question, in the source language and in each translation.
- * A question can quietly start asking about something else, so a change to any of it is a change.
- */
-function askingText(def: Definition): string {
-  const asking = (key: string) => key.startsWith('item:')
-  const source = textEntries(def)
-    .filter((e) => asking(e.key))
-    .map((e) => [e.key, e.text])
-  const translated = Object.entries(def.translations ?? {})
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([locale, translation]) => [
-      locale,
-      Object.entries(translation ?? {})
-        .filter(([key]) => asking(key))
-        .map(([key, { text }]) => [key, text])
-        .sort(([a], [b]) => a!.localeCompare(b!)),
-    ])
-  return JSON.stringify([source, translated])
-}
-
-/**
  * Everything that decides who is asked what, who is stored and where a response goes: conditions,
  * routes and where they lead, groups and their limits, endings and whether they store, the email
  * question, calculations and the stages with their moves. Names and labels are left to `askingText`.
@@ -239,10 +217,11 @@ const SENSITIVE_CLASSES: readonly DataClass[] = ['special']
 /**
  * Whether publishing this version needs a second approver: someone else holding
  * `forms.approve_second`. A new form; a change of purpose, readers or audience; a question added
- * or changed in what it collects; a change to any text that tells someone what to answer, in any
- * language (ADR-0010, #160); a change of logic, including where a route leads, whether an ending
- * stores, the email question and the stages; a special-category question; or a sensitive term
- * (children, health, criminal records and the like) in any of its text, in any language (#163).
+ * or changed in what it collects; a change of logic, including where a route leads, whether an
+ * ending stores, the email question and the stages; a special-category question; or a sensitive
+ * term (children, health, criminal records and the like) in any of its text, in any language.
+ * Rewording or translating alone does not need one unless it brings in a sensitive term (the
+ * founder's decision of 15 December 2026, replacing the ADR-0010 ruling on #160).
  */
 export function needsSecondApproval(
   previous: { definition: Definition; settings: FormSettings } | null,
@@ -263,6 +242,5 @@ export function needsSecondApproval(
     return true
   const before = shape(previous.definition)
   for (const [id, now] of shape(next.definition)) if (before.get(id) !== now) return true
-  if (askingText(previous.definition) !== askingText(next.definition)) return true
   return logicOf(previous.definition) !== logicOf(next.definition)
 }
