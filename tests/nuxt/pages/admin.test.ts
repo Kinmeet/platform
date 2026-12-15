@@ -25,7 +25,7 @@ registerEndpoint('/api/admin/me', {
 })
 
 describe('the admin home', () => {
-  it('has one heading and links to say hello messages and applications, not to all forms', async () => {
+  it('has one heading and links to say hello messages, applications and reviews, not to all forms', async () => {
     permissions = ['forms.edit', 'submissions.read']
     const page = await mountSuspended(AdminHome)
     await flushPromises()
@@ -34,10 +34,12 @@ describe('the admin home', () => {
     expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
       ['Say hello messages', '/admin/hello'],
       ['Applications', '/admin/applications'],
+      ['Reviews', '/admin/forms/reviews'],
       ['Set up a passkey', '/admin/passkey'],
     ])
     // Each link has its help line.
     expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([
+      true,
       true,
       true,
       true,
@@ -46,8 +48,19 @@ describe('the admin home', () => {
   })
 
   it('shows the area links only to someone who may use them (#322)', async () => {
-    // The central team read responses but can't list the forms yet (#325).
+    // The central team read responses but can't list the forms yet (#325). They may still be
+    // asked to review, so the reviews waiting for them follow `submissions.read`, as the
+    // route does (#196).
     permissions = ['submissions.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Reviews', 'Set up a passkey'])
+    expect(page.text()).not.toContain('nothing here')
+    page.unmount()
+  })
+
+  it('says there is nothing here for a role with no area yet', async () => {
+    permissions = []
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey'])

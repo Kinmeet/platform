@@ -5,12 +5,12 @@
 -- #334). Like the other list views, the entry names no row, so the log never becomes a second
 -- index of the directory.
 --
--- SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as in 0012: create the new
--- table, copy every entry unchanged, drop, rename, then recreate its indexes and append-only
--- triggers. Every old action name stays valid, so every existing entry is kept as it was. The
--- three app actions of 0021 (#233, open as #336, which rebuilds the table too) are allowed here
--- as well, so running this after 0021 keeps them. If this one is merged first, 0021 must allow
--- `view_directory` as well before it merges.
+-- SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as in 0012 and 0013: create
+-- the new table, copy every entry unchanged, drop, rename, then recreate its indexes and
+-- append-only triggers. Every action name 0013 allows stays valid, so every existing entry is
+-- kept as it was. The three app actions of 0021 (#233, open as #336, which rebuilds the table
+-- too) are allowed here as well, so running this after 0021 keeps them. If this one is merged
+-- first, 0021 must allow `view_directory` before it merges.
 
 CREATE TABLE audit_log_new (
   id TEXT PRIMARY KEY NOT NULL,
@@ -36,6 +36,10 @@ CREATE TABLE audit_log_new (
       'move_form_response',
       'delete_form_response',
       'export_form_responses',
+      'review_form_response',
+      'declare_review_conflict',
+      'release_form_reviews',
+      'withdraw_form_version',
       'register_oidc_client',
       'rotate_oidc_client_secret',
       'remove_oidc_client',
@@ -59,12 +63,20 @@ CREATE TABLE audit_log_new (
         'request_second_approval',
         'approve_form_version',
         'view_form_responses',
-        'export_form_responses'
+        'export_form_responses',
+        'withdraw_form_version'
       )
       AND target_table = 'forms_forms'
     )
     OR (
-      action IN ('view_form_response', 'move_form_response', 'delete_form_response')
+      action IN (
+        'view_form_response',
+        'move_form_response',
+        'delete_form_response',
+        'review_form_response',
+        'declare_review_conflict',
+        'release_form_reviews'
+      )
       AND target_table = 'forms_responses'
     )
     OR (
