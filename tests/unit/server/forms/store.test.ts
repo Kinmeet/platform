@@ -538,7 +538,9 @@ describe('responses', () => {
   it('moves a response on, and needs a reason and the right to decide for a decision', async () => {
     const { form, version } = await trustee()
     await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)
-    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    const {
+      responses: [summary],
+    } = await listResponses(env.DB, form.id, EDITOR, NOW)
     const id = summary!.id
     expect(await auditCount('view_form_responses', form.id)).toBeGreaterThanOrEqual(1)
 
@@ -615,7 +617,9 @@ describe('responses', () => {
   it('deletes a response with its answers and moves, and audits it once', async () => {
     const { form, version } = await trustee()
     await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)
-    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    const {
+      responses: [summary],
+    } = await listResponses(env.DB, form.id, EDITOR, NOW)
     await moveResponse(
       await sealedDb(env.DB),
       version,
@@ -642,6 +646,73 @@ describe('responses', () => {
   })
 })
 
+describe('the response list (SRV-10, #226)', () => {
+  async function stored(n: number, at = NOW) {
+    const { id } = await openForm(env.DB)
+    const form = (await findForm(env.DB, id))!
+    const version = (await liveVersion(env.DB, form))!
+    for (let i = 0; i < n; i++)
+      await storeResponse(
+        await sealedDb(env.DB),
+        form,
+        version,
+        { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
+        // Two at each second, so the cursor has to tell rows apart by id as well as time.
+        at + Math.floor(i / 2),
+      )
+    return { id }
+  }
+
+  it('hides a response past its deletion date before the job deletes it', async () => {
+    const { id } = await stored(2)
+    const {
+      responses: [newer, older],
+    } = await listResponses(env.DB, id, EDITOR, NOW)
+    await env.DB.prepare(`UPDATE forms_responses SET delete_after = ? WHERE id = ?`)
+      .bind(NOW + 10, older!.id)
+      .run()
+
+    const page = await listResponses(env.DB, id, EDITOR, NOW + 10)
+    expect(page.responses.map((r) => r.id)).toEqual([newer!.id])
+    expect(page.total).toBe(1)
+    expect(await readResponse(await sealedDb(env.DB), id, older!.id, EDITOR, NOW + 10)).toBeNull()
+    expect(
+      await readResponse(await sealedDb(env.DB), id, older!.id, EDITOR, NOW + 9),
+    ).not.toBeNull()
+    // Nothing is said about a response that is not found, so no audit entry names it.
+    expect(await auditCount('view_form_response', older!.id)).toBe(1)
+  })
+
+  it('pages past the limit with a cursor, and says when the last page is reached', async () => {
+    const { id } = await stored(5)
+    const first = await listResponses(env.DB, id, EDITOR, NOW, { limit: 2 })
+    expect(first).toMatchObject({ total: 5, newer: 0 })
+    expect(first.responses).toHaveLength(2)
+    expect(first.next).toEqual(expect.any(String))
+    const second = await listResponses(env.DB, id, EDITOR, NOW, { before: first.next, limit: 2 })
+    expect(second).toMatchObject({ total: 5, newer: 2 })
+    const third = await listResponses(env.DB, id, EDITOR, NOW, { before: second.next, limit: 2 })
+    expect(third).toMatchObject({ total: 5, newer: 4, next: null })
+    expect(third.responses).toHaveLength(1)
+
+    const seen = [...first.responses, ...second.responses, ...third.responses]
+    expect(new Set(seen.map((r) => r.id)).size).toBe(5)
+    const times = seen.map((r) => r.receivedAt)
+    expect(times).toEqual([...times].sort((a, b) => b - a))
+    // A page that is not full is the last one.
+    expect((await listResponses(env.DB, id, EDITOR, NOW)).next).toBeNull()
+  })
+
+  it('treats a cursor that is not one as the first page', async () => {
+    const { id } = await stored(3)
+    for (const before of ['x', '1.2.3', "1.a' OR 1=1", 7, ['1.a']]) {
+      const page = await listResponses(env.DB, id, EDITOR, NOW, { before, limit: 2 })
+      expect(page).toMatchObject({ total: 3, newer: 0 })
+      expect(page.responses).toHaveLength(2)
+    }
+  })
+})
+
 describe('retention (deletion job)', () => {
   it('deletes a response at its date, with its answers and moves, and leaves the others', async () => {
     const { id } = await openForm(env.DB)
@@ -655,7 +726,9 @@ describe('retention (deletion job)', () => {
     const late = { ...early, submissionId: crypto.randomUUID() }
     await storeResponse(await sealedDb(env.DB), form, version, early, NOW)
     await storeResponse(await sealedDb(env.DB), form, version, late, NOW + 24 * 60 * 60)
-    const [, older] = await listResponses(env.DB, id, EDITOR, NOW)
+    const {
+      responses: [, older],
+    } = await listResponses(env.DB, id, EDITOR, NOW)
     await moveResponse(
       await sealedDb(env.DB),
       version,
@@ -701,7 +774,9 @@ describe('retention restarts from the event the purpose counts from', () => {
     ).toEqual({
       result: 'stored',
     })
-    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    const {
+      responses: [summary],
+    } = await listResponses(env.DB, form.id, EDITOR, NOW)
     return { form, version, id: summary!.id }
   }
 

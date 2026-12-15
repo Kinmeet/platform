@@ -314,14 +314,41 @@ export function mayRead(version: StoredVersion, roles: readonly P4Role[]): boole
   return version.settings.readers.some((reader) => roles.includes(reader))
 }
 
-/** The list of a form's responses, newest first. Opening it is audited, naming the form, never a row. */
+/** How many responses one page of the list holds. */
+export const LIST_PAGE = 500
+
+export interface ResponsePage {
+  responses: ResponseSummary[]
+  /** How many responses the form has now, on every page. */
+  total: number
+  /** How many of them are newer than this page, so the page can number its rows. */
+  newer: number
+  /** The cursor for the next, older page, or `null` when this page reaches the oldest. */
+  next: string | null
+}
+
+/** A list cursor: the receipt time and id of the last row shown. Anything else is no cursor. */
+const CURSOR = /^(\d{1,12})\.([A-Za-z0-9-]{1,64})$/
+const cursorOf = (r: { received_at: number; id: string }) => `${r.received_at}.${r.id}`
+
+/**
+ * One page of a form's responses, newest first, `LIST_PAGE` at a time. A response past its
+ * deletion date is left out, though the daily job has not deleted it yet (SRV-10, #226). Opening a
+ * page is audited, naming the form, never a row. A cursor that isn't one gives the first page.
+ */
 export async function listResponses(
   db: D1Database,
   formId: string,
   actor: string,
   now = nowSeconds(),
-): Promise<ResponseSummary[]> {
-  const [, rows] = await db.batch([
+  { before, limit = LIST_PAGE }: { before?: unknown; limit?: number } = {},
+): Promise<ResponsePage> {
+  const cursor = typeof before === 'string' ? CURSOR.exec(before) : null
+  const at = cursor ? Number(cursor[1]) : null
+  const id = cursor ? cursor[2]! : null
+  // Rows newer than the cursor: received later, or at the same second with a larger id.
+  const newerThan = `(received_at > ?2 OR (received_at = ?2 AND id >= ?3))`
+  const [, rows, counts] = await db.batch([
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -331,25 +358,38 @@ export async function listResponses(
     db
       .prepare(
         `SELECT id, stage, received_at, version_id, locale FROM forms_responses
-         WHERE form_id = ? ORDER BY received_at DESC LIMIT 500`,
+         WHERE form_id = ?1 AND delete_after > ?4 AND (?2 IS NULL OR NOT ${newerThan})
+         ORDER BY received_at DESC, id DESC LIMIT ?5`,
       )
-      .bind(formId),
+      .bind(formId, at, id, now, limit + 1),
+    db
+      .prepare(
+        `SELECT count(*) AS total, coalesce(sum(?2 IS NOT NULL AND ${newerThan}), 0) AS newer
+         FROM forms_responses WHERE form_id = ?1 AND delete_after > ?4`,
+      )
+      .bind(formId, at, id, now),
   ])
-  return (
-    (rows?.results ?? []) as {
-      id: string
-      stage: string
-      received_at: number
-      version_id: string
-      locale: Locale
-    }[]
-  ).map((r) => ({
-    id: r.id,
-    stage: r.stage,
-    receivedAt: r.received_at,
-    versionId: r.version_id,
-    locale: r.locale,
-  }))
+  const found = (rows?.results ?? []) as {
+    id: string
+    stage: string
+    received_at: number
+    version_id: string
+    locale: Locale
+  }[]
+  const page = found.slice(0, limit)
+  const count = (counts?.results?.[0] ?? { total: 0, newer: 0 }) as { total: number; newer: number }
+  return {
+    responses: page.map((r) => ({
+      id: r.id,
+      stage: r.stage,
+      receivedAt: r.received_at,
+      versionId: r.version_id,
+      locale: r.locale,
+    })),
+    total: count.total,
+    newer: count.newer,
+    next: found.length > limit ? cursorOf(page[page.length - 1]!) : null,
+  }
 }
 
 /** A response's reply address: sealed, or in clear if stored before migration 0016. */
@@ -364,7 +404,8 @@ function openAddress(
 }
 
 /**
- * One response, with the audit entry written before anything is returned. `audit: false` is only
+ * One response, with the audit entry written before anything is returned. A response past its
+ * deletion date is not found, as if the daily job had already run (SRV-10, #226). `audit: false` is only
  * for the hand-over, which reads the row to encrypt it rather than to show it to anyone, and is
  * audited itself as `pass_to_safeguarding`; a `view_form_response` entry in the same second would
  * link the item's unlinkable id back to the response (Ezra, #264).
@@ -381,9 +422,9 @@ export async function readResponse(
   const row = await db
     .prepare(
       `SELECT id, stage, received_at, version_id, locale, address, address_ciphertext
-       FROM forms_responses WHERE id = ? AND form_id = ?`,
+       FROM forms_responses WHERE id = ? AND form_id = ? AND delete_after > ?`,
     )
-    .bind(responseId, formId)
+    .bind(responseId, formId, now)
     .first<{
       id: string
       stage: string
