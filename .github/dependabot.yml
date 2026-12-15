@@ -1,0 +1,28 @@
+# Dependabot security updates only (M0 audit INF-15, #201). Versions stay
+# pinned in bun.lock and the workflow files (security rule), so routine
+# version updates are off (open-pull-requests-limit: 0) and only security
+# fixes are proposed, grouped into one pull request per ecosystem. They come
+# when an advisory is published; the weekly schedule is required by the file
+# format and would apply only to version updates. Security updates also need
+# "Dependabot security updates" turned on in the repository's settings.
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      bun-security:
+        applies-to: security-updates
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ['*']

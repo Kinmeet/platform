@@ -12,6 +12,14 @@ Review agents reach GitHub through the founder's account. GitHub never lets a pu
 1. The reviewer posts the findings as a normal review with the event `COMMENT`, with inline comments, signed with their persona name (`kinmeet-pr-review`).
 2. The reviewer then runs the **Review verdict** workflow, which records the verdict as the reviewer bot: `APPROVE` once there is nothing left to fix, `REQUEST_CHANGES` while a must-fix is open.
 
+The `reviewer` input is a fixed list of the five reviewer personas, written exactly as below. The workflow refuses if the pull request's "Built by" line names the same persona, or if the description has no "Built by" line. Pull requests opened by Dependabot (`dependabot[bot]`) skip this check: no persona built them, so any reviewer persona may record their verdict.
+
+- Nadia Haddad, Security Reviewer
+- Ezra Quinn, Privacy and Safeguarding Reviewer
+- Robin Achterberg, Accessibility Reviewer
+- Kit Morgan, Test Engineer
+- Theo Marsh, Tech Lead
+
 ## Before you start
 
 The founder, once only:
@@ -43,4 +51,14 @@ The pull request shows a review from the bot account with your verdict, your sig
 
 - "The REVIEWER_TOKEN secret is not set": ask the founder to add it (above).
 - A verdict posted in error: run the workflow again with the right verdict. A later review from the same account replaces the earlier one in the pull request's review status.
-- Anyone who can run workflows can run this one, so it records a reviewer's verdict but does not prove who reviewed. The founder's merge stays the control.
+- "… built pull request #N, so they can't record its review verdict": a reviewer never reviews work they built. Ask another reviewer persona.
+- "… has no "Built by" line": the builder adds the line to the description (see the pull request template), then you run the workflow again. Dependabot's pull requests never hit this: the workflow skips the check for `dependabot[bot]`.
+
+## What this does not prove
+
+Every agent works through the founder's account, so anyone who can run workflows can run this one under any reviewer persona. A verdict is a record of a review, not proof of who reviewed. The real controls are:
+
+- **The founder's merge of `main` into `live`.** Nothing reaches live without it, whatever the approvals on `main` say.
+- **A founder-only ruleset bypass**, if the founder ever turns on "Require review from Code Owners" for `main`.
+
+Code owners are not a required review. `.github/CODEOWNERS` names the founder on the paths that decide what reaches live or what agents may do: the `wrangler*.jsonc` files, `package.json`, `.github/`, `.claude/hooks/`, `.claude/settings.json`, `scripts/d1-migrate.sh`, `scripts/check-*`, `shared/deploy-env.ts`, `server/safeguarding/` and `migrations/`. GitHub shows the founder as their owner, so a change to them is flagged for the founder's attention. But every pull request is opened under the founder's account, and GitHub doesn't count an author's own review toward a required code-owner review. So with that setting on, these paths could merge only through the founder's bypass, and with it off, code owners enforce nothing. Agents never change the ruleset.
