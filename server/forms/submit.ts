@@ -91,7 +91,9 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
         form.responseCap !== null && form.responseCount >= form.responseCap ? 'full' : 'closed',
       )
     const version = await liveVersion(db, form)
-    if (!version) return fail(404, 'not_found')
+    // Forms for signed-in people are not answered here: this route has no sign-in, so they
+    // wait for a route that checks it, rather than taking anyone without a spam check.
+    if (!version || version.settings.audience !== 'anyone') return fail(404, 'not_found')
 
     const read = await readCappedBody(request, RESPONSE_BODY_CAP)
     if (!read.ok) return fail(400, 'bad_request')
@@ -127,8 +129,6 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
         logFormCode('response_turnstile_unavailable')
         return fail(503, 'unavailable')
       }
-    } else if (input.turnstileToken !== undefined) {
-      return fail(400, 'bad_request')
     }
 
     const outcome = await storeResponse(db, form, version, {

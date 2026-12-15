@@ -195,6 +195,12 @@ export async function handOverResponse(
   actor: string,
   now = nowSeconds(),
 ): Promise<'handed_over' | 'not_found'> {
+  // Nothing goes into the store, which never deletes, for a response that is not here.
+  const there = await main
+    .prepare('SELECT 1 FROM forms_responses WHERE id = ?')
+    .bind(item.id)
+    .first()
+  if (!there) return 'not_found'
   await store.insert({
     id: item.id,
     sourceForm: 'form',
@@ -211,7 +217,10 @@ export async function handOverResponse(
   ) {
     throw new Error('handover_copy_mismatch')
   }
-  const [removed] = await main.batch([
+  const [, , removed] = await main.batch([
+    // Answers and moves first: D1 counts what a cascade removes in `changes`.
+    main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(item.id),
+    main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(item.id),
     main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(item.id),
     main
       .prepare(

@@ -6,9 +6,14 @@ import {
   type Definition,
   type Problem,
 } from '../../shared/forms/engine'
-import { needsSecondApproval, policyProblems, type PolicyProblem } from '../../shared/forms/policy'
-import type { FormSettings } from '../../shared/forms/policy'
+import {
+  needsSecondApproval,
+  policyProblems,
+  type FormSettings,
+  type PolicyProblem,
+} from '../../shared/forms/policy'
 import { RESERVED_SLUGS, SLUG_PATTERN, settingsSchema } from '../../shared/forms/settings'
+import { findPurpose } from '../../shared/privacy/purposes'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
 
 /**
@@ -207,7 +212,9 @@ export async function createForm(
   )
     return { ok: false, error: 'slug_invalid' }
   const settings = settingsSchema.safeParse(input.settings)
-  if (!settings.success) return { ok: false, error: 'settings_invalid' }
+  // A purpose not in the reviewed list can't be collected (ADR-0010), so no form starts under one.
+  if (!settings.success || !findPurpose(settings.data.purpose))
+    return { ok: false, error: 'settings_invalid' }
   const id = crypto.randomUUID()
   const [inserted] = await db.batch([
     db

@@ -47,7 +47,14 @@ export default defineEventHandler(
       const db = useDb(event)
       const form = await findFormBySlug(db, slug)
       const version = form ? await liveVersion(db, form) : null
-      if (!form || !version || version.number === null || form.status === 'draft') {
+      // Forms for signed-in people are not served here (see server/forms/submit.ts).
+      if (
+        !form ||
+        !version ||
+        version.number === null ||
+        form.status === 'draft' ||
+        version.settings.audience !== 'anyone'
+      ) {
         setResponseStatus(event, 404)
         return { ok: false, error: 'not_found' }
       }

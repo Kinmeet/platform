@@ -16,10 +16,17 @@ import {
   type Evaluation,
   type Locale,
 } from '../../shared/forms/engine'
-import { hasFreeText, retentionMonths } from '../../shared/forms/policy'
+import { hasFreeText } from '../../shared/forms/policy'
 import { findPurpose } from '../../shared/privacy/purposes'
 import type { P4Role } from '../../shared/privacy/roles'
-import { addMonths, auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import {
+  auditLogDeleteAfter,
+  deleteAfterEvent,
+  deleteAfterReceipt,
+  nowSeconds,
+  retentionRule,
+  type RetentionRule,
+} from '../utils/retention'
 import type { StoredForm, StoredVersion } from './store'
 
 /**
@@ -41,11 +48,24 @@ export function isOpen(form: StoredForm, now = nowSeconds()): boolean {
   return form.responseCap === null || form.responseCount < form.responseCap
 }
 
-/** When a response is deleted if nothing else happens: its purpose's period from receipt, or the form's shorter one. */
-export function deleteAfterFrom(version: StoredVersion, from: number): number {
+function ruleOf(version: StoredVersion): RetentionRule {
   const purpose = findPurpose(version.settings.purpose)
   if (!purpose) throw new Error('form_purpose_unknown')
-  return addMonths(from, retentionMonths(purpose, version.settings))
+  return retentionRule(purpose, version.settings.retentionMonths)
+}
+
+/**
+ * When a response is deleted if nothing else happens, set as it is stored: its purpose's period
+ * (or the form's shorter one) from receipt, or from the form's closing date when the purpose
+ * counts from the end of a round, as ADR-0010 did with the round's close.
+ */
+export function deleteAfterReceived(form: StoredForm, version: StoredVersion, at: number): number {
+  return deleteAfterReceipt(ruleOf(version), at, form.closesAt ?? at)
+}
+
+/** When a decided response is deleted: the period again, from the decision. */
+export function deleteAfterDecided(version: StoredVersion, at: number): number {
+  return deleteAfterEvent(ruleOf(version), at)
 }
 
 /** Each kept answer with its question's data class, ready to store. A group is stored as one answer. */
@@ -114,7 +134,7 @@ export async function storeResponse(
         address,
         firstStage(def).key,
         now,
-        deleteAfterFrom(version, now),
+        deleteAfterReceived(form, version, now),
       ),
     ...answers.map((a) =>
       db
@@ -313,7 +333,7 @@ export async function moveResponse(
         final ? 1 : 0,
         now,
         final ? 1 : 0,
-        deleteAfterFrom(version, now),
+        deleteAfterDecided(version, now),
         responseId,
         row.stage,
       ),
@@ -361,7 +381,16 @@ export async function deleteResponse(
   actor: string,
   now = nowSeconds(),
 ): Promise<boolean> {
-  const [removed] = await db.batch([
+  // Only a response that is there gets an audit entry, so a made-up id leaves no trace.
+  const there = await db
+    .prepare(`SELECT 1 FROM forms_responses WHERE id = ? AND form_id = ?`)
+    .bind(responseId, formId)
+    .first()
+  if (!there) return false
+  const [, , removed] = await db.batch([
+    // Answers and moves first: D1 counts what a cascade removes in `changes`.
+    db.prepare(`DELETE FROM forms_answers WHERE response_id = ?`).bind(responseId),
+    db.prepare(`DELETE FROM forms_moves WHERE response_id = ?`).bind(responseId),
     db.prepare(`DELETE FROM forms_responses WHERE id = ? AND form_id = ?`).bind(responseId, formId),
     db
       .prepare(
