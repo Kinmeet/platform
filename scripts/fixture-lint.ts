@@ -30,3 +30,38 @@ export function fixtureProblemsIn(text: string, allowed: readonly RegExp[] = [])
   })
   return problems
 }
+
+// Each allowance names one file and says why it needs a real-world domain.
+export const allowances: readonly Allowance[] = [
+  {
+    file: 'tests/unit/server/email/send.test.ts',
+    domain: /^(?:gmail|googlemail)\.com$/i,
+    reason: 'Tests the dot and +tag rules that apply only to Gmail addresses',
+  },
+  {
+    file: 'tests/unit/server/email/queue.test.ts',
+    domain: /^(?:gmail|googlemail)\.com$/i,
+    reason: 'Tests that Gmail variants of one inbox count as one',
+  },
+  {
+    file: 'tests/unit/scripts/fixture-lint.test.ts',
+    domain:
+      /^(?:kinmeet\.org\.uk|example\.com\.evil\.org|notexample\.org|test\.org|gmail\.com|settings\.(?:com|audience|purpose|readers|retentionMonths))$/,
+    reason: "The lint's own tests: made-up addresses at domains it must refuse",
+  },
+  {
+    file: 'tests/unit/forms-engine/policy.test.ts',
+    domain: /^settings\.(?:audience|purpose|readers|retentionMonths)$/,
+    reason: 'Policy problem codes are written code@field, such as unknown-purpose@settings.purpose',
+  },
+]
+
+/** Problems in one repository file, with only that file's allowances applied. */
+export function fixtureProblemsInFile(
+  file: string,
+  text: string,
+  list: readonly Allowance[] = allowances,
+): FixtureProblem[] {
+  const allowed = list.filter((allowance) => allowance.file === file).map((a) => a.domain)
+  return fixtureProblemsIn(text, allowed)
+}

@@ -36,6 +36,23 @@ describe('the copy check', () => {
     ])
   })
 
+  it('still reads other words in brackets that start with "never"', () => {
+    expect(copyProblemsIn('Come along (never mind the chapter meetup).', true)).toEqual([
+      { line: 1, message: '"chapter" is not used at Kinmeet, use "local group" or "group"' },
+    ])
+    expect(copyProblemsIn('"all-ages" (never SFW/NSFW), (never moots)', true)).toEqual([])
+  })
+
+  it('reports a Markdown code block that is never closed, at the end of the file', () => {
+    expect(copyProblemsIn('Intro.\n```ts\nconst a = 1\nOur chapter meets.', true)).toEqual([
+      {
+        line: 4,
+        message:
+          'a code block opened on line 2 is never closed, so the rest of the file was not checked',
+      },
+    ])
+  })
+
   it('reads code and links in files that are not Markdown', () => {
     expect(copyProblemsIn('`color` (never moot)')).toHaveLength(2)
   })
