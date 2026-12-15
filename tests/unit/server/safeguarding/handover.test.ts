@@ -9,8 +9,9 @@ import {
   storeResponse,
 } from '../../../../server/forms/responses'
 import { findForm, liveVersion, type StoredVersion } from '../../../../server/forms/store'
-import { keyringFrom } from '../../../../server/safeguarding/crypto'
+import { decryptRecord, encryptRecord, keyringFrom } from '../../../../server/safeguarding/crypto'
 import {
+  finishInterruptedHandovers,
   handOverResponse,
   handOverResponseFromEvent,
 } from '../../../../server/safeguarding/handover'
@@ -125,16 +126,29 @@ describe('pass to safeguarding', () => {
   })
 
   it('stores one copy when the same response is passed on twice at once (#126)', async () => {
-    const results = await Promise.allSettled([
-      handOverResponse(env.DB, await store(), item, HANDER, NOW),
-      handOverResponse(env.DB, await store(), item, HANDER, NOW),
+    // Both hand-overs look for a copy before either stores one, so the race really happens.
+    const inner = await store()
+    let waiting = 0
+    let release!: () => void
+    const bothLooked = new Promise<void>((resolve) => (release = resolve))
+    let first = 0
+    const racing: typeof inner = {
+      ...inner,
+      async readBack(id) {
+        const found = await inner.readBack(id)
+        if (first++ < 2) {
+          if (++waiting === 2) release()
+          await bothLooked
+        }
+        return found
+      },
+    }
+    const outcomes = await Promise.all([
+      handOverResponse(env.DB, racing, item, HANDER, NOW),
+      handOverResponse(env.DB, racing, item, HANDER, NOW),
     ])
-    const outcomes = results.map((r) => (r.status === 'fulfilled' ? r.value : 'threw'))
-    // One moves it; the other finds it gone or meets the copy, and fails cleanly either way.
-    expect(outcomes.filter((o) => o === 'handed_over')).toHaveLength(1)
-    expect(outcomes.filter((o) => o !== 'handed_over')).toEqual([
-      expect.stringMatching(/^(not_found|threw)$/),
-    ])
+    // One moves it; the other meets the same copy, then finds the response gone.
+    expect(outcomes.sort()).toEqual(['handed_over', 'not_found'])
     const rows = await env.DB.prepare(`SELECT count(*) AS n FROM safeguarding_items WHERE id = ?`)
       .bind(await itemId())
       .first<{ n: number }>()
@@ -282,18 +296,68 @@ describe('errors', () => {
     for (const word of SECRET_WORDS) expect(text).not.toContain(word)
   })
 
-  it('makes a new copy, never reusing the row id, when the key has changed with no previous key', async () => {
-    await handOverResponse(mainWithFailingBatch, await store(), item, HANDER, NOW).catch(
-      () => undefined,
+  it('keeps one copy through a whole rotation, finishing a hand-over left part-way (#264)', async () => {
+    // Runbook: a hand-over fails part-way under v1, v1 becomes the previous key, the records are
+    // re-encrypted under v2 keeping their ids (step 6), and only then is v1 removed (step 7).
+    const old = key
+    await expect(
+      handOverResponse(mainWithFailingBatch, await store(), item, HANDER, NOW),
+    ).rejects.toThrow()
+    const first = await itemId()
+    const next = makeTestKey(2)
+    const both = (await keyringFrom(next, old))!
+    const row = await env.DB.prepare(
+      'SELECT key_version, iv, ciphertext FROM safeguarding_items WHERE id = ?',
     )
-    const before = await itemId()
-    key = makeTestKey(2)
-    const after = await itemId()
-    expect(after).not.toBe(before)
-    expect(await handOverResponse(env.DB, await store(), item, HANDER, NOW + 60)).toBe(
-      'handed_over',
+      .bind(first)
+      .first<{ key_version: number; iv: number[]; ciphertext: number[] }>()
+    const plaintext = await decryptRecord(both, first, {
+      keyVersion: row!.key_version,
+      iv: new Uint8Array(row!.iv),
+      ciphertext: new Uint8Array(row!.ciphertext),
+    })
+    const again = await encryptRecord(both, first, plaintext)
+    await env.DB.prepare(
+      'UPDATE safeguarding_items SET key_version = ?, iv = ?, ciphertext = ? WHERE id = ?',
     )
+      .bind(again.keyVersion, again.iv, again.ciphertext, first)
+      .run()
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: next,
+      SAFEGUARDING_KEY_PREVIOUS: old,
+    }))!
+
+    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
     expect(await stillThere()).toBe(false)
+
+    // Step 7: v1 is gone. A late retry finds nothing to move and stores nothing.
+    key = next
+    expect(await handOverResponse(env.DB, await store(), item, HANDER, NOW + 60)).toBe('not_found')
+    const items = await env.DB.prepare('SELECT id FROM safeguarding_items WHERE id IN (?, ?)')
+      .bind(first, await itemId())
+      .all()
+    expect(items.results).toEqual([{ id: first }])
+    const { results } = await env.DB.prepare(
+      `SELECT actor, target_id FROM audit_log WHERE action = 'pass_to_safeguarding'
+         AND target_id IN (?, ?)`,
+    )
+      .bind(first, await itemId())
+      .all()
+    // In the name of whoever started the hand-over.
+    expect(results).toEqual([{ actor: HANDER.id, target_id: first }])
+    // The copy still opens with the new key alone.
+    expect(await (await store()).readBack(first)).toMatchObject({ receivedAt: NOW })
+  })
+
+  it('finishes nothing, and moves nothing, for a response that was never copied', async () => {
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: key,
+    }))!
+    expect(await finishInterruptedHandovers(env.DB, rotating, NOW)).toBe(0)
+    expect(await stillThere()).toBe(true)
   })
 
   it('finds the copy made under the previous key after a rotation, and makes no second', async () => {

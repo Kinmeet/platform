@@ -56,6 +56,9 @@ export async function importSafeguardingKey(
     'encrypt',
     'decrypt',
   ])
+  // The id key comes out of HKDF with its own label. The AES key still uses the raw bytes, so the
+  // records written so far stay readable; deriving both through HKDF would mean re-encrypting
+  // them, which is left for the M2c move (Nadia, #264).
   const material = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey'])
   const idKey = await crypto.subtle.deriveKey(
     {
@@ -74,8 +77,8 @@ export async function importSafeguardingKey(
 
 /**
  * The store's id for an item handed over from `source`, the table and id of the row it came from
- * such as `forms_responses:<id>` (#117, SRV-04, plan 09.4): an HMAC of it, so the audit log's entries for the item can't be matched to that row's
- * entries without the key. The same source always gives the same id under one key, so a retried
+ * such as `forms_responses:<id>` (#117, SRV-04, plan 09.4): an HMAC of it, so the audit log's
+ * entries for the item can't be matched to that row's entries without the key. The same source always gives the same id under one key, so a retried
  * hand-over finds the copy it already made. `hi_` plus 43 base64url characters.
  */
 export async function itemIdFor(key: SafeguardingKey, source: string): Promise<string> {

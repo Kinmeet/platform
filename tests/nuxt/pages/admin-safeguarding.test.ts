@@ -13,6 +13,7 @@ let listRefusal: { status: number; error: string } | null
 let itemRefusal: { status: number; error: string } | null
 let opens: number
 let slow: Promise<void> | null
+let withHander: boolean
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
@@ -20,6 +21,7 @@ beforeEach(() => {
   itemRefusal = null
   opens = 0
   slow = null
+  withHander = true
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -52,7 +54,7 @@ registerEndpoint(`/api/admin/safeguarding/${ITEM}`, {
         sourceForm: 'form',
         receivedAt: 1_798_000_000,
         handedOverAt: 1_798_000_600,
-        handedOverBy: { id: 'mail:usr_test', name: 'Test Organiser' },
+        ...(withHander ? { handedOverBy: { id: 'mail:usr_test', name: 'Test Organiser' } } : {}),
         content: JSON.stringify({
           form: 'sample-form',
           version: 2,
@@ -95,6 +97,15 @@ describe('the safeguarding lead’s view', () => {
     expect(page.text()).toContain('Test Organiser')
     expect(page.get('.forms-responses__list button').text()).toContain('Opened')
     expect(document.activeElement?.id).toBe('safeguarding-item')
+  })
+
+  it('shows no "Passed on by" for an item from before it was recorded (#117)', async () => {
+    withHander = false
+    const page = await mount()
+    await page.get('.forms-responses__list button').trigger('click')
+    await flushPromises()
+    expect(page.text()).toContain(DISCLOSURE)
+    expect(page.text()).not.toContain('Passed on by')
   })
 
   it('sends one request for a double click, since each opening is recorded', async () => {
