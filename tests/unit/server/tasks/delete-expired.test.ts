@@ -43,6 +43,11 @@ describe('the deletion task', () => {
       audit_log: 0,
       sessions: 0,
       forms_responses: 0,
+      people: 0,
+      oidc_authorization_codes: 0,
+      oidc_refresh_tokens: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
     })
     expect(logs.mock.calls).toEqual([
       [
@@ -53,6 +58,11 @@ describe('the deletion task', () => {
             audit_log: 0,
             sessions: 0,
             forms_responses: 0,
+            people: 0,
+            oidc_authorization_codes: 0,
+            oidc_refresh_tokens: 0,
+            webauthn_ceremonies: 0,
+            enrolment_links: 0,
           },
         }),
       ],

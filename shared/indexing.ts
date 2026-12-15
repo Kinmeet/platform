@@ -8,11 +8,11 @@ export const LIVE_SITE_URL = 'https://kinmeet.org.uk'
 /**
  * Paths no environment lets search engines index: form result pages, the
  * admin, the helper (a forward guard: it is not part of this app), the API
- * and sign-in. robots.txt disallows them on live, and they send
+ * and sign-in, passkey set-up included. robots.txt disallows them on live, and they send
  * `X-Robots-Tag: noindex` everywhere. Each is a robots.txt prefix, so `/admin`
  * also covers `/admin/forms`.
  */
-export const NEVER_INDEXED = ['/f/', '/admin', '/helper', '/api', '/sign-in'] as const
+export const NEVER_INDEXED = ['/f/', '/admin', '/helper', '/api', '/sign-in', '/passkey'] as const
 
 /**
  * Whether the site may be indexed. Only live is; staging, Previews, local runs
