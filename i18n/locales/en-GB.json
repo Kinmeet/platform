@@ -915,14 +915,14 @@
       "loading": "Loading…",
       "list": "Passed to safeguarding",
       "none": "Nothing has been passed to safeguarding.",
-      "item": "Passed on {when}",
+      "item": "Item {n}, passed on {when}",
       "new": "Not yet opened",
       "opened": "Opened",
       "heading": "Passed on {when}",
       "received": "First received",
       "form": "Came from",
       "version": "Form version",
-      "address": "Email address of whoever wrote",
+      "address": "Email address of the person who wrote",
       "raw": "What was sent",
       "nothing": "Nothing was sent with it.",
       "step_up": "Confirm it's you with your passkey to see these.",
@@ -934,8 +934,12 @@
         "not_found": "That item isn't there any more.",
         "failed": "Something went wrong. Try again."
       },
+      "form_path": "/f/{slug}",
+      "opening": "Opening…",
+      "unlabelled": "(No question)",
       "handed_over_by": "Passed on by"
-    }
+    },
+    "safeguarding_unknown": "Couldn't check for items not yet opened"
   },
   "error_page": {
     "not_found": {

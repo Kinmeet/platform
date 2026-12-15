@@ -62,6 +62,8 @@ const heading = useTemplateRef<HTMLElement>('itemHeading')
 const content = computed(() => (open.value ? safeguardingContent(open.value.content) : null))
 
 async function show(summary: Summary) {
+  // One opening at a time: each is recorded, so a second press must not send a second request.
+  if (opening.value) return
   opening.value = summary.id
   said.value = null
   try {
@@ -92,6 +94,7 @@ async function show(summary: Summary) {
     <p>{{ t('admin.safeguarding.lead') }}</p>
 
     <div role="status" aria-live="polite">
+      <p v-if="opening">{{ t('admin.safeguarding.opening') }}</p>
       <UAlert v-if="said" color="error" variant="subtle" :title="said.text">
         <template v-if="said.stepUp" #description>
           <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
@@ -100,7 +103,13 @@ async function show(summary: Summary) {
     </div>
 
     <p v-if="status === 'pending' && !list" role="status">{{ t('admin.safeguarding.loading') }}</p>
-    <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
+    <UAlert
+      v-else-if="refusal"
+      role="alert"
+      color="error"
+      variant="subtle"
+      :title="refusalText(refusal)"
+    >
       <template v-if="refusal === 'step_up_required'" #description>
         <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
       </template>
@@ -110,19 +119,24 @@ async function show(summary: Summary) {
     </UAlert>
     <div v-else class="forms-responses__layout">
       <section aria-labelledby="safeguarding-list">
-        <h2 id="safeguarding-list" tabindex="-1">{{ t('admin.safeguarding.list') }}</h2>
+        <h2 id="safeguarding-list">{{ t('admin.safeguarding.list') }}</h2>
         <p v-if="(list?.items.length ?? 0) === 0">{{ t('admin.safeguarding.none') }}</p>
         <ol v-else class="forms-responses__list">
-          <li v-for="summary in list?.items ?? []" :key="summary.id">
+          <li v-for="(summary, n) in list?.items ?? []" :key="summary.id">
             <button
               type="button"
               class="forms-outline__pick"
               :aria-current="open?.id === summary.id ? 'true' : undefined"
-              :aria-busy="opening === summary.id ? 'true' : undefined"
+              :disabled="opening !== null"
               @click="show(summary)"
             >
               <span class="forms-outline__name">
-                {{ t('admin.safeguarding.item', { when: at(summary.handedOverAt) }) }}
+                {{
+                  t('admin.safeguarding.item', {
+                    n: (list?.items.length ?? 0) - n,
+                    when: at(summary.handedOverAt),
+                  })
+                }}
               </span>
               <UBadge
                 variant="subtle"
@@ -153,7 +167,7 @@ async function show(summary: Summary) {
           <dd>{{ at(open.receivedAt) }}</dd>
           <template v-if="content.form">
             <dt>{{ t('admin.safeguarding.form') }}</dt>
-            <dd>/f/{{ content.form }}</dd>
+            <dd>{{ t('admin.safeguarding.form_path', { slug: content.form }) }}</dd>
           </template>
           <template v-if="content.version !== null">
             <dt>{{ t('admin.safeguarding.version') }}</dt>
@@ -171,7 +185,7 @@ async function show(summary: Summary) {
         <p v-else-if="content.rows.length === 0">{{ t('admin.safeguarding.nothing') }}</p>
         <dl v-else class="forms-responses__answers">
           <template v-for="(row, n) in content.rows" :key="n">
-            <dt>{{ visibleText(row.label) }}</dt>
+            <dt>{{ row.label ? visibleText(row.label) : t('admin.safeguarding.unlabelled') }}</dt>
             <dd class="whitespace-pre-wrap">{{ visibleText(row.text) }}</dd>
           </template>
         </dl>

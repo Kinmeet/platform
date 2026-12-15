@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test'
-import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
+import { createApp, createRouter, toWebHandler, type EventHandler, type H3Event } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import publicPost from '../../../../server/api/f/[slug].post'
@@ -8,8 +8,10 @@ import listHandler from '../../../../server/api/admin/safeguarding/index.get'
 import itemHandler from '../../../../server/api/admin/safeguarding/[id].get'
 import meHandler from '../../../../server/api/admin/me.get'
 import { storeFromEnv, type HandedOverItem } from '../../../../server/safeguarding/store'
+import { unopenedFor } from '../../../../server/safeguarding/view'
+import type { Actor } from '../../../../server/utils/auth/actor'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
-import type { P4Role } from '../../../../shared/privacy/roles'
+import { p4Roles, type P4Role } from '../../../../shared/privacy/roles'
 import { openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from '../safeguarding/test-key'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
@@ -64,9 +66,18 @@ function app() {
 async function call(
   method: string,
   path: string,
-  { body, session, env: more }: { body?: unknown; session?: string; env?: object } = {},
+  {
+    body,
+    session,
+    env: more,
+    headers: extra = {},
+  }: { body?: unknown; session?: string; env?: object; headers?: Record<string, string> } = {},
 ) {
-  const headers: Record<string, string> = { Origin: ORIGIN, 'CF-Connecting-IP': '192.0.2.10' }
+  const headers: Record<string, string> = {
+    Origin: ORIGIN,
+    'CF-Connecting-IP': '192.0.2.10',
+    ...extra,
+  }
   if (session) headers.Cookie = cookie(session)
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   const response = await app()(
@@ -99,6 +110,12 @@ async function call(
     headers: response.headers,
   }
 }
+
+/** Every role but the lead's, one at a time and all together. */
+const everyoneElse: P4Role[][] = [
+  ...p4Roles.filter((role) => role !== 'safeguarding_lead').map((role) => [role]),
+  p4Roles.filter((role) => role !== 'safeguarding_lead'),
+]
 
 const lead = (options: { fresh?: boolean; roles?: P4Role[] } = {}) =>
   signedIn(env.DB, { roles: ['safeguarding_lead'], ...options })
@@ -151,13 +168,11 @@ describe('the safeguarding lead’s list', () => {
 
   it('refuses everyone without safeguarding.read, whatever else they hold', async () => {
     await handedOver()
-    const others: P4Role[] = ['central_team', 'secretary', 'trustee', 'chair', 'developer']
-    for (const role of others) {
-      const session = await signedIn(env.DB, { roles: [role] })
-      expect(await call('GET', '/api/admin/safeguarding', { session })).toMatchObject({
-        status: 403,
-        body: { data: { error: 'forbidden' } },
-      })
+    for (const roles of everyoneElse) {
+      const session = await signedIn(env.DB, { roles })
+      const reply = await call('GET', '/api/admin/safeguarding', { session })
+      expect(reply).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
+      expect(reply.headers.get('Cache-Control')).toBe('no-store')
     }
     expect((await call('GET', '/api/admin/safeguarding')).status).toBe(401)
   })
@@ -174,7 +189,29 @@ describe('the safeguarding lead’s list', () => {
       env: { SAFEGUARDING_KEY: undefined },
     })
     expect(reply).toMatchObject({ status: 503, body: { data: { error: 'unavailable' } } })
+    expect(reply.headers.get('Cache-Control')).toBe('no-store')
     expect(logs).toContain(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
+  })
+
+  it('refuses a request another site started, and allows the page’s own (SRV-08)', async () => {
+    const session = await lead()
+    for (const site of ['cross-site', 'same-site', 'none'])
+      expect(
+        (
+          await call('GET', '/api/admin/safeguarding', {
+            session,
+            headers: { 'Sec-Fetch-Site': site },
+          })
+        ).status,
+      ).toBe(403)
+    expect(
+      (
+        await call('GET', '/api/admin/safeguarding', {
+          session,
+          headers: { 'Sec-Fetch-Site': 'same-origin' },
+        })
+      ).status,
+    ).toBe(200)
   })
 })
 
@@ -197,7 +234,7 @@ describe('opening one item', () => {
 
   it('refuses anyone else, and writes no audit entry for them', async () => {
     const item = await handedOver()
-    for (const roles of [['central_team'], ['secretary', 'trustee', 'chair']] as P4Role[][]) {
+    for (const roles of everyoneElse) {
       const session = await signedIn(env.DB, { roles })
       const reply = await call('GET', `/api/admin/safeguarding/${item.id}`, { session })
       expect(reply.status).toBe(403)
@@ -210,6 +247,33 @@ describe('opening one item', () => {
     expect(await openings(item.id)).toEqual([])
   })
 
+  it('opens nothing for a link from another site, and records nothing', async () => {
+    const item = await handedOver()
+    const reply = await call('GET', `/api/admin/safeguarding/${item.id}`, {
+      session: await lead(),
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    })
+    expect(reply.status).toBe(403)
+    expect(await openings(item.id)).toEqual([])
+  })
+
+  it('fails closed without a usable key, recording nothing', async () => {
+    const item = await handedOver()
+    const reply = await call('GET', `/api/admin/safeguarding/${item.id}`, {
+      session: await lead(),
+      env: { SAFEGUARDING_KEY: undefined },
+    })
+    expect(reply).toMatchObject({ status: 503, body: { data: { error: 'unavailable' } } })
+    expect(await openings(item.id)).toEqual([])
+  })
+
+  it('answers 404 for an id of the wrong shape, before the store is asked', async () => {
+    const reply = await call('GET', `/api/admin/safeguarding/${encodeURIComponent("x' OR 1")}`, {
+      session: await lead(),
+    })
+    expect(reply.status).toBe(404)
+  })
+
   it('answers 404 for an item that is not there, with no audit entry', async () => {
     const id = crypto.randomUUID()
     expect(
@@ -218,15 +282,25 @@ describe('opening one item', () => {
     expect(await openings(id)).toEqual([])
   })
 
-  it('answers 503 with a code-only log when the record can’t be decrypted', async () => {
+  it('answers 503 when the record can’t be decrypted, and leaves it unopened and counted', async () => {
     const item = await handedOver()
+    const session = await lead()
+    const countBefore = (await call('GET', '/api/admin/me', { session })).body.safeguardingUnopened
     const reply = await call('GET', `/api/admin/safeguarding/${item.id}`, {
-      session: await lead(),
+      session,
       env: { SAFEGUARDING_KEY: makeTestKey() },
     })
     expect(reply).toMatchObject({ status: 503, body: { data: { error: 'unavailable' } } })
+    expect(reply.headers.get('Cache-Control')).toBe('no-store')
     expect(JSON.stringify(reply.body)).not.toContain(DISCLOSURE)
-    expect(logs).toEqual([JSON.stringify({ code: 'safeguarding_open_failed' })])
+    expect(logs).toEqual([JSON.stringify({ code: 'safeguarding_open_failed', item: item.id })])
+    // Nobody read it, so it must not look dealt with (Ezra, #244).
+    expect(await openings(item.id)).toEqual([])
+    const listed = await call('GET', '/api/admin/safeguarding', { session })
+    expect(listedOnly(listed.body, [item.id])).toMatchObject([{ opened: false }])
+    expect((await call('GET', '/api/admin/me', { session })).body.safeguardingUnopened).toBe(
+      countBefore,
+    )
   })
 })
 
@@ -242,6 +316,22 @@ describe('the count on the admin home', () => {
     expect(await unopened(stale)).toBe(before + 1)
     await call('GET', `/api/admin/safeguarding/${item.id}`, { session: await lead() })
     expect(await unopened(stale)).toBe(before)
+  })
+
+  it('says the count is unknown, rather than nothing, when it can’t be read', async () => {
+    const holder = { permissions: new Set(['safeguarding.read']) } as unknown as Actor
+    const other = { permissions: new Set(['submissions.read']) } as unknown as Actor
+    const failing = {
+      prepare() {
+        throw new Error('made_up_outage')
+      },
+    }
+    const event = (DB: unknown) =>
+      ({ context: { cloudflare: { env: { DB } } } }) as unknown as H3Event
+    expect(await unopenedFor(event(failing), holder)).toBe('unknown')
+    expect(await unopenedFor(event(undefined), holder)).toBe('unknown')
+    expect(await unopenedFor(event(failing), other)).toBeNull()
+    expect(logs).toContain(JSON.stringify({ code: 'safeguarding_count_failed' }))
   })
 
   it('counts even when the key is missing, so a waiting item is never silent', async () => {
