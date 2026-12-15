@@ -42,7 +42,7 @@ async function addResponse(deleteAfter: number) {
     ).bind(id, uuid(), FORM, VERSION, RECEIVED, deleteAfter),
     env.DB.prepare(
       `INSERT INTO forms_answers (response_id, field_id, data_class, value)
-       VALUES (?, 'message', 'free-text', '"Made-up message."')`,
+       VALUES (?, 'message', 'free-text', 'p0."Made-up message."')`,
     ).bind(id),
   ])
   return id
@@ -129,7 +129,7 @@ describe('deleteExpiredRows (retention)', () => {
         ).bind(round, responseId, RECEIVED),
         env.DB.prepare(
           `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up note.', ?)`,
+           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up note.', ?)`,
         ).bind(uuid(), round, responseId, RECEIVED),
       ])
     }

@@ -1,6 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
-import { blindIndex, normaliseAddress } from '../crypto/blind-index'
+import { blindIndex, blindIndexKeyUsable, normaliseAddress } from '../crypto/blind-index'
 import {
   dataKeyringFromEnv,
   open,
@@ -9,7 +9,6 @@ import {
   type DataKeyring,
   type Place,
 } from '../crypto/envelope'
-import { blindIndexKeyUsable } from '../crypto/blind-index'
 
 /**
  * Where the forms keep personal data in the standard tier (plan 22, ADR-0015, #224), and the keys
@@ -106,18 +105,34 @@ export interface ResealCounts {
   addresses: number
   reasons: number
   reviews: number
+  /** Values that would not open, so were left as they are: the job then reports a failure. */
+  failed: number
+}
+
+/** Runs one row's re-sealing; a value that will not open is counted and left, never guessed at. */
+async function each<T>(rows: T[], counts: ResealCounts, work: (row: T) => Promise<number>) {
+  let done = 0
+  for (const row of rows) {
+    try {
+      done += await work(row)
+    } catch {
+      counts.failed += 1
+    }
+  }
+  return done
 }
 
 /**
  * Seals what migration 0016 left in clear, and what an older key sealed during a rotation, with
  * the current key. Each row is written only if it still holds what was read, so a change made
- * meanwhile is never overwritten. Runs from the daily job; returns counts only.
+ * meanwhile is never overwritten. A value that will not open is left as it is and counted in
+ * `failed`, so one bad row never stops the rest. Runs from the daily job; returns counts only.
  */
 export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   const { db, keys } = sdb
   // Rows already sealed with the current key are skipped in SQL; the rest are checked here.
   const current = `e1.v${keys.current.version}.*`
-  const counts: ResealCounts = { answers: 0, addresses: 0, reasons: 0, reviews: 0 }
+  const counts: ResealCounts = { answers: 0, addresses: 0, reasons: 0, reviews: 0, failed: 0 }
 
   const answers = await db
     .prepare(
@@ -125,17 +140,17 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     )
     .bind(current, RESEAL_BATCH)
     .all<{ response_id: string; field_id: string; value: string }>()
-  for (const a of answers.results) {
+  counts.answers = await each(answers.results, counts, async (a) => {
     const sealed = await resealStored(keys, answerPlace(a.response_id, a.field_id), a.value)
-    if (sealed === a.value) continue
+    if (sealed === a.value) return 0
     const { meta } = await db
       .prepare(
         `UPDATE forms_answers SET value = ? WHERE response_id = ? AND field_id = ? AND value = ?`,
       )
       .bind(sealed, a.response_id, a.field_id, a.value)
       .run()
-    counts.answers += meta.changes ?? 0
-  }
+    return meta.changes ?? 0
+  })
 
   const addresses = await db
     .prepare(
@@ -145,7 +160,7 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     )
     .bind(current, RESEAL_BATCH)
     .all<{ id: string; address: string | null; address_ciphertext: string | null }>()
-  for (const r of addresses.results) {
+  counts.addresses = await each(addresses.results, counts, async (r) => {
     const place = addressPlace(r.id)
     // The old column is in clear; otherwise the address was sealed with an older key.
     const plain = r.address ?? (await open(keys, place, r.address_ciphertext!))
@@ -162,8 +177,8 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
         r.address_ciphertext,
       )
       .run()
-    counts.addresses += meta.changes ?? 0
-  }
+    return meta.changes ?? 0
+  })
 
   const reasons = await db
     .prepare(
@@ -171,15 +186,15 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     )
     .bind(current, RESEAL_BATCH)
     .all<{ id: string; reason: string }>()
-  for (const m of reasons.results) {
+  counts.reasons = await each(reasons.results, counts, async (m) => {
     const sealed = await resealStored(keys, reasonPlace(m.id), m.reason)
-    if (sealed === m.reason) continue
+    if (sealed === m.reason) return 0
     const { meta } = await db
       .prepare(`UPDATE forms_moves SET reason = ? WHERE id = ? AND reason = ?`)
       .bind(sealed, m.id, m.reason)
       .run()
-    counts.reasons += meta.changes ?? 0
-  }
+    return meta.changes ?? 0
+  })
 
   const reviews = await db
     .prepare(
@@ -194,12 +209,12 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
       reviewer_name: string
       comment: string | null
     }>()
-  for (const r of reviews.results) {
+  counts.reviews = await each(reviews.results, counts, async (r) => {
     const namePlace = reviewPlace(r.round_id, r.reviewer, 'reviewer_name')
     const commentPlace = reviewPlace(r.round_id, r.reviewer, 'comment')
     const name = await resealStored(keys, namePlace, r.reviewer_name)
     const comment = r.comment === null ? null : await resealStored(keys, commentPlace, r.comment)
-    if (name === r.reviewer_name && comment === r.comment) continue
+    if (name === r.reviewer_name && comment === r.comment) return 0
     const { meta } = await db
       .prepare(
         `UPDATE forms_reviews SET reviewer_name = ?, comment = ?
@@ -207,7 +222,7 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
       )
       .bind(name, comment, r.id, r.reviewer_name, r.comment)
       .run()
-    counts.reviews += meta.changes ?? 0
-  }
+    return meta.changes ?? 0
+  })
   return counts
 }

@@ -30,6 +30,8 @@ import {
 } from '../../../../shared/forms/seeds/trustee-application'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { sealedDb } from '../../helpers/sealed-db'
+import { isSealed, open } from '../../../../server/crypto/envelope'
+import { addressIndex, addressPlace } from '../../../../server/forms/sealing'
 
 // The ADR-0011 forms store and responses (#173), on the test database the migrations made.
 // Made-up test data only.
@@ -357,19 +359,30 @@ describe('responses', () => {
 
   it('stores what the engine kept, with each answer’s data class and the address on the response', async () => {
     const { form, version } = await trustee()
-    expect(await storeResponse(await sealedDb(env.DB), form, version, send(), NOW)).toEqual({
+    const sdb = await sealedDb(env.DB)
+    expect(await storeResponse(sdb, form, version, send(), NOW)).toEqual({
       result: 'stored',
     })
     const row = await env.DB.prepare(
-      `SELECT id, address, stage, locale, received_at, delete_after FROM forms_responses WHERE form_id = ?`,
+      `SELECT id, address, address_ciphertext, address_index, stage, locale, received_at, delete_after
+       FROM forms_responses WHERE form_id = ?`,
     )
       .bind(form.id)
-      .first<{ id: string; address: string; stage: string; delete_after: number }>()
-    expect(row).toMatchObject({
-      address: 'sample.fox@example.org',
-      stage: 'received',
-      locale: 'en-GB',
-    })
+      .first<{
+        id: string
+        address: string | null
+        address_ciphertext: string
+        address_index: string
+        stage: string
+        delete_after: number
+      }>()
+    // The address is sealed (ADR-0015), with a blind index; the old column stays empty.
+    expect(row).toMatchObject({ address: null, stage: 'received', locale: 'en-GB' })
+    expect(isSealed(row!.address_ciphertext)).toBe(true)
+    expect(await open(sdb.keys, addressPlace(row!.id), row!.address_ciphertext)).toBe(
+      'sample.fox@example.org',
+    )
+    expect(row!.address_index).toBe(await addressIndex(sdb, 'Sample.Fox@example.org'))
     // Six months for a trustee application (P3), set as it is stored.
     expect(row!.delete_after).toBe(addMonths(NOW, 6))
     const { results } = await env.DB.prepare(

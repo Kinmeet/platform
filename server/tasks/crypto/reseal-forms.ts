@@ -29,6 +29,11 @@ export default defineTask<ResealCounts>({
       console.error(JSON.stringify({ code: 'reseal_failed' }))
       throw new Error('reseal_failed')
     }
+    // Values that would not open were left as they were: report the run as failed, with counts.
+    if (sealed.failed > 0) {
+      console.error(JSON.stringify({ code: 'reseal_values_unopened', sealed }))
+      throw new Error('reseal_values_unopened')
+    }
     console.log(JSON.stringify({ code: 'reseal_done', sealed }))
     return { result: sealed }
   },

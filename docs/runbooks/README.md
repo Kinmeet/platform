@@ -22,6 +22,7 @@ Status: stub (Sprint 0). Owner: Tech Lead until the Docs Writer takes them over.
 | `break-glass.md`               | Time-limited access to live data, approved by a trustee and logged, ended within 24 hours                                 | Planned (M2)                           |
 | `account-recovery.md`          | Regain a locked or compromised Cloudflare or GitHub account using the second admin and the sealed record (target: 2 days) | Planned                                |
 | `rotate-safeguarding-key.md`   | Rotate the interim safeguarding store's key (#95), keeping old records readable                                           | Drafted (re-encryption task not built) |
+| `rotate-data-key.md`           | Rotate the standard-tier `DATA_KEY` (ADR-0015); the daily job moves values to the new key                                 | Drafted                                |
 | `safeguarding-key-recovery.md` | Use the recovery key with two trustees to re-wrap safeguarding records (target: 1 week)                                   | Planned (M2c)                          |
 | `reseed-previews.md`           | Empty the shared Preview database, which the deletion job never reaches                                                   | Written (#115)                         |
 | `pr-reviews.md`                | Record a reviewer's verdict on a pull request as the reviewer bot                                                         | Written (needs `REVIEWER_TOKEN`)       |

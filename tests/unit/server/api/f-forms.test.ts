@@ -387,6 +387,8 @@ describe('POST /api/f/<slug>', () => {
     'SITE_ORIGIN',
     'FORM_RATE_LIMITER',
     'FORM_GLOBAL_RATE_LIMITER',
+    'DATA_KEY',
+    'BLIND_INDEX_KEY',
   ])('fails closed without %s: unavailable, nothing kept, a code only', async (setting) => {
     const { id, slug } = await openForm(env.DB)
     expect(
@@ -1471,7 +1473,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     // A secretary with a conflict recorded on it doesn't get it in a file.
     await env.DB.prepare(
       `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
-       SELECT ?, id, response_id, ?, 'Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
+       SELECT ?, id, response_id, ?, 'p0.Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
     )
       .bind(crypto.randomUUID(), `mail:usr_testorganiser`, rid)
       .run()

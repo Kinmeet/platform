@@ -48,7 +48,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', ?)`,
       ).bind(crypto.randomUUID(), round, detail.id, NOW),
     ])
     const s = await store()

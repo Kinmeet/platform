@@ -47,7 +47,7 @@ process.stdout.write(
     ...answers.map(
       ([field, cls, value]) =>
         `INSERT INTO forms_answers (response_id, field_id, data_class, value)
-         VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(JSON.stringify(value))});`,
+         VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(`p0.${JSON.stringify(value)}`)});`,
     ),
     `UPDATE forms_forms SET response_count = 1 WHERE id = ${quote(FORM)};`,
     `INSERT INTO forms_forms (id, slug, status, live_version, created_at, created_by)

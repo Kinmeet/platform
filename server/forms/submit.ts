@@ -84,6 +84,13 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
     if (!isSameOriginJsonPost(request, (origin) => originAllowed(origin, site)))
       return fail(400, 'bad_request')
     const db = useDb(event)
+    // Without the standard-tier keys nothing can be stored (ADR-0015), so refuse before anything
+    // else is asked, as for any other missing setting.
+    const sdb = await sealedDbFromEvent(event, db)
+    if (!sdb) {
+      logFormCode('response_env_missing')
+      return fail(503, 'unavailable')
+    }
     const form = await findFormBySlug(db, slug)
     if (!form || form.liveVersion === null) return fail(404, 'not_found')
     const version = await usableLiveVersion(db, form)
@@ -138,12 +145,6 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
       )
     if (input.version !== version.number) return fail(409, 'version_changed')
 
-    // Without the standard-tier keys nothing is stored (ADR-0015).
-    const sdb = await sealedDbFromEvent(event, db)
-    if (!sdb) {
-      logFormCode('response_keys_missing')
-      return fail(503, 'unavailable')
-    }
     const outcome = await storeResponse(sdb, form, version, {
       submissionId: input.submissionId,
       locale: input.locale,

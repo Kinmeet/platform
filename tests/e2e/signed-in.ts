@@ -19,6 +19,10 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   OIDC_CLIENT_SECRET: 'e2e-made-up-value',
   OIDC_ADDRESS_DOMAIN: 'example.org',
   AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
+  // Made-up standard-tier keys (ADR-0015), built from plain made-up text so nothing here looks
+  // like a real key.
+  DATA_KEY: `v1.${btoa('e2e-made-up-data-key-00000000000')}`,
+  BLIND_INDEX_KEY: 'e2e-made-up-blind-index-key-for-local-runs-only',
 }
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */

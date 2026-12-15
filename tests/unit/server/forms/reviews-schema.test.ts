@@ -37,9 +37,19 @@ const insert = (
 ) =>
   env.DB.prepare(
     `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
-     VALUES (?, ?, ?, ?, 'Test Organiser', ?, ?, ?, ?, unixepoch())`,
+     VALUES (?, ?, ?, ?, 'p0.Test Organiser', ?, ?, ?, ?, unixepoch())`,
   )
-    .bind(crypto.randomUUID(), r.roundId, r.response, reviewer, status, vote, scores, comment)
+    // Rows written straight into the table, as migration 0016 leaves text it found in clear.
+    .bind(
+      crypto.randomUUID(),
+      r.roundId,
+      r.response,
+      reviewer,
+      status,
+      vote,
+      scores,
+      comment === null ? null : `p0.${comment}`,
+    )
     .run()
 
 describe('forms_reviews (migration 0013)', () => {

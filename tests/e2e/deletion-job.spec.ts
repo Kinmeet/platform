@@ -46,7 +46,7 @@ const formResponse = (id: string, deleteAfter: number) =>
    FROM forms_forms f JOIN forms_versions v ON v.form_id = f.id AND v.number = f.live_version
    WHERE f.slug = 'hello';
    INSERT INTO forms_answers (response_id, field_id, data_class, value)
-   VALUES ('${id}', 'message', 'free-text', '"Made-up message."')`
+   VALUES ('${id}', 'message', 'free-text', 'p0."Made-up message."')`
 const emailLog = (id: string, deleteAfter: number) =>
   `INSERT INTO email_log (id, to_hmac, template_id, sent_at, delete_after)
    VALUES ('${id}', '${HMAC}', 'application_receipt', ${RECEIVED}, ${deleteAfter})`
