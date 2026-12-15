@@ -22,6 +22,7 @@ import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
 import reviewHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review.put'
 import conflictHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/conflict.post'
 import releaseHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/release.post'
+import commentHandOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/[review]/safeguarding.post'
 import queueHandler from '../../../../server/api/admin/f/reviews.get'
 import { QUEUE_MAX } from '../../../../server/forms/reviews'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
@@ -86,6 +87,7 @@ function app() {
     ['put', '/api/admin/f/:id/responses/:rid/review', reviewHandler],
     ['post', '/api/admin/f/:id/responses/:rid/review/conflict', conflictHandler],
     ['post', '/api/admin/f/:id/responses/:rid/review/release', releaseHandler],
+    ['post', '/api/admin/f/:id/responses/:rid/review/:review/safeguarding', commentHandOverHandler],
   ]
   for (const [method, path, handler] of routes)
     (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
@@ -1238,12 +1240,51 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     expect(view.reviews).toHaveLength(2)
     expect(view.reviews.map((r) => r.comment)).toEqual(['', ''])
     expect(await audits('review_form_response', rid)).toBe(3)
-    // A reader who is not a reviewer and may not decide sees how many are in, not the marks.
-    const nobody = await signedIn(env.DB, {
-      roles: ['central_team', 'chair'],
-      subject: 'usr_testother',
+  })
+
+  it('shows a reader who neither reviews nor decides only how many are in, even in the open', async () => {
+    // The secretaries mark this one, in the open; the central team read it but neither mark nor
+    // decide (Kit, #196).
+    const bySecretaries: Definition = {
+      ...marked,
+      workflow: {
+        ...marked.workflow!,
+        stages: marked.workflow!.stages.map((stage) =>
+          stage.review
+            ? { ...stage, review: { ...stage.review, reviewers: { role: 'secretary' } } }
+            : stage,
+        ),
+      },
+    }
+    const { at } = await received(bySecretaries)
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    expect(
+      (
+        await call('PUT', `${at}/review`, {
+          session: secretary,
+          body: { scores: { clear: 4, kind: 3 }, comment: 'A made-up note.' },
+        })
+      ).status,
+    ).toBe(200)
+    const reader = await reviewer('plainreader')
+    const view = (await call('GET', at, { session: reader })).body.review
+    expect(view).toMatchObject({
+      inTheOpen: true,
+      submitted: 1,
+      reviewer: false,
+      decider: false,
+      mine: null,
+      tally: null,
+      summary: null,
+      reviews: null,
     })
-    expect(nobody).toBeTruthy()
+    expect(JSON.stringify(view)).not.toContain('made-up note')
+    // The secretary, who marks it, sees the marks and who gave them.
+    expect((await call('GET', at, { session: secretary })).body.review).toMatchObject({
+      reviewer: true,
+      summary: { total: 4 + 3 * 2 },
+      reviews: [{ name: 'Test Organiser', comment: 'A made-up note.' }],
+    })
   })
 
   it('keeps each vote to its reviewer until somebody who may decide releases the result', async () => {
@@ -1338,19 +1379,185 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     })
   })
 
-  it('never names who voted which way in a secret vote', async () => {
-    const { at } = await received(voted({ secret: true, quorum: 1 }))
+  const castBy = (rid: string) =>
+    env.DB.prepare(
+      `SELECT reviewer, reviewer_name, status, vote, comment FROM forms_reviews
+       WHERE response_id = ? ORDER BY vote`,
+    )
+      .bind(rid)
+      .all<{ reviewer: string; reviewer_name: string; status: string; vote: string | null }>()
+      .then((r) => r.results)
+
+  it('never names who voted which way in a secret vote, and forgets it once released', async () => {
+    const { rid, at } = await received(voted({ secret: true, quorum: 1 }))
     const a = await reviewer('secreta')
     const secretary = await signedIn(env.DB, { roles: ['secretary'] })
     await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
-    expect((await call('PUT', `${at}/review`, { session: a, body: { vote: 'for' } })).status).toBe(
-      200,
-    )
+    // A secret vote takes no comment (Ezra, #196).
+    expect(
+      (
+        await call('PUT', `${at}/review`, {
+          session: a,
+          body: { vote: 'for', comment: 'A made-up note.' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(await castBy(rid)).toEqual([
+      {
+        reviewer: 'mail:usr_testsecreta',
+        reviewer_name: 'Test Organiser',
+        status: 'submitted',
+        vote: 'for',
+        comment: null,
+      },
+    ])
     expect((await call('POST', `${at}/review/release`, { session: secretary })).status).toBe(200)
     expect((await call('GET', at, { session: secretary })).body.review).toMatchObject({
       secret: true,
       tally: { for: 1, passed: true },
       reviews: null,
+    })
+    // Released, the vote still counts but no longer says whose it was (Nadia, #196).
+    const [cast] = await castBy(rid)
+    expect(cast).toMatchObject({ reviewer_name: '-', status: 'submitted', vote: 'for' })
+    expect(cast!.reviewer).toMatch(/^secret:/)
+    expect((await call('GET', at, { session: a })).body.review).toMatchObject({
+      submitted: 1,
+      mine: null,
+      tally: { for: 1 },
+    })
+  })
+
+  it('forgets who cast a secret vote once the response moves on, released or not', async () => {
+    const { rid, at } = await received(voted({ secret: true, quorum: 1 }))
+    const a = await reviewer('secretmovea')
+    const b = await reviewer('secretmoveb')
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+    await call('PUT', `${at}/review`, { session: a, body: { vote: 'for' } })
+    // A declared conflict keeps its reviewer, so they are still refused the response.
+    await call('POST', `${at}/review/conflict`, { session: b })
+    expect(
+      (
+        await call('POST', `${at}/move`, {
+          session: secretary,
+          body: { transition: 'accept', reason: 'A made-up reason.' },
+        })
+      ).status,
+    ).toBe(200)
+    const rows = await castBy(rid)
+    expect(rows.find((r) => r.status === 'submitted')!.reviewer).toMatch(/^secret:/)
+    expect(rows.find((r) => r.status === 'conflicted')!.reviewer).toBe('mail:usr_testsecretmoveb')
+    expect((await call('GET', at, { session: b })).status).toBe(403)
+  })
+
+  it('keeps who voted which way in a vote that is not secret, after release and moving on', async () => {
+    const { rid, at } = await received(voted({ quorum: 1 }))
+    const a = await reviewer('opena')
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+    await call('PUT', `${at}/review`, { session: a, body: { vote: 'for' } })
+    await call('POST', `${at}/review/release`, { session: secretary })
+    await call('POST', `${at}/move`, {
+      session: secretary,
+      body: { transition: 'accept', reason: 'A made-up reason.' },
+    })
+    expect((await castBy(rid))[0]!.reviewer).toBe('mail:usr_testopena')
+  })
+
+  describe('passing a reviewer comment to safeguarding', () => {
+    const reviewIdOf = async (rid: string, subject: string) =>
+      (await env.DB.prepare(`SELECT id FROM forms_reviews WHERE response_id = ? AND reviewer = ?`)
+        .bind(rid, `mail:usr_test${subject}`)
+        .first<{ id: string }>())!.id
+
+    it('moves a comment its reader can see into the store, blanking it and keeping the vote', async () => {
+      const { rid, at } = await received(voted({ quorum: 1 }))
+      const a = await reviewer('commenta')
+      const b = await reviewer('commentb')
+      await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+      await call('PUT', `${at}/review`, {
+        session: a,
+        body: { vote: 'for', comment: 'A made-up worry.' },
+      })
+      const review = await reviewIdOf(rid, 'commenta')
+      const path = `${at}/review/${review}/safeguarding`
+      const key = { SAFEGUARDING_KEY: makeTestKey() }
+      const mine = (await call('GET', at, { session: a })).body.review
+      expect(mine).toMatchObject({ handOver: true, mine: { id: review } })
+
+      // Another reviewer can't see it before release, so can't pass it either.
+      expect(await call('POST', path, { session: b, env: key })).toMatchObject({
+        status: 404,
+        body: { data: { error: 'not_found' } },
+      })
+      // Not signed in, or no key to encrypt with.
+      expect((await call('POST', path, { env: key })).status).toBe(401)
+      expect((await call('POST', path, { session: a })).status).toBe(503)
+
+      const passed = await call('POST', path, { session: a, env: key })
+      expect(passed).toMatchObject({ status: 200, body: { ok: true } })
+      const row = await env.DB.prepare(`SELECT vote, comment FROM forms_reviews WHERE id = ?`)
+        .bind(review)
+        .first()
+      expect(row).toEqual({ vote: 'for', comment: null })
+      expect(await audits('pass_to_safeguarding', review)).toBe(1)
+      expect((await call('POST', path, { session: a, env: key })).status).toBe(404)
+    })
+
+    it('lets somebody who may decide pass a named comment, on a form with no free text', async () => {
+      // A trustee application asking only yes or no, voted on by the secretaries.
+      const base = voted({ quorum: 1, reviewers: { role: 'secretary' } })
+      const choicesOnly: Definition = {
+        ...base,
+        pages: [
+          {
+            id: 'p1',
+            title: 'About you',
+            items: [
+              {
+                kind: 'question',
+                id: 'over_18',
+                key: 'over_18',
+                type: 'yesno',
+                label: 'Are you 18 or over?',
+                required: true,
+                dataClass: 'internal',
+              },
+            ],
+          },
+        ],
+      }
+      const { id, slug } = await openForm(env.DB, { definition: choicesOnly })
+      siteverify.action = slug
+      expect(
+        (await call('POST', `/api/f/${slug}`, { body: envelope(1, { over_18: true }) })).status,
+      ).toBe(201)
+      const [rid] = await responseIds(id)
+      const at = `/api/admin/f/${id}/responses/${rid}`
+      const a = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testnamedcomment' })
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+      await call('PUT', `${at}/review`, {
+        session: a,
+        body: { vote: 'against', comment: 'A made-up worry.' },
+      })
+      await call('POST', `${at}/review/release`, { session: secretary })
+      const review = await reviewIdOf(rid!, 'namedcomment')
+      expect((await call('GET', at, { session: secretary })).body.review).toMatchObject({
+        reviews: [{ id: review, comment: 'A made-up worry.' }],
+      })
+      expect(
+        (
+          await call('POST', `${at}/review/${review}/safeguarding`, {
+            session: secretary,
+            env: { SAFEGUARDING_KEY: makeTestKey() },
+          })
+        ).status,
+      ).toBe(200)
+      expect((await call('GET', at, { session: secretary })).body.review).toMatchObject({
+        reviews: [{ id: review, comment: '' }],
+      })
     })
   })
 
@@ -1388,6 +1595,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       ['PUT', `${at}/review`, { vote: 'for' }],
       ['POST', `${at}/review/conflict`, undefined],
       ['POST', `${at}/move`, { transition: 'accept', reason: 'A made-up reason.' }],
+      ['POST', `${at}/event`, { event: 'replied' }],
     ] as const)
       expect(await call(method, path, { session: b, body })).toMatchObject({
         status: 403,
@@ -1478,6 +1686,11 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       (await call('GET', `/api/admin/f/${id}/responses/export`, { session: secretary })).body,
     ).toMatchObject({
       responses: [],
+    })
+    // Nor may they delete it (Nadia, #196); a secretary without a conflict may.
+    expect(await call('POST', `${at}/delete`, { session: secretary })).toMatchObject({
+      status: 403,
+      body: { data: { error: 'conflicted' } },
     })
     const other = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testsecretary' })
     expect((await call('POST', `${at}/delete`, { session: other })).status).toBe(200)

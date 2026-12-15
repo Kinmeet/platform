@@ -6,6 +6,7 @@ import type { Review, ScoreSummary, Tally, Vote } from './engine'
  */
 
 export interface OwnReview {
+  id: string
   status: 'submitted' | 'conflicted'
   vote: Vote | null
   scores: Record<string, number>
@@ -32,6 +33,8 @@ export interface RoundView {
   /** Whether this person reviews at this stage, and may release the round. */
   reviewer: boolean
   decider: boolean
+  /** Whether this person may pass a comment to the safeguarding lead. */
+  handOver: boolean
   /** This person's own review, if they have handed one in. */
   mine: OwnReview | null
   /** A vote's count, once this person may see it. */
@@ -40,5 +43,12 @@ export interface RoundView {
   summary: ScoreSummary | null
   /** Each review with its reviewer's name, where this person may see who said what. */
   reviews:
-    { name: string; vote: Vote | null; scores: Record<string, number>; comment: string }[] | null
+    | {
+        id: string
+        name: string
+        vote: Vote | null
+        scores: Record<string, number>
+        comment: string
+      }[]
+    | null
 }

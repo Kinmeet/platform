@@ -112,3 +112,76 @@ export async function handOverResponseFromEvent(
     return 'unavailable'
   }
 }
+
+/**
+ * Passes one reviewer comment to safeguarding on its own (SG6, Ezra on #196), on any form: a
+ * reviewer may write something the lead needs to see about a response that has no free text of its
+ * own. The same three steps as a response: encrypt the comment into the store under the review's
+ * id, read it back and check it, then blank the comment here and write the audit entry in one
+ * batch. The review keeps its vote or marks, so the result still counts it.
+ */
+export async function handOverReviewComment(
+  main: D1Database,
+  store: HandoverStore,
+  item: { id: string; content: string; receivedAt: number },
+  actor: string,
+  now = nowSeconds(),
+): Promise<'handed_over' | 'not_found'> {
+  const there = await main
+    .prepare('SELECT 1 FROM forms_reviews WHERE id = ? AND comment IS NOT NULL')
+    .bind(item.id)
+    .first()
+  if (!there) return 'not_found'
+  await store.insert({
+    id: item.id,
+    sourceForm: 'form',
+    content: item.content,
+    receivedAt: item.receivedAt,
+    handedOverAt: now,
+  })
+  const copy = await store.readBack(item.id)
+  if (
+    copy === null ||
+    copy.sourceForm !== 'form' ||
+    copy.content !== item.content ||
+    copy.receivedAt !== item.receivedAt
+  ) {
+    throw new Error('handover_copy_mismatch')
+  }
+  const [blanked] = await main.batch([
+    main
+      .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment IS NOT NULL')
+      .bind(item.id),
+    main
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'pass_to_safeguarding', 'safeguarding_items', ?, ?
+         WHERE EXISTS (SELECT 1 FROM forms_reviews WHERE id = ? AND comment IS NULL)
+           AND NOT EXISTS (
+             SELECT 1 FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?
+           )`,
+      )
+      .bind(crypto.randomUUID(), now, actor, item.id, auditLogDeleteAfter(now), item.id, item.id),
+  ])
+  return (blanked?.meta.changes ?? 0) === 1 ? 'handed_over' : 'not_found'
+}
+
+/** The comment hand-over for an admin route. Fails closed, as the response's does. */
+export async function handOverReviewCommentFromEvent(
+  event: H3Event,
+  item: { id: string; content: string; receivedAt: number },
+  actor: string,
+): Promise<HandoverResult> {
+  const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env
+  const store = await storeFromEnv(env)
+  if (!env?.DB || !store) {
+    console.error(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
+    return 'unavailable'
+  }
+  try {
+    return await handOverReviewComment(env.DB, store, item, actor)
+  } catch {
+    console.error(JSON.stringify({ code: 'safeguarding_handover_failed' }))
+    return 'unavailable'
+  }
+}

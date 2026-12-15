@@ -30,6 +30,7 @@ import {
   deleteReviewsStatements,
   openRoundStatement,
   reviewAt,
+  unlinkSecretStatement,
 } from './reviews'
 import type { StoredForm, StoredVersion } from './store'
 
@@ -555,8 +556,12 @@ export async function moveResponse(
         responseId,
         move.to,
       ),
-    // Leaving a stage ends its round; arriving in one that asks for review opens another.
+    // Leaving a stage ends its round, and unlinks a secret vote from who cast it; arriving in one
+    // that asks for review opens another.
     closeRoundsStatement(db, responseId, move.to, now),
+    ...(reviewAt(version.definition, row.stage)?.secret
+      ? [unlinkSecretStatement(db, responseId, row.stage, now)]
+      : []),
     ...(reviewAt(version.definition, move.to)
       ? [openRoundStatement(db, responseId, move.to, now)]
       : []),
@@ -612,6 +617,7 @@ export function handoverContent(
   form: StoredForm,
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
+  reviewComments: readonly { reviewer: string; comment: string }[] = [],
 ): string {
   const labels = new Map(
     questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
@@ -623,6 +629,24 @@ export function handoverContent(
     answers: Object.keys(detail.answers)
       .sort()
       .map((id) => ({ question: labels.get(id) ?? id, answer: detail.answers[id] })),
+    // Reviewers' comments are words about the person, so they go across too (Ezra, #196).
+    ...(reviewComments.length ? { review_comments: reviewComments } : {}),
+  })
+}
+
+/**
+ * What a single reviewer comment carries into the safeguarding store when it is passed across on
+ * its own (SG6, Ezra on #196): the form and response it is about, who wrote it and the words.
+ */
+export function reviewCommentContent(
+  form: StoredForm,
+  responseId: string,
+  comment: { reviewer: string; comment: string },
+): string {
+  return JSON.stringify({
+    form: form.slug,
+    response: responseId,
+    review_comment: { reviewer: comment.reviewer, comment: comment.comment },
   })
 }
 

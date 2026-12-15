@@ -55,6 +55,7 @@ export interface RoundRow {
 }
 
 interface ReviewRow {
+  id: string
   reviewer: string
   reviewer_name: string
   status: 'submitted' | 'conflicted'
@@ -125,6 +126,29 @@ export function deleteReviewsStatements(db: D1Database, responseId: string): D1P
   ]
 }
 
+/**
+ * Unlinks a secret vote from the people who cast it, once its round is released or closed (Nadia,
+ * #196): each vote keeps its place in the count but loses its reviewer, their name and when it was
+ * cast. Goes in the same batch as the release or the move, after it, and only touches rounds that
+ * are released or closed by then. Declared conflicts keep their reviewer, so they are still
+ * refused the response. Until then the server knows who voted which way; nobody is shown it.
+ */
+export function unlinkSecretStatement(
+  db: D1Database,
+  responseId: string,
+  stage: string,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE forms_reviews SET reviewer = 'secret:' || id, reviewer_name = '-', at = ?
+       WHERE response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
+         AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
+                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`,
+    )
+    .bind(now, responseId, responseId, stage)
+}
+
 /** Whether this person has declared a conflict of interest on a response, in any round. */
 export async function isConflicted(
   db: D1Database,
@@ -186,7 +210,7 @@ export async function roundView(
   if (!round || !review) return null
   const { results } = await db
     .prepare(
-      `SELECT reviewer, reviewer_name, status, vote, scores, comment, at FROM forms_reviews
+      `SELECT id, reviewer, reviewer_name, status, vote, scores, comment, at FROM forms_reviews
        WHERE round_id = ? ORDER BY reviewer_name, id`,
     )
     .bind(round.id)
@@ -213,8 +237,10 @@ export async function roundView(
     quorate: done.length >= (quorum ?? 1),
     reviewer,
     decider,
+    handOver: viewer.permissions.has('safeguarding.hand_over'),
     mine: own
       ? {
+          id: own.id,
           status: own.status,
           vote: own.vote,
           scores: parseScores(own.scores),
@@ -232,6 +258,7 @@ export async function roundView(
     summary: shown && review.mode === 'scores' ? summarise(review.criteria ?? [], marks) : null,
     reviews: named
       ? done.map((r, i) => ({
+          id: r.id,
           name: r.reviewer_name,
           vote: r.vote,
           scores: marks[i]!,
@@ -336,7 +363,8 @@ export async function saveReview(
     if (!given || !validScores(review.criteria ?? [], given)) return 'bad_scores'
     scores = JSON.stringify(given)
   }
-  const comment = typeof input.comment === 'string' ? input.comment.trim() : ''
+  // A secret vote takes no comment: words can say who wrote them (Ezra, #196).
+  const comment = typeof input.comment === 'string' && !review.secret ? input.comment.trim() : ''
   if (comment.length > COMMENT_MAX) return 'too_long'
   const [written] = await db.batch([
     db
@@ -420,7 +448,8 @@ export async function releaseRound(
 ): Promise<ReleaseResult> {
   if (!decides(viewer)) return 'forbidden'
   const round = await latestRound(db, responseId)
-  if (!round || !reviewAt(def, round.stage)) return 'not_found'
+  const review = round ? reviewAt(def, round.stage) : undefined
+  if (!round || !review) return 'not_found'
   if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
   if (round.closedAt !== null || round.releasedAt !== null) return 'closed'
   const [updated] = await db.batch([
@@ -434,6 +463,7 @@ export async function releaseRound(
       sql: `SELECT 1 FROM forms_review_rounds WHERE id = ? AND released_by = ? AND released_at = ?`,
       params: [round.id, viewer.id, now],
     }),
+    ...(review.secret ? [unlinkSecretStatement(db, responseId, round.stage, now)] : []),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'released' : 'closed'
 }
@@ -528,4 +558,48 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
       },
     ]
   })
+}
+
+/**
+ * Every comment reviewers have written on a response, in any round, for the safeguarding
+ * hand-over of the whole response (SG6, Ezra on #196): they are words about the person, so they
+ * go across with it rather than being lost.
+ */
+export async function reviewCommentsFor(
+  db: D1Database,
+  responseId: string,
+): Promise<{ reviewer: string; comment: string }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT reviewer_name, comment FROM forms_reviews
+       WHERE response_id = ? AND comment IS NOT NULL ORDER BY at, id`,
+    )
+    .bind(responseId)
+    .all<{ reviewer_name: string; comment: string }>()
+  return results.map((r) => ({ reviewer: r.reviewer_name, comment: r.comment }))
+}
+
+/**
+ * A comment this person can see on a response's latest round, for passing it to safeguarding on
+ * its own: their own, or one the round shows them with its reviewer's name.
+ */
+export async function visibleComment(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  reviewId: string,
+  viewer: Viewer,
+): Promise<{ id: string; reviewer: string; comment: string; at: number } | null> {
+  const view = await roundView(db, def, responseId, viewer)
+  const seen =
+    !!view && (view.mine?.id === reviewId || !!view.reviews?.some((r) => r.id === reviewId))
+  if (!seen) return null
+  const row = await db
+    .prepare(
+      `SELECT id, reviewer_name, comment, at FROM forms_reviews
+       WHERE id = ? AND response_id = ? AND comment IS NOT NULL`,
+    )
+    .bind(reviewId, responseId)
+    .first<{ id: string; reviewer_name: string; comment: string; at: number }>()
+  return row ? { id: row.id, reviewer: row.reviewer_name, comment: row.comment, at: row.at } : null
 }

@@ -35,6 +35,8 @@ const comment = ref(props.review.mine?.comment ?? '')
 const busy = ref(false)
 const confirmConflict = ref(false)
 const confirmRelease = ref(false)
+/** The review whose comment is being passed to safeguarding, while its check shows. */
+const confirmPass = ref<string | null>(null)
 
 const voteItems = computed(() =>
   VOTES.map((value) => ({ value, label: t(`forms.responses.review.votes.${value}`) })),
@@ -55,10 +57,12 @@ async function send(path: string, method: 'PUT' | 'POST', body?: Record<string, 
   }
 }
 async function save() {
+  // A secret vote takes no comment (the server drops one anyway).
+  const words = props.review.secret ? {} : { comment: comment.value }
   const body =
     props.review.mode === 'vote'
-      ? { vote: vote.value, comment: comment.value }
-      : { scores: marks.value, comment: comment.value }
+      ? { vote: vote.value, ...words }
+      : { scores: marks.value, ...words }
   if (await send('review', 'PUT', body)) emit('changed', t('forms.responses.review.saved'))
 }
 async function ask(which: 'conflict' | 'release') {
@@ -79,6 +83,20 @@ async function release() {
   if (await send('review/release', 'POST'))
     emit('changed', t('forms.responses.review.release_done'))
 }
+async function askPass(id: string) {
+  confirmPass.value = id
+  await focusFirst(`${uid}-pass-${id}-check`)
+}
+async function cancelPass(id: string) {
+  confirmPass.value = null
+  await focusFirst(`${uid}-pass-${id}`)
+}
+async function pass(id: string) {
+  if (await send(`review/${id}/safeguarding`, 'POST')) {
+    confirmPass.value = null
+    emit('changed', t('forms.responses.review.pass_done'))
+  }
+}
 const voteName = (v: Vote | null) => (v ? t(`forms.responses.review.votes.${v}`) : '')
 const marksText = (scores: Record<string, number>) =>
   criteria.value
@@ -87,8 +105,9 @@ const marksText = (scores: Record<string, number>) =>
 </script>
 
 <template>
-  <section class="forms-review" :aria-labelledby="`${uid}-heading`">
-    <h3 :id="`${uid}-heading`">{{ t('forms.responses.review.heading') }}</h3>
+  <section class="forms-review" aria-labelledby="response-review-heading">
+    <!-- The page moves focus here after a review changes, as the panel is drawn again (Robin, #196). -->
+    <h3 id="response-review-heading" tabindex="-1">{{ t('forms.responses.review.heading') }}</h3>
     <p>
       {{
         t(`forms.responses.review.lead_${review.mode}`, {
@@ -191,6 +210,31 @@ const marksText = (scores: Record<string, number>) =>
             }}
             <template v-if="r.comment">
               {{ t('forms.responses.review.who_comment', { comment: visibleText(r.comment) }) }}
+              <template v-if="review.handOver && r.id !== review.mine?.id">
+                <UButton
+                  v-if="confirmPass !== r.id"
+                  :id="`${uid}-pass-${r.id}`"
+                  variant="link"
+                  :disabled="busy"
+                  :label="t('forms.responses.review.pass_named', { name: visibleText(r.name) })"
+                  @click="askPass(r.id)"
+                />
+                <span v-else role="group" :aria-labelledby="`${uid}-pass-${r.id}-check`">
+                  <span :id="`${uid}-pass-${r.id}-check`" tabindex="-1">
+                    {{ t('forms.responses.review.pass_check') }}
+                  </span>
+                  <UButton
+                    :loading="busy"
+                    :label="t('forms.responses.review.pass_yes')"
+                    @click="pass(r.id)"
+                  />
+                  <UButton
+                    variant="ghost"
+                    :label="t('forms.responses.cancel')"
+                    @click="cancelPass(r.id)"
+                  />
+                </span>
+              </template>
             </template>
           </li>
         </ul>
@@ -202,6 +246,38 @@ const marksText = (scores: Record<string, number>) =>
       <p v-if="review.mine?.status === 'submitted'">
         {{ t('forms.responses.review.handed_in', { when: at(review.mine.at) }) }}
       </p>
+      <template v-if="review.mine?.comment">
+        <p v-if="!canWrite">
+          {{
+            t('forms.responses.review.your_comment', { comment: visibleText(review.mine.comment) })
+          }}
+        </p>
+        <div v-if="review.handOver" class="forms-publish__actions">
+          <UButton
+            v-if="confirmPass !== review.mine.id"
+            :id="`${uid}-pass-${review.mine.id}`"
+            variant="outline"
+            :disabled="busy"
+            :label="t('forms.responses.review.pass_own')"
+            @click="askPass(review.mine.id)"
+          />
+          <div v-else role="group" :aria-labelledby="`${uid}-pass-${review.mine.id}-check`">
+            <p :id="`${uid}-pass-${review.mine.id}-check`" tabindex="-1">
+              {{ t('forms.responses.review.pass_check') }}
+            </p>
+            <UButton
+              :loading="busy"
+              :label="t('forms.responses.review.pass_yes')"
+              @click="pass(review.mine.id)"
+            />
+            <UButton
+              variant="ghost"
+              :label="t('forms.responses.cancel')"
+              @click="cancelPass(review.mine.id)"
+            />
+          </div>
+        </div>
+      </template>
       <form v-if="canWrite" class="forms-review__form" @submit.prevent="save">
         <URadioGroup
           v-if="review.mode === 'vote'"
@@ -229,7 +305,11 @@ const marksText = (scores: Record<string, number>) =>
             />
           </UFormField>
         </template>
+        <p v-if="review.secret" class="forms-settings__note">
+          {{ t('forms.responses.review.no_comment_secret') }}
+        </p>
         <UFormField
+          v-else
           :label="t('forms.responses.review.comment')"
           :help="t('forms.responses.review.comment_help')"
         >

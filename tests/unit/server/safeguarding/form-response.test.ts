@@ -1,8 +1,14 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { handoverContent, readResponse, storeResponse } from '../../../../server/forms/responses'
+import {
+  handoverContent,
+  readResponse,
+  reviewCommentContent,
+  storeResponse,
+} from '../../../../server/forms/responses'
+import { reviewCommentsFor } from '../../../../server/forms/reviews'
 import { findForm, liveVersion } from '../../../../server/forms/store'
-import { handOverResponse } from '../../../../server/safeguarding/handover'
+import { handOverResponse, handOverReviewComment } from '../../../../server/safeguarding/handover'
 import { storeFromEnv } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
@@ -38,18 +44,28 @@ async function oneResponse() {
 describe('passing a form response to safeguarding', () => {
   it('moves it into the encrypted store under its English labels, and out of the forms tables', async () => {
     const { form, version, detail } = await oneResponse()
-    const content = handoverContent(form, version, detail)
-    // A review of it goes with it, not across: reviewers' words stay out of the store (#173).
+    // Its reviews go with it, and their comments go across, as they are words about the person
+    // (Ezra, #196).
     const round = crypto.randomUUID()
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+      ).bind(crypto.randomUUID(), round, detail.id, NOW),
+      env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testother', 'Sample Reviewer', 'submitted', 'for', ?)`,
       ).bind(crypto.randomUUID(), round, detail.id, NOW),
     ])
+    const content = handoverContent(
+      form,
+      version,
+      detail,
+      await reviewCommentsFor(env.DB, detail.id),
+    )
     const s = await store()
     expect(
       await handOverResponse(
@@ -66,8 +82,12 @@ describe('passing a form response to safeguarding', () => {
     const parsed = JSON.parse(copy!.content) as {
       address: string
       answers: { question: string; answer: unknown }[]
+      review_comments: { reviewer: string; comment: string }[]
     }
     expect(parsed.address).toBe('sample.fox@example.org')
+    expect(parsed.review_comments).toEqual([
+      { reviewer: 'Test Organiser', comment: 'A made-up worry.' },
+    ])
     expect(parsed.answers).toContainEqual({
       question: 'Why would you like to be a trustee?',
       answer: 'A made-up reason for a test.',
@@ -94,6 +114,94 @@ describe('passing a form response to safeguarding', () => {
     expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
     // Nothing from the response is in the audit log.
     expect(JSON.stringify(audit.results)).not.toContain('example.org')
+  })
+
+  it('leaves review comments out when there are none', async () => {
+    const { form, version, detail } = await oneResponse()
+    const content = handoverContent(
+      form,
+      version,
+      detail,
+      await reviewCommentsFor(env.DB, detail.id),
+    )
+    expect(JSON.parse(content)).not.toHaveProperty('review_comments')
+  })
+
+  it('passes one reviewer comment across on its own, keeping the review and its vote', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const content = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      comment: 'A made-up worry.',
+    })
+    const s = await store()
+    const item = { id: review, content, receivedAt: NOW }
+    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('handed_over')
+    expect(await s.readBack(review)).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
+    expect(JSON.parse(content)).toEqual({
+      form: form.slug,
+      response: detail.id,
+      review_comment: { reviewer: 'Test Organiser', comment: 'A made-up worry.' },
+    })
+    const row = await env.DB.prepare(`SELECT status, vote, comment FROM forms_reviews WHERE id = ?`)
+      .bind(review)
+      .first()
+    expect(row).toEqual({ status: 'submitted', vote: 'for', comment: null })
+    // The response stays where it was.
+    expect(
+      await env.DB.prepare(`SELECT 1 AS yes FROM forms_responses WHERE id = ?`)
+        .bind(detail.id)
+        .first(),
+    ).toEqual({ yes: 1 })
+    const audit = await env.DB.prepare(
+      `SELECT actor, target_table FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(review)
+      .all()
+    expect(audit.results).toEqual([{ actor: EDITOR, target_table: 'safeguarding_items' }])
+    expect(JSON.stringify(audit.results)).not.toContain('made-up worry')
+    // Once blanked there is nothing left to pass.
+    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('not_found')
+  })
+
+  it('keeps the comment if the copy in the store does not match', async () => {
+    const { detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const s = await store()
+    const broken = { insert: s.insert, readBack: async () => null }
+    await expect(
+      handOverReviewComment(
+        env.DB,
+        broken,
+        { id: review, content: '{}', receivedAt: NOW },
+        EDITOR,
+        NOW,
+      ),
+    ).rejects.toThrow('handover_copy_mismatch')
+    const row = await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`)
+      .bind(review)
+      .first()
+    expect(row).toEqual({ comment: 'A made-up worry.' })
   })
 
   it('changes nothing for a response that is not there', async () => {

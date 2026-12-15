@@ -222,6 +222,7 @@ const round = {
   conflicted: 0,
   reviewer: true,
   decider: true,
+  handOver: true,
   mine: null,
   tally: null,
   summary: null,
@@ -247,6 +248,8 @@ test('a vote to hand in, and the checks before a conflict or a release, pass the
   await page.getByRole('button', { name: 'Hand in your review' }).click()
   await expect(page.getByText('Your review has been handed in.')).toBeVisible()
   expect(sent).toEqual({ vote: 'for', comment: 'A made-up note.' })
+  // The panel is drawn again, so focus goes to its heading rather than the page (Robin, #196).
+  await expect(page.getByRole('heading', { name: 'Reviews' })).toBeFocused()
 
   await page.getByRole('button', { name: 'Declare a conflict of interest' }).click()
   await expect(page.getByText(/Declare a conflict if you know the person/)).toBeFocused()
@@ -270,10 +273,11 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
       quorum: null,
       quorate: true,
       mine: {
+        id: 'a0000000-0000-4000-8000-000000000001',
         status: 'submitted',
         vote: null,
         scores: { clear: 4, fit: 3 },
-        comment: '',
+        comment: 'A made-up note of mine.',
         at: 1_800_000_000,
       },
       summary: {
@@ -304,8 +308,15 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
         outOf: 11,
       },
       reviews: [
-        { name: 'Test Organiser', vote: null, scores: { clear: 4, fit: 3 }, comment: '' },
         {
+          id: 'a0000000-0000-4000-8000-000000000001',
+          name: 'Test Organiser',
+          vote: null,
+          scores: { clear: 4, fit: 3 },
+          comment: 'A made-up note of mine.',
+        },
+        {
+          id: 'a0000000-0000-4000-8000-000000000002',
           name: 'Test Reviewer',
           vote: null,
           scores: { clear: 3, fit: 2 },
@@ -320,6 +331,42 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
   await expect(page.getByRole('cell', { name: /3\.5 out of 5/ })).toBeVisible()
   await expect(page.getByText('Weighted total: 8.5 out of 11')).toBeVisible()
   await expectNoAxeFailures(page)
+
+  // A comment can go to the safeguarding lead on its own, after a check (Ezra, #196).
+  let passed = ''
+  await page.route('**/api/admin/f/*/responses/*/review/*/safeguarding', (route) => {
+    passed = route.request().url()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await expect(
+    page.getByRole('button', { name: 'Pass your comment to safeguarding' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: "Pass Test Reviewer's comment to safeguarding" }).click()
+  await expect(page.getByText(/This moves the comment to the safeguarding lead/)).toBeFocused()
+  await expectNoAxeFailures(page)
+  await page.getByRole('button', { name: 'Yes, pass it on' }).click()
+  await expect(
+    page.getByText('The comment was passed to the safeguarding lead and deleted here.'),
+  ).toBeVisible()
+  expect(passed).toContain('/review/a0000000-0000-4000-8000-000000000002/safeguarding')
+})
+
+test('a secret vote asks for no comment', async ({ page }) => {
+  await withReview(page, { ...round, mode: 'vote', secret: true, quorum: 2, quorate: false })
+  let sent: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/review', (route) => {
+    sent = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.locator('.forms-responses__list button').first().click()
+  await expect(page.getByText(/A secret vote takes no comment/)).toBeVisible()
+  await expect(page.getByLabel('Comment (optional)')).toHaveCount(0)
+  await expectNoAxeFailures(page)
+  await page.getByRole('radio', { name: 'Against' }).check()
+  await page.getByRole('button', { name: 'Hand in your review' }).click()
+  await expect(page.getByText('Your review has been handed in.')).toBeVisible()
+  expect(sent).toEqual({ vote: 'against' })
 })
 
 test('the reviews waiting for someone pass the scan and open the response', async ({ page }) => {

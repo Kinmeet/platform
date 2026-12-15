@@ -307,6 +307,8 @@ async function reviewed(text: string) {
   const summary = was && list.value?.responses.find((r) => r.id === was.id)
   if (summary) await show(summary, false)
   said.value = { tone: 'success', text }
+  // The panel is drawn again, so focus would be lost: put it on the panel's heading (Robin, #196).
+  await focusFirst('response-review-heading')
 }
 async function conflicted(text: string) {
   open.value = null
