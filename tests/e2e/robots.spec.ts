@@ -1,11 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { publicRoutes } from '../../shared/routes'
+import { storedFormExample, publicRoutes } from '../../shared/routes'
 
-// No environment is indexed yet (#106): staging and Previews never will be,
-// and live waits for the founder's M1 review. @nuxtjs/robots sends the
-// header and meta tag on every page and serves a robots.txt that disallows
-// everything.
-test.describe('search engines', () => {
+// Staging, every Preview and local runs are never indexed (D-14, #198). They run the same build
+// as live, but KINMEET_ENV isn't `live`, so @nuxtjs/robots sends the header and meta tag on every
+// page and serves a robots.txt that disallows everything. robots-live.spec.ts covers live.
+test.describe('search engines away from live', () => {
   for (const { path } of publicRoutes) {
     test(`are told not to index ${path}`, async ({ page }) => {
       const response = await page.goto(path)
@@ -16,6 +15,17 @@ test.describe('search engines', () => {
       )
     })
   }
+
+  test('are told not to index a stored form', async ({ request }) => {
+    const response = await request.get(storedFormExample)
+    expect(response.status()).toBe(200)
+    expect(response.headers()['x-robots-tag']).toBe('noindex, nofollow')
+  })
+
+  test('are told not to index the API', async ({ request }) => {
+    const response = await request.get(`/api${storedFormExample}`)
+    expect(response.headers()['x-robots-tag']).toBe('noindex, nofollow')
+  })
 
   test('are told not to index a page that isn’t found', async ({ request }) => {
     const response = await request.get('/no-such-page')
