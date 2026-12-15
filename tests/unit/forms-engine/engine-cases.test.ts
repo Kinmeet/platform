@@ -1,14 +1,8 @@
-// The shared case set, run in the Worker runtime (workerd). The builder's preview and the public
-// page run the same files in the browser, so these cases are the contract between them.
+// The shared case set (cases.ts), run in the Worker runtime (workerd). The builder's preview and
+// the public page import the same engine files, so these cases are the contract between them.
 import { describe, expect, it } from 'vitest'
-import {
-  CASES,
-  CASE_TODAY,
-  differences,
-  evaluate,
-  parseDefinition,
-  checkDefinition,
-} from '../../../shared/forms/engine'
+import { evaluate, parseDefinition, checkDefinition } from '../../../shared/forms/engine'
+import { CASES, CASE_TODAY, differences } from './cases'
 
 describe('the forms engine: the shared case set', () => {
   for (const c of CASES) {

@@ -57,6 +57,7 @@ export interface RoundRow {
 }
 
 interface ReviewRow {
+  id: string
   reviewer: string
   reviewer_name: string
   status: 'submitted' | 'conflicted'
@@ -124,6 +125,41 @@ export function deleteReviewsStatements(db: D1Database, responseId: string): D1P
   return [
     db.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(responseId),
     db.prepare('DELETE FROM forms_review_rounds WHERE response_id = ?').bind(responseId),
+  ]
+}
+
+/**
+ * Unlinks a secret vote from the people who cast it, once its round is released or closed (Nadia,
+ * #196). Each vote is written again as a new row, in a random order, and the original deleted: the
+ * new row keeps the vote but has a new random id, a random token for its reviewer, `-` for their
+ * name (stored as `p0.-`, the mark for text in clear, since there is nothing to seal; ADR-0015) and the time of the release or move, so neither its fields nor its place in the table
+ * (SQLite's rowid follows the order people handed in) can be joined to the audit entry written when
+ * it was cast. Goes in the same batch as the release or the move, after it, and only touches rounds
+ * that are released or closed by then. Declared conflicts keep their reviewer, so they are still
+ * refused the response. Until then the server knows who voted which way; nobody is shown it.
+ */
+export function unlinkSecretStatements(
+  db: D1Database,
+  responseId: string,
+  stage: string,
+  now: number,
+): D1PreparedStatement[] {
+  const ended = `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
+         AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
+                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`
+  return [
+    // The random order matters: without it the rows would come back in index order (by reviewer)
+    // and their new rowids would follow it. Marks are kept as well as votes, so a secret round in
+    // either mode still satisfies the table's checks (Kit, Theo, #196).
+    db
+      .prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
+         SELECT lower(hex(randomblob(16))), round_id, response_id,
+                'secret:' || lower(hex(randomblob(16))), 'p0.-', 'submitted', vote, scores, NULL, ?
+         FROM forms_reviews WHERE ${ended} ORDER BY random()`,
+      )
+      .bind(now, responseId, responseId, stage),
+    db.prepare(`DELETE FROM forms_reviews WHERE ${ended}`).bind(responseId, responseId, stage),
   ]
 }
 
@@ -240,8 +276,10 @@ export async function roundView(
     quorate: done.length >= (quorum ?? 1),
     reviewer,
     decider,
+    handOver: viewer.permissions.has('safeguarding.hand_over'),
     mine: own
       ? {
+          id: own.id,
           status: own.status,
           vote: own.vote,
           scores: parseScores(own.scores),
@@ -259,6 +297,7 @@ export async function roundView(
     summary: shown && review.mode === 'scores' ? summarise(review.criteria ?? [], marks) : null,
     reviews: named
       ? done.map((r, i) => ({
+          id: r.id,
           name: r.reviewer_name,
           vote: r.vote,
           scores: marks[i]!,
@@ -364,7 +403,8 @@ export async function saveReview(
     if (!given || !validScores(review.criteria ?? [], given)) return 'bad_scores'
     scores = JSON.stringify(given)
   }
-  const comment = typeof input.comment === 'string' ? input.comment.trim() : ''
+  // A secret vote takes no comment: words can say who wrote them (Ezra, #196).
+  const comment = typeof input.comment === 'string' && !review.secret ? input.comment.trim() : ''
   if (comment.length > COMMENT_MAX) return 'too_long'
   const name = await seal(
     keys,
@@ -454,7 +494,8 @@ export async function releaseRound(
 ): Promise<ReleaseResult> {
   if (!decides(viewer)) return 'forbidden'
   const round = await latestRound(db, responseId)
-  if (!round || !reviewAt(def, round.stage)) return 'not_found'
+  const review = round ? reviewAt(def, round.stage) : undefined
+  if (!round || !review) return 'not_found'
   if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
   if (round.closedAt !== null || round.releasedAt !== null) return 'closed'
   const [updated] = await db.batch([
@@ -468,6 +509,7 @@ export async function releaseRound(
       sql: `SELECT 1 FROM forms_review_rounds WHERE id = ? AND released_by = ? AND released_at = ?`,
       params: [round.id, viewer.id, now],
     }),
+    ...(review.secret ? unlinkSecretStatements(db, responseId, round.stage, now) : []),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'released' : 'closed'
 }
@@ -562,4 +604,98 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
       },
     ]
   })
+}
+
+/**
+ * Every comment reviewers have written on a response, in any round, for the safeguarding
+ * hand-over of the whole response (SG6, Ezra on #196): they are words about the person, so they
+ * go across with it rather than being lost.
+ */
+export async function reviewCommentsFor(
+  sdb: SealedDb,
+  responseId: string,
+): Promise<{ reviewer: string; stage: string; comment: string }[]> {
+  const { db, keys } = sdb
+  const { results } = await db
+    .prepare(
+      `SELECT w.round_id, w.reviewer, w.reviewer_name, n.stage, w.comment
+       FROM forms_reviews w JOIN forms_review_rounds n ON n.id = w.round_id
+       WHERE w.response_id = ? AND w.comment IS NOT NULL ORDER BY w.at, w.id`,
+    )
+    .bind(responseId)
+    .all<{
+      round_id: string
+      reviewer: string
+      reviewer_name: string
+      stage: string
+      comment: string
+    }>()
+  return Promise.all(
+    results.map(async (r) => ({
+      reviewer: await openStored(
+        keys,
+        reviewPlace(r.round_id, r.reviewer, 'reviewer_name'),
+        r.reviewer_name,
+      ),
+      stage: r.stage,
+      comment: await openStored(keys, reviewPlace(r.round_id, r.reviewer, 'comment'), r.comment),
+    })),
+  )
+}
+
+/**
+ * A comment this person can see on a response's latest round, for passing it to safeguarding on
+ * its own: their own, or one the round shows them with its reviewer's name.
+ */
+export async function visibleComment(
+  sdb: SealedDb,
+  def: Definition,
+  responseId: string,
+  reviewId: string,
+  viewer: Viewer,
+): Promise<{
+  id: string
+  reviewer: string
+  stage: string
+  comment: string
+  stored: string
+  at: number
+} | null> {
+  const { db, keys } = sdb
+  const view = await roundView(sdb, def, responseId, viewer)
+  const seen =
+    !!view && (view.mine?.id === reviewId || !!view.reviews?.some((r) => r.id === reviewId))
+  if (!seen) return null
+  const row = await db
+    .prepare(
+      `SELECT id, round_id, reviewer, reviewer_name, comment, at FROM forms_reviews
+       WHERE id = ? AND response_id = ? AND comment IS NOT NULL`,
+    )
+    .bind(reviewId, responseId)
+    .first<{
+      id: string
+      round_id: string
+      reviewer: string
+      reviewer_name: string
+      comment: string
+      at: number
+    }>()
+  if (!row) return null
+  return {
+    id: row.id,
+    reviewer: await openStored(
+      keys,
+      reviewPlace(row.round_id, row.reviewer, 'reviewer_name'),
+      row.reviewer_name,
+    ),
+    stage: view!.stageKey,
+    comment: await openStored(
+      keys,
+      reviewPlace(row.round_id, row.reviewer, 'comment'),
+      row.comment,
+    ),
+    // The comment as stored (sealed), so the hand-over blanks exactly the copy it read.
+    stored: row.comment,
+    at: row.at,
+  }
 }

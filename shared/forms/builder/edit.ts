@@ -1,6 +1,6 @@
 // Editing a definition, as pure functions: each takes a definition and returns a new one, so the
 // builder can keep every step for undo and redo, and so the same edits can be tested without a page.
-import { conditionsOf, questionsOf } from '../engine/definition'
+import { conditionsOf, idsOf, questionsOf } from '../engine/definition'
 import type {
   Calculation,
   Condition,
@@ -16,6 +16,7 @@ import type {
   Row,
 } from '../engine/types'
 import { kindOfQuestion } from '../engine/values'
+import { classRank, minimumClass } from '../policy'
 
 export const CHOICE_TYPES: readonly QuestionType[] = [
   'choice.single',
@@ -25,20 +26,6 @@ export const CHOICE_TYPES: readonly QuestionType[] = [
 ]
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
-/** Every id a definition uses, so a new one never collides. */
-function ids(def: Definition): Set<string> {
-  const out = new Set<string>()
-  for (const page of def.pages) {
-    out.add(page.id)
-    for (const item of page.items) {
-      out.add(item.id)
-      if (item.kind === 'group' || item.kind === 'row') for (const q of item.items) out.add(q.id)
-    }
-  }
-  for (const c of def.calculations ?? []) out.add(c.id)
-  for (const e of def.endings ?? []) out.add(e.id)
-  return out
-}
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'
 const ID_LENGTH = 6
 function random(): string {
@@ -47,7 +34,7 @@ function random(): string {
 }
 /** A new id no part of the definition uses. Ids last for the life of the form and are never reused. */
 export function freshId(def: Definition, prefix: string): string {
-  const taken = ids(def)
+  const taken = idsOf(def)
   let id = `${prefix}-${random()}`
   while (taken.has(id)) id = `${prefix}-${random()}`
   return id
@@ -77,16 +64,21 @@ export function keyFrom(def: Definition, label: string, except?: string): string
   return `${base}_${n}`
 }
 
-/** The data class a new question of this type starts with. An author may raise it. */
-const CLASS: Partial<Record<QuestionType, DataClass>> = {
-  email: 'personal',
-  phone: 'personal',
-  address: 'personal',
-  'text.long': 'free-text',
-  file: 'personal',
-  record: 'internal',
-}
 const SCALE_TOP = 5
+/** The length limit a new text question starts with; the author may change it up to the policy's cap. */
+const DEFAULT_LENGTH: Partial<Record<QuestionType, number>> = {
+  'text.short': 100,
+  'text.long': 2000,
+}
+
+/**
+ * The least the policy allows, and never below `internal`: an author may raise it, or lower a
+ * closed question to `public` on purpose.
+ */
+function startingClass(type: QuestionType): DataClass {
+  const floor = minimumClass(type)
+  return classRank(floor) > classRank('internal') ? floor : 'internal'
+}
 
 export function blankQuestion(def: Definition, type: QuestionType, label = ''): Question {
   const id = freshId(def, 'q')
@@ -96,7 +88,7 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     key: keyFrom(def, label || type.replace(/\W+/g, '_')),
     type,
     label,
-    dataClass: CLASS[type] ?? 'internal',
+    dataClass: startingClass(type),
   }
   if (CHOICE_TYPES.includes(type))
     q.options = [
@@ -105,6 +97,9 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     ]
   if (type === 'rating') q.scale = { max: SCALE_TOP }
   if (type === 'scale') q.scale = { min: 1, max: SCALE_TOP }
+  // Every text answer has the engine's ceiling; start new questions lower.
+  const limit = DEFAULT_LENGTH[type]
+  if (limit !== undefined) q.validation = [{ rule: 'maxLength', value: limit }]
   return q
 }
 export const blankContent = (def: Definition): Content => ({

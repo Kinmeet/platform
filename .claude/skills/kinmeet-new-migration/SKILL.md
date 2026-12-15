@@ -21,7 +21,7 @@ bunx wrangler d1 migrations create DB <short_snake_case_description> --config wr
 
 Always pass `--config wrangler.jsonc` to `wrangler d1 migrations`: after a build, Wrangler reads the generated config and ignores `--env` (ADR-0009). Wrangler is the only tool that applies migrations; never run `drizzle-kit push`, `migrate` or `drop` (the hooks refuse them). Phase 2 of ADR-0009 adds `drizzle-kit generate` as a way to write the SQL.
 
-This creates the next numbered file (for example `0003_add_hello_messages.sql`) in the binding's `migrations_dir`. Never rename, reorder or edit a migration that has been merged; write a new one.
+This creates the next numbered file (for example `0003_add_hello_messages.sql`) in the binding's `migrations_dir`. Never rename, reorder or edit a migration that has been merged; write a new one. The one exception is a migration that failed on live, which live never recorded. It may be edited only with the EM's and the Tech Lead's agreement, flagged in the release pull request, after the founder records a fresh Time Travel bookmark, with SQL that is safe to re-run, never naming `safeguarding_items`, and with any clean-up of live rows reported as counts only. That clean-up runs first on live, because the Preview database has already recorded the original file. A Time Travel restore is founder-only. Follow [docs/runbooks/migrations.md](../../../docs/runbooks/migrations.md#if-a-migration-fails-on-live).
 
 ## 3. Write the SQL
 
@@ -32,6 +32,18 @@ This creates the next numbered file (for example `0003_add_hello_messages.sql`) 
 - Changing a column in SQLite means create-new, copy, drop, rename. Do it in one migration and keep the data.
 - Destructive steps (dropping a table or column with data) need a note in the PR and the EM's agreement.
 - No seed data with anything that looks like a real person.
+- Name every `CHECK` that isn't a single-column enum (`CONSTRAINT <table>_<rule> CHECK (...)`), so the Drizzle schema can name it too.
+- Migration numbers are taken in order across open PRs. If another open PR already holds the next number, take the one after it and say so in the PR, so the merged sequence has no clash.
+
+## 3a. Describe it for Drizzle (ADR-0017)
+
+New tables are described in `server/db/schema/<module>.ts`, one file per module. The SQL migration stays the source of truth; the schema follows it.
+
+- Same table and column names, nullability, primary key, foreign keys and indexes.
+- Every named `CHECK` in the SQL appears as a `check('<same name>', ...)` in the schema, and no others.
+- Sealed columns are named `*_sealed` (ADR-0015).
+- Never describe `safeguarding_items` in any schema (ADR-0009, safeguarding data rule).
+- `tests/unit/server/db/schema-matches.test.ts` reads every file in `server/db/schema/` and checks columns, nullability, primary keys and named checks against the migrated database. If you add a table, add its name to the test's list of expected tables.
 
 ## 4. Test it
 

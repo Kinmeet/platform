@@ -50,6 +50,11 @@ const formResponse = (id: string, deleteAfter: number) =>
 const emailLog = (id: string, deleteAfter: number) =>
   `INSERT INTO email_log (id, to_hmac, template_id, sent_at, delete_after)
    VALUES ('${id}', '${HMAC}', 'application_receipt', ${RECEIVED}, ${deleteAfter})`
+// A made-up item in the interim safeguarding store, handed over long ago: random bytes, not a
+// real record. The deletion job must never touch the store, however old an item is (#117).
+const safeguardingItem = (id: string) =>
+  `INSERT INTO safeguarding_items (id, key_version, iv, ciphertext, handed_over_at)
+   VALUES ('${id}', 1, randomblob(12), randomblob(32), ${PAST})`
 const auditEntry = (id: string, target: string, deleteAfter: number) =>
   `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
    VALUES ('${id}', ${RECEIVED}, 'test-actor', 'view_form_response', 'forms_responses', '${target}', ${deleteAfter})`
@@ -69,6 +74,7 @@ test('the daily job deletes rows past their date and keeps the rest', async ({ r
       emailLog(`${run}-log-new`, FUTURE),
       auditEntry(`${run}-audit-old`, `${run}-resp-old`, PAST),
       auditEntry(`${run}-audit-new`, `${run}-resp-old`, FUTURE),
+      safeguardingItem(`${run}-sg`),
     ].join(';\n'),
   )
 
@@ -80,12 +86,20 @@ test('the daily job deletes rows past their date and keeps the rest', async ({ r
       `SELECT id FROM forms_responses WHERE id LIKE '${run}-%'
        UNION ALL SELECT 'answer:' || response_id FROM forms_answers WHERE response_id LIKE '${run}-%'
        UNION ALL SELECT id FROM email_log WHERE id LIKE '${run}-%'
-       UNION ALL SELECT id FROM audit_log WHERE id LIKE '${run}-%'`,
+       UNION ALL SELECT id FROM audit_log WHERE id LIKE '${run}-%'
+       UNION ALL SELECT id FROM safeguarding_items WHERE id LIKE '${run}-%'`,
     )
       .map((row) => row.id)
       .sort()
   await expect
     .poll(remaining, { timeout: 20_000 })
-    // The old response goes with its answer; the new one keeps its answer.
-    .toEqual([`answer:${run}-resp-new`, `${run}-audit-new`, `${run}-log-new`, `${run}-resp-new`])
+    // The old response goes with its answer; the new one keeps its answer. The safeguarding item
+    // stays, though it is older than anything deleted.
+    .toEqual([
+      `answer:${run}-resp-new`,
+      `${run}-audit-new`,
+      `${run}-log-new`,
+      `${run}-resp-new`,
+      `${run}-sg`,
+    ])
 })

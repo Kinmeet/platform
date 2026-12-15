@@ -1,30 +1,81 @@
 <script setup lang="ts">
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
-// person may do in it is checked again on the server. Today that is the forms and their
-// responses (ADR-0011), and the reviews waiting for this person; the ADR-0010 lists of messages and applications are gone, and their
-// answers are with each form's responses.
+// person may do in it is checked again on the server. Today that is say hello messages
+// and applications (#322), the reviews waiting for this person, and, for the safeguarding lead and
+// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93).
+// The admin layout sets noindex.
+definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
-useHead({
-  title: () => t('admin.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+useHead({ title: () => t('admin.title') })
+
+const { data: me } = useFetch<{
+  ok: true
+  permissions: string[]
+  safeguardingUnopened: number | 'unknown' | null
+}>('/api/admin/me', { server: false, key: 'admin:me' })
+// The link follows the permission, so a failed count never hides it (Ezra, #244).
+const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
+const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
+// Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
+// it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
+// view is its own ticket (#325).
+const forms = computed(() => me.value?.permissions.includes('forms.edit') ?? false)
+// The reviews waiting for this person follow `submissions.read`, as their route does (#196).
+const reviews = computed(() => me.value?.permissions.includes('submissions.read') ?? false)
+const nothing = computed(
+  () =>
+    me.value !== undefined && me.value !== null && !forms.value && !lead.value && !reviews.value,
+)
 </script>
 
 <template>
   <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
     <h1 class="text-2xl font-semibold">{{ t('admin.title') }}</h1>
     <ul class="space-y-2">
-      <li>
-        <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
-        <p class="text-sm">{{ t('admin.forms_help') }}</p>
-      </li>
-      <li>
+      <template v-if="forms">
+        <li>
+          <NuxtLink to="/admin/hello" class="underline">{{ t('admin.hello_link') }}</NuxtLink>
+          <p class="text-sm">{{ t('admin.hello_help') }}</p>
+        </li>
+        <li>
+          <NuxtLink to="/admin/applications" class="underline">
+            {{ t('admin.applications_link') }}
+          </NuxtLink>
+          <p class="text-sm">{{ t('admin.applications_help') }}</p>
+        </li>
+      </template>
+      <li v-if="reviews">
         <NuxtLink to="/admin/forms/reviews" class="underline">{{
           t('admin.reviews_link')
         }}</NuxtLink>
         <p class="text-sm">{{ t('admin.reviews_help') }}</p>
       </li>
+      <li>
+        <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
+      <li v-if="lead">
+        <NuxtLink to="/admin/safeguarding" class="underline">
+          {{ t('admin.safeguarding_link') }}
+        </NuxtLink>
+        <UBadge
+          v-if="unopened === 'unknown'"
+          class="ms-2"
+          color="neutral"
+          variant="subtle"
+          :label="t('admin.safeguarding_unknown')"
+        />
+        <UBadge
+          v-else-if="typeof unopened === 'number' && unopened > 0"
+          class="ms-2"
+          color="warning"
+          variant="subtle"
+          :label="t('admin.safeguarding_waiting', { n: unopened })"
+        />
+        <p class="text-sm">{{ t('admin.safeguarding_help') }}</p>
+      </li>
     </ul>
+    <p v-if="nothing">{{ t('admin.nothing_yet') }}</p>
   </div>
 </template>

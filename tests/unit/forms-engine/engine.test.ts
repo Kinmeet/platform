@@ -9,6 +9,7 @@ import {
   nextStep,
   parseDefinition,
   publishable,
+  textLimit,
 } from '../../../shared/forms/engine'
 import type {
   Answers,
@@ -41,9 +42,9 @@ const colours = [
 ]
 
 /** Whether a question shown by `when` is visible with these answers. */
-function shown(items: Question[], when: Condition, answers: Answers, facts = {}): boolean {
+function shown(items: Question[], when: Condition, answers: Answers): boolean {
   const def = form([...items, q('target', 'text.short', { visibleWhen: when })])
-  return evaluate(def, answers, { today, facts }).visible.target!
+  return evaluate(def, answers, { today }).visible.target!
 }
 
 describe('reading a definition', () => {
@@ -61,6 +62,63 @@ describe('reading a definition', () => {
     expect(
       parseDefinition(form([{ ...q('a', 'text.short'), script: 'alert(1)' } as never])).ok,
     ).toBe(false)
+  })
+  it('refuses the features taken out of the engine (ADR-0011 amendment)', () => {
+    const parses = (def: unknown) => parseDefinition(def).ok
+    const base = form([q('a', 'text.short')])
+    // Each fixture parses without the removed part, so a refusal below is for that part alone.
+    expect(parses(base)).toBe(true)
+    expect(parses(form([q('a', 'yesno')]))).toBe(true)
+    expect(
+      parses(
+        form([q('a', 'text.short', { visibleWhen: { left: { answer: 'a' }, op: 'answered' } })]),
+      ),
+    ).toBe(true)
+    expect(parses({ ...base, marking: { show: 'score' } })).toBe(false)
+    expect(parses(form([{ ...q('a', 'yesno'), answer: { correct: true } } as never]))).toBe(false)
+    for (const type of ['record', 'file']) expect(parses(form([q('a', type as never)]))).toBe(false)
+    for (const field of [
+      { source: 'people.person' },
+      { peopleInvolved: true },
+      { openSearch: true },
+    ])
+      expect(parses(form([{ ...q('a', 'text.short'), ...field } as never]))).toBe(false)
+    for (const rule of [
+      { rule: 'regex', value: '^a$' },
+      { rule: 'fileTypes', value: ['.pdf'] },
+      { rule: 'maxFileSize', value: 1 },
+      { rule: 'maxFiles', value: 1 },
+    ])
+      expect(parses(form([q('a', 'text.short', { validation: [rule as never] })]))).toBe(false)
+    for (const left of [{ fact: 'x' }, { attribute: 'x' }, { marking: 'score' }])
+      expect(
+        parses(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } as never })])),
+      ).toBe(false)
+    const actions = {
+      ...base,
+      workflow: {
+        stages: [
+          { key: 'new', name: 'New', kind: 'pending' },
+          { key: 'done', name: 'Done', kind: 'closed' },
+        ],
+        transitions: [
+          {
+            key: 'm',
+            from: 'new',
+            to: 'done',
+            label: 'Done',
+            who: 'staff',
+            actions: [{ id: 'x', action: 'anything', map: {} }],
+          },
+        ],
+      },
+    }
+    expect(parses(actions)).toBe(false)
+    const [move] = actions.workflow.transitions
+    const { actions: _dropped, ...withoutActions } = move!
+    expect(
+      parses({ ...actions, workflow: { ...actions.workflow, transitions: [withoutActions] } }),
+    ).toBe(true)
   })
   it('refuses another format', () => {
     expect(parseDefinition({ ...form([]), format: 2 }).ok).toBe(false)
@@ -228,12 +286,6 @@ describe('comparisons', () => {
     expect(shown(number, { none: [no] }, a)).toBe(true)
     expect(shown(number, { none: [yes, no] }, a)).toBe(false)
     expect(shown(number, { all: [yes, { any: [no, { none: [no] }] }] }, a)).toBe(true)
-  })
-  it("facts come from the server's context, and a missing one is empty", () => {
-    const member: Comparison = { left: { fact: 'people.volunteer' }, op: 'is', right: v(true) }
-    expect(shown([], member, {}, { 'people.volunteer': true })).toBe(true)
-    expect(shown([], member, {}, {})).toBe(false)
-    expect(shown([], member, { 'people.volunteer': true } as Answers, {})).toBe(false)
   })
 })
 
@@ -605,12 +657,7 @@ describe('answers by type', () => {
     expect(evaluate(group(), entries(20), { today }).valid).toBe(true)
     expect(evaluate(group(3), entries(4), { today }).issues.g?.[0]?.rule).toBe('maxEntries')
   })
-  it('a record, an address and files', () => {
-    expect(issue(q('a', 'record', { source: 'people.person' }), 'acc_1')).toBeUndefined()
-    expect(
-      issue(q('a', 'record', { source: 'people.person', multiple: true }), ['acc_1', 'acc_2']),
-    ).toBeUndefined()
-    expect(issue(q('a', 'record', { source: 'people.person' }), ['acc_1'])).toBe('type')
+  it('an address', () => {
     expect(
       issue(q('a', 'address'), {
         line1: '1 Cherry Tree Walk',
@@ -621,26 +668,6 @@ describe('answers by type', () => {
     expect(
       issue(q('a', 'address'), { line1: '1 Cherry Tree Walk', town: '', postcode: 'NG7 2RD' }),
     ).toBe('type')
-    const file = { id: 'fil_1', name: 'script.pdf', size: 2000, type: 'application/pdf' }
-    const files = q('a', 'file', {
-      validation: [
-        { rule: 'fileTypes', value: ['.pdf', 'image/*'] },
-        { rule: 'maxFileSize', value: 1500 },
-        { rule: 'maxFiles', value: 1 },
-      ],
-    })
-    expect(
-      evaluate(
-        form([files]),
-        { a: [file, { ...file, name: 'notes.docx', type: 'application/msword' }] },
-        { today },
-      ).issues.a!.map((i) => i.rule),
-    ).toEqual(['fileTypes', 'maxFileSize', 'maxFiles'])
-    expect(
-      issue(q('a', 'file', { validation: [{ rule: 'fileTypes', value: ['.pdf', 'image/*'] }] }), [
-        { ...file, name: 'poster.png', type: 'image/png' },
-      ]),
-    ).toBeUndefined()
   })
   it('a named pattern, and the default when a rule has no message', () => {
     const postcode = q('a', 'text.short', {
@@ -666,7 +693,7 @@ describe('answers by type', () => {
 describe('the checks before publishing', () => {
   const codes = (def: Definition, options = {}) =>
     checkDefinition(def, options).map((p) => `${p.code}@${p.at}`)
-  it('wording, options, sources and scales', () => {
+  it('wording, options and scales', () => {
     expect(
       codes(
         form(
@@ -674,22 +701,12 @@ describe('the checks before publishing', () => {
             q('a', 'text.short', { label: ' ' }),
             q('b', 'choice.single'),
             q('c', 'choice.single', { options: [{ id: 'x', label: '' }] }),
-            q('d', 'record'),
-            q('e', 'record', { source: 'meets.kind' }),
             q('f', 'scale'),
           ],
           {},
         ),
-        { sources: ['people.person'] },
       ),
-    ).toEqual([
-      'no-label@a',
-      'no-options@b',
-      'no-label@c',
-      'no-source@d',
-      'unknown-source@e',
-      'no-scale@f',
-    ])
+    ).toEqual(['no-label@a', 'no-options@b', 'no-label@c', 'no-scale@f'])
   })
   it("a condition that refers to something missing, later, inside another group, or to an option that is not the question's", () => {
     const def: Definition = {
@@ -718,18 +735,16 @@ describe('the checks before publishing', () => {
                 }),
               ],
             },
-            q('f', 'text.short', { visibleWhen: { left: { fact: 'made.up' }, op: 'answered' } }),
           ],
         },
         { id: 'p2', title: 'Two', items: [q('later', 'text.short')] },
       ],
     }
-    expect(codes(def, { facts: ['people.volunteer'] })).toEqual([
+    expect(codes(def)).toEqual([
       'unknown-reference@a',
       'later-reference@b',
       'unknown-option@d',
       'outside-group@e',
-      'unknown-fact@f',
     ])
   })
   it('a comparison that does not suit the question, or is missing its other side', () => {
@@ -856,18 +871,35 @@ describe('the checks before publishing', () => {
       'unknown-reference@c',
     ])
   })
-  it('a rule that does not suit its question, and a pattern that could run away', () => {
+  it('a rule that does not suit its question, and a pattern that is not one of the named ones', () => {
     const def = form([
       q('a', 'number', { validation: [{ rule: 'minLength', value: 3 }] }),
       q('b', 'text.short', { validation: [{ rule: 'pattern', value: 'made-up' }] }),
-      q('c', 'text.short', { validation: [{ rule: 'regex', value: '^(a+)+$' }] }),
-      q('d', 'text.short', { validation: [{ rule: 'regex', value: '^[A-Z]{2}\\d{4}$' }] }),
     ])
-    expect(codes(def)).toEqual(['wrong-rule@a', 'wrong-rule@b', 'wrong-rule@c', 'wrong-rule@d'])
-    expect(codes(def, { allowRegex: true })).toEqual([
-      'wrong-rule@a',
-      'wrong-rule@b',
-      'unsafe-pattern@c',
-    ])
+    expect(codes(def)).toEqual(['wrong-rule@a', 'wrong-rule@b'])
+  })
+})
+
+describe('textLimit (#323)', () => {
+  const limited = (type: Question['type'], values: number[] = []) =>
+    q('q', type, { validation: values.map((value) => ({ rule: 'maxLength' as const, value })) })
+
+  it("is the lowest of the question's own limits and the ceiling", () => {
+    expect(textLimit(limited('text.long'))).toBe(5000)
+    expect(textLimit(limited('text.long', [2000, 300]))).toBe(300)
+    expect(textLimit(limited('text.long', [9000]))).toBe(5000)
+    expect(textLimit(limited('text.short'))).toBe(200)
+    expect(textLimit(limited('email'))).toBeUndefined()
+  })
+
+  it('is the number the engine checks against', () => {
+    for (const question of [limited('text.long', [300]), limited('text.long')]) {
+      const def = form([question])
+      const max = textLimit(question)!
+      const at = (n: number) =>
+        issuesOnPage(def, evaluate(def, { q: 'a'.repeat(n) }, { today: '2026-12-15' }), 'p')
+      expect(at(max)).toEqual({})
+      expect(Object.keys(at(max + 1))).toEqual(['q'])
+    }
   })
 })

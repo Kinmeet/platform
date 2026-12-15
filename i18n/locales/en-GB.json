@@ -6,9 +6,11 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
       "promise": "Our all-ages promise",
+      "privacy": "Privacy notice",
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
@@ -18,7 +20,9 @@
       "no_tracking": "No cookies, no trackers. The only outside script is a spam check on our forms.",
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
-      "fonts_atkinson": "Atkinson Hyperlegible Next"
+      "fonts_atkinson": "Atkinson Hyperlegible Next",
+      "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
+      "source_link": "the website's source code"
     }
   },
   "home": {
@@ -179,15 +183,22 @@
       "step": "Step {n} of {count}",
       "back": "Back",
       "continue": "Continue",
+      "count_limit": "You can use up to {max} characters.",
+      "count_left": "You have {count} character left | You have {count} characters left",
+      "count_over": "You have {count} character too many | You have {count} characters too many",
       "send": "Send",
       "sending": "Sending",
       "sent": "Thank you. Your answers have been sent.",
-      "fix": "One answer on this page needs a look. | {count} answers on this page need a look.",
+      "sent_label": "Sent",
+      "fix_heading": "There is 1 thing to fix | There are {count} things to fix",
+      "fix_item": "{question}: {message}",
+      "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
       "other": "Please tell us what",
       "other_option": "Something else",
       "yes": "Yes",
       "no": "No",
+      "date": "Date",
       "time": "Time",
       "stars": "{count} star | {count} stars",
       "rank_up": "Move {name} up",
@@ -211,6 +222,7 @@
       "language": "Language",
       "loading": "Loading the form",
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
+      "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
       "not_found": "It may have moved, or the link may be wrong. Check the link, or go back to the home page.",
       "closed_title": "This form isn't open",
@@ -252,16 +264,10 @@
       "maxDate": "This must be on or before {date}.",
       "minChosen": "Choose at least {min}.",
       "maxChosen": "Choose no more than {max}.",
-      "pattern": "This isn't in the form asked for.",
-      "regex": "This isn't in the form asked for.",
-      "record": "Choose from the list.",
-      "fileTypes": "This question can't take files here.",
-      "maxFileSize": "This question can't take files here.",
-      "maxFiles": "This question can't take files here."
+      "pattern": "This isn't in the form asked for."
     },
     "builder": {
       "page_title": "Build /f/{slug}",
-      "back": "All forms",
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
@@ -286,7 +292,8 @@
         "saving": "Saving…",
         "changed": "Someone else saved this form while you were working. Reload the page to see their changes. Your latest change is not saved.",
         "pending": "This version is waiting for approval, so changes can't be saved.",
-        "failed": "Your latest change could not be saved."
+        "failed": "Your latest change could not be saved.",
+        "signed_out": "Your sign-in has ended, so your latest change is not saved. Sign in again in a new tab, then come back here and try again."
       },
       "tabs": {
         "build": "Build",
@@ -354,9 +361,7 @@
         "rating": "Star rating",
         "scale": "Scale",
         "address": "Postal address",
-        "file": "File",
-        "consent": "Tick to agree",
-        "record": "From our records"
+        "consent": "Tick to agree"
       },
       "kinds": {
         "question": "Question",
@@ -507,7 +512,8 @@
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
-        "unauthenticated": "Your sign-in has ended. Sign in again.",
+        "signed_out": "Your sign-in has ended. Sign in again to carry on.",
+        "sign_in_unavailable": "Signing in isn't working at the moment. Try again in a few minutes.",
         "step_up_required": "Publishing needs you to confirm it is you.",
         "not_found": "This form doesn't exist, or it has been removed.",
         "slug_invalid": "Use 2 to 32 lower-case letters, numbers and dashes, starting and ending with a letter or number.",
@@ -525,14 +531,11 @@
       "problems": {
         "no-label": "Needs its wording.",
         "no-options": "Needs at least one option.",
-        "no-source": "Needs a source to choose from.",
-        "unknown-source": "Its source is not available on this site.",
         "no-scale": "Its scale needs a top above its bottom.",
         "unknown-reference": "Its logic refers to something that is no longer here.",
         "later-reference": "Its logic refers to a question that comes later.",
         "outside-group": "Its logic refers to a question inside a repeating group from outside it.",
         "unknown-option": "Its logic refers to an option that has been removed.",
-        "unknown-fact": "Its logic refers to a fact this site does not have.",
         "wrong-comparison": "A comparison in its logic does not suit the question it looks at.",
         "incomplete-comparison": "A comparison in its logic has nothing to compare with.",
         "unknown-target": "A route leads to a page or ending that is no longer here.",
@@ -540,7 +543,6 @@
         "route-back": "A route leads back to an earlier page.",
         "circular": "Calculations depend on each other in a circle.",
         "wrong-rule": "One of its checks does not suit this type of question.",
-        "unsafe-pattern": "Its pattern could take too long to check.",
         "not-a-number": "A calculation adds up answers that are not numbers.",
         "never-reached": "No route leads here, so nobody will see this page.",
         "never-shown": "Its condition can never be true, so nobody will see it.",
@@ -554,7 +556,7 @@
         "move-duplicate": "Shares its key with another move.",
         "move-unknown-stage": "Starts or ends at a stage the form does not have.",
         "move-nowhere": "Starts and ends at the same stage.",
-        "returned-no-way-back": "Needs a move the person who sent the answers can make, to send their changes back.",
+        "returned-no-way-back": "Answers can't be sent back for changes yet. Choose another kind of stage.",
         "stage-unreachable": "No move leads here, so no answers will reach it.",
         "stage-dead-end": "No move leads on from here, and it is not an ending.",
         "review-wrong-kind": "Only a stage that means \"being considered\" can ask for review.",
@@ -562,23 +564,8 @@
         "review-no-criteria": "Add at least one thing for reviewers to mark.",
         "criterion-no-label": "Each thing to mark needs a name.",
         "review-quorum": "Fewer people are named than the least number who must vote.",
+        "review-secret-marks": "Only a vote can be secret. Turn off the secret setting, or review with a vote.",
         "reason-not-decision": "Only a move to an approved or declined stage can ask for a reason.",
-        "unknown-action": "This move does something next that is not available now.",
-        "action-unmapped": "Something this move does next needs an answer it has not been given.",
-        "action-wrong-question": "Something this move does next takes an answer from a question that does not fit.",
-        "answer-wrong-type": "Its correct answer does not suit this kind of question.",
-        "answer-in-group": "A question that repeats cannot have a correct answer.",
-        "answer-special": "A question asking for special category information cannot have a correct answer.",
-        "answer-empty": "Its correct answer is empty.",
-        "answer-unknown-option": "Its correct answer names an option it no longer has.",
-        "answer-range": "The lowest correct number is above the highest.",
-        "answer-never-right": "Only one option can be chosen here, so only one can be the correct answer.",
-        "pass-mark-over": "The pass mark is more than the points there are.",
-        "marking-no-answers": "Answers are marked, but no question has a correct answer yet.",
-        "system-no-condition": "An automatic move needs a condition.",
-        "condition-not-system": "Only an automatic move has a condition.",
-        "system-loop": "Automatic moves could take answers round in a circle.",
-        "marking-unmarked": "This reads a score, but no question has a correct answer.",
         "respondent-missing": "This form must ask people signed out for their email address.",
         "respondent-twice": "The email address of whoever answers is asked once. Remove this copy.",
         "respondent-anonymous": "This form doesn't record who answers, so it can't ask for their email address here.",
@@ -588,6 +575,8 @@
         "question-type-not-allowed": "The form's purpose doesn't allow this kind of question.",
         "free-text-not-allowed": "The form's purpose doesn't allow people to write their own words.",
         "special-category": "No purpose allows special category answers yet.",
+        "length-limit-too-long": "Set the most characters to {most} or fewer to publish.",
+        "class-below-minimum": "This kind of question can't be marked this low. Choose how sensitive the answer is from the list.",
         "reader-not-allowed": "The form's purpose doesn't let this role read the answers.",
         "no-readers": "Choose at least one role to read the answers.",
         "retention-too-long": "Answers can be kept for {most} months at most.",
@@ -774,7 +763,7 @@
         "quorum": "Least number who must vote",
         "quorum_help": "Abstaining counts towards this.",
         "secret": "Secret vote",
-        "secret_help": "Nobody ever sees who voted which way, only the count.",
+        "secret_help": "Nobody ever sees who voted which way, only the count. Reviewers can't add a comment, and names are removed from the votes once the result is released or the answer moves on.",
         "criteria": "What reviewers mark",
         "criteria_help": "Each reviewer gives a whole number from 0 to the most for each one. A weight counts it more in the total.",
         "criterion_n": "Mark {n}",
@@ -821,9 +810,7 @@
         "to": "To",
         "who": "Who makes it",
         "movers": {
-          "staff": "The form's readers",
-          "submitter": "The person who answered",
-          "system": "Automatically, when its condition is met"
+          "staff": "The form's readers"
         },
         "decision_reason": "This move is a decision, so readers write a reason for the record. It is kept with the answer's history.",
         "add_move": "Add a move",
@@ -854,7 +841,6 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "back": "Back to the form",
       "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
@@ -936,7 +922,14 @@
         },
         "mark": "{label} (0 to {max})",
         "comment": "Comment (optional)",
-        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response.",
+        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response. Don't write a worry about someone's safety here: pass it to the safeguarding lead.",
+        "no_comment_secret": "A secret vote takes no comment, so nothing you write can show how you voted.",
+        "your_comment": "Your comment: {comment}",
+        "pass_own": "Pass your comment to safeguarding",
+        "pass_named": "Pass {name}'s comment to safeguarding",
+        "pass_check": "This moves the comment to the safeguarding lead and deletes it here. The vote or marks stay. It can't be undone.",
+        "pass_yes": "Yes, pass it on",
+        "pass_done": "The comment was passed to the safeguarding lead and deleted here.",
         "save": "Hand in your review",
         "change": "Change your review",
         "saved": "Your review has been handed in.",
@@ -953,7 +946,7 @@
         "tally": "For: {for}. Against: {against}. Abstained: {abstain}.",
         "passed": "The vote passed.",
         "not_passed": "The vote did not pass.",
-        "secret": "This vote is secret, so nobody sees who voted which way.",
+        "secret": "This vote is secret, so nobody sees who voted which way. Names are removed from the votes once the result is released or the response moves on.",
         "criterion": "Thing marked",
         "average": "Average",
         "range": "Lowest to highest",
@@ -995,25 +988,123 @@
     "danger": {
       "heading": "If someone is in danger",
       "body": "Call 999 straight away. Messages here aren't read around the clock."
+    },
+    "sent": {
+      "title": "Your message is with us.",
+      "again": "Send another message"
     }
   },
-  "email": {
-    "greeting": "Hello,",
-    "footer": "Kinmeet is a planned UK network of local groups run by volunteers.",
-    "applicationReceipt": {
-      "subject": "We have received your application",
-      "received": "We have received your application to help run Kinmeet.",
-      "next": "We read every application ourselves and will reply by email. You do not need to do anything else for now.",
-      "notYou": "If you did not apply, someone may have typed your email address by mistake. You can ignore this email.",
-      "signOff": "From the Kinmeet team"
+  "apply": {
+    "applying_for": "Applying for: {role}",
+    "steps_label": "Application steps",
+    "step_status": {
+      "done": "Done",
+      "current": "Current step",
+      "todo": "Not started"
+    },
+    "progress": "Step {step} of {count}: {title}",
+    "sent": {
+      "title": "Your application is with us.",
+      "keep_a_note": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
+      "next": "What happens next",
+      "back_to_roles": "Back to the roles",
+      "questions": "Questions in the meantime? You can ask on the say hello page.",
+      "say_hello": "Say hello"
     }
   },
   "admin": {
     "title": "Admin",
-    "forms_link": "Forms",
-    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "hello_link": "Say hello messages",
+    "hello_help": "Read messages sent from the say hello page, and change the form. Each message is deleted automatically on its deletion date.",
+    "applications_link": "Applications",
+    "applications_help": "Read applications for volunteer roles, change their questions, and open applications for another role. Each application is deleted automatically on its deletion date.",
     "reviews_link": "Reviews",
-    "reviews_help": "Responses waiting for your vote or marks."
+    "reviews_help": "Responses waiting for your vote or marks.",
+    "passkey_link": "Set up a passkey",
+    "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
+    "bar": {
+      "nav_label": "Admin",
+      "home": "Admin home",
+      "signed_in_as": "Signed in as {name}",
+      "sign_out": "Sign out",
+      "sign_out_failed_title": "Signing out didn't work",
+      "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
+    },
+    "sign_in_again": "Sign in again",
+    "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
+    "safeguarding_link": "Safeguarding",
+    "safeguarding_help": "Read concerns passed to safeguarding. Only the safeguarding lead and deputy can open them.",
+    "safeguarding_waiting": "{n} not yet opened",
+    "safeguarding": {
+      "title": "Safeguarding",
+      "lead": "Concerns passed to safeguarding from the forms. Only you and the deputy can open them, and every opening is recorded in the audit log. There is no way to copy, export or delete them here.",
+      "loading": "Loading…",
+      "list": "Passed to safeguarding",
+      "none": "Nothing has been passed to safeguarding.",
+      "item": "Item {n}, passed on {when}",
+      "new": "Not yet opened",
+      "opened": "Opened",
+      "heading": "Passed on {when}",
+      "received": "First received",
+      "form": "Came from",
+      "version": "Form version",
+      "address": "Email address of the person who wrote",
+      "raw": "What was sent",
+      "nothing": "Nothing was sent with it.",
+      "step_up": "Confirm it's you with your passkey to see these.",
+      "confirm": "Confirm with your passkey",
+      "try_again": "Try again",
+      "refusals": {
+        "forbidden": "Only the safeguarding lead and deputy can see this page.",
+        "unavailable": "This can't be opened just now. Try again later, and if it keeps happening, tell the founder.",
+        "not_found": "That item isn't there any more.",
+        "failed": "Something went wrong. Try again."
+      },
+      "form_path": "/f/{slug}",
+      "opening": "Opening…",
+      "unlabelled": "(No question)",
+      "comments": "Reviewers' comments",
+      "comment_by": "{reviewer}, reviewing at the {stage} stage",
+      "handed_over_by": "Passed on by"
+    },
+    "safeguarding_unknown": "Couldn't check for items not yet opened",
+    "areas": {
+      "back": {
+        "hello": "Back to say hello messages",
+        "applications": "Back to applications",
+        "home": "Back to admin home"
+      },
+      "state": "State",
+      "hello": {
+        "title": "Say hello messages",
+        "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
+        "form_heading": "The say hello form at {address}",
+        "kept": "Messages kept",
+        "read": "Read the messages",
+        "change": "Change the form",
+        "none": "There's no say hello form.",
+        "read_named": "Read the messages from {address}",
+        "change_named": "Change the form at {address}"
+      },
+      "applications": {
+        "title": "Applications",
+        "lead": "Applications for volunteer roles. Each role has its own form, and each application is deleted automatically on its deletion date.",
+        "heading": "Application forms",
+        "role": "Role",
+        "kept": "Applications kept",
+        "links": "Read or change",
+        "read": "Read applications",
+        "change": "Change the questions",
+        "none": "No role has an application form yet.",
+        "new": "Open applications for another role",
+        "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
+        "purpose": "Which role?",
+        "purpose_help": "You can only choose a role we've already agreed what to ask for.",
+        "purpose_missing": "Choose the role.",
+        "waiting": "Waiting for a decision"
+      }
+    },
+    "nothing_yet": "There's nothing here for your role yet."
   },
   "error_page": {
     "not_found": {
@@ -1049,6 +1140,39 @@
       }
     }
   },
+  "about": {
+    "page_title": "About Kinmeet",
+    "title": "About Kinmeet",
+    "lede": "What Kinmeet is, and how it is run.",
+    "sections": {
+      "what": {
+        "heading": "What Kinmeet is",
+        "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
+        "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
+        "never": "Meets will never be paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
+        "where": "We are starting in England and Wales."
+      },
+      "when": {
+        "heading": "When meets start",
+        "charity": "We are registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
+        "no_meets": "There will be no public meets until Kinmeet is a registered charity and has insurance."
+      },
+      "run": {
+        "heading": "Who runs Kinmeet",
+        "board": "A board of 3 to 5 trustees runs Kinmeet. They are adults who are not related to each other.",
+        "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
+        "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
+        "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
+        "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
+      },
+      "open": {
+        "heading": "What we publish",
+        "publish": "We work in the open. We will publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
+        "never": "We never publish safeguarding cases, anything that could identify someone, security details or bank statements.",
+        "names": "Our website names organisers and trustees by their role and community name only, never by their legal name."
+      }
+    }
+  },
   "privacy": {
     "page_title": "Privacy notice",
     "title": "Privacy notice",
@@ -1062,10 +1186,10 @@
     },
     "collect": {
       "heading": "What we collect",
-      "hello_label": "If you use the say hello form:",
-      "hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
-      "trustee_label": "If you apply to be a founding trustee:",
-      "trustee": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "say_hello_label": "If you use the say hello form:",
+      "say_hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
+      "trustee_application_label": "If you apply to be a founding trustee:",
+      "trustee_application": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "form_label": "When you send a form:",
       "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
     },
@@ -1081,12 +1205,12 @@
       "what": "What",
       "why": "Why",
       "basis": "Legal reason",
-      "hello": {
+      "say_hello": {
         "what": "Say hello messages",
         "why": "To reply to you",
         "basis": "Our legitimate interest in answering people who contact us"
       },
-      "trustee": {
+      "trustee_application": {
         "what": "Trustee applications",
         "why": "To choose Kinmeet's first trustees",
         "basis": "Our legitimate interest in setting up the charity safely"
@@ -1104,8 +1228,8 @@
     },
     "keep": {
       "heading": "How long we keep it",
-      "hello": "Say hello messages: 12 months after our last reply.",
-      "trustee": "Trustee applications that are not taken forward: 6 months after we tell you.",
+      "say_hello": "Say hello messages: {months} months after our last reply.",
+      "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."
     },
@@ -1129,14 +1253,48 @@
       "scrambled_ip": "To stop spam, our website briefly uses a scrambled version of your internet connection's address (IP address) to limit how many forms can be sent from one place in a minute. It is never saved with what you send and is forgotten within minutes.",
       "turnstile_what": "Turnstile check and sending limits",
       "backups": "After deletion, a copy may stay in our secure recovery backups for up to 7 days before it is gone for good.",
-      "collect_trustee": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "collect_trustee_application": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "safety_what": "A message that tells us someone may be at risk",
       "safety_why": "To keep people safe",
-      "keep_hello": "Say hello messages: 12 months after our last reply, or 12 months after you sent it if we haven't replied.",
+      "keep_say_hello": "Say hello messages: {months} months after our last reply, or {months} months after you sent it if we haven't replied.",
       "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
+  },
+  "data_page": {
+    "page_title": "How we handle data",
+    "title": "How we handle data",
+    "intro": "This page lists everything our forms can collect, why we collect it, how long we keep it and who can read it.",
+    "generated": "The website builds this page from the same list it uses to collect and delete information, so the two always match.",
+    "privacy": "Our {link} explains who is responsible for your data and what your rights are.",
+    "privacy_link": "privacy notice",
+    "table": {
+      "heading": "What our forms collect",
+      "what": "What",
+      "why": "Why",
+      "keep": "How long we keep it",
+      "readers": "Who can read it"
+    },
+    "keep": {
+      "replied": "{months} months after our last reply. If we haven't replied, {months} months after you sent it.",
+      "outcome_told": "If we don't take your application forward, {months} months after we tell you.",
+      "round_close": "If we haven't told you the outcome yet: {months} months after applications close, or {months} months after you applied if no closing date was set."
+    },
+    "readers": {
+      "organiser": "Local group organisers",
+      "group_safeguarding_contact": "Group safeguarding contacts",
+      "central_team": "The central team",
+      "secretary": "The secretary",
+      "treasurer": "The treasurer",
+      "safeguarding_lead": "The safeguarding lead and their deputy",
+      "trustee": "The trustees",
+      "chair": "The chair of the trustees",
+      "developer": "The developer"
+    },
+    "founder_roles": "Until the trustees are appointed, the founder holds all of these roles.",
+    "safeguarding": "If a message tells us someone may be at risk, it goes only to our safeguarding lead and their deputy. They keep it separately under our safeguarding policy, and the website does not delete it automatically.",
+    "automatic": "The website deletes everything in the table above automatically when its time is up."
   },
   "accessibility": {
     "page_title": "Accessibility statement",
@@ -1172,6 +1330,7 @@
   },
   "signIn": {
     "title": "Signing in",
+    "intro": "Sign in to the Kinmeet admin pages with your passkey.",
     "lead": "We could not sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
@@ -1182,6 +1341,60 @@
       "refused": "Kinmeet mail did not confirm who you are. Please try again.",
       "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
     },
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "passkey": {
+      "button": "Sign in with your passkey",
+      "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
+      "continue": "Continue",
+      "noPasskey": "No passkey yet? Ask the secretary for an enrolment link."
+    },
+    "mail": {
+      "heading": "Signing in through Kinmeet mail",
+      "intro": "Until everyone has a passkey here, you can still sign in through Kinmeet mail.",
+      "button": "Sign in through Kinmeet mail"
+    }
+  },
+  "passkey": {
+    "problem": {
+      "expired": "That took too long. Please try again.",
+      "cancelled": "That was cancelled. You can try again when you are ready.",
+      "not_supported": "This browser cannot use passkeys. Try an up-to-date browser, or another device.",
+      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+      "unavailable": "Passkeys are not available here just now. Please try again in a few minutes.",
+      "failed": "Something went wrong. Please try again.",
+      "signed_out": "You have been signed out. Please sign in again.",
+      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
+      "passkey_refused": "That passkey does not work here. Try the passkey you set up for Kinmeet, or ask the secretary for an enrolment link.",
+      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "link_missing": "This page needs the whole link you were given. Open the link again, exactly as you received it.",
+      "link_expired": "This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.",
+      "already_on_device": "This device already has a Kinmeet passkey for your account. You can use it to sign in.",
+      "already_enrolled": "You already have a passkey here. Use it to sign in.",
+      "not_fresh": "To keep your account safe, confirm it is you with Kinmeet mail first, then come back to this page.",
+      "not_matched": "Your Kinmeet mail account is not linked to an account here yet. Ask the secretary to link it.",
+      "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
+    },
+    "enrol": {
+      "title": "Set up your passkey",
+      "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There is no password to remember.",
+      "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
+      "button": "Set up a passkey",
+      "done": "Your passkey is ready. Sign in with it now.",
+      "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you have been signed out everywhere. Sign in with the new passkey now.",
+      "signIn": "Go to sign in"
+    },
+    "confirm": {
+      "title": "Confirm it is you",
+      "intro": "To do this, confirm with the passkey you signed in with. It only takes a moment.",
+      "button": "Confirm with your passkey",
+      "back": "Go back without confirming"
+    },
+    "switchOver": {
+      "title": "Set up a passkey",
+      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready.",
+      "button": "Set up a passkey",
+      "confirm": "Confirm with Kinmeet mail",
+      "done": "Your passkey is ready. Next time, sign in with your passkey."
+    }
   }
 }

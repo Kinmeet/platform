@@ -2,6 +2,7 @@ import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deployEnvironmentProblem } from './shared/deploy-env'
+import { LIVE_SITE_URL, NEVER_INDEXED } from './shared/indexing'
 import { siteLocales } from './shared/site-locales'
 import { buildSecurityHeaders } from './server/utils/security-headers'
 
@@ -62,12 +63,14 @@ export default defineNuxtConfig({
     },
   },
 
-  // No environment is indexed yet (#106). Staging and Previews never will be;
-  // whether live is indexed before launch goes to the founder's M1 review,
-  // and turning it on is this one setting. With it off, every page sends
-  // `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and
-  // /robots.txt disallows everything.
+  // D-14: search engines index live's public pages only. Live and every
+  // Preview come from the same build (ADR-0009), so nothing here turns
+  // indexing on: server/plugins/site-indexing.ts does, per request, when
+  // KINMEET_ENV is `live`. Everywhere else every page sends
+  // `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and /robots.txt
+  // disallows everything. Absolute and canonical URLs always name live.
   site: {
+    url: LIVE_SITE_URL,
     indexable: false,
   },
 
@@ -77,6 +80,15 @@ export default defineNuxtConfig({
     botDetection: false,
     // Keep /robots.txt to the rules alone.
     credits: false,
+    // Never indexed, even on live: robots.txt disallows them, and their pages
+    // send `X-Robots-Tag: noindex, nofollow`.
+    disallow: [...NEVER_INDEXED],
+  },
+
+  routeRules: {
+    // @nuxtjs/robots leaves /api out of its per-path header on an indexable
+    // site, so the API says it here, on every environment.
+    '/api/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
   },
 
   css: ['~/assets/css/main.css'],

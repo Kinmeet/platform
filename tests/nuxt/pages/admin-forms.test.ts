@@ -3,7 +3,8 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axe from 'axe-core'
-import { ref } from 'vue'
+import { h, ref } from 'vue'
+import AdminLayout from '../../../app/layouts/admin.vue'
 import FormsList from '../../../app/pages/admin/forms/index.vue'
 import FormBuilder from '../../../app/pages/admin/forms/[id]/index.vue'
 import FormsBuilderPublish from '../../../app/components/forms/builder/FormsBuilderPublish.vue'
@@ -24,8 +25,12 @@ let start: Definition
 let created: unknown[]
 let saves: { revision: number; definition: Definition }[]
 let saveStatus: number
+let saveRefusal: string
+let listRefusal: { status: number; error: string } | null
 let publishRefusal: string | null
 let publishCount: (body: { revision?: number }) => void
+/** How many draft saves had arrived when each sign-out post came in. */
+let savesAtSignOut: number[]
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
@@ -33,8 +38,11 @@ beforeEach(() => {
   created = []
   saves = []
   saveStatus = 200
+  saveRefusal = 'changed'
+  listRefusal = null
   publishRefusal = null
   publishCount = () => {}
+  savesAtSignOut = []
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -43,10 +51,18 @@ afterEach(() => {
 
 registerEndpoint('/api/admin/f', {
   method: 'GET',
-  handler: defineEventHandler(() => ({
-    ok: true,
-    forms: [{ id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 }],
-  })),
+  handler: defineEventHandler((event) => {
+    if (listRefusal) {
+      setResponseStatus(event, listRefusal.status)
+      return { ok: false, error: listRefusal.error }
+    }
+    return {
+      ok: true,
+      forms: [
+        { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 },
+      ],
+    }
+  }),
 })
 registerEndpoint('/api/admin/f', {
   method: 'POST',
@@ -121,7 +137,7 @@ registerEndpoint(`/api/admin/f/${FORM_ID}/draft`, {
     saves.push(body)
     if (saveStatus !== 200) {
       setResponseStatus(event, saveStatus)
-      return { ok: false, error: 'changed' }
+      return { ok: false, error: saveRefusal }
     }
     return { ok: true, revision: body.revision + 1 }
   }),
@@ -135,6 +151,21 @@ registerEndpoint(`/api/admin/f/${FORM_ID}/publish`, {
       return { ok: false, error: publishRefusal }
     }
     return { ok: true, result: 'published', number: 1 }
+  }),
+})
+
+// The admin layout's bar, for the builder mounted inside it (#208).
+registerEndpoint('/api/admin/me', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({ ok: true, name: 'Test Organiser' })),
+})
+registerEndpoint('/api/auth/sign-out', {
+  method: 'POST',
+  handler: defineEventHandler((event) => {
+    savesAtSignOut.push(saves.length)
+    // Refused, so the test page stays where it is rather than loading the home page.
+    setResponseStatus(event, 403)
+    return { ok: false, error: 'forbidden' }
   }),
 })
 
@@ -167,6 +198,28 @@ describe('forms list', () => {
     expect(row.find('a').attributes('href')).toBe(`/admin/forms/${FORM_ID}`)
   })
 
+  it('offers to sign in again when the sign-in has ended, not a raw key or a retry', async () => {
+    listRefusal = { status: 401, error: 'signed_out' }
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
+    )
+    expect(wrapper.text()).not.toContain('forms.builder.refusals')
+    const link = wrapper.findAll('a').find((a) => a.text() === 'Sign in again')
+    expect(link?.attributes('href')).toBe('/api/auth/sign-in?next=%2Fadmin%2Fforms')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(false)
+  })
+
+  it('says when signing in is unavailable, and keeps Try again', async () => {
+    listRefusal = { status: 503, error: 'sign_in_unavailable' }
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("Signing in isn't working at the moment."),
+    )
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(true)
+    expect(wrapper.findAll('a').some((a) => a.text() === 'Sign in again')).toBe(false)
+  })
+
   it('asks for a purpose before starting a form', async () => {
     const wrapper = await mount(FormsList, '/admin/forms')
     await wrapper.find('form.forms-new').trigger('submit')
@@ -195,6 +248,13 @@ describe('form builder', () => {
     await expectNoAxeViolations(wrapper.element)
   })
 
+  it('leads back to the area its purpose belongs to, not the forms list (#321)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const back = wrapper.findAll('a').find((a) => a.text() === 'Back to say hello messages')
+    expect(back?.attributes('href')).toBe('/admin/hello')
+    expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/admin/forms')).toBe(false)
+  })
+
   it('starts saving a published form with no draft from the live revision', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -215,7 +275,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: 'Sample',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -252,6 +312,27 @@ describe('form builder', () => {
     }
   })
 
+  it('sends a waiting change before signing out from the admin bar', async () => {
+    // The real builder inside the real admin layout, so this fails if the builder stops
+    // registering its flush with the layout (Kit, #249).
+    const wrapper = await mountSuspended(AdminLayout, {
+      route: `/admin/forms/${FORM_ID}`,
+      attachTo: document.body,
+      slots: { default: () => h(FormBuilder) },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await vi.waitFor(() => expect(wrapper.find('.forms-details input').exists()).toBe(true))
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    // Still inside the quiet spell: nothing has been saved yet.
+    expect(saves).toHaveLength(0)
+    await wrapper.get('header form').trigger('submit')
+    await vi.waitFor(() => expect(savesAtSignOut).toHaveLength(1))
+    // The draft PUT arrived before the sign-out POST.
+    expect(savesAtSignOut).toEqual([1])
+    expect(saves[0]!.definition.presentation?.title).toBe('Sample form title')
+  })
+
   it('undoes an edit, and says so', async () => {
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     await wrapper.find('.forms-details input').setValue('Sample form title')
@@ -271,6 +352,80 @@ describe('form builder', () => {
       expect(wrapper.find('[role="alert"]').text()).toContain('Someone else saved'),
     )
     expect(button(wrapper, 'Reload the form').exists()).toBe(true)
+  })
+
+  it('says the sign-in has ended when a save is refused as signed out, and keeps the change', async () => {
+    saveStatus = 401
+    saveRefusal = 'signed_out'
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    await vi.waitFor(() => expect(saves).toHaveLength(1), { timeout: 3000 })
+    await vi.waitFor(() =>
+      expect(wrapper.find('[role="alert"]').text()).toContain('Your sign-in has ended'),
+    )
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).not.toContain('could not be saved')
+    // Signing in again happens in a new tab, so the change on this page is not lost.
+    const link = alert.findAll('a').find((a) => a.text().startsWith('Sign in again'))
+    expect(link?.attributes('href')).toBe(
+      `/api/auth/sign-in?next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
+    )
+    expect(link?.attributes('target')).toBe('_blank')
+    // Once signed in again, Try again sends the change that was kept.
+    saveStatus = 200
+    await button(wrapper, 'Try again').trigger('click')
+    await vi.waitFor(() => expect(saves).toHaveLength(2))
+    expect(saves[1]!.definition.presentation?.title).toBe('Sample form title')
+    await vi.waitFor(() =>
+      expect(wrapper.find('.forms-builder__saving').text()).toBe('All changes saved'),
+    )
+  })
+
+  it('offers to sign in again when publishing is refused as signed out', async () => {
+    publishRefusal = 'signed_out'
+    const state = ref<string>('saved')
+    const draft = { state, revision: ref(4), flush: async () => {} }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
+    )
+    const link = wrapper.findAll('a').find((a) => a.text() === 'Sign in again')
+    expect(link?.attributes('href')).toBe(
+      `/api/auth/sign-in?next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
+    )
+  })
+
+  it('says the generic failure for a refusal code with no words', async () => {
+    publishRefusal = 'made_up_code'
+    const state = ref<string>('saved')
+    const draft = { state, revision: ref(4), flush: async () => {} }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("That didn't work. Check your connection and try again."),
+    )
+    expect(wrapper.text()).not.toContain('forms.builder.refusals')
   })
 
   it('does not publish when the latest change could not be saved', async () => {
@@ -346,7 +501,7 @@ describe('form builder', () => {
         key: 'second',
         type: 'text.short',
         label: 'A made-up follow-up',
-        dataClass: 'internal',
+        dataClass: 'personal',
         visibleWhen: { left: { answer: 'q-first' }, op: 'is', right: { value: true } },
       },
       {
@@ -355,7 +510,7 @@ describe('form builder', () => {
         key: 'third',
         type: 'text.short',
         label: 'A third made-up question',
-        dataClass: 'internal',
+        dataClass: 'personal',
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
@@ -430,7 +585,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: '',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     const item = wrapper.find('.forms-outline__items .forms-outline__pick')
@@ -442,6 +597,46 @@ describe('form builder', () => {
     expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
   })
 
+  it('offers only the sensitivity classes a question of its type may have (FE-02)', async () => {
+    start.pages[0]!.items.push(
+      {
+        kind: 'question',
+        id: 'q-long',
+        key: 'long',
+        type: 'text.long',
+        label: 'A made-up long question',
+        dataClass: 'free-text',
+      },
+      {
+        kind: 'question',
+        id: 'q-old',
+        key: 'old',
+        type: 'text.short',
+        label: 'A made-up question saved before the floor',
+        dataClass: 'internal',
+      },
+    )
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const picks = wrapper.findAll('.forms-outline__items .forms-outline__pick')
+    const classes = () =>
+      (
+        wrapper
+          .findAllComponents({ name: 'USelect' })
+          .find((c) =>
+            (c.props('items') as { value: string }[]).some((i) => i.value === 'free-text'),
+          )!
+          .props('items') as { value: string }[]
+      ).map((i) => i.value)
+    await picks[0]!.trigger('click')
+    expect(classes()).toEqual(['free-text'])
+    // A class below the floor from an older draft still shows, with the problem beside it.
+    await picks[1]!.trigger('click')
+    expect(classes()).toEqual(['internal', 'personal', 'free-text'])
+    expect(wrapper.find('.forms-details__problems').text()).toContain(
+      "This kind of question can't be marked this low.",
+    )
+  })
+
   it('asks for the passkey again when publishing needs it', async () => {
     start.pages[0]!.items.push({
       kind: 'question',
@@ -449,7 +644,7 @@ describe('form builder', () => {
       key: 'sample',
       type: 'text.short',
       label: 'A made-up question',
-      dataClass: 'internal',
+      dataClass: 'personal',
     })
     publishRefusal = 'step_up_required'
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)

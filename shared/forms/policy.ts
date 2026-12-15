@@ -3,7 +3,8 @@ import { findPurpose, type FieldType, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
 import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
-import { SOURCE_LOCALE } from './engine/types'
+import { TEXT_MAX } from './engine/validation'
+import { DATA_CLASSES, SOURCE_LOCALE } from './engine/types'
 import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './copy'
 
@@ -45,6 +46,8 @@ export interface PolicyProblem {
     | 'question-type-not-allowed'
     | 'free-text-not-allowed'
     | 'special-category'
+    | 'class-below-minimum'
+    | 'length-limit-too-long'
     | 'reader-not-allowed'
     | 'no-readers'
     | 'retention-too-long'
@@ -64,7 +67,7 @@ export interface PolicyProblem {
 /**
  * The engine's question types each P3 field type covers. A purpose lists field types in P3's own
  * words; a question is allowed when its engine type is covered by one of them. A type that no
- * field type covers (a file, a date, a record picker) can't be collected until a purpose allows it.
+ * field type covers (a date, a number, an address) can't be collected until a purpose allows it.
  */
 const COVERS: Record<FieldType, readonly QuestionType[]> = {
   short_text: ['text.short'],
@@ -77,6 +80,41 @@ const COVERS: Record<FieldType, readonly QuestionType[]> = {
 
 /** Question types where people write their own words. A form with any needs "pass to safeguarding" (SG6). */
 const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long']
+
+/**
+ * The least sensitive data class each question type may carry (FE-02). The class decides how an
+ * answer is stored, kept and read (plan 07.2), and plan 22 encrypts every answer above `public`,
+ * so a type where people write their own words or give contact details must never be marked as
+ * less than this. Short text is often a name, so at least `personal`; long text is people's own
+ * words, so at least `free-text`. Both are above `public`, so both are encrypted. Anything that
+ * treats people's own words specially, such as the safeguarding hand-over (`hasFreeText`), goes
+ * by the question's type, never by its class, so short text is covered there too. A type not listed may be marked `public`. The words typed into
+ * an "Other" box are stored as `free-text` whatever the question's class (`server/forms/responses.ts`).
+ */
+const MINIMUM_CLASS: Partial<Record<QuestionType, DataClass>> = {
+  'text.short': 'personal',
+  'text.long': 'free-text',
+  email: 'personal',
+  phone: 'personal',
+  url: 'personal',
+  address: 'personal',
+}
+
+/** Where a class sits from least (`public`) to most (`special`) sensitive. */
+export function classRank(cls: DataClass): number {
+  return DATA_CLASSES.indexOf(cls)
+}
+
+/** The least sensitive class a question of this type may carry. */
+export function minimumClass(type: QuestionType): DataClass {
+  return MINIMUM_CLASS[type] ?? 'public'
+}
+
+/** The classes an author may choose for a question of this type: its minimum or more, never `special`. */
+export function classesFor(type: QuestionType): DataClass[] {
+  const floor = classRank(minimumClass(type))
+  return DATA_CLASSES.filter((cls) => cls !== 'special' && classRank(cls) >= floor)
+}
 
 export function allowedTypes(purpose: Purpose): Set<QuestionType> {
   return new Set(purpose.fieldTypes.flatMap((type) => COVERS[type]))
@@ -122,7 +160,19 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   for (const { question } of questionsOf(def)) {
     if (!allowed.has(question.type))
       add('question-type-not-allowed', question.id, { type: question.type })
+    // The engine never takes a text answer longer than `TEXT_MAX`; a rule may only lower it.
+    if (question.type === 'text.short' || question.type === 'text.long') {
+      const cap = TEXT_MAX[question.type]
+      if (
+        (question.validation ?? []).some(
+          (r) => r.rule === 'maxLength' && (typeof r.value !== 'number' || r.value > cap),
+        )
+      )
+        add('length-limit-too-long', question.id, { most: String(cap) })
+    }
     if (question.dataClass === 'special') add('special-category', question.id)
+    else if (classRank(question.dataClass) < classRank(minimumClass(question.type)))
+      add('class-below-minimum', question.id, { minimum: minimumClass(question.type) })
   }
   // The respondent item (the address of somebody signed out) is the "about you" contact every
   // purpose already includes, as in ADR-0010, so it is not one of the purpose's field types.
@@ -176,7 +226,11 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   return problems
 }
 
-/** What a question is, for comparing two versions: its type, sensitivity, options and "Other". */
+/**
+ * What a question collects, for comparing two versions: its type, sensitivity, options, "Other",
+ * whether more than one may be chosen, its scale and its rules with their values (FE-07). A rule's
+ * own wording is left out: rewording is checked for sensitive terms instead.
+ */
 function shape(def: Definition): Map<string, string> {
   return new Map(
     questionsOf(def).map(({ question }) => [
@@ -186,6 +240,9 @@ function shape(def: Definition): Map<string, string> {
         question.dataClass,
         (question.options ?? []).map((o) => o.id),
         question.allowOther ?? false,
+        question.multiple ?? false,
+        question.scale ? [question.scale.min ?? null, question.scale.max] : null,
+        (question.validation ?? []).map((r) => [r.rule, r.value ?? null]),
       ]),
     ]),
   )
@@ -223,7 +280,7 @@ function allText(def: Definition): string[] {
 }
 
 /**
- * Languages whose sensitive-term list no speaker has reviewed yet. The list in `publish.ts` is
+ * Languages whose sensitive-term list no speaker has reviewed yet. The list in `copy.ts` is
  * English, so in these languages the check can't see a sensitive term: until a reviewed list
  * exists, any new or changed asking text in them, and turning one on, needs a second person.
  */
@@ -266,7 +323,7 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (allText(next.definition).some((text) => hasSensitiveTerm({ 'en-GB': { text } }))) return true
+  if (allText(next.definition).some((text) => hasSensitiveTerm(text))) return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true

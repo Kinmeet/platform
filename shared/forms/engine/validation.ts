@@ -2,7 +2,7 @@
 // from the same definition, and the server's answer is the one that counts. An issue names its rule;
 // the words shown are the author's own message where the rule has one, the platform's otherwise.
 import { OTHER, PATTERNS } from './types'
-import type { Address, Context, FileRef, Issue, Question, Rule, Value } from './types'
+import type { Address, Context, Issue, Question, Rule, Value } from './types'
 import { addDays, isDate, isDateTime, isEmpty, isTime } from './values'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -24,6 +24,56 @@ export function unanswered(q: Question, value: unknown): boolean {
 const wrong: Issue = { rule: 'type' }
 /** The longest an "Other" answer's own words may be. */
 export const OTHER_MAX = 500
+/**
+ * The longest a text answer may ever be, whatever its rules say: a question's own `maxLength`
+ * may only lower this. It keeps a form with no limit from collecting, or storing, a very long
+ * answer (FE-05). Counted before trimming, so spaces can't get round it.
+ */
+export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
+/**
+ * The longest any typed answer may be, whatever its rules say, in one place: text as `TEXT_MAX`,
+ * an email address as the 254 characters a mail path may hold (RFC 5321), a web address at 2,048,
+ * and each part of a postal address on its own (a postcode at 16, room for the longest real
+ * one with spacing to spare). Counted before trimming, and before any pattern runs, so a very
+ * long value never reaches a regular expression (#265).
+ */
+export const LENGTH_MAX = {
+  ...TEXT_MAX,
+  email: 254,
+  url: 2048,
+  address: { line1: 200, line2: 200, town: 200, county: 200, postcode: 16, country: 200 },
+} as const satisfies Record<string, number | Record<keyof Address, number>>
+/**
+ * An answer over the ceiling, told as the lowest limit that applies, with the author's own words
+ * for it: the question's own `maxLength` when it is lower, so the person is given the number they
+ * must actually meet, not one they would then be told again to cut below.
+ */
+function lowestMaxLength(q: Question, ceiling: number): Rule | undefined {
+  let lowest: Rule | undefined
+  for (const r of q.validation ?? [])
+    if (r.rule === 'maxLength' && typeof r.value === 'number' && r.value < ceiling)
+      if (!lowest || r.value < (lowest.value as number)) lowest = r
+  return lowest
+}
+/**
+ * The most characters a text answer may have: the lowest of its own `maxLength` and the ceiling.
+ * What the form tells people (#323) and what it checks come from this one rule.
+ */
+export function textLimit(q: Question): number | undefined {
+  if (q.type !== 'text.short' && q.type !== 'text.long') return undefined
+  const ceiling = TEXT_MAX[q.type]
+  return (lowestMaxLength(q, ceiling)?.value as number | undefined) ?? ceiling
+}
+function overCeiling(q: Question, ceiling: number): Issue {
+  const lowest = lowestMaxLength(q, ceiling)
+  if (!lowest) return { rule: 'maxLength', params: { max: ceiling } }
+  return {
+    rule: 'maxLength',
+    params: { max: lowest.value as number },
+    ...(lowest.message ? { message: lowest.message } : {}),
+  }
+}
+
 /** Whether the value is the right shape for its question, before any of the author's rules. */
 function shape(q: Question, value: unknown, other: unknown): Issue | null {
   const options = new Set((q.options ?? []).map((o) => o.id))
@@ -42,13 +92,18 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
   switch (q.type) {
     case 'text.short':
     case 'text.long':
-      return typeof value === 'string' ? null : wrong
+      if (typeof value !== 'string') return wrong
+      return value.length > TEXT_MAX[q.type] ? overCeiling(q, TEXT_MAX[q.type]) : null
     case 'email':
-      return typeof value === 'string' && EMAIL.test(value.trim()) ? null : wrong
+      if (typeof value !== 'string') return wrong
+      if (value.length > LENGTH_MAX.email) return overCeiling(q, LENGTH_MAX.email)
+      return EMAIL.test(value.trim()) ? null : wrong
     case 'phone':
       return typeof value === 'string' && PHONE.test(value.trim()) ? null : wrong
     case 'url':
-      return typeof value === 'string' && isUrl(value.trim()) ? null : wrong
+      if (typeof value !== 'string') return wrong
+      if (value.length > LENGTH_MAX.url) return overCeiling(q, LENGTH_MAX.url)
+      return isUrl(value.trim()) ? null : wrong
     case 'number':
       return typeof value === 'number' && Number.isFinite(value) ? null : wrong
     case 'money':
@@ -87,40 +142,36 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
         (value as string[]).length === options.size
         ? null
         : { rule: 'option' }
-    case 'record': {
-      const one = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 100
-      return (q.multiple ? many(value, one) : one(value)) ? null : wrong
-    }
     case 'address': {
       const a = value as Address
       const filled = (v: unknown) => typeof v === 'string' && v.trim() !== ''
-      return a &&
-        typeof a === 'object' &&
-        !Array.isArray(a) &&
-        filled(a.line1) &&
-        filled(a.town) &&
-        filled(a.postcode)
-        ? null
-        : wrong
+      if (
+        !a ||
+        typeof a !== 'object' ||
+        Array.isArray(a) ||
+        !filled(a.line1) ||
+        !filled(a.town) ||
+        !filled(a.postcode)
+      )
+        return wrong
+      // Only the known parts, and only as strings: anything else would skip every ceiling below.
+      for (const [part, v] of Object.entries(a)) {
+        if (!Object.hasOwn(LENGTH_MAX.address, part)) return wrong
+        if (v !== undefined && v !== null && typeof v !== 'string') return wrong
+      }
+      // Each part has its own ceiling; the first one over it is named, so the form can say which (#293).
+      for (const [part, max] of Object.entries(LENGTH_MAX.address)) {
+        const v = a[part as keyof Address]
+        if (typeof v === 'string' && v.length > max)
+          return { rule: 'maxLength', params: { max, part } }
+      }
+      return null
     }
-    case 'file':
-      return Array.isArray(value) &&
-        value.every(
-          (f) =>
-            f &&
-            typeof f === 'object' &&
-            typeof (f as FileRef).id === 'string' &&
-            typeof (f as FileRef).name === 'string' &&
-            typeof (f as FileRef).size === 'number',
-        )
-        ? null
-        : wrong
   }
 }
 
 function broken(
   rule: Rule,
-  q: Question,
   value: Value,
   context: Context,
 ): Record<string, string | number> | null {
@@ -168,33 +219,6 @@ function broken(
         ? { pattern: rule.value as string }
         : null
     }
-    case 'regex': {
-      if (typeof value !== 'string' || typeof rule.value !== 'string') return null
-      try {
-        return new RegExp(rule.value, 'u').test(value) ? null : {}
-      } catch {
-        return null
-      }
-    }
-    case 'fileTypes': {
-      if (q.type !== 'file' || !Array.isArray(rule.value)) return null
-      const allowed = rule.value.map((t) => t.toLowerCase())
-      const fits = (f: FileRef) =>
-        allowed.some((t) =>
-          t.startsWith('.')
-            ? f.name.toLowerCase().endsWith(t)
-            : t.endsWith('/*')
-              ? f.type.toLowerCase().startsWith(t.slice(0, -1))
-              : f.type.toLowerCase() === t,
-        )
-      return (value as FileRef[]).every(fits) ? null : { types: allowed.join(', ') }
-    }
-    case 'maxFileSize':
-      return q.type === 'file' && n !== null && (value as FileRef[]).some((f) => f.size > n)
-        ? { max: n }
-        : null
-    case 'maxFiles':
-      return q.type === 'file' && n !== null && length! > n ? { max: n } : null
   }
 }
 
@@ -211,7 +235,7 @@ export function check(
   if (misshapen) return [misshapen]
   const issues: Issue[] = []
   for (const rule of q.validation ?? []) {
-    const params = broken(rule, q, value, context)
+    const params = broken(rule, value, context)
     if (params)
       issues.push({
         rule: rule.rule,

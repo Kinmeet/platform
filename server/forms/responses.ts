@@ -30,6 +30,7 @@ import {
   deleteReviewsStatements,
   openRoundStatement,
   reviewAt,
+  unlinkSecretStatements,
 } from './reviews'
 import { seal } from '../crypto/envelope'
 import {
@@ -362,13 +363,19 @@ function openAddress(
   return Promise.resolve(row.address)
 }
 
-/** One response, with the audit entry written before anything is returned. */
+/**
+ * One response, with the audit entry written before anything is returned. `audit: false` is only
+ * for the hand-over, which reads the row to encrypt it rather than to show it to anyone, and is
+ * audited itself as `pass_to_safeguarding`; a `view_form_response` entry in the same second would
+ * link the item's unlinkable id back to the response (Ezra, #264).
+ */
 export async function readResponse(
   sdb: SealedDb,
   formId: string,
   responseId: string,
   actor: string,
   now = nowSeconds(),
+  { audit = true }: { audit?: boolean } = {},
 ): Promise<ResponseDetail | null> {
   const { db, keys } = sdb
   const row = await db
@@ -387,13 +394,17 @@ export async function readResponse(
       address_ciphertext: string | null
     }>()
   if (!row) return null
-  const [, answers, moves] = await db.batch([
-    db
-      .prepare(
-        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-         VALUES (?, ?, ?, 'view_form_response', 'forms_responses', ?, ?)`,
-      )
-      .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now)),
+  const results = await db.batch([
+    ...(audit
+      ? [
+          db
+            .prepare(
+              `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+               VALUES (?, ?, ?, 'view_form_response', 'forms_responses', ?, ?)`,
+            )
+            .bind(crypto.randomUUID(), now, actor, responseId, auditLogDeleteAfter(now)),
+        ]
+      : []),
     db.prepare(`SELECT field_id, value FROM forms_answers WHERE response_id = ?`).bind(responseId),
     db
       .prepare(
@@ -402,6 +413,7 @@ export async function readResponse(
       )
       .bind(responseId),
   ])
+  const [answers, moves] = audit ? results.slice(1) : results
   return {
     id: row.id,
     stage: row.stage,
@@ -603,8 +615,12 @@ export async function moveResponse(
         responseId,
         move.to,
       ),
-    // Leaving a stage ends its round; arriving in one that asks for review opens another.
+    // Leaving a stage ends its round, and unlinks a secret vote from who cast it; arriving in one
+    // that asks for review opens another.
     closeRoundsStatement(db, responseId, move.to, now),
+    ...(reviewAt(version.definition, row.stage)?.secret
+      ? unlinkSecretStatements(db, responseId, row.stage, now)
+      : []),
     ...(reviewAt(version.definition, move.to)
       ? [openRoundStatement(db, responseId, move.to, now)]
       : []),
@@ -660,6 +676,7 @@ export function handoverContent(
   form: StoredForm,
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
+  reviewComments: readonly { reviewer: string; stage: string; comment: string }[] = [],
 ): string {
   const labels = new Map(
     questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
@@ -671,6 +688,24 @@ export function handoverContent(
     answers: Object.keys(detail.answers)
       .sort()
       .map((id) => ({ question: labels.get(id) ?? id, answer: detail.answers[id] })),
+    // Reviewers' comments are words about the person, so they go across too (Ezra, #196).
+    ...(reviewComments.length ? { review_comments: reviewComments } : {}),
+  })
+}
+
+/**
+ * What a single reviewer comment carries into the safeguarding store when it is passed across on
+ * its own (SG6, Ezra on #196): the form and response it is about, who wrote it and the words.
+ */
+export function reviewCommentContent(
+  form: StoredForm,
+  responseId: string,
+  comment: { reviewer: string; stage: string; comment: string },
+): string {
+  return JSON.stringify({
+    form: form.slug,
+    response: responseId,
+    review_comment: { reviewer: comment.reviewer, stage: comment.stage, comment: comment.comment },
   })
 }
 

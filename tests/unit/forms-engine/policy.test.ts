@@ -13,9 +13,13 @@ import {
 } from '../../../shared/forms/engine'
 import { siteLocales } from '../../../shared/site-locales'
 import type { Definition, Question } from '../../../shared/forms/engine'
+import { QUESTION_TYPES } from '../../../shared/forms/engine/types'
+import { blankQuestion } from '../../../shared/forms/builder/edit'
 import {
   hasFreeText,
   needsSecondApproval,
+  classesFor,
+  minimumClass,
   needsTurnstile,
   policyProblems,
   retentionMonths,
@@ -27,6 +31,7 @@ import {
   trusteeApplicationSettings,
 } from '../../../shared/forms/seeds/trustee-application'
 import { purposes } from '../../../shared/privacy/purposes'
+import { sayHello, sayHelloSettings } from '../../../shared/forms/seeds/say-hello'
 
 const q = (id: string, type: Question['type'], more: Partial<Question> = {}): Question => ({
   kind: 'question',
@@ -34,7 +39,8 @@ const q = (id: string, type: Question['type'], more: Partial<Question> = {}): Qu
   key: id,
   type,
   label: `Label ${id}`,
-  dataClass: 'internal',
+  // The least sensitive class the policy allows for the type, unless a test says otherwise.
+  dataClass: minimumClass(type) === 'public' ? 'internal' : minimumClass(type),
   ...more,
 })
 const form = (items: Question[], more: Partial<Definition> = {}): Definition => ({
@@ -51,7 +57,9 @@ describe('the purpose decides what may be asked', () => {
     expect(codes(form([q('a', 'text.short'), q('b', 'text.long')]), hello)).toEqual([])
   })
   it('refuses a type no field type of the purpose covers', () => {
-    expect(codes(form([q('a', 'date'), q('b', 'file'), q('c', 'choice.single')]), hello)).toEqual([
+    expect(
+      codes(form([q('a', 'date'), q('b', 'address'), q('c', 'choice.single')]), hello),
+    ).toEqual([
       'question-type-not-allowed@a',
       'question-type-not-allowed@b',
       'question-type-not-allowed@c',
@@ -78,6 +86,148 @@ describe('the purpose decides what may be asked', () => {
     }
     expect(hasFreeText(form([q('a', 'choice.single', { allowOther: true })]))).toBe(true)
     expect(hasFreeText(form([q('a', 'yesno')]))).toBe(false)
+  })
+})
+
+describe('a question is never marked less sensitive than its type (FE-02)', () => {
+  it('refuses a long text answer marked public, internal or personal', () => {
+    for (const dataClass of ['public', 'internal', 'personal'] as const)
+      expect(policyProblems(form([q('a', 'text.long', { dataClass })]), hello)).toEqual([
+        {
+          level: 'error',
+          code: 'class-below-minimum',
+          at: 'a',
+          params: { minimum: 'free-text' },
+        },
+      ])
+    expect(codes(form([q('a', 'text.long', { dataClass: 'free-text' })]), hello)).toEqual([])
+  })
+  it('refuses short text or an email address below personal', () => {
+    expect(
+      codes(
+        form([
+          q('a', 'text.short', { dataClass: 'public' }),
+          q('b', 'text.short', { dataClass: 'internal' }),
+          q('c', 'email', { dataClass: 'internal' }),
+        ]),
+        hello,
+      ).filter((c) => !c.startsWith('question-type-not-allowed')),
+    ).toEqual(['class-below-minimum@a', 'class-below-minimum@b', 'class-below-minimum@c'])
+    expect(codes(form([q('a', 'text.short', { dataClass: 'personal' })]), hello)).toEqual([])
+  })
+  it('lets a closed question be public', () => {
+    const settings = trusteeApplicationSettings
+    expect(
+      codes(form([q('a', 'yesno', { dataClass: 'public' })]), settings).filter((c) =>
+        c.startsWith('class-below-minimum'),
+      ),
+    ).toEqual([])
+  })
+  it('names a minimum for every type where people write or give details', () => {
+    expect(minimumClass('text.long')).toBe('free-text')
+    for (const type of ['text.short', 'email', 'phone', 'url', 'address'] as const)
+      expect(minimumClass(type)).toBe('personal')
+    for (const type of ['yesno', 'choice.single', 'consent', 'number'] as const)
+      expect(minimumClass(type)).toBe('public')
+  })
+  it('offers the builder only classes at or above the minimum, never special', () => {
+    expect(classesFor('text.long')).toEqual(['free-text'])
+    expect(classesFor('text.short')).toEqual(['personal', 'free-text'])
+    expect(classesFor('yesno')).toEqual(['public', 'internal', 'personal', 'free-text'])
+    for (const type of QUESTION_TYPES) {
+      expect(classesFor(type)).toContain(minimumClass(type))
+      expect(classesFor(type)).not.toContain('special')
+    }
+  })
+  it('starts every new question at a class the policy allows', () => {
+    const empty = form([])
+    for (const type of QUESTION_TYPES) {
+      const added = blankQuestion(empty, type, 'A')
+      expect(classesFor(type), type).toContain(added.dataClass)
+    }
+    expect(blankQuestion(empty, 'text.short').dataClass).toBe('personal')
+    expect(blankQuestion(empty, 'text.long').dataClass).toBe('free-text')
+    expect(blankQuestion(empty, 'yesno').dataClass).toBe('internal')
+  })
+  it('accepts both seeds as they are', () => {
+    expect(codes(trusteeApplication, trusteeApplicationSettings)).toEqual([])
+    expect(codes(sayHello, sayHelloSettings)).toEqual([])
+  })
+})
+
+describe('every text answer has a length limit (FE-05)', () => {
+  const lengthCodes = (question: Question) =>
+    policyProblems(form([question]), hello)
+      .filter((p) => p.code.startsWith('length-limit'))
+      .map((p) => `${p.code}@${p.at}:${p.params?.most}`)
+  it('refuses a limit above the engine ceiling, and accepts one at it', () => {
+    expect(
+      lengthCodes(q('a', 'text.short', { validation: [{ rule: 'maxLength', value: 201 }] })),
+    ).toEqual(['length-limit-too-long@a:200'])
+    expect(
+      lengthCodes(q('a', 'text.long', { validation: [{ rule: 'maxLength', value: 5000 }] })),
+    ).toEqual([])
+    expect(
+      lengthCodes(
+        q('a', 'text.long', {
+          validation: [{ rule: 'maxLength', value: '9000' as unknown as number }],
+        }),
+      ),
+    ).toEqual(['length-limit-too-long@a:5000'])
+  })
+  it('refuses an answer over the ceiling even when the question sets no limit', () => {
+    const def = form([q('a', 'text.short'), q('b', 'text.long')])
+    const run = (a: string, b: string) => evaluate(def, { a, b }, { today: '2026-12-15' })
+    expect(run('x'.repeat(200), 'y'.repeat(5000)).valid).toBe(true)
+    expect(run('x'.repeat(201), 'y'.repeat(5001)).issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 200 } }],
+      b: [{ rule: 'maxLength', params: { max: 5000 } }],
+    })
+    // Spaces count too, so padding can't get round the ceiling.
+    expect(run(' '.repeat(150) + 'x'.repeat(60), 'y').issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 200 } }],
+    })
+  })
+  it("names the question's own lower limit, with its words, when an answer is over the ceiling", () => {
+    const def = form([
+      q('a', 'text.long', {
+        validation: [{ rule: 'maxLength', value: 2000, message: 'A few sentences is plenty.' }],
+      }),
+      q('b', 'text.long', { validation: [{ rule: 'maxLength', value: 2000 }] }),
+    ])
+    const issues = evaluate(
+      def,
+      { a: 'y'.repeat(5001), b: 'y'.repeat(5001) },
+      { today: '2026-12-15' },
+    ).issues
+    expect(issues).toEqual({
+      a: [{ rule: 'maxLength', params: { max: 2000 }, message: 'A few sentences is plenty.' }],
+      b: [{ rule: 'maxLength', params: { max: 2000 } }],
+    })
+  })
+  it('counts a text question inside a group against the ceiling', () => {
+    const def: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'One',
+          items: [{ kind: 'group', id: 'g', key: 'g', label: 'G', items: [q('a', 'text.short')] }],
+        },
+      ],
+    }
+    const result = evaluate(def, { g: [{ a: 'x'.repeat(201) }] }, { today: '2026-12-15' })
+    expect(result.valid).toBe(false)
+    expect(JSON.stringify(result.issues)).toContain('"max":200')
+  })
+  it('starts new text questions with a lower limit of their own', () => {
+    const empty = form([])
+    expect(blankQuestion(empty, 'text.short', 'A').validation).toEqual([
+      { rule: 'maxLength', value: 100 },
+    ])
+    expect(blankQuestion(empty, 'text.long', 'A').validation).toEqual([
+      { rule: 'maxLength', value: 2000 },
+    ])
   })
 })
 
@@ -242,7 +392,7 @@ describe('forms in Welsh', () => {
       'item:a.label',
       'Eich iechyd a’ch meddyginiaeth',
     )
-    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    expect(hasSensitiveTerm('Eich iechyd a’ch meddyginiaeth')).toBe(false)
     const before = { definition: welsh(english), settings }
     expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
     // A Welsh translation added to a form that had none.
@@ -262,6 +412,18 @@ describe('forms in Welsh', () => {
     const before = { definition: english, settings }
     const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
     expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
+  })
+  it('needs a second approver for a sensitive term in translated text that is not asking text', () => {
+    // Only a translated page title changes, which the Welsh asking-text rule doesn't cover, so
+    // only the term check over every language can catch it (Ezra, #297).
+    const before = translate(english, 'cy', 'page:p1.title', 'Un')
+    const after = translate(english, 'cy', 'page:p1.title', 'Your health')
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: before, settings }),
+    ).toBe(false)
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: after, settings }),
+    ).toBe(true)
   })
 })
 
@@ -310,6 +472,37 @@ describe('a second approver', () => {
     expect(needsSecondApproval(choice, { ...choice, definition: options('Yes, please') })).toBe(
       false,
     )
+  })
+  it('is needed when a question changes what it collects: more than one answer, its scale or its rules (FE-07)', () => {
+    const changed = (before: Question, after: Question) =>
+      needsSecondApproval(
+        { definition: form([before]), settings: trusteeApplicationSettings },
+        { definition: form([after]), settings: trusteeApplicationSettings },
+      )
+    const options = [
+      { id: 'o1', label: 'One' },
+      { id: 'o2', label: 'Two' },
+    ]
+    const dropdown = q('a', 'choice.dropdown', { options })
+    expect(changed(dropdown, { ...dropdown, multiple: true })).toBe(true)
+    const scale = q('a', 'scale', { scale: { min: 1, max: 5 } })
+    expect(changed(scale, { ...scale, scale: { min: 1, max: 10 } })).toBe(true)
+    const capped = q('a', 'text.long', { validation: [{ rule: 'maxLength', value: 500 }] })
+    expect(changed(capped, { ...capped, validation: [] })).toBe(true)
+    // Lowering a limit collects less, but it still changes what is collected, so it is asked too.
+    expect(changed(capped, { ...capped, validation: [{ rule: 'maxLength', value: 100 }] })).toBe(
+      true,
+    )
+    expect(changed(capped, { ...capped, validation: [{ rule: 'maxLength', value: 4000 }] })).toBe(
+      true,
+    )
+    // A rule's own message is wording, so the sensitive-term check covers it instead.
+    expect(
+      changed(capped, {
+        ...capped,
+        validation: [{ rule: 'maxLength', value: 500, message: 'Keep it short, please.' }],
+      }),
+    ).toBe(false)
   })
   it('is needed when a rewording brings in a sensitive term', () => {
     const reworded = form([q('a', 'text.short', { label: 'Any health needs we should know?' })])

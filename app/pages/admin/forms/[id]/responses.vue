@@ -16,6 +16,7 @@ import {
 import { hasFreeText, type FormSettings } from '#shared/forms/policy'
 import type { RetentionBase } from '#shared/privacy/purposes'
 import type { RoundView } from '#shared/forms/reviews'
+import { backToArea } from '#shared/forms/areas'
 
 interface Summary {
   id: string
@@ -35,6 +36,7 @@ interface Loaded {
   working: { definition: Definition; settings: FormSettings } | null
 }
 
+definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -57,7 +59,6 @@ const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 useHead({
   title: () => t('forms.responses.title', { slug: form.value?.form.slug ?? '' }),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
 })
 
 const when = new Intl.DateTimeFormat('en-GB', {
@@ -92,11 +93,8 @@ const confirmLink = computed(
   () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
 )
 
-function refusalText(code: string) {
-  if (te(`forms.responses.refusals.${code}`)) return t(`forms.responses.refusals.${code}`)
-  if (te(`forms.builder.refusals.${code}`)) return t(`forms.builder.refusals.${code}`)
-  return t('forms.builder.refusals.failed')
-}
+const refusalText = (code: string) =>
+  refusalMessage(code, { t, te }, ['forms.responses.refusals', BUILDER_REFUSALS])
 
 async function show(summary: Summary, focus = true) {
   opening.value = summary.id
@@ -307,6 +305,8 @@ async function reviewed(text: string) {
   const summary = was && list.value?.responses.find((r) => r.id === was.id)
   if (summary) await show(summary, false)
   said.value = { tone: 'success', text }
+  // The panel is drawn again, so focus would be lost: put it on the panel's heading (Robin, #196).
+  await focusFirst('response-review-heading')
 }
 async function conflicted(text: string) {
   open.value = null
@@ -323,7 +323,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
 <template>
   <div class="admin-page forms-responses">
     <p>
-      <NuxtLink :to="`/admin/forms/${id}`">{{ t('forms.responses.back') }}</NuxtLink>
+      <NuxtLink :to="backToArea(form).to">{{ t(backToArea(form).label) }}</NuxtLink>
     </p>
     <h1>{{ t('forms.responses.title', { slug: form?.form.slug ?? '' }) }}</h1>
     <p>{{ t('forms.responses.lead') }}</p>
