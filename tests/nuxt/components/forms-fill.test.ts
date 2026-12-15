@@ -65,6 +65,27 @@ describe('a scale question', () => {
   })
 })
 
+describe('a short-text question that names what it asks for (#222)', () => {
+  const name: Question = {
+    kind: 'question',
+    id: 'call',
+    key: 'call',
+    type: 'text.short',
+    label: 'What should we call you?',
+    dataClass: 'personal',
+  }
+
+  it('tells the browser, so it can offer to fill it in', async () => {
+    const wrapper = await question({ question: { ...name, autocomplete: 'nickname' } })
+    expect(wrapper.find('input').attributes('autocomplete')).toBe('nickname')
+  })
+
+  it('asks the browser not to guess when the question names nothing', async () => {
+    const wrapper = await question({ question: name })
+    expect(wrapper.find('input').attributes('autocomplete')).toBe('off')
+  })
+})
+
 describe('the "Something else" box', () => {
   it('has a visible label that stays, and is named with its question', async () => {
     const choice: Question = {
