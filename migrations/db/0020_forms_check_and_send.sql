@@ -26,6 +26,15 @@
 -- The ids are fixed, so the migration does the same on every database. As in
 -- 0011, the editor and publisher are the system value 'migration', never a
 -- person. Holds admin-written text only: no personal data.
+--
+-- Two things this migration does on purpose, so nobody wonders later:
+-- - It skips the admin publish flow, as 0011 did. Through that flow the
+--   trustee application's new link would need a second approver; reviewing
+--   this migration (#330) is that second look. It writes no `audit_log` row
+--   either: this file is the record.
+-- - An admin's draft started from version 1 is left alone. If one is
+--   published later it replaces version 2 and drops what this adds, so
+--   start any new draft from version 2.
 
 -- Say hello.
 INSERT INTO forms_versions (
