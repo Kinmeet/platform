@@ -244,7 +244,8 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
          it is read before ticking, and in a new tab, which its words say (Robin, #159; #310). -->
     <p v-if="safeLink" class="forms-question__link">
       <a :href="safeLink.href" target="_blank" rel="noopener noreferrer">
-        <i18n-t keypath="forms.fill.link_new_tab" scope="global">
+        <!-- One span, so the flex link keeps the space before "(opens in a new tab)". -->
+        <i18n-t keypath="forms.fill.link_new_tab" tag="span" scope="global">
           <template #label>
             <span :lang="textLang">{{ safeLink.label }}</span>
           </template>
@@ -418,7 +419,8 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
          it is read before ticking, and in a new tab, which its words say (Robin, #159; #310). -->
     <p v-if="safeLink" class="forms-question__link">
       <a :href="safeLink.href" target="_blank" rel="noopener noreferrer">
-        <i18n-t keypath="forms.fill.link_new_tab" scope="global">
+        <!-- One span, so the flex link keeps the space before "(opens in a new tab)". -->
+        <i18n-t keypath="forms.fill.link_new_tab" tag="span" scope="global">
           <template #label>
             <span :lang="textLang">{{ safeLink.label }}</span>
           </template>
