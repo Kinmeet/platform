@@ -75,3 +75,5 @@ export type IdentityErrorCode =
   | 'group_name_invalid'
   | 'role_team_not_allowed'
   | 'membership_is_role_grant'
+  | 'two_people_required'
+  | 'safeguarding_team_not_nestable'

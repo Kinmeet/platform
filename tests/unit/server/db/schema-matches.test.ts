@@ -1,15 +1,19 @@
 import { env } from 'cloudflare:test'
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
-import * as identity from '../../../../server/db/schema/identity'
 
 // ADR-0017: Drizzle schemas describe tables that reviewed SQL migrations
-// create. This checks every described table against the migrated database,
-// so a schema can't drift from the SQL that actually runs.
-const tables = Object.values(identity).filter(
-  (value): value is SQLiteTable =>
-    typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value,
-)
+// create. This checks every described table, in every schema file, against
+// the migrated database, so a schema can't drift from the SQL that runs.
+const schemaFiles = import.meta.glob<Record<string, unknown>>('../../../../server/db/schema/*.ts', {
+  eager: true,
+})
+const tables = Object.values(schemaFiles)
+  .flatMap((module) => Object.values(module))
+  .filter(
+    (value): value is SQLiteTable =>
+      typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value,
+  )
 
 interface ColumnInfo {
   name: string
@@ -18,6 +22,10 @@ interface ColumnInfo {
 }
 
 describe('Drizzle schemas match the migrated database', () => {
+  it('reads every schema file', () => {
+    expect(Object.keys(schemaFiles).length).toBeGreaterThan(0)
+  })
+
   it('describes at least the identity tables', () => {
     expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual([
       'group_members',
@@ -54,6 +62,16 @@ describe('Drizzle schemas match the migrated database', () => {
         ]),
       )
       expect(inSchema).toEqual(inDb)
+    })
+
+    it(`${config.name}: same named checks`, async () => {
+      const row = await env.DB.prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+      )
+        .bind(config.name)
+        .first<{ sql: string }>()
+      const inDb = [...(row?.sql ?? '').matchAll(/CONSTRAINT (\w+) CHECK/g)].map((m) => m[1])
+      expect(config.checks.map((check) => check.name).sort()).toEqual(inDb.sort())
     })
   }
 

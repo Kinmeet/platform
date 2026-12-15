@@ -7,6 +7,7 @@ import {
   managesGroup,
   nestGroup,
   removeMember,
+  unnestGroup,
   setMember,
 } from '../../../../server/identity/groups'
 import {
@@ -33,7 +34,6 @@ import {
   endRole,
   grantRoleToPerson,
   grantRoleToTeam,
-  ownEmailRoles,
   unscopedRoles,
 } from '../../../../server/identity/roles'
 import {
@@ -58,8 +58,11 @@ function makeKey(version = 1): string {
 
 let store: IdentityStore
 // A caller who has checked `roles.grant` with a fresh passkey, and a group manager who hasn't.
-const GRANT = { roleGrant: true, ownEmailRoles }
-const MANAGER = { roleGrant: false, ownEmailRoles }
+const GRANT = { roleGrant: true }
+const MANAGER = { roleGrant: false }
+// A second person (the other of the lead and deputy) who confirmed with a fresh passkey.
+const CONFIRMER = 'mail:test-deputy'
+const TWO = { roleGrant: true, confirmedBy: CONFIRMER }
 
 beforeEach(async () => {
   const ring = await dataKeyringFrom(makeKey(), undefined)
@@ -181,7 +184,11 @@ describe('people', () => {
 
   it('stops a suspended or closed person signing in, and closing sets the 30-day date', async () => {
     const id = await ownEmail('helper@example.com')
-    await suspendPerson(store, id, NOW)
+    await recordSignIn(store, id, NOW)
+    const before = (await getPerson(store, id))!.deleteAfter
+    await suspendPerson(store, id, NOW + DAY)
+    // A suspension doesn't move the deletion date (ADR-0016 retention).
+    expect((await getPerson(store, id))!.deleteAfter).toBe(before)
     expect(canSignIn((await getPerson(store, id))!)).toBe(false)
     expect(await code(recordSignIn(store, id, NOW))).toBe('person_not_found')
     await unsuspendPerson(store, id)
@@ -239,7 +246,7 @@ describe('groups', () => {
     await setMember(store, leeds, person, 'manager', ACTOR, GRANT, NOW)
     expect(await managesGroup(store, person, leeds)).toBe(true)
     expect(await managesGroup(store, person, all)).toBe(false)
-    expect(await removeMember(store, leeds, person)).toBe(true)
+    expect(await removeMember(store, leeds, person, ACTOR, MANAGER, NOW)).toBe(true)
     expect(await effectiveGroupIds(store, person)).toEqual([])
   })
 
@@ -289,7 +296,7 @@ describe('roles', () => {
     expect(unscopedRoles(grants)).toEqual(['trustee'])
 
     // Leaving the team takes its roles away at once.
-    await removeMember(store, board, person)
+    await removeMember(store, board, person, ACTOR, GRANT, NOW)
     expect(await activeGrants(store, person, NOW + 1)).toEqual([
       { role: 'organiser', groupId: leeds },
     ])
@@ -430,8 +437,157 @@ describe('roles', () => {
       await code(grantRoleToTeam(store, board, { role: 'safeguarding_lead' }, ACTOR, NOW)),
     ).toBe('role_team_not_allowed')
     expect(
-      await code(grantRoleToTeam(store, safeguarding, { role: 'safeguarding_lead' }, ACTOR, NOW)),
+      await code(
+        grantRoleToTeam(
+          store,
+          safeguarding,
+          { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+          ACTOR,
+          NOW,
+        ),
+      ),
     ).toBe('no_error')
+  })
+
+  it('needs two people to grant or end the safeguarding lead role, however it moves', async () => {
+    const safeguarding = await createGroup(
+      store,
+      { kind: 'team', slug: 'safeguarding', name: 'Safeguarding' },
+      ACTOR,
+      NOW,
+    )
+    const lead = await managed('sample.lead')
+    const deputy = await managed('sample.deputy')
+
+    // Directly: refused alone, and refused when the same person "confirms".
+    expect(
+      await code(grantRoleToPerson(store, lead, { role: 'safeguarding_lead' }, ACTOR, NOW)),
+    ).toBe('two_people_required')
+    expect(
+      await code(
+        grantRoleToPerson(
+          store,
+          lead,
+          { role: 'safeguarding_lead', confirmedBy: ACTOR },
+          ACTOR,
+          NOW,
+        ),
+      ),
+    ).toBe('two_people_required')
+    const direct = await grantRoleToPerson(
+      store,
+      lead,
+      { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+      ACTOR,
+      NOW,
+    )
+    expect(await code(endRole(store, direct, ACTOR, NOW + 1))).toBe('two_people_required')
+    await endRole(store, direct, ACTOR, NOW + 1, { confirmedBy: CONFIRMER })
+    expect(await activeGrants(store, lead, NOW + 2)).toEqual([])
+
+    // Through the team: grant, join and leave all need the second person.
+    expect(
+      await code(grantRoleToTeam(store, safeguarding, { role: 'safeguarding_lead' }, ACTOR, NOW)),
+    ).toBe('two_people_required')
+    await grantRoleToTeam(
+      store,
+      safeguarding,
+      { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+      ACTOR,
+      NOW,
+    )
+    expect(await code(setMember(store, safeguarding, deputy, 'member', ACTOR, GRANT, NOW))).toBe(
+      'two_people_required',
+    )
+    await setMember(store, safeguarding, deputy, 'member', ACTOR, TWO, NOW)
+    expect((await activeGrants(store, deputy, NOW)).map((grant) => grant.role)).toEqual([
+      'safeguarding_lead',
+    ])
+    expect(await code(removeMember(store, safeguarding, deputy, ACTOR, GRANT, NOW))).toBe(
+      'two_people_required',
+    )
+    expect(await removeMember(store, safeguarding, deputy, ACTOR, TWO, NOW)).toBe(true)
+  })
+
+  it('never passes the safeguarding lead role to a group nested inside the safeguarding team', async () => {
+    const safeguarding = await createGroup(
+      store,
+      { kind: 'team', slug: 'safeguarding', name: 'Safeguarding' },
+      ACTOR,
+      NOW,
+    )
+    const helpers = await createGroup(
+      store,
+      { kind: 'team', slug: 'helpers', name: 'Helpers' },
+      ACTOR,
+      NOW,
+    )
+    const person = await managed('sample.helper')
+    await setMember(store, helpers, person, 'member', ACTOR, GRANT, NOW)
+
+    // A team with a subgroup can't be given the role.
+    await nestGroup(store, safeguarding, helpers, ACTOR, GRANT, NOW)
+    expect(
+      await code(
+        grantRoleToTeam(
+          store,
+          safeguarding,
+          { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+          ACTOR,
+          NOW,
+        ),
+      ),
+    ).toBe('safeguarding_team_not_nestable')
+    await unnestGroup(store, safeguarding, helpers, ACTOR, GRANT, NOW)
+
+    // Once it holds the role, nothing may be nested inside it, even with two people.
+    await grantRoleToTeam(
+      store,
+      safeguarding,
+      { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+      ACTOR,
+      NOW,
+    )
+    expect(await code(nestGroup(store, safeguarding, helpers, ACTOR, TWO, NOW))).toBe(
+      'safeguarding_team_not_nestable',
+    )
+
+    // And if a nesting got into the database some other way, the role still doesn't flow down.
+    await env.DB.prepare(
+      'INSERT INTO group_subgroups (parent_id, child_id, added_at, added_by) VALUES (?, ?, ?, ?)',
+    )
+      .bind(safeguarding, helpers, NOW, ACTOR)
+      .run()
+    expect(await activeGrants(store, person, NOW)).toEqual([])
+  })
+
+  it('treats leaving or unnesting from a team that carries roles as a role change', async () => {
+    const board = await createGroup(
+      store,
+      { kind: 'team', slug: 'board', name: 'Board' },
+      ACTOR,
+      NOW,
+    )
+    const officers = await createGroup(
+      store,
+      { kind: 'team', slug: 'officers', name: 'Officers' },
+      ACTOR,
+      NOW,
+    )
+    const person = await managed('sample.officer')
+    await grantRoleToTeam(store, board, { role: 'trustee' }, ACTOR, NOW)
+    await setMember(store, board, person, 'member', ACTOR, GRANT, NOW)
+    await nestGroup(store, board, officers, ACTOR, GRANT, NOW)
+
+    // A group manager can't remove someone from it, or take a subgroup out.
+    expect(await code(removeMember(store, board, person, ACTOR, MANAGER, NOW))).toBe(
+      'membership_is_role_grant',
+    )
+    expect(await code(unnestGroup(store, board, officers, ACTOR, MANAGER, NOW))).toBe(
+      'membership_is_role_grant',
+    )
+    await unnestGroup(store, board, officers, ACTOR, GRANT, NOW)
+    expect(await removeMember(store, board, person, ACTOR, GRANT, NOW)).toBe(true)
   })
 })
 
