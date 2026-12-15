@@ -39,3 +39,7 @@
 - **Roll forward, never back.** Once a value is sealed with the new key, setting the old key back as `DATA_KEY` makes it unreadable. If the new key is lost before step 6, restore it from its offline copy.
 - Responses answer `503`: `DATA_KEY` or `BLIND_INDEX_KEY` is missing or malformed, or `DATA_KEY_PREVIOUS` is not older than `DATA_KEY` or has the same bytes.
 - The job logs `reseal_values_unopened`: some values would not open with either key. They are left as they are. Do not remove the previous key; ask the Security Reviewer to look.
+
+## Rotating `BLIND_INDEX_KEY`
+
+The blind-index key has no version (ADR-0015). Rotating it is a short job, not this runbook: open every sealed address and write its new index. **While that runs, lookups by address (rights requests) can miss rows not yet re-indexed**, so run it when no rights request is open, and check a request again once it has finished. Ask the Security Reviewer before doing it; it needs a task that is not built yet.
