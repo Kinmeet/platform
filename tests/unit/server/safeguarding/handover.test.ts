@@ -248,7 +248,11 @@ describe('errors', () => {
           env.DB,
           form,
           live,
-          { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
+          {
+            submissionId: crypto.randomUUID(),
+            locale: 'en-GB',
+            answers: trusteeAnswers() as never,
+          },
           NOW,
         )
         const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
@@ -266,11 +270,7 @@ describe('errors', () => {
         thrown.push(error),
       )
       expect(
-        await handOverResponseFromEvent(
-          event({ DB: env.DB, SAFEGUARDING_KEY: key }),
-          item,
-          HANDER,
-        ),
+        await handOverResponseFromEvent(event({ DB: env.DB, SAFEGUARDING_KEY: key }), item, HANDER),
       ).toBe('unavailable')
       expect(await stillThere()).toBe(true)
     }
