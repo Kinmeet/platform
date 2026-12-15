@@ -6,9 +6,9 @@ import { defineEventHandler } from 'h3'
 import { beforeEach, describe, expect, it } from 'vitest'
 import AdminHome from '../../../app/pages/admin/index.vue'
 
-// The admin home (#32): the ADR-0010 lists of messages and applications are gone (ADR-0011
-// phase 4b), so it links to the forms, where each form's responses are read, and, for the
-// safeguarding lead and deputy, to what has been passed to safeguarding (#93).
+// The admin home (#32): it links to say hello messages and to applications, each a place of its
+// own though one forms engine runs both (#321), and, for the safeguarding lead and deputy, to what
+// has been passed to safeguarding (#93).
 let unopened: number | 'unknown' | null
 let permissions: string[]
 
@@ -25,17 +25,55 @@ registerEndpoint('/api/admin/me', {
 })
 
 describe('the admin home', () => {
-  it('has one heading and links to the forms, the reviews waiting and setting up a passkey', async () => {
+  it('has one heading and links to say hello messages, applications and reviews, not to all forms', async () => {
+    permissions = ['forms.edit', 'submissions.read']
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     expect(page.findAll('h1').map((h) => h.text())).toEqual(['Admin'])
     const links = page.findAll('a')
-    expect(links.map((link) => link.text())).toEqual(['Forms', 'Reviews', 'Set up a passkey'])
-    expect(links.map((link) => link.attributes('href'))).toEqual([
-      '/admin/forms',
-      '/admin/forms/reviews',
-      '/admin/passkey',
+    expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Say hello messages', '/admin/hello'],
+      ['Applications', '/admin/applications'],
+      ['Reviews', '/admin/forms/reviews'],
+      ['Set up a passkey', '/admin/passkey'],
     ])
+    // Each link has its help line.
+    expect(page.findAll('li').map((li) => li.find('p').text().length > 0)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ])
+    page.unmount()
+  })
+
+  it('shows the area links only to someone who may use them (#322)', async () => {
+    // The central team read responses but can't list the forms yet (#325). They may still be
+    // asked to review, so the reviews waiting for them follow `submissions.read`, as the
+    // route does (#196).
+    permissions = ['submissions.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Reviews', 'Set up a passkey'])
+    expect(page.text()).not.toContain('nothing here')
+    page.unmount()
+  })
+
+  it('says there is nothing here for a role with no area yet', async () => {
+    permissions = []
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey'])
+    expect(page.text()).toContain("There's nothing here for your role yet.")
+    page.unmount()
+  })
+
+  it('shows the safeguarding lead only safeguarding, without saying there is nothing', async () => {
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(page.findAll('a').map((a) => a.text())).toEqual(['Set up a passkey', 'Safeguarding'])
+    expect(page.text()).not.toContain('nothing here')
     page.unmount()
   })
 

@@ -139,11 +139,52 @@ export async function findForm(db: D1Database, id: string): Promise<StoredForm |
   return row ? toForm(row) : null
 }
 
-export async function listForms(db: D1Database): Promise<StoredForm[]> {
+/** A form in the admin's lists: its state, its purpose and how many responses it holds. */
+export interface ListedForm extends StoredForm {
+  /**
+   * The purpose of the live version, else of the draft or pending one: it decides which admin
+   * area the form is in (#321). `null` only if the form somehow has no version.
+   */
+  purpose: string | null
+  /**
+   * Responses stored and not yet past their deletion date, as the export counts them. Rows the
+   * nightly job hasn't removed yet are left out. `responseCount` counts every one received, for
+   * the cap.
+   */
+  kept: number
+  /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
+  waiting: number
+}
+
+/**
+ * Every form, with its purpose and how many responses are kept and waiting for a decision
+ * (#321). Names, states and counts only: nothing anyone wrote is read.
+ */
+export async function listForms(db: D1Database, now = nowSeconds()): Promise<ListedForm[]> {
   const { results } = await db
-    .prepare(`SELECT ${FORM_COLUMNS} FROM forms_forms ORDER BY slug`)
-    .all<FormRow>()
-  return results.map(toForm)
+    .prepare(
+      `SELECT ${FORM_COLUMNS},
+         (SELECT json_extract(v.settings, '$.purpose') FROM forms_versions v
+          WHERE v.form_id = forms_forms.id
+          ORDER BY CASE WHEN v.number = forms_forms.live_version THEN 0
+                        WHEN v.state IN ('draft', 'pending') THEN 1 ELSE 2 END,
+                   v.number DESC
+          LIMIT 1) AS purpose,
+         (SELECT COUNT(*) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?) AS kept,
+         (SELECT COUNT(*) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.decided_at IS NULL) AS waiting
+       FROM forms_forms ORDER BY slug`,
+    )
+    .bind(now, now)
+    .all<FormRow & { purpose: unknown; kept: number; waiting: number }>()
+  return results.map((row) => ({
+    ...toForm(row),
+    purpose: typeof row.purpose === 'string' ? row.purpose : null,
+    kept: row.kept,
+    waiting: row.waiting,
+  }))
 }
 
 /** The version people answer, or `null` before the first publish. */
