@@ -8,6 +8,11 @@ export const SIGNED_IN_PORT = Number(process.env.E2E_SIGNED_IN_PORT ?? 8788)
 export const SIGNED_IN_PERSIST_DIR = '.wrangler/e2e-signed-in-state'
 /** The cookie value; the database holds only its SHA-256, as for a real session. */
 export const SESSION_VALUE = 'e2e-made-up-session-value-for-local-runs-only'
+/**
+ * A second made-up session for the same person, which the sign-out test ends (#208), so the
+ * other tests' session is never touched.
+ */
+export const SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-for-local-runs-only'
 
 /**
  * Made-up sign-in settings, so the admin pages run as they do where sign-in is set up. The
@@ -19,6 +24,8 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   OIDC_CLIENT_SECRET: 'e2e-made-up-value',
   OIDC_ADDRESS_DOMAIN: 'example.org',
   AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
+  // The site's own address, so actions (such as signing out) pass the same-origin check (#208).
+  SITE_ORIGIN: `http://127.0.0.1:${SIGNED_IN_PORT}`,
 }
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */

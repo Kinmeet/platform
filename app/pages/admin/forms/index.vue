@@ -12,11 +12,10 @@ interface FormRow {
   responseCount: number
 }
 
-const { t } = useI18n()
-useHead({
-  title: () => t('forms.builder.list.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'admin' })
+const { t, te } = useI18n()
+const route = useRoute()
+useHead({ title: () => t('forms.builder.list.title') })
 
 const { data, status, error, refresh } = useFetch<{ ok: true; forms: FormRow[] }>('/api/admin/f', {
   server: false,
@@ -85,9 +84,13 @@ async function create() {
         v-else-if="error"
         color="error"
         variant="subtle"
-        :title="t(`forms.builder.refusals.${refusal ?? 'failed'}`)"
+        :title="refusalMessage(refusal, { t, te })"
       >
-        <template #actions>
+        <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+        <template v-if="isSignedOut(refusal)" #description>
+          <a :href="signInAgainLink(route.fullPath)">{{ t('admin.sign_in_again') }}</a>
+        </template>
+        <template v-else #actions>
           <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
         </template>
       </UAlert>
@@ -146,7 +149,10 @@ async function create() {
             <UInput v-model.trim="slug" autocomplete="off" spellcheck="false" class="w-full" />
           </UFormField>
           <p v-if="createProblem" role="alert" class="forms-problem">
-            {{ t(`forms.builder.refusals.${createProblem}`) }}
+            {{ refusalMessage(createProblem, { t, te }) }}
+            <a v-if="isSignedOut(createProblem)" :href="signInAgainLink(route.fullPath)">
+              {{ t('admin.sign_in_again') }}
+            </a>
           </p>
           <UButton type="submit" :loading="creating" :label="t('forms.builder.list.create')" />
         </form>

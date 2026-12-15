@@ -24,6 +24,8 @@ let start: Definition
 let created: unknown[]
 let saves: { revision: number; definition: Definition }[]
 let saveStatus: number
+let saveRefusal: string
+let listSignedOut: boolean
 let publishRefusal: string | null
 let publishCount: (body: { revision?: number }) => void
 let wrappers: { unmount: () => void }[] = []
@@ -33,6 +35,8 @@ beforeEach(() => {
   created = []
   saves = []
   saveStatus = 200
+  saveRefusal = 'changed'
+  listSignedOut = false
   publishRefusal = null
   publishCount = () => {}
 })
@@ -43,10 +47,18 @@ afterEach(() => {
 
 registerEndpoint('/api/admin/f', {
   method: 'GET',
-  handler: defineEventHandler(() => ({
-    ok: true,
-    forms: [{ id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 }],
-  })),
+  handler: defineEventHandler((event) => {
+    if (listSignedOut) {
+      setResponseStatus(event, 401)
+      return { ok: false, error: 'signed_out', signIn: '/api/auth/sign-in' }
+    }
+    return {
+      ok: true,
+      forms: [
+        { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 },
+      ],
+    }
+  }),
 })
 registerEndpoint('/api/admin/f', {
   method: 'POST',
@@ -121,7 +133,7 @@ registerEndpoint(`/api/admin/f/${FORM_ID}/draft`, {
     saves.push(body)
     if (saveStatus !== 200) {
       setResponseStatus(event, saveStatus)
-      return { ok: false, error: 'changed' }
+      return { ok: false, error: saveRefusal }
     }
     return { ok: true, revision: body.revision + 1 }
   }),
@@ -165,6 +177,18 @@ describe('forms list', () => {
     expect(row.text()).toContain('Open')
     expect(row.text()).toContain('version 2')
     expect(row.find('a').attributes('href')).toBe(`/admin/forms/${FORM_ID}`)
+  })
+
+  it('offers to sign in again when the sign-in has ended, not a raw key or a retry', async () => {
+    listSignedOut = true
+    const wrapper = await mount(FormsList, '/admin/forms')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
+    )
+    expect(wrapper.text()).not.toContain('forms.builder.refusals')
+    const link = wrapper.findAll('a').find((a) => a.text() === 'Sign in again')
+    expect(link?.attributes('href')).toBe('/api/auth/sign-in?next=%2Fadmin%2Fforms')
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(false)
   })
 
   it('asks for a purpose before starting a form', async () => {
@@ -271,6 +295,80 @@ describe('form builder', () => {
       expect(wrapper.find('[role="alert"]').text()).toContain('Someone else saved'),
     )
     expect(button(wrapper, 'Reload the form').exists()).toBe(true)
+  })
+
+  it('says the sign-in has ended when a save is refused as signed out, and keeps the change', async () => {
+    saveStatus = 401
+    saveRefusal = 'signed_out'
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await wrapper.find('.forms-details input').setValue('Sample form title')
+    await vi.waitFor(() => expect(saves).toHaveLength(1), { timeout: 3000 })
+    await vi.waitFor(() =>
+      expect(wrapper.find('[role="alert"]').text()).toContain('Your sign-in has ended'),
+    )
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).not.toContain('could not be saved')
+    // Signing in again happens in a new tab, so the change on this page is not lost.
+    const link = alert.findAll('a').find((a) => a.text().startsWith('Sign in again'))
+    expect(link?.attributes('href')).toBe(
+      `/api/auth/sign-in?next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
+    )
+    expect(link?.attributes('target')).toBe('_blank')
+    // Once signed in again, Try again sends the change that was kept.
+    saveStatus = 200
+    await button(wrapper, 'Try again').trigger('click')
+    await vi.waitFor(() => expect(saves).toHaveLength(2))
+    expect(saves[1]!.definition.presentation?.title).toBe('Sample form title')
+    await vi.waitFor(() =>
+      expect(wrapper.find('.forms-builder__saving').text()).toBe('All changes saved'),
+    )
+  })
+
+  it('offers to sign in again when publishing is refused as signed out', async () => {
+    publishRefusal = 'signed_out'
+    const state = ref<string>('saved')
+    const draft = { state, revision: ref(4), flush: async () => {} }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
+    )
+    const link = wrapper.findAll('a').find((a) => a.text() === 'Sign in again')
+    expect(link?.attributes('href')).toBe(
+      `/api/auth/sign-in?next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
+    )
+  })
+
+  it('says the generic failure for a refusal code with no words', async () => {
+    publishRefusal = 'made_up_code'
+    const state = ref<string>('saved')
+    const draft = { state, revision: ref(4), flush: async () => {} }
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        working: { state: 'draft', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: draft } },
+    })
+    wrappers.push(wrapper)
+    await button(wrapper, 'Publish this version').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("That didn't work. Check your connection and try again."),
+    )
+    expect(wrapper.text()).not.toContain('forms.builder.refusals')
   })
 
   it('does not publish when the latest change could not be saved', async () => {

@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage, type PageProblems } from './helpers'
-import { DRAFT_FORM, SESSION_VALUE } from './signed-in'
+import { DRAFT_FORM, SESSION_VALUE, SIGN_OUT_SESSION_VALUE } from './signed-in'
 
 // The admin pages as a signed-in secretary sees them (#192), on the second Worker that
 // playwright.config.ts starts with made-up sign-in settings and a seeded session. The same
@@ -57,6 +57,24 @@ for (const path of accessRoutes) {
     await expectNoAxeFailures(page)
   })
 }
+
+test('Sign out ends the session and leaves the admin screens', async ({ page, context }) => {
+  // Its own session, so ending it leaves the other tests signed in.
+  await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${SIGN_OUT_SESSION_VALUE}` })
+  await open(page, '/admin')
+  await expect(page.getByText('Signed in as Test Organiser')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  const signedOut = page.waitForResponse('**/api/auth/sign-out')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  expect((await signedOut).status()).toBe(200)
+  await expect(page).toHaveURL((url) => url.pathname === '/')
+
+  // The same cookie no longer opens the admin screens: they send the browser to sign in.
+  const after = await page.request.get('/admin', { maxRedirects: 0 })
+  expect(after.status()).toBe(302)
+  expect(after.headers().location).toMatch(/^\/api\/auth\/sign-in\?next=%2Fadmin$/)
+})
 
 /** Opens a builder tab and waits for its colours to settle, so the scan sees the finished page. */
 async function openTab(page: Page, tab: string) {

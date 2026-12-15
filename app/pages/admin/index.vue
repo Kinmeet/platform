@@ -3,12 +3,10 @@
 // person may do in it is checked again on the server. Today that is the forms and their
 // responses (ADR-0011); the ADR-0010 lists of messages and applications are gone, and their
 // answers are with each form's responses.
+definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
-useHead({
-  title: () => t('admin.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+useHead({ title: () => t('admin.title') })
 </script>
 
 <template>
