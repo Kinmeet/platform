@@ -32,8 +32,17 @@ const props = withDefaults(
     layout?: 'page' | 'card' | 'steps'
     /** What an application is for, above its steps ("Applying for: Trustee"). */
     eyebrow?: string
+    /** The heading once the answers are sent, such as "Your application is with us" (#323). */
+    sentTitle?: string
   }>(),
-  { indexed: false, spamCheckOnLoad: true, contact: undefined, layout: 'page', eyebrow: undefined },
+  {
+    indexed: false,
+    spamCheckOnLoad: true,
+    contact: undefined,
+    layout: 'page',
+    eyebrow: undefined,
+    sentTitle: undefined,
+  },
 )
 defineSlots<{
   /** What the page says before its form, such as what to do if someone is in danger. */
@@ -255,6 +264,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
             :text-lang="textLang"
             :variant="layout === 'steps' ? 'steps' : 'page'"
             :eyebrow="eyebrow"
+            :sent-title="sentTitle"
             @ended="onEnded"
           >
             <template #before-send>

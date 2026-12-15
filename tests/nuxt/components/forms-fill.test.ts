@@ -690,6 +690,100 @@ describe('the page’s frame and states (#308)', () => {
   })
 })
 
+describe('a long answer (#323)', () => {
+  const long: Question = {
+    kind: 'question',
+    id: 'why',
+    key: 'why',
+    type: 'text.long',
+    label: 'Why?',
+    help: 'A few sentences is plenty.',
+    dataClass: 'free-text',
+    validation: [{ rule: 'maxLength', value: 100 }],
+  }
+  const pause = () => new Promise((done) => setTimeout(done, 800))
+
+  it('says its limit under the hint, and the box is described by both', async () => {
+    const wrapper = await question({ question: long, modelValue: undefined })
+    const description = wrapper.find('[data-slot="description"]')
+    expect(description.text()).toBe('A few sentences is plenty.You can use up to 100 characters.')
+    const box = wrapper.find('textarea')
+    expect(box.attributes('aria-describedby')).toContain(description.attributes('id'))
+    expect(box.attributes('rows')).toBe('5')
+    expect(box.classes()).toContain('resize-y')
+  })
+
+  it("gives the engine's ceiling when the question sets no lower limit", async () => {
+    const wrapper = await question({
+      question: { ...long, help: undefined, validation: [] },
+      modelValue: undefined,
+    })
+    expect(wrapper.find('[data-slot="description"]').text()).toBe(
+      'You can use up to 5000 characters.',
+    )
+  })
+
+  it('counts what is left only in the last tenth, once typing pauses', async () => {
+    const wrapper = await question({ question: long, modelValue: 'a'.repeat(50) })
+    const status = wrapper.find('[role="status"]')
+    await pause()
+    expect(status.text()).toBe('')
+    await wrapper.setProps({ modelValue: 'a'.repeat(95) })
+    expect(status.text()).toBe('')
+    await pause()
+    expect(status.text()).toBe('You have 5 characters left')
+    await wrapper.setProps({ modelValue: 'a'.repeat(101) })
+    await pause()
+    expect(status.text()).toBe('You have 1 character too many')
+    await wrapper.setProps({ modelValue: 'a'.repeat(10) })
+    await nextTick()
+    expect(status.text()).toBe('')
+  })
+
+  it('drops a count still waiting on its pause once the answer leaves the last tenth', async () => {
+    const wrapper = await question({ question: long, modelValue: 'a'.repeat(50) })
+    await wrapper.setProps({ modelValue: 'a'.repeat(95) })
+    await wrapper.setProps({ modelValue: 'a'.repeat(10) })
+    await pause()
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('starts counting exactly at the last tenth', async () => {
+    const wrapper = await question({ question: long, modelValue: 'a'.repeat(89) })
+    const status = wrapper.find('[role="status"]')
+    await pause()
+    expect(status.text()).toBe('')
+    await wrapper.setProps({ modelValue: 'a'.repeat(90) })
+    await pause()
+    expect(status.text()).toBe('You have 10 characters left')
+  })
+
+  it('a short answer says no limit and has no count', async () => {
+    const wrapper = await question({
+      question: { ...long, type: 'text.short', help: undefined },
+      modelValue: undefined,
+    })
+    expect(wrapper.find('[data-slot="description"]').exists()).toBe(false)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+})
+
+describe("a page's own sent heading (#323)", () => {
+  it('replaces the general one once the answers are sent', async () => {
+    const wrapper = await fill({
+      definition: threeQuestions,
+      variant: 'page',
+      send: async () => true,
+      sentTitle: 'Your message is with us.',
+    })
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await press(wrapper, 'Continue')
+    await press(wrapper, 'Send')
+    expect(wrapper.find('h2').text()).toBe('Your message is with us.')
+  })
+})
+
 describe('the step list (#316)', () => {
   const page = (id: string, title: string, extra: object = {}) => ({
     id,

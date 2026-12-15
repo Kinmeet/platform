@@ -183,6 +183,9 @@
       "step": "Step {n} of {count}",
       "back": "Back",
       "continue": "Continue",
+      "count_limit": "You can use up to {max} characters.",
+      "count_left": "You have {count} character left | You have {count} characters left",
+      "count_over": "You have {count} character too many | You have {count} characters too many",
       "send": "Send",
       "sending": "Sending",
       "sent": "Thank you. Your answers have been sent.",
@@ -905,6 +908,7 @@
       "body": "Call 999 straight away. Messages here aren't read around the clock."
     },
     "sent": {
+      "title": "Your message is with us.",
       "again": "Send another message"
     }
   },
@@ -918,6 +922,8 @@
     },
     "progress": "Step {step} of {count}: {title}",
     "sent": {
+      "title": "Your application is with us.",
+      "keep_a_note": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
       "next": "What happens next",
       "back_to_roles": "Back to the roles",
       "questions": "Questions in the meantime? You can ask on the say hello page.",
