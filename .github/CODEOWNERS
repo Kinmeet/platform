@@ -1,10 +1,14 @@
 # Paths that decide what reaches live or what agents may do (M0 audit INF-09,
-# #119, #201). Every agent works through the founder's account, so a persona's
-# approval is an attestation, not a control. These paths need the founder's
-# own review.
+# #119, #201). The founder is shown as owner of these paths, so a change to
+# them is flagged for the founder's attention.
 #
-# This enforces nothing until the founder turns on "Require review from Code
-# Owners" in the main branch ruleset. Agents never change that ruleset.
+# This is not a required review. Every pull request is opened under the
+# founder's account, and GitHub doesn't count an author's own review toward
+# a required code-owner review. With "Require review from Code Owners" on,
+# these paths could merge only through a founder-only ruleset bypass; with it
+# off, nothing is enforced. The controls are the founder's merge of main into
+# live, and that bypass if the setting is ever turned on. Agents never change
+# the ruleset.
 
 # Deploy and environment config
 wrangler*.jsonc @MattA-Official
@@ -12,6 +16,9 @@ shared/deploy-env.ts @MattA-Official
 scripts/d1-migrate.sh @MattA-Official
 scripts/check-*.sh @MattA-Official
 scripts/check-*.ts @MattA-Official
+# CI runs the checks through package.json scripts, so editing one could turn
+# a check off.
+/package.json @MattA-Official
 
 # CI, workflows, Dependabot and this file
 /.github/ @MattA-Official

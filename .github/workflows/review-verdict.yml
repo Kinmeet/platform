@@ -79,15 +79,20 @@ jobs:
           # A reviewer never reviews work they built. The description's
           # "Built by" line names the builder; the PR text is untrusted, so it
           # stays in files and variables and is only compared, never run.
-          built_by=$(jq -r '.body // ""' pr.json | tr -d '\r' | grep -m1 -i '^Built by ' || true)
-          if [[ -z "$built_by" ]]; then
-            echo "::error::Pull request #$PR has no \"Built by\" line, so the reviewer can't be checked against the builder."
-            exit 1
-          fi
-          persona="${REVIEWER%%,*}"
-          if grep -qiF -- "$persona" <<< "$built_by"; then
-            echo "::error::$persona built pull request #$PR, so they can't record its review verdict."
-            exit 1
+          # Dependabot's pull requests have no "Built by" line, because no
+          # persona built them, so any reviewer persona may record a verdict.
+          author=$(jq -r .user.login pr.json)
+          if [[ "$author" != "dependabot[bot]" ]]; then
+            built_by=$(jq -r '.body // ""' pr.json | tr -d '\r' | grep -m1 -i '^Built by ' || true)
+            if [[ -z "$built_by" ]]; then
+              echo "::error::Pull request #$PR has no \"Built by\" line, so the reviewer can't be checked against the builder."
+              exit 1
+            fi
+            persona="${REVIEWER%%,*}"
+            if grep -qiF -- "$persona" <<< "$built_by"; then
+              echo "::error::$persona built pull request #$PR, so they can't record its review verdict."
+              exit 1
+            fi
           fi
           # Review the commit the reviewer saw, so a later push shows as
           # unreviewed rather than inheriting the approval.
