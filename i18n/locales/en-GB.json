@@ -908,7 +908,40 @@
   "admin": {
     "title": "Admin",
     "forms_link": "Forms",
-    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date."
+    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "safeguarding_link": "Safeguarding",
+    "safeguarding_help": "Read concerns passed to safeguarding. Only the safeguarding lead and deputy can open them.",
+    "safeguarding_waiting": "{n} not yet opened",
+    "safeguarding": {
+      "title": "Safeguarding",
+      "lead": "Concerns passed to safeguarding from the forms. Only you and the deputy can open them, and every opening is recorded in the audit log. There is no way to copy, export or delete them here.",
+      "loading": "Loading…",
+      "list": "Passed to safeguarding",
+      "none": "Nothing has been passed to safeguarding.",
+      "item": "Item {n}, passed on {when}",
+      "new": "Not yet opened",
+      "opened": "Opened",
+      "heading": "Passed on {when}",
+      "received": "First received",
+      "form": "Came from",
+      "version": "Form version",
+      "address": "Email address of the person who wrote",
+      "raw": "What was sent",
+      "nothing": "Nothing was sent with it.",
+      "step_up": "Confirm it's you with your passkey to see these.",
+      "confirm": "Confirm with your passkey",
+      "try_again": "Try again",
+      "refusals": {
+        "forbidden": "Only the safeguarding lead and deputy can see this page.",
+        "unavailable": "This can't be opened just now. Try again later, and if it keeps happening, tell the founder.",
+        "not_found": "That item isn't there any more.",
+        "failed": "Something went wrong. Try again."
+      },
+      "form_path": "/f/{slug}",
+      "opening": "Opening…",
+      "unlabelled": "(No question)"
+    },
+    "safeguarding_unknown": "Couldn't check for items not yet opened"
   },
   "error_page": {
     "not_found": {
