@@ -264,16 +264,10 @@
       "maxDate": "This must be on or before {date}.",
       "minChosen": "Choose at least {min}.",
       "maxChosen": "Choose no more than {max}.",
-      "pattern": "This isn't in the form asked for.",
-      "regex": "This isn't in the form asked for.",
-      "record": "Choose from the list.",
-      "fileTypes": "This question can't take files here.",
-      "maxFileSize": "This question can't take files here.",
-      "maxFiles": "This question can't take files here."
+      "pattern": "This isn't in the form asked for."
     },
     "builder": {
       "page_title": "Build /f/{slug}",
-      "back": "All forms",
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
@@ -367,9 +361,7 @@
         "rating": "Star rating",
         "scale": "Scale",
         "address": "Postal address",
-        "file": "File",
-        "consent": "Tick to agree",
-        "record": "From our records"
+        "consent": "Tick to agree"
       },
       "kinds": {
         "question": "Question",
@@ -539,14 +531,11 @@
       "problems": {
         "no-label": "Needs its wording.",
         "no-options": "Needs at least one option.",
-        "no-source": "Needs a source to choose from.",
-        "unknown-source": "Its source is not available on this site.",
         "no-scale": "Its scale needs a top above its bottom.",
         "unknown-reference": "Its logic refers to something that is no longer here.",
         "later-reference": "Its logic refers to a question that comes later.",
         "outside-group": "Its logic refers to a question inside a repeating group from outside it.",
         "unknown-option": "Its logic refers to an option that has been removed.",
-        "unknown-fact": "Its logic refers to a fact this site does not have.",
         "wrong-comparison": "A comparison in its logic does not suit the question it looks at.",
         "incomplete-comparison": "A comparison in its logic has nothing to compare with.",
         "unknown-target": "A route leads to a page or ending that is no longer here.",
@@ -554,7 +543,6 @@
         "route-back": "A route leads back to an earlier page.",
         "circular": "Calculations depend on each other in a circle.",
         "wrong-rule": "One of its checks does not suit this type of question.",
-        "unsafe-pattern": "Its pattern could take too long to check.",
         "not-a-number": "A calculation adds up answers that are not numbers.",
         "never-reached": "No route leads here, so nobody will see this page.",
         "never-shown": "Its condition can never be true, so nobody will see it.",
@@ -568,7 +556,7 @@
         "move-duplicate": "Shares its key with another move.",
         "move-unknown-stage": "Starts or ends at a stage the form does not have.",
         "move-nowhere": "Starts and ends at the same stage.",
-        "returned-no-way-back": "Needs a move the person who sent the answers can make, to send their changes back.",
+        "returned-no-way-back": "Answers can't be sent back for changes yet. Choose another kind of stage.",
         "stage-unreachable": "No move leads here, so no answers will reach it.",
         "stage-dead-end": "No move leads on from here, and it is not an ending.",
         "review-wrong-kind": "Only a stage that means \"being considered\" can ask for review.",
@@ -577,22 +565,6 @@
         "criterion-no-label": "Each thing to mark needs a name.",
         "review-quorum": "Fewer people are named than the least number who must vote.",
         "reason-not-decision": "Only a move to an approved or declined stage can ask for a reason.",
-        "unknown-action": "This move does something next that is not available now.",
-        "action-unmapped": "Something this move does next needs an answer it has not been given.",
-        "action-wrong-question": "Something this move does next takes an answer from a question that does not fit.",
-        "answer-wrong-type": "Its correct answer does not suit this kind of question.",
-        "answer-in-group": "A question that repeats cannot have a correct answer.",
-        "answer-special": "A question asking for special category information cannot have a correct answer.",
-        "answer-empty": "Its correct answer is empty.",
-        "answer-unknown-option": "Its correct answer names an option it no longer has.",
-        "answer-range": "The lowest correct number is above the highest.",
-        "answer-never-right": "Only one option can be chosen here, so only one can be the correct answer.",
-        "pass-mark-over": "The pass mark is more than the points there are.",
-        "marking-no-answers": "Answers are marked, but no question has a correct answer yet.",
-        "system-no-condition": "An automatic move needs a condition.",
-        "condition-not-system": "Only an automatic move has a condition.",
-        "system-loop": "Automatic moves could take answers round in a circle.",
-        "marking-unmarked": "This reads a score, but no question has a correct answer.",
         "respondent-missing": "This form must ask people signed out for their email address.",
         "respondent-twice": "The email address of whoever answers is asked once. Remove this copy.",
         "respondent-anonymous": "This form doesn't record who answers, so it can't ask for their email address here.",
@@ -602,7 +574,6 @@
         "question-type-not-allowed": "The form's purpose doesn't allow this kind of question.",
         "free-text-not-allowed": "The form's purpose doesn't allow people to write their own words.",
         "special-category": "No purpose allows special category answers yet.",
-        "feature-not-supported": "The website can't run this part of the form yet, so it can't be published. Remove it to publish the form.",
         "length-limit-too-long": "Set the most characters to {most} or fewer to publish.",
         "class-below-minimum": "This kind of question can't be marked this low. Choose how sensitive the answer is from the list.",
         "reader-not-allowed": "The form's purpose doesn't let this role read the answers.",
@@ -804,9 +775,7 @@
         "to": "To",
         "who": "Who makes it",
         "movers": {
-          "staff": "The form's readers",
-          "submitter": "The person who answered",
-          "system": "Automatically, when its condition is met"
+          "staff": "The form's readers"
         },
         "decision_reason": "This move is a decision, so readers write a reason for the record. It is kept with the answer's history.",
         "add_move": "Add a move",
@@ -837,7 +806,6 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "back": "Back to the form",
       "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
@@ -932,8 +900,10 @@
   },
   "admin": {
     "title": "Admin",
-    "forms_link": "Forms",
-    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "hello_link": "Say hello messages",
+    "hello_help": "Read messages sent from the say hello page, and change the form. Each message is deleted automatically on its deletion date.",
+    "applications_link": "Applications",
+    "applications_help": "Read applications for volunteer roles, change their questions, and open applications for another role. Each application is deleted automatically on its deletion date.",
     "passkey_link": "Set up a passkey",
     "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
     "bar": {
@@ -1163,7 +1133,44 @@
       "added": "{name} has been added.",
       "choose": "Choose…",
       "no_people": "Add people first, on the people page."
-    }
+    },
+    "areas": {
+      "back": {
+        "hello": "Back to say hello messages",
+        "applications": "Back to applications",
+        "home": "Back to admin home"
+      },
+      "state": "State",
+      "hello": {
+        "title": "Say hello messages",
+        "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
+        "form_heading": "The say hello form at {address}",
+        "kept": "Messages kept",
+        "read": "Read the messages",
+        "change": "Change the form",
+        "none": "There's no say hello form.",
+        "read_named": "Read the messages from {address}",
+        "change_named": "Change the form at {address}"
+      },
+      "applications": {
+        "title": "Applications",
+        "lead": "Applications for volunteer roles. Each role has its own form, and each application is deleted automatically on its deletion date.",
+        "heading": "Application forms",
+        "role": "Role",
+        "kept": "Applications kept",
+        "links": "Read or change",
+        "read": "Read applications",
+        "change": "Change the questions",
+        "none": "No role has an application form yet.",
+        "new": "Open applications for another role",
+        "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
+        "purpose": "Which role?",
+        "purpose_help": "You can only choose a role we've already agreed what to ask for.",
+        "purpose_missing": "Choose the role.",
+        "waiting": "Waiting for a decision"
+      }
+    },
+    "nothing_yet": "There's nothing here for your role yet."
   },
   "error_page": {
     "not_found": {
