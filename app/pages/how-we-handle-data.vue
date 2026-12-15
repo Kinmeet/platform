@@ -15,9 +15,16 @@ if (!dataPage.published) {
   throw createError({ statusCode: 404, statusMessage: 'Not Found' })
 }
 
+// Words a purpose's row adds after its keeping rule, from the notice, so the two pages say the same.
+// A trustee application that is taken forward becomes part of the trustee record (P3).
+const alsoKept: Partial<Record<PurposeId, string>> = {
+  trustee_application: 'privacy.keep.trustee_record',
+}
+
 const rows = (Object.keys(purposes) as PurposeId[]).map((id) => {
   const { retention, readers } = purposes[id]
   const months = retention.months
+  const also = alsoKept[id]
   return {
     id,
     keep: [
@@ -25,6 +32,7 @@ const rows = (Object.keys(purposes) as PurposeId[]).map((id) => {
       ...('backstop' in retention && retention.backstop
         ? [t(`data_page.keep.${retention.backstop}`, { months })]
         : []),
+      ...(also ? [t(also)] : []),
     ],
     readers: readers.map((role) => t(`data_page.readers.${role}`)),
   }
@@ -88,6 +96,7 @@ useHead({
         </div>
         <p>{{ t('data_page.founder_roles') }}</p>
         <p>{{ t('data_page.automatic') }}</p>
+        <p data-testid="data-safeguarding">{{ t('data_page.safeguarding') }}</p>
       </section>
     </div>
   </div>

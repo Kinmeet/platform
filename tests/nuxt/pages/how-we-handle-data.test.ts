@@ -53,6 +53,7 @@ describe('how we handle data', () => {
       expect(row.findAll('[data-column="keep"] p').map((line) => line.text())).toEqual([
         copy(`data_page.keep.${retention.base}`, { months }),
         ...(retention.backstop ? [copy(`data_page.keep.${retention.backstop}`, { months })] : []),
+        ...(id === 'trustee_application' ? [copy('privacy.keep.trustee_record')] : []),
       ])
       expect(row.find('[data-column="keep"]').text()).toContain(String(months))
 
@@ -61,6 +62,23 @@ describe('how we handle data', () => {
       )
     },
   )
+
+  // An application taken forward becomes part of the trustee record (P3), so the row must not
+  // read as though every application is deleted.
+  it('says a trustee application taken forward joins the trustee record', async () => {
+    const wrapper = await mount()
+    const keep = wrapper.find('tbody tr[data-purpose="trustee_application"] [data-column="keep"]')
+    expect(keep.text()).toContain(copy('privacy.keep.trustee_record'))
+  })
+
+  // SG6: a message about someone at risk goes to the safeguarding lead and deputy only, and the
+  // deletion job never touches the safeguarding store, so the page must say so.
+  it('says messages about someone at risk go to the safeguarding lead and are not deleted automatically', async () => {
+    const wrapper = await mount()
+    expect(wrapper.find('[data-testid="data-safeguarding"]').text()).toBe(
+      copy('data_page.safeguarding'),
+    )
+  })
 
   it('says the founder holds every role until there are trustees', async () => {
     const wrapper = await mount()

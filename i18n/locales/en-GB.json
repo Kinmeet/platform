@@ -1089,8 +1089,8 @@
     },
     "keep": {
       "replied": "{months} months after our last reply. If we haven't replied, {months} months after you sent it.",
-      "outcome_told": "{months} months after we tell you the outcome.",
-      "round_close": "Until we tell you, {months} months after applications close, or {months} months after you applied if that is later."
+      "outcome_told": "If we don't take your application forward, {months} months after we tell you.",
+      "round_close": "If we haven't told you the outcome yet: {months} months after applications close, or {months} months after you applied if no closing date was set."
     },
     "readers": {
       "organiser": "Local group organisers",
@@ -1104,7 +1104,8 @@
       "developer": "The developer"
     },
     "founder_roles": "Until the trustees are appointed, the founder holds all of these roles.",
-    "automatic": "The website deletes each kind of information automatically when its time is up."
+    "safeguarding": "If a message tells us someone may be at risk, it goes only to our safeguarding lead and their deputy. They keep it separately under our safeguarding policy, and the website does not delete it automatically.",
+    "automatic": "The website deletes everything in the table above automatically when its time is up."
   },
   "accessibility": {
     "page_title": "Accessibility statement",
