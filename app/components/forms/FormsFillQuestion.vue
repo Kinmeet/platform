@@ -166,9 +166,12 @@ const setDateTime = (date: string, time: string) => {
 </script>
 
 <template>
+  <!-- UFormField shows its error in place of its help, but still points aria-describedby at the
+       help. So while there is an error the hint goes in the error box after it: it stays on the
+       page and is read with the error, and nothing points at a missing id (#248). -->
   <UFormField
     :label="q.type === 'consent' || grouped ? undefined : name"
-    :help="q.type === 'consent' ? undefined : q.help"
+    :help="q.type === 'consent' || error ? undefined : q.help"
     :required="required && q.type !== 'consent' && !grouped"
     :error="error"
   >
@@ -180,6 +183,9 @@ const setDateTime = (date: string, time: string) => {
     </template>
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
+      <span v-if="q.type !== 'consent' && q.help" class="mt-1 block text-muted" :lang="textLang">
+        {{ q.help }}
+      </span>
     </template>
     <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
     <UTextarea

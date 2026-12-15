@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Definition, Question } from '../../../shared/forms/engine'
+import type { Definition, Question, Value } from '../../../shared/forms/engine'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -105,6 +105,16 @@ function nameOf(input: Element) {
   return labels?.length ? [...labels].map((l) => l.textContent?.trim()).join(' ') : ''
 }
 
+/**
+ * What an input's aria-describedby reads. Every id it names must be on the page: a reference to
+ * nothing is silently dropped, so a test that only reads the attribute would miss it (Kit, #248).
+ */
+function describedBy(input: Element) {
+  const ids = (input.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  for (const id of ids) expect(document.getElementById(id), `#${id} is on the page`).not.toBeNull()
+  return ids.map((id) => document.getElementById(id)!.textContent ?? '').join(' ')
+}
+
 /** Every part has an id of its own (WCAG 4.1.1, APP-09), a name, and the field's error and help. */
 function expectOwnParts(inputs: Element[], names: string[]) {
   const ids = inputs.map((i) => i.id)
@@ -114,11 +124,7 @@ function expectOwnParts(inputs: Element[], names: string[]) {
   expect(inputs.map(nameOf)).toEqual(names)
   for (const input of inputs) {
     expect(input.getAttribute('aria-invalid')).toBe('true')
-    const described = (input.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '')
-      .join(' ')
-    expect(described).toContain('Answer this question.')
+    expect(describedBy(input)).toContain('Answer this question.')
   }
 }
 
@@ -209,13 +215,29 @@ describe('a date and time question', () => {
       inputs.map((i) => i.element),
       ['Date', 'Time'],
     )
-    for (const input of inputs) expect(input.attributes('aria-describedby')).toMatch(/-help\b/)
+    // The hint stays on the page beside the error, and both reach each part, so it is there
+    // exactly when it is needed (Kit and Robin, #248).
+    expect(wrapper.text()).toContain('A made-up hint.')
+    for (const input of inputs) expect(describedBy(input.element)).toContain('A made-up hint.')
+  })
+
+  it('ties the hint to each part when nothing is wrong', async () => {
+    const wrapper = await question({ question: { ...when, help: 'A made-up hint.' } })
+    for (const input of wrapper.findAll('input')) {
+      expect(input.attributes('aria-invalid')).toBe('false')
+      expect(describedBy(input.element)).toBe('A made-up hint.')
+    }
   })
 
   it('still gives a date and a time as one answer', async () => {
     const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
     await wrapper.find('input[type="date"]').setValue('2026-12-20')
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T00:00'])
+    await wrapper.find('input[type="time"]').setValue('18:30')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
   })
 })
 
