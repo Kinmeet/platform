@@ -23,8 +23,14 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
     <h1 class="text-2xl font-semibold">{{ t('admin.title') }}</h1>
     <ul class="space-y-2">
       <li>
-        <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
-        <p class="text-sm">{{ t('admin.forms_help') }}</p>
+        <NuxtLink to="/admin/hello" class="underline">{{ t('admin.hello_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.hello_help') }}</p>
+      </li>
+      <li>
+        <NuxtLink to="/admin/applications" class="underline">
+          {{ t('admin.applications_link') }}
+        </NuxtLink>
+        <p class="text-sm">{{ t('admin.applications_help') }}</p>
       </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">

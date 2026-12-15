@@ -248,6 +248,13 @@ describe('form builder', () => {
     await expectNoAxeViolations(wrapper.element)
   })
 
+  it('leads back to the area its purpose belongs to, not the forms list (#321)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const back = wrapper.findAll('a').find((a) => a.text() === 'Back to say hello messages')
+    expect(back?.attributes('href')).toBe('/admin/hello')
+    expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/admin/forms')).toBe(false)
+  })
+
   it('starts saving a published form with no draft from the live revision', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

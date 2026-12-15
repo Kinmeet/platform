@@ -270,7 +270,6 @@
     },
     "builder": {
       "page_title": "Build /f/{slug}",
-      "back": "All forms",
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
@@ -834,7 +833,6 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "back": "Back to the form",
       "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
@@ -926,8 +924,10 @@
   },
   "admin": {
     "title": "Admin",
-    "forms_link": "Forms",
-    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "hello_link": "Say hello messages",
+    "hello_help": "Read messages sent from the say hello page, and change the form. Each message is deleted automatically on its deletion date.",
+    "applications_link": "Applications",
+    "applications_help": "Read applications for volunteer roles, change their questions, and open applications for another role. Each application is deleted automatically on its deletion date.",
     "bar": {
       "nav_label": "Admin",
       "home": "Admin home",
@@ -971,7 +971,40 @@
       "unlabelled": "(No question)",
       "handed_over_by": "Passed on by"
     },
-    "safeguarding_unknown": "Couldn't check for items not yet opened"
+    "safeguarding_unknown": "Couldn't check for items not yet opened",
+    "areas": {
+      "back": {
+        "hello": "Back to say hello messages",
+        "applications": "Back to applications",
+        "home": "Back to admin home"
+      },
+      "state": "State",
+      "hello": {
+        "title": "Say hello messages",
+        "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
+        "form_heading": "The say hello form",
+        "kept": "Messages kept",
+        "read": "Read the messages",
+        "change": "Change the form",
+        "none": "There's no say hello form."
+      },
+      "applications": {
+        "title": "Applications",
+        "lead": "Applications for volunteer roles. Each role has its own form, and each application is deleted automatically on its deletion date.",
+        "heading": "Application forms",
+        "role": "Role",
+        "kept": "Applications kept",
+        "links": "Links",
+        "read": "Read applications",
+        "change": "Change the questions",
+        "none": "No role has an application form yet.",
+        "new": "Open applications for another role",
+        "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
+        "purpose": "Which role?",
+        "purpose_help": "Only roles in the reviewed data map can be chosen.",
+        "purpose_missing": "Choose the role."
+      }
+    }
   },
   "error_page": {
     "not_found": {

@@ -696,6 +696,46 @@ describe('admin routes on responses', () => {
     return { id, rid: rid! }
   }
 
+  it('lists each form with its purpose and how many responses are kept, never an answer (#321)', async () => {
+    const { id, rid } = await answered()
+    const editor = await signedIn(env.DB, { roles: ['secretary'] })
+    const draft = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings: helloSettings },
+    })
+    const listed = await call('GET', '/api/admin/f', { session: editor })
+    expect(listed.status).toBe(200)
+    const forms = listed.body.forms as Record<string, unknown>[]
+    expect(forms.find((form) => form.id === id)).toMatchObject({
+      purpose: 'trustee_application',
+      kept: 1,
+      responseCount: 1,
+    })
+    expect(forms.find((form) => form.id === draft.body.id)).toMatchObject({
+      purpose: 'say_hello',
+      kept: 0,
+      liveVersion: null,
+    })
+    expect(JSON.stringify(listed.body)).not.toContain('Sample Fox')
+    expect(JSON.stringify(listed.body)).not.toContain(rid)
+
+    // Deleting a response lowers the count kept, though not the count received.
+    const fresh = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testdeleter' })
+    expect(
+      (await call('POST', `/api/admin/f/${id}/responses/${rid}/delete`, { session: fresh })).status,
+    ).toBe(200)
+    const after = (await call('GET', '/api/admin/f', { session: editor })).body.forms as Record<
+      string,
+      unknown
+    >[]
+    expect(after.find((form) => form.id === id)).toMatchObject({ kept: 0, responseCount: 1 })
+  })
+
+  it('refuses the list to someone who can read responses but not edit forms', async () => {
+    const reader = await signedIn(env.DB, { roles: ['central_team'] })
+    expect((await call('GET', '/api/admin/f', { session: reader })).status).toBe(403)
+  })
+
   it('exports every response to a reader who may export, fresh, and records it first', async () => {
     const { id, rid } = await answered()
     const path = `/api/admin/f/${id}/responses/export`
