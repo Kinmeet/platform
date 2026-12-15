@@ -10,8 +10,8 @@ import { isSameOriginJsonPost, parseJsonObject, readCappedBody } from '../utils/
 import { withinRateLimit } from '../utils/forms/rate-limit'
 import { hostnameAllowed, originAllowed } from '../utils/forms/site-origin'
 import { verifyTurnstile } from '../utils/forms/turnstile'
-import { isOpen, storeResponse } from './responses'
-import { findFormBySlug, liveVersion } from './store'
+import { hasSubmission, isOpen, storeResponse } from './responses'
+import { findFormBySlug, usableLiveVersion } from './store'
 
 /**
  * The largest body a response may have: the engine's own limit on what one person's answers
@@ -85,14 +85,10 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
     const db = useDb(event)
     const form = await findFormBySlug(db, slug)
     if (!form || form.liveVersion === null) return fail(404, 'not_found')
-    if (!isOpen(form))
-      return fail(
-        409,
-        form.responseCap !== null && form.responseCount >= form.responseCap ? 'full' : 'closed',
-      )
-    const version = await liveVersion(db, form)
+    const version = await usableLiveVersion(db, form)
     // Forms for signed-in people are not answered here: this route has no sign-in, so they
-    // wait for a route that checks it, rather than taking anyone without a spam check.
+    // wait for a route that checks it, rather than taking anyone without a spam check. Checked
+    // before whether it is open, so this route and reading the form answer the same.
     if (!version || version.settings.audience !== 'anyone') return fail(404, 'not_found')
 
     const read = await readCappedBody(request, RESPONSE_BODY_CAP)
@@ -111,7 +107,6 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
     const parsed = json.ok ? envelope.safeParse(json.body) : null
     if (!parsed?.success) return fail(400, 'bad_request')
     const input = parsed.data
-    if (input.version !== version.number) return fail(409, 'version_changed')
     if (!(localesOf(version.settings) as readonly string[]).includes(input.locale))
       return fail(400, 'bad_request')
 
@@ -131,6 +126,17 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
       }
     }
 
+    // A retry of answers already stored is answered as sent, even if the form has since filled,
+    // closed or moved on a version. Looked up only after Turnstile, so ids can't be probed.
+    if (await hasSubmission(db, form.id, input.submissionId))
+      return { status: 200, body: { ok: true, result: 'received' } }
+    if (!isOpen(form))
+      return fail(
+        409,
+        form.responseCap !== null && form.responseCount >= form.responseCap ? 'full' : 'closed',
+      )
+    if (input.version !== version.number) return fail(409, 'version_changed')
+
     const outcome = await storeResponse(db, form, version, {
       submissionId: input.submissionId,
       locale: input.locale,
@@ -145,6 +151,9 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
         return { status: 200, body: { ok: true, result: 'ended', ending: outcome.ending } }
       case 'full':
         return fail(409, 'full')
+      case 'refused':
+        logFormCode('response_store_refused')
+        return fail(503, 'unavailable')
       case 'invalid':
         // Rule names only: the page shows its own words, or the author's from the definition.
         return {

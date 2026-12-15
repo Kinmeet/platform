@@ -15,6 +15,7 @@ import {
   type Ending,
   type Entry,
   type Group,
+  type Issue,
   type Item,
   type Question,
   type Respondent,
@@ -25,8 +26,13 @@ import { figureName, figureText } from '#shared/forms/figures'
 const props = defineProps<{
   definition: Definition
   context: Context
-  /** Stores the answers. Resolves false when it could not, and the person stays where they are. */
-  send?: (answers: Answers) => Promise<boolean>
+  /**
+   * Stores the answers. Resolves false when it could not, and the person stays where they are,
+   * or with the server's issues, by answer path, when it found answers that need another look.
+   */
+  send?: (answers: Answers) => Promise<boolean | { issues: Record<string, unknown[]> }>
+  /** The language the author's text is in, where it differs from the site's (WCAG 3.1.2). */
+  textLang?: string
 }>()
 const answers = defineModel<Answers>({ default: () => ({}) })
 const { t, locale } = useI18n()
@@ -43,9 +49,31 @@ watchEffect(() => {
 })
 const page = computed(() => props.definition.pages.find((p) => p.id === pageId.value)!)
 const at = computed(() => evaluation.value.route.indexOf(pageId.value))
-const issues = computed(() =>
-  checked.value ? issuesOnPage(props.definition, evaluation.value, pageId.value) : {},
+/** An issue as shown: the engine's, or `server` for one only the server found. */
+type Shown = Omit<Issue, 'rule'> & { rule: Issue['rule'] | 'server' }
+// Answers the server turned down, though the page passed them (a date checked against today just
+// after midnight, say). Shown against their questions in our own words until anything changes.
+const refused = ref<Record<string, Shown[]>>({})
+watch(answers, () => (refused.value = {}), { deep: true })
+const issues = computed<Record<string, Shown[]>>(() =>
+  checked.value
+    ? {
+        ...Object.fromEntries(
+          Object.entries(refused.value).filter(([path]) => pageOf(path) === pageId.value),
+        ),
+        ...issuesOnPage(props.definition, evaluation.value, pageId.value),
+      }
+    : {},
 )
+/** The page an answer's path is asked on: a group's entries are asked on the group's page. */
+const pageOf = (path: string) =>
+  props.definition.pages.find((p) =>
+    p.items.some(
+      (item) =>
+        item.id === path.split('.')[0] ||
+        (item.kind === 'row' && item.items.some((q) => q.id === path)),
+    ),
+  )?.id
 // The button says Send only where pressing it sends: an ending that keeps nothing is a Continue.
 const last = computed(() => {
   const step = nextStep(evaluation.value, pageId.value)
@@ -65,11 +93,23 @@ async function go(to: () => void) {
 async function deliver(): Promise<boolean> {
   if (!props.send) return true
   sending.value = true
+  let result: Awaited<ReturnType<NonNullable<typeof props.send>>>
   try {
-    return await props.send(evaluation.value.answers)
+    result = await props.send(evaluation.value.answers)
   } finally {
     sending.value = false
   }
+  if (typeof result === 'boolean') return result
+  const found = Object.keys(result.issues).filter((path) => pageOf(path) !== undefined)
+  refused.value = Object.fromEntries(found.map((path) => [path, [{ rule: 'server' }]]))
+  const first = found[0] ? pageOf(found[0]) : undefined
+  if (first) {
+    pageId.value = first
+    checked.value = true
+    await nextTick()
+    summary.value?.focus()
+  }
+  return false
 }
 async function next() {
   if (sending.value) return
@@ -90,11 +130,15 @@ async function next() {
 const summary = useTemplateRef<HTMLElement>('summary')
 
 const items = computed(() => props.definition.pages.flatMap((p) => p.items))
-const labelOf = (path: string): string => {
-  const id = path.split('.').pop()!
+/** The question's name for the error summary, with the entry it is in for a group's answers. */
+const labelOf = (path: string): { entry?: number; label: string; ours?: boolean } => {
+  const parts = path.split('.')
+  const id = parts.at(-1)!
+  const entry = parts.length === 3 ? Number(parts[1]) + 1 : undefined
   for (const item of items.value) {
-    if (item.id === path && item.kind === 'group') return item.label
-    if (item.id === path && item.kind === 'respondent') return asked(item).label
+    if (item.id === path && item.kind === 'group') return { label: item.label }
+    if (item.id === path && item.kind === 'respondent')
+      return { label: asked(item).label, ours: !item.label }
     const found = (
       item.kind === 'question'
         ? [item]
@@ -102,9 +146,20 @@ const labelOf = (path: string): string => {
           ? item.items
           : []
     ).find((q) => q.id === id)
-    if (found) return found.label
+    if (found) return { entry, label: found.label }
   }
-  return path
+  return { label: path, ours: true }
+}
+/** Follows a summary link to the control itself, not the box around it (Robin, #181). */
+function toAnswer(path: string) {
+  const target = document.getElementById(`answer-${path}`)
+  const control = target?.matches('input, textarea, select, button, [tabindex]')
+    ? target
+    : target?.querySelector<HTMLElement>(
+        'input:not([type="hidden"]), textarea, select, button[role="radio"], button[role="combobox"], button, [tabindex]:not([tabindex="-1"])',
+      )
+  target?.scrollIntoView({ block: 'start' })
+  ;(control ?? target)?.focus()
 }
 const back = () => go(() => (pageId.value = evaluation.value.route[at.value - 1]!))
 function restart() {
@@ -117,6 +172,29 @@ defineExpose({ restart })
 
 const set = (id: string, value: Value | Entry[]) => {
   answers.value = { ...answers.value, [id]: value }
+}
+/** Adds an entry and takes focus to its first field. */
+async function addEntry(g: Group) {
+  const n = entries(g).length
+  set(g.id, [...entries(g), {}])
+  await nextTick()
+  document
+    .getElementById(`entry-${g.id}-${n}`)
+    ?.querySelector<HTMLElement>('input, textarea, select, button[role="radio"], button')
+    ?.focus()
+}
+/** Removes an entry; focus moves to the entry now in its place, or to "Add another". */
+async function removeEntry(g: Group, i: number) {
+  set(
+    g.id,
+    entries(g).filter((_, j) => j !== i),
+  )
+  await nextTick()
+  ;(
+    document.getElementById(`entry-${g.id}-${i}`) ??
+    document.getElementById(`add-${g.id}`) ??
+    document.getElementById(`answer-${g.id}`)
+  )?.focus()
 }
 const entries = (g: Group) =>
   (Array.isArray(answers.value[g.id]) ? answers.value[g.id] : []) as Entry[]
@@ -154,25 +232,39 @@ const issueText = (path: string) => {
 <template>
   <div ref="top" class="forms-fill scroll-mt-24 space-y-6">
     <div v-if="ended" key="ended" class="space-y-3" role="status">
-      <h2 ref="heading" tabindex="-1" class="text-xl font-semibold">
+      <h2
+        ref="heading"
+        tabindex="-1"
+        class="text-xl font-semibold"
+        :lang="ended === 'sent' ? undefined : textLang"
+      >
         {{ ended === 'sent' ? t('forms.fill.sent') : ended.title }}
       </h2>
-      <FormsText :text="ended === 'sent' ? definition.presentation?.confirmation : ended.message" />
+      <FormsText
+        :lang="textLang"
+        :text="ended === 'sent' ? definition.presentation?.confirmation : ended.message"
+      />
       <slot name="ended" :ending="ended" />
     </div>
     <div v-else key="asking" class="space-y-6">
       <FormsText
         v-if="at === 0 && definition.presentation?.introduction"
+        :lang="textLang"
         :text="definition.presentation.introduction"
       />
       <div>
         <p v-if="evaluation.route.length > 1" class="text-sm text-muted">
           {{ t('forms.fill.step', { n: at + 1, count: evaluation.route.length }) }}
         </p>
-        <h2 ref="heading" tabindex="-1" class="text-xl font-semibold">
+        <h2
+          ref="heading"
+          tabindex="-1"
+          class="text-xl font-semibold"
+          :lang="page.title ? textLang : undefined"
+        >
           {{ page.title || t('forms.fill.page_n', { n: definition.pages.indexOf(page) + 1 }) }}
         </h2>
-        <p v-if="page.help" class="text-muted">{{ page.help }}</p>
+        <p v-if="page.help" class="text-muted" :lang="textLang">{{ page.help }}</p>
       </div>
       <div
         v-if="checked && Object.keys(issues).length"
@@ -188,7 +280,14 @@ const issueText = (path: string) => {
         </p>
         <ul class="mt-2 list-disc ps-5">
           <li v-for="path in Object.keys(issues)" :key="path">
-            <a :href="`#answer-${path}`" class="underline">{{ labelOf(path) }}</a>
+            <a :href="`#answer-${path}`" class="underline" @click.prevent="toAnswer(path)">
+              <template v-if="labelOf(path).entry">
+                {{ t('forms.fill.entry', { n: labelOf(path).entry }) }}:
+              </template>
+              <span :lang="labelOf(path).ours ? undefined : textLang">{{
+                labelOf(path).label
+              }}</span>
+            </a>
           </li>
         </ul>
       </div>
@@ -208,6 +307,7 @@ const issueText = (path: string) => {
               :issues="issues[q.id]"
               :model-value="answers[q.id] as Value"
               :other="otherOf(answers, q.id)"
+              :text-lang="textLang"
               @update:model-value="set(q.id, $event)"
               @update:other="set(otherKey(q.id), $event || undefined)"
             />
@@ -218,6 +318,7 @@ const issueText = (path: string) => {
           :id="`answer-${item.id}`"
           class="scroll-mt-4"
           :question="asked(item)"
+          :text-lang="item.label ? textLang : undefined"
           required
           :issues="issues[item.id]"
           :model-value="answers[item.id] as Value"
@@ -226,32 +327,39 @@ const issueText = (path: string) => {
         <fieldset
           v-else-if="item.kind === 'group' && visible(item.id)"
           :id="`answer-${item.id}`"
+          tabindex="-1"
           class="scroll-mt-4 space-y-3"
+          :aria-describedby="
+            [item.help ? `help-${item.id}` : '', issues[item.id] ? `error-${item.id}` : '']
+              .filter(Boolean)
+              .join(' ') || undefined
+          "
         >
-          <legend class="font-medium">{{ item.label }}</legend>
-          <p v-if="item.help" class="text-sm text-muted">{{ item.help }}</p>
-          <p v-if="issues[item.id]" class="text-sm text-error">{{ issueText(item.id) }}</p>
-          <div
+          <legend class="font-medium" :lang="textLang">{{ item.label }}</legend>
+          <p v-if="item.help" :id="`help-${item.id}`" class="text-sm text-muted" :lang="textLang">
+            {{ item.help }}
+          </p>
+          <p v-if="issues[item.id]" :id="`error-${item.id}`" class="text-sm text-error">
+            {{ issueText(item.id) }}
+          </p>
+          <fieldset
             v-for="(entry, i) in entries(item)"
+            :id="`entry-${item.id}-${i}`"
             :key="i"
+            tabindex="-1"
             class="space-y-4 rounded-lg border border-default p-4"
           >
             <div class="flex items-center justify-between">
-              <p class="text-sm font-medium text-muted">
+              <legend class="text-sm font-medium text-muted">
                 {{ t('forms.fill.entry', { n: i + 1 }) }}
-              </p>
+              </legend>
               <UButton
                 icon="i-lucide-trash-2"
                 size="sm"
                 color="neutral"
                 variant="ghost"
                 :aria-label="t('forms.fill.remove_entry', { n: i + 1 })"
-                @click="
-                  set(
-                    item.id,
-                    entries(item).filter((_, j) => j !== i),
-                  )
-                "
+                @click="removeEntry(item, i)"
               />
             </div>
             <template v-for="q in item.items" :key="q.id">
@@ -264,18 +372,20 @@ const issueText = (path: string) => {
                 :issues="issues[`${item.id}.${i}.${q.id}`]"
                 :model-value="entry[q.id]"
                 :other="otherOf(entry, q.id)"
+                :text-lang="textLang"
                 @update:model-value="setEntry(item, i, q.id, $event)"
                 @update:other="setEntry(item, i, otherKey(q.id), $event || undefined)"
               />
             </template>
-          </div>
+          </fieldset>
           <UButton
             v-if="item.max === undefined || entries(item).length < item.max"
+            :id="`add-${item.id}`"
             :label="t('forms.fill.add_entry')"
             icon="i-lucide-plus"
             color="neutral"
             variant="subtle"
-            @click="set(item.id, [...entries(item), {}])"
+            @click="addEntry(item)"
           />
         </fieldset>
       </template>
@@ -285,7 +395,7 @@ const issueText = (path: string) => {
         aria-live="polite"
       >
         <div v-for="c in calculated" :key="c.id" class="flex justify-between gap-4 py-2">
-          <dt class="text-muted">{{ c.name }}</dt>
+          <dt class="text-muted" :lang="textLang">{{ c.name }}</dt>
           <dd class="font-medium tabular-nums">{{ c.text || '–' }}</dd>
         </div>
       </dl>
@@ -307,6 +417,7 @@ const issueText = (path: string) => {
               ? (definition.presentation?.submitLabel ?? t('forms.fill.send'))
               : t('forms.fill.continue')
           "
+          :lang="last && definition.presentation?.submitLabel ? textLang : undefined"
           :trailing-icon="last ? undefined : 'i-lucide-arrow-right'"
           size="lg"
           class="justify-center"

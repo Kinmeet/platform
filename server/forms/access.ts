@@ -4,7 +4,7 @@ import type { Permission } from '../../shared/auth/permissions'
 import { requirePermission, type Actor } from '../utils/auth/actor'
 import { useDb } from '../utils/db/env'
 import { mayRead } from './responses'
-import { findForm, liveVersion, type StoredForm, type StoredVersion } from './store'
+import { findForm, usableLiveVersion, type StoredForm, type StoredVersion } from './store'
 
 /**
  * The form a response route acts on, once the person is allowed to: they hold the permission,
@@ -18,7 +18,7 @@ export async function readableForm(
   const actor = requirePermission(event, permission)
   const db = useDb(event)
   const form = await findForm(db, getRouterParam(event, 'id') ?? '')
-  const live = form ? await liveVersion(db, form) : null
+  const live = form ? await usableLiveVersion(db, form) : null
   if (!form || !live || !mayRead(live, actor.roles)) {
     throw createError({ statusCode: 404, data: { ok: false, error: 'not_found' } })
   }

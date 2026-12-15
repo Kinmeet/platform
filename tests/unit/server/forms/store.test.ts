@@ -5,6 +5,7 @@ import {
   listResponses,
   moveResponse,
   readResponse,
+  recordEvent,
   storeResponse,
 } from '../../../../server/forms/responses'
 import {
@@ -142,6 +143,38 @@ describe('drafts and publishing', () => {
     ).toEqual({ ok: false, error: 'changed' })
   })
 
+  it('refuses a save from an editor who loaded the form before it was published', async () => {
+    const { id, revision } = await draftOf(plain, plainSettings)
+    expect(await requestPublish(env.DB, id, revision, EDITOR)).toMatchObject({ ok: true })
+    expect(await approve(env.DB, id, revision, SECOND)).toMatchObject({ result: 'published' })
+    // The editor's page still holds the draft's revision from before the publish.
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision: revision - 1, definition: plain, settings: plainSettings },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+    const live = await liveVersion(env.DB, (await findForm(env.DB, id))!)
+    // Only the first of two editors starting from the published revision gets a draft.
+    const first = await saveDraft(
+      env.DB,
+      id,
+      { revision: live!.editRevision, definition: plain, settings: plainSettings },
+      EDITOR,
+    )
+    expect(first.ok).toBe(true)
+    expect(
+      await saveDraft(
+        env.DB,
+        id,
+        { revision: live!.editRevision, definition: plain, settings: plainSettings },
+        SECOND,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+  })
+
   it('refuses a draft that does not parse', async () => {
     const { id, revision } = await draftOf(plain, plainSettings)
     expect(
@@ -209,7 +242,8 @@ describe('drafts and publishing', () => {
     )
       .bind(id)
       .first()
-    expect(row).toEqual({ requested_by: EDITOR, approved_by: SECOND, published_by: EDITOR })
+    // The approver publishes it; the person who asked stays on record as `requested_by`.
+    expect(row).toEqual({ requested_by: EDITOR, approved_by: SECOND, published_by: SECOND })
   })
 
   it('publishes a wording change on its own, and a new question only with a second person', async () => {
@@ -217,10 +251,11 @@ describe('drafts and publishing', () => {
     const live = await liveVersion(env.DB, (await findForm(env.DB, id))!)
     const reworded: Definition = structuredClone(plain)
     reworded.pages[0]!.title = 'Say hello'
+    // A first save after a publish starts from the revision that was published.
     let saved = await saveDraft(
       env.DB,
       id,
-      { revision: 1, definition: reworded, settings: plainSettings },
+      { revision: live!.editRevision, definition: reworded, settings: plainSettings },
       EDITOR,
     )
     if (!saved.ok) throw new Error(saved.error)
@@ -247,7 +282,7 @@ describe('drafts and publishing', () => {
     saved = await saveDraft(
       env.DB,
       id,
-      { revision: 1, definition: longer, settings: plainSettings },
+      { revision: saved.revision, definition: longer, settings: plainSettings },
       EDITOR,
     )
     if (!saved.ok) throw new Error(saved.error)
@@ -387,6 +422,51 @@ describe('responses', () => {
     ).toBe(0)
   })
 
+  it('keeps "Other" text only when Other is chosen', async () => {
+    const withOther: Definition = {
+      format: 1,
+      pages: [
+        {
+          id: 'p1',
+          title: 'About you',
+          items: [
+            {
+              kind: 'question',
+              id: 'heard',
+              key: 'heard',
+              type: 'choice.single',
+              label: 'Where did you hear about this?',
+              required: true,
+              dataClass: 'internal',
+              allowOther: true,
+              options: [
+                { id: 'friend', label: 'A friend' },
+                { id: 'online', label: 'Online' },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const made = await openForm(env.DB, { definition: withOther })
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    const fieldsOf = async () => {
+      const { results } = await env.DB.prepare(
+        `SELECT a.field_id FROM forms_answers a JOIN forms_responses r ON r.id = a.response_id
+         WHERE r.form_id = ? ORDER BY a.field_id`,
+      )
+        .bind(form.id)
+        .all<{ field_id: string }>()
+      return results.map((r) => r.field_id)
+    }
+    const stray = { heard: 'friend', 'heard:other': 'Made-up stray text.' }
+    expect(await storeResponse(env.DB, form, version, send(undefined, stray), NOW)).toEqual({
+      result: 'stored',
+    })
+    expect(await fieldsOf()).toEqual(['heard'])
+  })
+
   it('takes the last place once and then refuses', async () => {
     const { form, version } = await trustee({ cap: 1 })
     expect(await storeResponse(env.DB, form, version, send(), NOW)).toEqual({ result: 'stored' })
@@ -396,7 +476,7 @@ describe('responses', () => {
     ).toBe(1)
   })
 
-  it('moves a response on, needs a reason and the right to decide for a decision, and restarts its date', async () => {
+  it('moves a response on, and needs a reason and the right to decide for a decision', async () => {
     const { form, version } = await trustee()
     await storeResponse(env.DB, form, version, send(), NOW)
     const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
@@ -444,7 +524,8 @@ describe('responses', () => {
     )
       .bind(id)
       .first()
-    expect(row).toEqual({ decided_at: later, delete_after: addMonths(later, 6) })
+    // A decision records when, but does not move the deletion date: telling the outcome does.
+    expect(row).toEqual({ decided_at: later, delete_after: addMonths(NOW, 6) })
   })
 
   it('deletes a response with its answers and moves, and audits it once', async () => {
@@ -512,6 +593,118 @@ describe('retention (deletion job)', () => {
     expect(
       await countOf(`SELECT count(*) AS n FROM forms_moves WHERE response_id = ?`, older!.id),
     ).toBe(0)
+  })
+})
+
+describe('retention restarts from the event the purpose counts from', () => {
+  const DAY = 24 * 60 * 60
+  const sending = (answers: Record<string, unknown>) => ({
+    submissionId: crypto.randomUUID(),
+    locale: 'en-GB' as const,
+    answers: answers as never,
+  })
+  const deleteAfter = (id: string) =>
+    countOf(`SELECT delete_after AS n FROM forms_responses WHERE id = ?`, id)
+  const remaining = (id: string) =>
+    countOf(`SELECT count(*) AS n FROM forms_responses WHERE id = ?`, id)
+
+  async function stored(definition: Definition, settings: FormSettings, answers: object) {
+    const made = await openForm(env.DB, { definition, settings })
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    expect(await storeResponse(env.DB, form, version, sending({ ...answers }), NOW)).toEqual({
+      result: 'stored',
+    })
+    const [summary] = await listResponses(env.DB, form.id, EDITOR, NOW)
+    return { form, version, id: summary!.id }
+  }
+
+  it('keeps a say hello message 12 months from each reply, and deletes it once that is due', async () => {
+    const { version, id } = await stored(plain, plainSettings, {
+      name: 'Sample Person',
+      message: 'A made-up message.',
+    })
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 12))
+
+    const first = NOW + 300 * DAY
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, first)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(first, 12))
+    // A later reply restarts it again.
+    const second = first + 60 * DAY
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, second)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(second, 12))
+    expect(await auditCount('mark_replied', id)).toBe(2)
+    // The other event does not count for this purpose.
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, second)).toBe(
+      'not_counted',
+    )
+    expect(await recordEvent(env.DB, version, id, 'anything', EDITOR, second)).toBe('not_counted')
+
+    // Kept past the first 12 months, gone once 12 months from the last reply are up.
+    expect((await deleteExpiredRows(env.DB, addMonths(NOW, 12))).forms_responses).toBe(0)
+    expect(await remaining(id)).toBe(1)
+    expect((await deleteExpiredRows(env.DB, addMonths(second, 12))).forms_responses).toBe(1)
+    expect(await remaining(id)).toBe(0)
+  })
+
+  it('keeps an application 6 months from when the outcome is told, not from the decision', async () => {
+    const { form, version, id } = await stored(
+      trusteeApplication,
+      trusteeApplicationSettings,
+      trusteeAnswers(),
+    )
+    // Not told before a decision.
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, NOW)).toBe('not_decided')
+    expect(await recordEvent(env.DB, version, id, 'replied', EDITOR, NOW)).toBe('not_counted')
+
+    const decided = NOW + 30 * DAY
+    const decider = { id: SECOND, canDecide: true }
+    await moveResponse(env.DB, version, id, { transition: 'chat', reason: null }, decider, NOW)
+    expect(
+      await moveResponse(
+        env.DB,
+        version,
+        id,
+        { transition: 'appoint', reason: 'Made-up reason.' },
+        decider,
+        decided,
+      ),
+    ).toBe('moved')
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 6))
+
+    const told = decided + 60 * DAY
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, told)).toBe('recorded')
+    expect(await deleteAfter(id)).toBe(addMonths(told, 6))
+    expect(await recordEvent(env.DB, version, id, 'outcome_told', EDITOR, told + DAY)).toBe(
+      'already_told',
+    )
+    expect(await auditCount('mark_outcome_told', id)).toBe(1)
+    const detail = await readResponse(env.DB, form.id, id, SECOND, told)
+    expect(detail?.moves.map((m) => m.transition)).toEqual(['chat', 'appoint', '@outcome_told'])
+
+    // Six months after the decision it is still kept; six months after telling, it goes.
+    expect((await deleteExpiredRows(env.DB, addMonths(decided, 6))).forms_responses).toBe(0)
+    expect((await deleteExpiredRows(env.DB, addMonths(told, 6))).forms_responses).toBe(1)
+    expect(await remaining(id)).toBe(0)
+  })
+
+  it('does not restart the date on a move into a stage that ends the journey', async () => {
+    const { version, id } = await stored(
+      trusteeApplication,
+      trusteeApplicationSettings,
+      trusteeAnswers(),
+    )
+    expect(
+      await moveResponse(
+        env.DB,
+        version,
+        id,
+        { transition: 'decline_early', reason: 'Made-up reason.' },
+        { id: SECOND, canDecide: true },
+        NOW + 90 * DAY,
+      ),
+    ).toBe('moved')
+    expect(await deleteAfter(id)).toBe(addMonths(NOW, 6))
   })
 })
 

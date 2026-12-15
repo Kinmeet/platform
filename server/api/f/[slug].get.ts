@@ -8,13 +8,14 @@ import {
 import {
   localise,
   publicDefinition,
+  withoutWorkflow,
   type Definition,
   type Locale,
 } from '../../../shared/forms/engine'
 import { needsTurnstile } from '../../../shared/forms/policy'
 import { localesOf } from '../../../shared/forms/settings'
 import { isOpen } from '../../forms/responses'
-import { findFormBySlug, liveVersion } from '../../forms/store'
+import { findFormBySlug, usableLiveVersion } from '../../forms/store'
 import { useDb } from '../../utils/db/env'
 import { logFormCode } from '../../utils/forms/handler'
 
@@ -46,7 +47,7 @@ export default defineEventHandler(
     try {
       const db = useDb(event)
       const form = await findFormBySlug(db, slug)
-      const version = form ? await liveVersion(db, form) : null
+      const version = form ? await usableLiveVersion(db, form) : null
       // Forms for signed-in people are not served here (see server/forms/submit.ts).
       if (
         !form ||
@@ -73,7 +74,8 @@ export default defineEventHandler(
           locale,
           locales,
           spamCheck: needsTurnstile(version.settings),
-          definition: publicDefinition(localise(version.definition, locale)),
+          // The stages stay on the server: they name reviewers and readers, and the page never uses them.
+          definition: withoutWorkflow(publicDefinition(localise(version.definition, locale))),
         },
       }
     } catch {
