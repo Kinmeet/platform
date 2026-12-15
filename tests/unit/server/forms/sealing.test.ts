@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   dataKeyringFrom,
   isSealed,
@@ -20,8 +20,10 @@ import {
   CLEAR_MARK,
   reasonPlace,
   resealForms,
+  reviewPlace,
   type SealedDb,
 } from '../../../../server/forms/sealing'
+import { reviewCommentsFor } from '../../../../server/forms/reviews'
 import { EDITOR, SECOND, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { SEALING_ENV, TEST_BLIND_INDEX_KEY, sealedDb } from '../../helpers/sealed-db'
 
@@ -29,6 +31,8 @@ import { SEALING_ENV, TEST_BLIND_INDEX_KEY, sealedDb } from '../../helpers/seale
 const NOW = Math.floor(Date.now() / 1000)
 const WHY = 'A made-up reason for a test.'
 const REASON = 'A made-up decision reason.'
+const REVIEWER = 'Test Reviewer'
+const COMMENT = 'A made-up review comment.'
 
 async function stored(sdb: SealedDb) {
   const made = await openForm(env.DB)
@@ -57,8 +61,35 @@ async function everythingStored(responseId: string): Promise<string> {
     env.DB.prepare(`SELECT * FROM forms_responses WHERE id = ?`).bind(responseId),
     env.DB.prepare(`SELECT * FROM forms_answers WHERE response_id = ?`).bind(responseId),
     env.DB.prepare(`SELECT * FROM forms_moves WHERE response_id = ?`).bind(responseId),
+    env.DB.prepare(`SELECT * FROM forms_reviews WHERE response_id = ?`).bind(responseId),
   ])
   return JSON.stringify(parts.map((p) => p.results))
+}
+
+/**
+ * A review round on a response with one submitted review, its name and comment sealed, or marked
+ * as left in clear as migration 0016 leaves a review stored before it.
+ */
+async function reviewed(sdb: SealedDb, responseId: string, { legacy = false } = {}) {
+  const round = crypto.randomUUID()
+  const reviewer = `mail:usr_${crypto.randomUUID().slice(0, 8)}`
+  const name = legacy
+    ? `${CLEAR_MARK}${REVIEWER}`
+    : await seal(sdb.keys, reviewPlace(round, reviewer, 'reviewer_name'), REVIEWER)
+  const comment = legacy
+    ? `${CLEAR_MARK}${COMMENT}`
+    : await seal(sdb.keys, reviewPlace(round, reviewer, 'comment'), COMMENT)
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at, closed_at)
+       VALUES (?, ?, 'chatting', ?, ?)`,
+    ).bind(round, responseId, NOW, NOW),
+    env.DB.prepare(
+      `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+       VALUES (?, ?, ?, ?, ?, 'submitted', 'for', ?, ?)`,
+    ).bind(crypto.randomUUID(), round, responseId, reviewer, name, comment, NOW),
+  ])
+  return { round, reviewer }
 }
 
 async function rotatedKeys(): Promise<SealedDb> {
@@ -69,10 +100,13 @@ async function rotatedKeys(): Promise<SealedDb> {
 }
 
 describe('what the database holds', () => {
-  it('keeps no answer, address or reason in clear', async () => {
-    const { id } = await stored(await sealedDb(env.DB))
+  it('keeps no answer, address, reason or review in clear', async () => {
+    const sdb = await sealedDb(env.DB)
+    const { id } = await stored(sdb)
+    await reviewed(sdb, id)
     const raw = await everythingStored(id)
-    for (const plain of [WHY, 'Sample Fox', 'sample.fox@example.org', REASON])
+    expect(raw).toContain('e1.v1.')
+    for (const plain of [WHY, 'Sample Fox', 'sample.fox@example.org', REASON, REVIEWER, COMMENT])
       expect(raw.toLowerCase()).not.toContain(plain.toLowerCase())
   })
 
@@ -105,6 +139,59 @@ describe('what the database holds', () => {
       'envelope_open_failed',
     )
     await env.DB.prepare(`DELETE FROM forms_answers WHERE response_id = ?`).bind(b.id).run()
+  })
+
+  it('cannot open an address, reason or review comment copied to another row', async () => {
+    const sdb = await sealedDb(env.DB)
+    const a = await stored(sdb)
+    const b = await stored(sdb)
+    const copy = async (sql: string, select: string) => {
+      const row = await env.DB.prepare(select).bind(a.id).first<{ v: string }>()
+      await env.DB.prepare(sql).bind(row!.v, b.id).run()
+    }
+    await copy(
+      `UPDATE forms_responses SET address_ciphertext = ? WHERE id = ?`,
+      `SELECT address_ciphertext AS v FROM forms_responses WHERE id = ?`,
+    )
+    await expect(readResponse(sdb, b.form.id, b.id, EDITOR, NOW)).rejects.toThrow(
+      'envelope_open_failed',
+    )
+
+    const c = await stored(sdb)
+    const d = await stored(sdb)
+    const reason = await env.DB.prepare(
+      `SELECT reason FROM forms_moves WHERE response_id = ? AND reason IS NOT NULL`,
+    )
+      .bind(c.id)
+      .first<{ reason: string }>()
+    await env.DB.prepare(
+      `UPDATE forms_moves SET reason = ? WHERE response_id = ? AND reason IS NOT NULL`,
+    )
+      .bind(reason!.reason, d.id)
+      .run()
+    await expect(readResponse(sdb, d.form.id, d.id, EDITOR, NOW)).rejects.toThrow(
+      'envelope_open_failed',
+    )
+
+    // A comment moved to another reviewer in the same round, or to another column, won't open.
+    const e = await stored(sdb)
+    await reviewed(sdb, e.id)
+    expect(await reviewCommentsFor(sdb, e.id)).toEqual([
+      { reviewer: REVIEWER, stage: 'chatting', comment: COMMENT },
+    ])
+    await env.DB.prepare(
+      `UPDATE forms_reviews SET reviewer = 'mail:usr_another' WHERE response_id = ?`,
+    )
+      .bind(e.id)
+      .run()
+    await expect(reviewCommentsFor(sdb, e.id)).rejects.toThrow('envelope_open_failed')
+    await env.DB.prepare(`UPDATE forms_reviews SET reviewer_name = comment WHERE response_id = ?`)
+      .bind(e.id)
+      .run()
+    await expect(reviewCommentsFor(sdb, e.id)).rejects.toThrow('envelope_open_failed')
+    await env.DB.prepare(`DELETE FROM forms_responses WHERE id IN (?, ?, ?, ?, ?)`)
+      .bind(a.id, b.id, c.id, d.id, e.id)
+      .run()
   })
 
   it('refuses a value that is neither sealed nor marked as left in clear', async () => {
@@ -174,6 +261,67 @@ describe('data left in clear by migration 0016', () => {
     expect(after?.moves).toEqual(before?.moves)
   })
 
+  it('seals a review name and comment left in clear, and they read the same after', async () => {
+    const sdb = await sealedDb(env.DB)
+    const { id } = await stored(sdb)
+    await reviewed(sdb, id, { legacy: true })
+    const before = await reviewCommentsFor(sdb, id)
+    expect(before).toEqual([{ reviewer: REVIEWER, stage: 'chatting', comment: COMMENT }])
+
+    // Run until nothing is left: other tests' rows may share the batch.
+    for (let i = 0; i < 20; i++) if ((await resealForms(sdb)).reviews === 0) break
+    const row = await env.DB.prepare(
+      `SELECT reviewer_name, comment FROM forms_reviews WHERE response_id = ?`,
+    )
+      .bind(id)
+      .first<{ reviewer_name: string; comment: string }>()
+    expect(isSealed(row!.reviewer_name)).toBe(true)
+    expect(isSealed(row!.comment)).toBe(true)
+    expect(await everythingStored(id)).not.toContain(COMMENT)
+    expect(await reviewCommentsFor(sdb, id)).toEqual(before)
+  })
+
+  it('never overwrites a review changed since the job read it', async () => {
+    const sdb = await sealedDb(env.DB)
+    const { id } = await stored(sdb)
+    await reviewed(sdb, id, { legacy: true })
+    const changed = `${CLEAR_MARK}A changed made-up comment.`
+    // The job reads the row, then the comment changes before its write: the write must miss.
+    let swapped = false
+    const racing = new Proxy(env.DB, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare')
+          return (sql: string) => {
+            const statement = target.prepare(sql)
+            if (!swapped && sql.trimStart().startsWith('UPDATE forms_reviews')) {
+              swapped = true
+              return {
+                bind: (...args: unknown[]) => ({
+                  run: async () => {
+                    await target
+                      .prepare(`UPDATE forms_reviews SET comment = ? WHERE response_id = ?`)
+                      .bind(changed, id)
+                      .run()
+                    return statement.bind(...args).run()
+                  },
+                }),
+              }
+            }
+            return statement
+          }
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await resealForms({ ...sdb, db: racing as D1Database })
+    expect(swapped).toBe(true)
+    const row = await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE response_id = ?`)
+      .bind(id)
+      .first<{ comment: string }>()
+    // The change survived; the next run seals it.
+    expect(row?.comment).toBe(changed)
+  })
+
   it('leaves a value that does not open as it is, counts it, and carries on', async () => {
     const sdb = await sealedDb(env.DB)
     const { id } = await stored(sdb)
@@ -198,6 +346,7 @@ describe('data left in clear by migration 0016', () => {
 describe('key rotation', () => {
   it('seals everything again with the new key, and it opens once the old key is gone', async () => {
     const { form, id } = await stored(await sealedDb(env.DB))
+    await reviewed(await sealedDb(env.DB), id)
     const rotating = await rotatedKeys()
     // Run until nothing is left, as the daily job would over several days.
     for (let i = 0; i < 20; i++) {
@@ -215,6 +364,16 @@ describe('key rotation', () => {
     expect(detail?.answers.why).toBe(WHY)
     expect(detail?.address).toBe('sample.fox@example.org')
     expect(detail?.moves.at(-1)?.reason).toBe(REASON)
+    const review = await env.DB.prepare(
+      `SELECT reviewer_name, comment FROM forms_reviews WHERE response_id = ?`,
+    )
+      .bind(id)
+      .first<{ reviewer_name: string; comment: string }>()
+    expect(sealedVersion(review!.reviewer_name)).toBe(2)
+    expect(sealedVersion(review!.comment)).toBe(2)
+    expect(await reviewCommentsFor(newOnly, id)).toEqual([
+      { reviewer: REVIEWER, stage: 'chatting', comment: COMMENT },
+    ])
   })
 
   it('seals with the place each column is read from', async () => {
@@ -238,14 +397,9 @@ describe('the daily job', () => {
     task = (await import('../../../../server/tasks/crypto/reseal-forms')).default as Task
   })
 
-  it('fails loudly without the keys, and logs a code only', async () => {
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const run = (e: unknown) => task.run(e as { context: unknown })
-    await expect(run({ context: { cloudflare: { env: { DB: env.DB } } } })).rejects.toThrow(
-      'reseal_keys_missing',
-    )
-    // The rotation test above left values under a key this run doesn't have: start clean.
+  // Other tests leave values under keys this run doesn't have: each test starts clean, so none
+  // depends on the order they run in (Kit, #269).
+  beforeEach(async () => {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM forms_answers'),
       env.DB.prepare('DELETE FROM forms_moves'),
@@ -253,14 +407,73 @@ describe('the daily job', () => {
       env.DB.prepare('DELETE FROM forms_review_rounds'),
       env.DB.prepare('DELETE FROM forms_responses'),
     ])
+  })
+  const run = (e: unknown) => task.run(e as { context: unknown })
+  const withKeys = (db: D1Database) => ({
+    context: { cloudflare: { env: { DB: db, ...SEALING_ENV } } },
+  })
+
+  it('fails loudly without the keys, and logs a code only', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await expect(run({ context: { cloudflare: { env: { DB: env.DB } } } })).rejects.toThrow(
+      'reseal_keys_missing',
+    )
     await stored(await sealedDb(env.DB))
-    await expect(
-      run({ context: { cloudflare: { env: { DB: env.DB, ...SEALING_ENV } } } }),
-    ).resolves.toMatchObject({ result: expect.any(Object) })
+    await expect(run(withKeys(env.DB))).resolves.toMatchObject({ result: expect.any(Object) })
     const logged = [...errors.mock.calls, ...logs.mock.calls].flat().join('\n')
     expect(logged).toContain('reseal_keys_missing')
     expect(logged).toContain('reseal_done')
     expect(logged).not.toContain(SEALING_ENV.DATA_KEY)
+    vi.restoreAllMocks()
+  })
+
+  it('reports values that will not open as a failed run, with counts only', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { id } = await stored(await sealedDb(env.DB))
+    await env.DB.prepare(
+      `UPDATE forms_answers SET value = ? WHERE response_id = ? AND field_id = 'why'`,
+    )
+      .bind(`e1.v9.${'A'.repeat(54)}.${'A'.repeat(16)}.${'A'.repeat(22)}`, id)
+      .run()
+    await expect(run(withKeys(env.DB))).rejects.toThrow('reseal_values_unopened')
+    const logged = errors.mock.calls.flat().join('\n')
+    expect(JSON.parse(logged)).toMatchObject({
+      code: 'reseal_values_unopened',
+      sealed: { failed: 1 },
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('reports a failed write as reseal_failed, not as a value that will not open', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { id } = await stored(await sealedDb(env.DB))
+    await env.DB.prepare(
+      `UPDATE forms_answers SET value = ? WHERE response_id = ? AND field_id = 'why'`,
+    )
+      .bind(`${CLEAR_MARK}${JSON.stringify(WHY)}`, id)
+      .run()
+    const failing = new Proxy(env.DB, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare')
+          return (sql: string) =>
+            sql.trimStart().startsWith('UPDATE')
+              ? {
+                  bind: () => ({
+                    run: () => Promise.reject(new Error(`D1_ERROR: made-up failure ${WHY}`)),
+                  }),
+                }
+              : target.prepare(sql)
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await expect(run(withKeys(failing as D1Database))).rejects.toThrow('reseal_failed')
+    const logged = errors.mock.calls.flat().join('\n')
+    expect(logged).toBe(JSON.stringify({ code: 'reseal_failed' }))
+    expect(logged).not.toContain(WHY)
     vi.restoreAllMocks()
   })
 })
