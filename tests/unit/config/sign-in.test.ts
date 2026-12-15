@@ -10,6 +10,7 @@ import { parseJsonc } from '../helpers/jsonc'
 
 interface Level {
   vars?: Record<string, string>
+  secrets?: { required?: string[] }
   previews?: Level
 }
 
@@ -24,11 +25,8 @@ const levels: [string, Level | undefined][] = Object.entries(config.env).flatMap
 
 describe('sign-in settings for the admin guard', () => {
   it('cover the deployed environments we expect', () => {
-    // Remove `staging` and `staging Previews` here when the old staging
-    // Worker is retired (docs/deploys.md, step 6).
-    expect(levels.map(([name]) => name)).toEqual(
-      expect.arrayContaining(['live', 'live Previews', 'staging', 'staging Previews']),
-    )
+    // The old staging Worker is retired (#199): live and its Previews only.
+    expect(levels.map(([name]) => name)).toEqual(['live', 'live Previews'])
   })
 
   it.each(levels)('are set in %s', (_name, level) => {
@@ -54,5 +52,12 @@ describe('sign-in settings for the admin guard', () => {
   it('give live its own client, once set, apart from every Preview', () => {
     const ids = levels.map(([, level]) => level?.vars?.OIDC_CLIENT_ID).filter((id) => id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('make a live deploy fail without the sign-in secrets (#199)', () => {
+    // The names authConfig reads in server/utils/auth/config.ts.
+    expect(config.env.live?.secrets?.required).toEqual(
+      expect.arrayContaining(['AUTH_SECRET', 'OIDC_CLIENT_SECRET']),
+    )
   })
 })

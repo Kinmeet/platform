@@ -13,6 +13,23 @@ const dbMigrations = await readD1Migrations('migrations/db')
 
 export default defineConfig({
   test: {
+    // `bun run test:coverage`, which CI runs. Istanbul, because the Workers
+    // pool can't collect V8 coverage. Plan 17.4 sets 90% of lines as a gate
+    // on these modules; elsewhere coverage is a guide only.
+    coverage: {
+      provider: 'istanbul',
+      include: ['app/**', 'server/**', 'shared/**', 'worker/**'],
+      reporter: ['text-summary', 'json-summary'],
+      thresholds: {
+        'server/safeguarding/**': { lines: 90 },
+        'shared/forms/**': { lines: 90 },
+        'server/tasks/retention/**': { lines: 90 },
+        'shared/auth/**': { lines: 90 },
+        // The deletion job's helpers live outside server/tasks/retention.
+        'server/utils/db/deletion.ts': { lines: 90 },
+        'server/utils/retention.ts': { lines: 90 },
+      },
+    },
     projects: [
       {
         plugins: [

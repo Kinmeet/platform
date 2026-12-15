@@ -6,7 +6,9 @@
  * so the ceremony can be finished only in the browser that started it.
  * Finishing it deletes the row in the same statement that reads it, so a
  * replayed response can never be checked against the same challenge twice.
- * A browser has one ceremony at a time: starting another replaces it.
+ * Starting another ceremony stores a new row under a new cookie value. The
+ * browser keeps only the newest cookie, so an older row can no longer be
+ * finished there; it expires after ten minutes and the daily job removes it.
  */
 import { eq } from 'drizzle-orm'
 import { randomToken, sha256Hex } from '../../utils/auth/crypto'

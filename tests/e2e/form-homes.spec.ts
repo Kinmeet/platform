@@ -3,9 +3,10 @@ import { expect, test, type Page } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { trusteeApplication } from '../../shared/forms/seeds/trustee-application'
+import { HELLO_ADDRESS } from '../../shared/contact'
 import { formHomes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
-import { waitForApp } from './helpers'
+import { errorSummary, waitForApp } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn } from './turnstile'
 
 // Say hello and the trustee application at their own addresses (ADR-0011 phase 4, #173), drawn
@@ -51,6 +52,24 @@ test.describe('say hello', () => {
     await expect(page.getByRole('heading', { name: hello.danger.heading })).toBeVisible()
   })
 
+  test('puts the danger note and how messages are kept above the first question', async ({
+    page,
+  }) => {
+    // Plan 6.3, go-live condition 2: someone on a phone reads these before any question (#205).
+    const firstField = page.getByLabel(/What should we call you/)
+    await expect(firstField).toBeVisible()
+    const before = async (heading: string) =>
+      page
+        .getByRole('heading', { name: heading })
+        .evaluate(
+          (node, field) =>
+            Boolean(node.compareDocumentPosition(field!) & Node.DOCUMENT_POSITION_FOLLOWING),
+          await firstField.elementHandle(),
+        )
+    expect(await before(hello.danger.heading)).toBe(true)
+    expect(await before(hello.kept.heading)).toBe(true)
+  })
+
   test('links the privacy notice only once its page exists', async ({ page }) => {
     await expect(page.getByRole('link', { name: hello.kept.privacy_link })).toHaveCount(
       hasPage('/privacy') ? 1 : 0,
@@ -65,6 +84,7 @@ test.describe('say hello', () => {
     await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
     await expect(page.getByText(sayHello.presentation!.confirmation!)).toBeVisible()
+    await expect(page.getByText(fill.sent_label, { exact: true })).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).toMatchObject({ version: 1, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
@@ -75,14 +95,74 @@ test.describe('say hello', () => {
     })
   })
 
+  test('starts a new message after sending, which is sent as a new one (#308)', async ({
+    page,
+  }) => {
+    const bodies = await mockSend(page, 'hello')
+    const write = async (message: string) => {
+      await page.getByLabel(/What should we call you/).fill('Test Organiser')
+      await page.getByLabel(/Email address/).fill('test.organiser@example.com')
+      await page.getByLabel(/Your message/).fill(message)
+      await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
+      await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
+    }
+    await write('A made-up message for testing.')
+    await page.getByRole('button', { name: hello.sent.again }).click()
+    await expect(page.getByRole('heading', { level: 2, name: 'Write to us' })).toBeFocused()
+    await expect(page.getByLabel(/Your message/)).toHaveValue('')
+    await write('Another made-up message.')
+    expect(bodies).toHaveLength(2)
+    expect(bodies[1]!.submissionId).not.toBe(bodies[0]!.submissionId)
+  })
+
   test('asks for what is missing, and sends nothing', async ({ page }) => {
     const bodies = await mockSend(page, 'hello')
     await page.getByRole('button', { name: sayHello.presentation!.submitLabel! }).click()
-    const summary = page.getByRole('alert')
+    const summary = errorSummary(page)
     await expect(summary).toBeFocused()
     await expect(summary.getByRole('link')).toHaveCount(3)
+    // A field's error is drawn above it, under its hint, as before the engine (#308). The error
+    // follows the control in the DOM, so only a real layout can show this (Kit, #313).
+    const field = page.getByLabel(/What should we call you/)
+    const error = page
+      .locator('.forms-question')
+      .filter({ has: field })
+      .locator('[data-slot="error"]')
+    await expect(error).toBeVisible()
+    expect((await error.boundingBox())!.y).toBeLessThan((await field.boundingBox())!.y)
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(0)
+  })
+})
+
+test.describe('say hello without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('shows the danger note and offers email instead of the form', async ({ page }) => {
+    // Public forms need JavaScript (ADR-0018); without it the page still says what to do (#206).
+    await page.goto('/say-hello')
+    await expect(page.getByRole('heading', { name: hello.danger.heading })).toBeVisible()
+    await expect(page.getByText(hello.danger.body)).toBeVisible()
+    const email = page.getByRole('link', { name: HELLO_ADDRESS })
+    await expect(email).toBeVisible()
+    await expect(email).toHaveAttribute('href', `mailto:${HELLO_ADDRESS}`)
+    // How messages are kept is true only of the form, so it isn't shown beside email.
+    await expect(page.getByRole('heading', { name: hello.kept.heading })).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
+    // The accessibility scan needs scripts, so it runs on the page with them on (above).
+  })
+})
+
+test.describe('the trustee application without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('says it needs JavaScript, and offers no email address', async ({ page }) => {
+    // An emailed application would reach the hello inbox's readers, not the application's (#242).
+    await page.goto('/roles/trustee/apply')
+    // Playwright's text search skips noscript, so the paragraph is found by its place.
+    await expect(page.locator('noscript p')).toHaveText(fill.noscript)
+    await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
   })
 })
 
@@ -96,11 +176,63 @@ test.describe('the trustee application', () => {
   })
 
   test('has its own form, in the focused layout', async ({ page }) => {
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-      trusteeApplication.presentation!.title!,
-    )
-    await expect(page.getByRole('heading', { level: 2, name: checks!.title })).toBeVisible()
+    // Each step's title is the page's heading, under what the application is for (#308).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(checks!.title!)
+    await expect(
+      page.getByText(en.apply.applying_for.replace('{role}', en.roles.trustee.title)),
+    ).toBeVisible()
     await expect(page.locator('footer')).toHaveCount(0)
+    // One of the two progress views shows at a time: the step list from 56rem, the line and bar
+    // on a phone (Kit, #313).
+    const list = page.getByRole('list', { name: en.apply.steps_label })
+    const line = page.getByText(
+      en.apply.progress
+        .replace('{step}', '1')
+        .replace('{count}', String(trusteeApplication.pages.length))
+        .replace('{title}', checks!.title!),
+    )
+    const wide = page.viewportSize()!.width >= 56 * 16
+    await expect(wide ? list : line).toBeVisible()
+    await expect(wide ? line : list).toBeHidden()
+  })
+
+  test('sends, then says what happens next, and the header stops offering to leave (#308)', async ({
+    page,
+  }) => {
+    const bodies = await mockSend(page, 'trustee')
+    await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
+    await page
+      .getByRole('group', { name: /18 or over/ })
+      .getByLabel(fill.yes)
+      .check()
+    await page
+      .getByRole('group', { name: /connected to anyone/ })
+      .getByLabel('No', { exact: true })
+      .check()
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: fill.continue }).click()
+    await page.getByLabel(/What should we call you/).fill('Test Applicant')
+    await page.getByLabel(/Your email address/).fill('test.applicant@example.org')
+    await page.getByRole('button', { name: fill.continue }).click()
+    await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await expect(page.getByRole('heading', { level: 1, name: fill.sent })).toBeFocused()
+    await expect(page.getByRole('heading', { level: 2, name: en.apply.sent.next })).toBeVisible()
+    await expect(page.getByRole('link', { name: en.site.leave })).toHaveCount(0)
+    const back = page.getByRole('link', { name: en.apply.sent.back_to_roles })
+    await expect(back).toHaveCount(2)
+    // Both go to the roles list (#303, Theo on #313).
+    for (const link of await back.all()) await expect(link).toHaveAttribute('href', '/roles')
+    await expectNoAxeViolations(page)
+    expect(bodies).toHaveLength(1)
+
+    // A new application, reached by links, offers to leave again (Kit, #313).
+    await back.first().click()
+    await expect(page).toHaveURL(/\/roles$/)
+    await page.locator('a[href="/roles/trustee"]').filter({ visible: true }).first().click()
+    await page.locator('a[href="/roles/trustee/apply"]').filter({ visible: true }).first().click()
+    await expect(page).toHaveURL(/\/roles\/trustee\/apply$/)
+    await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
   })
 
   test('loads the spam check on its last page, and not before (Nadia, #81)', async ({ page }) => {
@@ -123,7 +255,7 @@ test.describe('the trustee application', () => {
     await fresh.getByLabel(/Your email address/).fill('test.applicant@example.org')
     expect(turnstile.hits(), 'no spam check before the last page').toBe(0)
     await fresh.getByRole('button', { name: fill.continue }).click()
-    await expect(fresh.getByRole('heading', { level: 2, name: /Your answers/ })).toBeVisible()
+    await expect(fresh.getByRole('heading', { level: 1, name: /Your answers/ })).toBeVisible()
     await expect.poll(() => turnstile.hits(), { message: 'spam check should load' }).toBe(1)
     // The last page, with its answers read back and the spam check, passes the scan (Kit, #194).
     await expectNoAxeViolations(fresh)
@@ -142,11 +274,15 @@ test.describe('the trustee application', () => {
       .check()
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: fill.continue }).click()
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       trusteeApplication.endings![0]!.title,
     )
     expect(bodies).toHaveLength(0)
     await expectNoAxeViolations(page)
+    // Back, in case the answer was a slip, with the answers still there (#16, #308).
+    await page.getByRole('button', { name: fill.back }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(checks!.title!)
+    await expect(page.getByRole('checkbox')).toBeChecked()
   })
 })
 

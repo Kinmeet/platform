@@ -1,6 +1,6 @@
 # Admin page
 
-`/admin` is the admin home: a link to the forms (#173, [ADR-0011](adr/0011-forms-engine-port.md)). Every form, say hello and the role applications included, is built, published and answered through the forms screens at `/admin/forms`. The ADR-0010 lists of say hello messages and applications, and their **Mark replied** and **Mark outcome told** buttons, were removed in phase 4 (#194); each response's screen now records a reply or a told outcome.
+`/admin` is the admin home: a link to the forms (#173, [ADR-0011](adr/0011-forms-engine-port.md)) and, for the safeguarding lead and deputy only, a link to [safeguarding](#safeguarding) with how many handed-over items nobody has opened yet. Every form, say hello and the role applications included, is built, published and answered through the forms screens at `/admin/forms`. The ADR-0010 lists of say hello messages and applications, and their **Mark replied** and **Mark outcome told** buttons, were removed in phase 4 (#194); each response's screen now records a reply or a told outcome.
 
 ## Signing in
 
@@ -10,6 +10,7 @@ People sign in with a **platform passkey** (#232, ADR-0016) or, until the switch
 - Signed out: an admin page redirects to `/sign-in?next=<page>`, which offers a passkey and Kinmeet mail; the API answers `401` with `{ ok: false, error: "signed_out", signIn: "/sign-in" }`.
 - Sign-in not set up (neither Kinmeet mail's client id, secret and AUTH_SECRET, nor the standard-tier keys for platform sessions), Kinmeet mail unreachable at a re-check, or the keys missing for a platform session: `503`. Nothing is let through.
 - Actions (`POST`, `PUT`) must also come from this environment's own origin (`SITE_ORIGIN`).
+- **Signing out** (`POST /api/auth/sign-out`, #208) is the one exception. The admin bar's Sign out is a plain form, so it works without JavaScript and before the page's scripts load. Under our `Referrer-Policy: no-referrer`, a browser sends `Origin: null` on that form post, so the route accepts a missing `Origin` or `Origin: null` only when the browser's own `Sec-Fetch-Site` header is `same-origin`, which a page can't set. A real `Origin` is still checked against `SITE_ORIGIN` and wins; `cross-site`, `same-site`, `none` or no `Sec-Fetch-Site` is refused. A navigation (`Sec-Fetch-Mode: navigate`, or `Accept: text/html` without `Sec-Fetch-Mode`) gets a `303` to `/` once signed out, or to `/admin?sign_out=refused` if refused; a script gets JSON. Signing out only ends a session, so this is safe there. No other route gets this exception: anything that changes data keeps the strict origin check.
 - Each route calls `requirePermission(event, "<permission>")` (`server/utils/auth/actor.ts`). Permissions come from the person's P4 roles (`shared/auth/permissions.ts`). A role without the permission gets `403` with `data.error: "forbidden"`.
 - Publishing or opening a form, a second approval, exporting, deleting now and reading safeguarding also need a passkey check within the last 5 minutes. Without one the `403` has `data.error: "step_up_required"` and `data.confirm: "/api/auth/sign-in?confirm=1"`. The page sends the browser there with `&next=<its own path>`; Kinmeet mail asks for the passkey again and the browser comes back. Someone signed in with a platform passkey is sent on to `/passkey/confirm`, which checks their own passkey on the platform.
 
@@ -32,6 +33,20 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 - Each response's screen shows its answers against the version it was sent on, moves it through the form's stages (a decision needs a reason), records a reply or a told outcome (which moves its deletion date on as P3 says), passes free text to safeguarding, and deletes it early after a passkey check.
 - A trustee application's answer about knowing a founder is shown as the applicant gave it. It is never stored as a flag and never counted or summarised.
 - Every answer is shown as text, never as HTML.
+
+## Safeguarding
+
+`/admin/safeguarding` is the acting safeguarding lead's view (#93, plan 09.4, SG6). It is the only place a concern passed to safeguarding can be read.
+
+- Only `safeguarding.read` reaches it. The `safeguarding_lead` role (the lead and the deputy) is the only role that holds it, and it always needs a passkey check in the last 5 minutes, for the list as well as an item.
+- The list shows when each item was passed on and whether anyone has opened it, newest first, and nothing from inside it. "Opened" means an `open_safeguarding_item` entry names it in the audit log.
+- Opening one decrypts it in the Worker, then writes `open_safeguarding_item` to the audit log, and only then returns it; if that write fails, nothing is shown. An item that can't be decrypted writes no entry, so it stays "not yet opened" and counted, and the log gets `safeguarding_open_failed` with the item id (Ezra, #244). The page sends one request per click, never retries and refuses a second click while one is opening.
+- Only the page itself may call these routes: a request with `Sec-Fetch-Site` other than `same-origin` gets `403`, so a link from another site can't open an item in the lead's name (SRV-08).
+- An opened item shows who passed it on (sealed in the item since #117), when it first arrived and the form it came from. "Passed on by" is whoever first started the hand-over: if their attempt failed part-way and someone else finished it, the audit entry names the person who finished it.
+- There is no search, copy, export, print, change or delete. Every reply is `Cache-Control: no-store`, and the decrypted text lives only in the page's memory until the lead leaves or reloads it.
+- The admin home shows the link to anyone holding `safeguarding.read`, and asks `/api/admin/me` for the count of unopened items (`safeguardingUnopened`). It needs no passkey check and no key, so the lead learns something is waiting even when the key is missing. It is `"unknown"` when the count can't be read (the page says it couldn't check) and `null` for anyone else.
+- The route is `/admin/safeguarding`, not the `/safeguarding` of plan 09.4, so the admin sign-in middleware guards it with no new path rules.
+- Routes: `GET /api/admin/safeguarding` (`{ ok: true, items: [{ id, handedOverAt, opened }] }`) and `GET /api/admin/safeguarding/<id>` (`{ ok: true, item }`). Without the key either answers `503 unavailable`; an id of the wrong shape or an item that is not there answers `404 not_found` and writes no audit entry; one that cannot be decrypted, or whose audit entry can't be written, answers `503 unavailable` with a code-and-id log.
 
 ## Audit log
 

@@ -21,7 +21,7 @@ bunx wrangler d1 migrations create DB <short_snake_case_description> --config wr
 
 Always pass `--config wrangler.jsonc` to `wrangler d1 migrations`: after a build, Wrangler reads the generated config and ignores `--env` (ADR-0009). Wrangler is the only tool that applies migrations; never run `drizzle-kit push`, `migrate` or `drop` (the hooks refuse them). Phase 2 of ADR-0009 adds `drizzle-kit generate` as a way to write the SQL.
 
-This creates the next numbered file (for example `0003_add_hello_messages.sql`) in the binding's `migrations_dir`. Never rename, reorder or edit a migration that has been merged; write a new one.
+This creates the next numbered file (for example `0003_add_hello_messages.sql`) in the binding's `migrations_dir`. Never rename, reorder or edit a migration that has been merged; write a new one. The one exception is a migration that failed on live, which live never recorded. It may be edited only with the EM's and the Tech Lead's agreement, flagged in the release pull request, after the founder records a fresh Time Travel bookmark, with SQL that is safe to re-run, never naming `safeguarding_items`, and with any clean-up of live rows reported as counts only. That clean-up runs first on live, because the Preview database has already recorded the original file. A Time Travel restore is founder-only. Follow [docs/runbooks/migrations.md](../../../docs/runbooks/migrations.md#if-a-migration-fails-on-live).
 
 ## 3. Write the SQL
 

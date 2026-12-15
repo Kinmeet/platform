@@ -91,8 +91,9 @@ export async function dataKeyringFrom(
   if (previous === undefined || previous === '') return { current: currentKey }
   const previousKey = await importMasterKey(previous)
   if (!previousKey || previousKey.version >= currentKey.version) return null
-  // Both parsed above, so both have bytes.
-  if (keyBytes(previous)!.base64 === keyBytes(current)!.base64) return null
+  // Both parsed above, so both have bytes. Compared as bytes, so a respelt key is still caught.
+  const bytes = (v: string | undefined) => atob(keyBytes(v)!.base64)
+  if (bytes(previous) === bytes(current)) return null
   return { current: currentKey, previous: previousKey }
 }
 

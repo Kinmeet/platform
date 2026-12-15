@@ -2,6 +2,8 @@ import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
+import { dataPage } from './pages/data'
+import { aboutPage } from './pages/about'
 
 /**
  * Every public route in the app, in one place.
@@ -40,12 +42,17 @@ export interface DraftablePage {
  * test checks that every page in `shared/pages/` is listed:
  * - the all-ages promise (#77), once its copy is agreed;
  * - the privacy notice (#144) and the accessibility statement (#145), once
- *   the founder's M1 review has agreed them.
+ *   the founder's M1 review has agreed them;
+ * - how we handle data (#302), generated from the purposes registry, which
+ *   the founder publishes with the privacy notice.
+ * - the About page (#304), once the founder's M1 review agrees its words.
  */
 export const draftablePages: readonly DraftablePage[] = [
   promisePage,
   privacyPage,
   accessibilityPage,
+  dataPage,
+  aboutPage,
 ]
 
 /** What decides which pages are public. Tests pass their own to try a flag. */
@@ -57,6 +64,8 @@ export interface PublishedContent {
 export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
   return [
     { path: '/', form: false },
+    // The open roles list (#301).
+    { path: '/roles', form: false },
     // One page per published role (#13), so publishing a role adds its page here.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
@@ -109,6 +118,7 @@ export const accessRoutes: readonly string[] = [
   '/admin/forms/00000000-0000-4000-8000-0000000f0001/responses',
   // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
   '/admin/passkey',
+  '/admin/safeguarding',
 ]
 
 /**

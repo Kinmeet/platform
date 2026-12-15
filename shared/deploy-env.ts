@@ -1,8 +1,8 @@
 // The environments a Workers Builds build may target (ADR-0009). After a
 // build, Wrangler reads the generated config and ignores `--env`, so the
-// environment comes only from the CLOUDFLARE_ENV build variable. `staging`
-// stays while env.staging (the old `platform-staging` Worker) exists.
-export const DEPLOY_ENVIRONMENTS = ['live', 'staging'] as const
+// environment comes only from the CLOUDFLARE_ENV build variable. `live` is
+// the only one: its Previews serve every other branch, staging included (#199).
+export const DEPLOY_ENVIRONMENTS = ['live'] as const
 
 /**
  * Why this build must stop, or null. Outside Workers Builds (`WORKERS_CI=1`)

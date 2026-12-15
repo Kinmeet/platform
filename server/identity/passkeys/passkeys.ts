@@ -88,6 +88,15 @@ export async function authenticationOptions(
   return generateAuthenticationOptions({ rpID: config.rpID, userVerification: 'required' })
 }
 
+/** The person id a passkey's user handle carries, or null if it is malformed. */
+function userHandleOf(handle: string): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(fromBase64url(handle))
+  } catch {
+    return null
+  }
+}
+
 async function signInable(store: IdentityStore, personId: string): Promise<Person> {
   const [person] = await store.db.select().from(people).where(eq(people.id, personId))
   if (!person) throw new IdentityError('person_not_found')
@@ -175,7 +184,7 @@ export async function verifyPasskey(
   }
   // A discoverable passkey must carry the user handle it was enrolled with.
   const handle = input.response.response?.userHandle
-  if (!handle || new TextDecoder().decode(fromBase64url(handle)) !== row.personId) {
+  if (!handle || userHandleOf(handle) !== row.personId) {
     throw new IdentityError('passkey_not_found')
   }
   const person = await signInable(store, row.personId)
@@ -206,7 +215,13 @@ export async function verifyPasskey(
     next === 0 && row.counter === 0 ? eq(passkeys.counter, 0) : lt(passkeys.counter, next)
   const updated = await store.db
     .update(passkeys)
-    .set({ counter: next, lastUsedAt: input.now })
+    .set({
+      counter: next,
+      lastUsedAt: input.now,
+      // WebAuthn Level 3: the backup state can change after enrolment.
+      deviceType: verification.authenticationInfo.credentialDeviceType,
+      backedUp: verification.authenticationInfo.credentialBackedUp,
+    })
     .where(and(eq(passkeys.id, row.id), counterOk))
     .returning({ id: passkeys.id })
   if (updated.length !== 1) throw new IdentityError('passkey_counter_stale')
