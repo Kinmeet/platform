@@ -64,6 +64,12 @@ test('marks the author’s Welsh as Welsh and our own words as English', async (
   await expect(page.locator('h1')).toHaveAttribute('lang', 'cy')
   await expect(page.locator('h1')).toHaveText(welshText.title)
   await expect(page.getByText(welshText.question)).toHaveAttribute('lang', 'cy')
+  // A block of the author's text is marked too.
+  expect(
+    await page
+      .getByText(welshText.note)
+      .evaluate((el) => el.closest('[lang]')?.getAttribute('lang')),
+  ).toBe('cy')
   const send = page.getByRole('button', { name: fill.send })
   await expect(send).toBeVisible()
   expect(await send.evaluate((el) => el.closest('[lang]')?.getAttribute('lang'))).toBe('en-GB')

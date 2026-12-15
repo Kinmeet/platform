@@ -153,7 +153,12 @@ describe('a repeating group', () => {
   it('makes each entry a named group, says which entry an error is in, and moves focus sensibly', async () => {
     const wrapper = await fill({ definition: grouped, modelValue: { people: [{}, {}] } })
     const entries = wrapper.findAll('fieldset fieldset')
-    expect(entries.map((e) => e.find('legend').text())).toEqual(['Entry 1', 'Entry 2'])
+    // The legend must be the fieldset's first child, or it does not name the group.
+    expect(entries.map((e) => e.element.firstElementChild?.tagName)).toEqual(['LEGEND', 'LEGEND'])
+    expect(entries.map((e) => e.element.firstElementChild?.textContent?.trim())).toEqual([
+      'Entry 1',
+      'Entry 2',
+    ])
 
     await wrapper
       .findAll('button')
@@ -165,6 +170,16 @@ describe('a repeating group', () => {
       'Entry 1: Enw',
       'Entry 2: Enw',
     ])
+
+    // Adding one takes focus to its first field, not its remove button.
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Add another')!
+      .trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement?.tagName).toBe('INPUT')
+    expect(document.activeElement?.closest('fieldset')?.id).toBe('entry-people-2')
 
     // Removing the first entry leaves focus on the entry now in its place.
     await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')

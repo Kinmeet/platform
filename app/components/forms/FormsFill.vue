@@ -180,7 +180,9 @@ async function addEntry(g: Group) {
   await nextTick()
   document
     .getElementById(`entry-${g.id}-${n}`)
-    ?.querySelector<HTMLElement>('input, textarea, select, button[role="radio"], button')
+    ?.querySelector<HTMLElement>(
+      'input:not([type="hidden"]), textarea, select, button[role="radio"], button[role="combobox"], button[role="checkbox"]',
+    )
     ?.focus()
 }
 /** Removes an entry; focus moves to the entry now in its place, or to "Add another". */
@@ -292,7 +294,11 @@ const issueText = (path: string) => {
         </ul>
       </div>
       <template v-for="item in page.items" :key="item.id">
-        <FormsText v-if="item.kind === 'content' && visible(item.id)" :text="item.text" />
+        <FormsText
+          v-if="item.kind === 'content' && visible(item.id)"
+          :lang="textLang"
+          :text="item.text"
+        />
         <div
           v-else-if="item.kind === 'question' || item.kind === 'row'"
           :class="item.kind === 'row' ? 'grid gap-6 sm:grid-cols-2' : ''"
@@ -339,7 +345,12 @@ const issueText = (path: string) => {
           <p v-if="item.help" :id="`help-${item.id}`" class="text-sm text-muted" :lang="textLang">
             {{ item.help }}
           </p>
-          <p v-if="issues[item.id]" :id="`error-${item.id}`" class="text-sm text-error">
+          <p
+            v-if="issues[item.id]"
+            :id="`error-${item.id}`"
+            class="text-sm text-error"
+            :lang="issues[item.id]?.[0]?.message ? textLang : undefined"
+          >
             {{ issueText(item.id) }}
           </p>
           <fieldset
@@ -347,21 +358,22 @@ const issueText = (path: string) => {
             :id="`entry-${item.id}-${i}`"
             :key="i"
             tabindex="-1"
-            class="space-y-4 rounded-lg border border-default p-4"
+            class="relative space-y-4 rounded-lg border border-default p-4"
           >
-            <div class="flex items-center justify-between">
-              <legend class="text-sm font-medium text-muted">
-                {{ t('forms.fill.entry', { n: i + 1 }) }}
-              </legend>
-              <UButton
-                icon="i-lucide-trash-2"
-                size="sm"
-                color="neutral"
-                variant="ghost"
-                :aria-label="t('forms.fill.remove_entry', { n: i + 1 })"
-                @click="removeEntry(item, i)"
-              />
-            </div>
+            <!-- The legend is the fieldset's first child, so it names the entry (Robin, #181). -->
+            <legend class="float-start pe-12 text-sm font-medium text-muted">
+              {{ t('forms.fill.entry', { n: i + 1 }) }}
+            </legend>
+            <UButton
+              class="absolute end-3 top-3"
+              icon="i-lucide-trash-2"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              :aria-label="t('forms.fill.remove_entry', { n: i + 1 })"
+              @click="removeEntry(item, i)"
+            />
+            <div class="clear-both" />
             <template v-for="q in item.items" :key="q.id">
               <FormsFillQuestion
                 v-if="visible(`${item.id}.${i}.${q.id}`)"
