@@ -64,12 +64,9 @@ const surfaces = [
     scope: declarations(ruleBody(components, '.on-dark')),
   },
   {
-    name: 'patch, note, field or choice',
+    name: 'patch or note',
     background: 'elevated',
-    scope: new Map([
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary)')),
-    ]),
+    scope: declarations(ruleBody(components, ':is(.patch, .note)')),
   },
 ]
 
@@ -85,34 +82,47 @@ const roles = [
 
 const roleChecks = surfaces.flatMap((surface) => roles.map((role) => ({ ...surface, ...role })))
 
-// Fields and choices draw their focus ring outside themselves, on the surface
-// around them, so it must take that surface's ring colour.
-const fieldRings = surfaces
-  .filter((surface) => surface.background !== 'elevated')
-  .map((surface) => ({
-    ...surface,
-    scope: new Map([
-      ...surface.scope,
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-    ]),
-  }))
-
 // Components that set their own colours, whatever surface they sit on.
 const fixedPairings: { what: string; text: string; background: string; minimum: number }[] = [
   { what: 'primary button text', text: 'bark', background: 'sunwarm', minimum: TEXT },
   { what: 'secondary button text', text: 'bark', background: 'elevated', minimum: TEXT },
-  { what: 'green button text', text: 'cream', background: 'wilder-green', minimum: TEXT },
+  {
+    what: 'cream text on wilder-green (footer)',
+    text: 'cream',
+    background: 'wilder-green',
+    minimum: TEXT,
+  },
   { what: 'disabled button text', text: 'disabled-text', background: 'disabled', minimum: TEXT },
-  { what: 'selected choice text', text: 'bark', background: 'selected', minimum: TEXT },
+  {
+    what: 'selected item in the form builder outline',
+    text: 'bark',
+    background: 'selected',
+    minimum: TEXT,
+  },
   { what: 'paid tag', text: 'cream', background: 'wilder-green', minimum: TEXT },
-  { what: 'step-free tag', text: 'bark', background: 'meadow', minimum: TEXT },
-  { what: 'warning tag and sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
-  { what: 'cancelled tag', text: 'bark-muted', background: 'sand', minimum: TEXT },
-  { what: 'group tag', text: 'wilder-green', background: 'elevated', minimum: TEXT },
+  { what: 'bark text on a meadow band (.band)', text: 'bark', background: 'meadow', minimum: TEXT },
+  { what: 'sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
+  { what: 'muted text on a sand note', text: 'bark-muted', background: 'sand', minimum: TEXT },
+  {
+    what: 'wilder-green text on white (patch headings and links)',
+    text: 'wilder-green',
+    background: 'elevated',
+    minimum: TEXT,
+  },
   { what: 'skip link', text: 'cream', background: 'wilder-green', minimum: TEXT },
   { what: 'focus ring on primary buttons', text: 'bark', background: 'sunwarm', minimum: OUTLINE },
-  { what: 'invalid field border', text: 'error-base', background: 'elevated', minimum: OUTLINE },
-  { what: 'error summary links', text: 'error-base', background: 'elevated', minimum: TEXT },
+  {
+    what: 'Nuxt UI error ring on white (invalid field)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: OUTLINE,
+  },
+  {
+    what: 'Nuxt UI error text on white (field errors)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: TEXT,
+  },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be
@@ -139,13 +149,6 @@ describe('design token contrast', () => {
     '$role on the $name meets $minimum:1',
     ({ role, minimum, background, scope }) => {
       expect(contrast(resolve(role, scope), resolve(background))).toBeGreaterThanOrEqual(minimum)
-    },
-  )
-
-  it.each(fieldRings)(
-    'a field or choice focus ring on the $name meets 3:1',
-    ({ background, scope }) => {
-      expect(contrast(resolve('focus', scope), resolve(background))).toBeGreaterThanOrEqual(OUTLINE)
     },
   )
 
