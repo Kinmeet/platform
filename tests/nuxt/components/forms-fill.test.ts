@@ -710,6 +710,7 @@ describe('a long answer (#323)', () => {
     const box = wrapper.find('textarea')
     expect(box.attributes('aria-describedby')).toContain(description.attributes('id'))
     expect(box.attributes('rows')).toBe('5')
+    expect(box.classes()).toContain('resize-y')
   })
 
   it("gives the engine's ceiling when the question sets no lower limit", async () => {
@@ -737,6 +738,24 @@ describe('a long answer (#323)', () => {
     await wrapper.setProps({ modelValue: 'a'.repeat(10) })
     await nextTick()
     expect(status.text()).toBe('')
+  })
+
+  it('drops a count still waiting on its pause once the answer leaves the last tenth', async () => {
+    const wrapper = await question({ question: long, modelValue: 'a'.repeat(50) })
+    await wrapper.setProps({ modelValue: 'a'.repeat(95) })
+    await wrapper.setProps({ modelValue: 'a'.repeat(10) })
+    await pause()
+    expect(wrapper.find('[role="status"]').text()).toBe('')
+  })
+
+  it('starts counting exactly at the last tenth', async () => {
+    const wrapper = await question({ question: long, modelValue: 'a'.repeat(89) })
+    const status = wrapper.find('[role="status"]')
+    await pause()
+    expect(status.text()).toBe('')
+    await wrapper.setProps({ modelValue: 'a'.repeat(90) })
+    await pause()
+    expect(status.text()).toBe('You have 10 characters left')
   })
 
   it('a short answer says no limit and has no count', async () => {
