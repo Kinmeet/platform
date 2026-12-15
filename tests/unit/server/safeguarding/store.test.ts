@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { handOver } from '../../../../server/safeguarding/handover'
 import {
   storeFromEnv,
   type HandedOverItem,
@@ -172,43 +171,5 @@ describe('setting the store up', () => {
       SAFEGUARDING_KEY_PREVIOUS: key,
     })
     expect((await rotated!.readBack(ids[0]!))?.content).toBe(item(ids[0]!, 0).content)
-  })
-})
-
-describe('the hand-over through the interface alone', () => {
-  it('works with any store that keeps the interface', async () => {
-    const kept = new Map<string, HandedOverItem>()
-    const elsewhere: SafeguardingStore = {
-      async insert(next) {
-        if (!kept.has(next.id)) kept.set(next.id, next)
-      },
-      async readBack(id) {
-        const found = kept.get(id)
-        return found
-          ? { sourceForm: found.sourceForm, content: found.content, receivedAt: found.receivedAt }
-          : null
-      },
-      async list() {
-        throw new Error('not used by the hand-over')
-      },
-      async open() {
-        throw new Error('not used by the hand-over')
-      },
-    }
-    const id = ids[0]!
-    await env.DB.prepare(
-      `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-       VALUES (?, ?, 'Test Fox', 'test.fox@example.com', 'Made-up disclosure.', ?, ?)`,
-    )
-      .bind(id, crypto.randomUUID(), RECEIVED, RECEIVED + 1000)
-      .run()
-
-    expect(await handOver(env.DB, elsewhere, 'hello', id, 'test-actor', RECEIVED + 5)).toBe(
-      'handed_over',
-    )
-    expect(kept.get(id)?.handedOverAt).toBe(RECEIVED + 5)
-    expect(
-      await env.DB.prepare('SELECT 1 FROM hello_messages WHERE id = ?').bind(id).first(),
-    ).toBeNull()
   })
 })

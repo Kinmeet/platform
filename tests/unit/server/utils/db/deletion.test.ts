@@ -15,22 +15,37 @@ const RECEIVED = NOW - 400 * DAY
 let next = 0
 const uuid = () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`
 
-async function addHello(deleteAfter: number) {
-  await env.DB.prepare(
-    `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-     VALUES (?, ?, 'Test Fox', 'test.fox@example.com', 'Made-up message.', ?, ?)`,
-  )
-    .bind(uuid(), uuid(), RECEIVED, deleteAfter)
-    .run()
+// A made-up published form for the responses to belong to. Its definition is never read here.
+const FORM = '00000000-0000-4000-8000-00000000d001'
+const VERSION = '00000000-0000-4000-8000-00000000d002'
+
+async function addForm() {
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO forms_forms (id, slug, status, live_version, created_at, created_by)
+       VALUES (?, 'deletion-test', 'open', 1, ?, 'test-actor')`,
+    ).bind(FORM, RECEIVED),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO forms_versions
+         (id, form_id, state, number, definition, settings, edited_at, edited_by, published_at, published_by)
+       VALUES (?, ?, 'published', 1, '{}', '{}', ?, 'test-actor', ?, 'test-actor')`,
+    ).bind(VERSION, FORM, RECEIVED, RECEIVED),
+  ])
 }
 
-async function addApplication(deleteAfter: number) {
-  await env.DB.prepare(
-    `INSERT INTO applications (id, submission_id, role, connection_to_founders, call_name, email, answers, received_at, delete_after)
-     VALUES (?, ?, 'trustee', 'no', 'Sample Applicant', 'sample@example.org', '{}', ?, ?)`,
-  )
-    .bind(uuid(), uuid(), RECEIVED, deleteAfter)
-    .run()
+async function addResponse(deleteAfter: number) {
+  const id = uuid()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage, received_at, delete_after)
+       VALUES (?, ?, ?, ?, 'en-GB', 'test.fox@example.com', 'received', ?, ?)`,
+    ).bind(id, uuid(), FORM, VERSION, RECEIVED, deleteAfter),
+    env.DB.prepare(
+      `INSERT INTO forms_answers (response_id, field_id, data_class, value)
+       VALUES (?, 'message', 'free-text', '"Made-up message."')`,
+    ).bind(id),
+  ])
+  return id
 }
 
 async function addEmailLog(deleteAfter: number) {
@@ -44,80 +59,66 @@ async function addEmailLog(deleteAfter: number) {
 
 async function remaining(table: string): Promise<number[]> {
   const { results } = await env.DB.prepare(
-    `SELECT delete_after FROM ${table} ORDER BY delete_after`,
+    `SELECT delete_after FROM ${table} WHERE ${table === 'forms_responses' ? `form_id = '${FORM}'` : '1'} ORDER BY delete_after`,
   ).all<{
     delete_after: number
   }>()
   return results.map((row) => row.delete_after)
 }
 
+async function answersLeft(): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM forms_answers WHERE response_id NOT IN (SELECT id FROM forms_responses)`,
+  ).first<{ n: number }>()
+  return row?.n ?? 0
+}
+
 beforeEach(async () => {
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM hello_messages'),
-    env.DB.prepare('DELETE FROM form_submissions'),
-    env.DB.prepare('DELETE FROM applications'),
+    env.DB.prepare('DELETE FROM forms_answers'),
+    env.DB.prepare('DELETE FROM forms_moves'),
+    env.DB.prepare('DELETE FROM forms_responses'),
     env.DB.prepare('DELETE FROM email_log'),
   ])
+  await addForm()
 })
 
 describe('deleteExpiredRows (retention)', () => {
   it('deletes rows past their date and leaves the others untouched, in every table', async () => {
-    for (const add of [addHello, addApplication, addEmailLog]) {
+    for (const add of [addResponse, addEmailLog]) {
       await add(NOW - DAY)
       await add(NOW)
       await add(NOW + 1)
       await add(NOW + 30 * DAY)
     }
 
-    // Until phase C, a row written to an old table is also copied into
-    // `form_submissions` with the same date (ADR-0010, #156), so both go.
     expect(await deleteExpiredRows(env.DB, NOW)).toEqual({
-      form_submissions: 4,
-      hello_messages: 2,
-      applications: 2,
       email_log: 2,
       audit_log: 0,
       sessions: 0,
-      forms_responses: 0,
+      forms_responses: 2,
     })
 
-    for (const table of ['hello_messages', 'applications', 'email_log']) {
+    for (const table of ['forms_responses', 'email_log']) {
       expect(await remaining(table)).toEqual([NOW + 1, NOW + 30 * DAY])
     }
-    expect(await remaining('form_submissions')).toEqual([
-      NOW + 1,
-      NOW + 1,
-      NOW + 30 * DAY,
-      NOW + 30 * DAY,
-    ])
+    // A response's answers go with it, never left behind.
+    expect(await answersLeft()).toBe(0)
   })
 
-  it('deletes a say hello message whose date a reply moved on only when the new date passes', async () => {
-    await addHello(NOW - DAY)
-    await env.DB.prepare('UPDATE hello_messages SET replied_at = ?, delete_after = ?')
-      .bind(NOW - 2 * DAY, NOW + 365 * DAY)
+  it('deletes a response whose date a reply or a told outcome moved on only when the new date passes', async () => {
+    const id = await addResponse(NOW - DAY)
+    await env.DB.prepare('UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?')
+      .bind(NOW - 2 * DAY, NOW + DAY, id)
       .run()
-    expect((await deleteExpiredRows(env.DB, NOW)).hello_messages).toBe(0)
-    expect((await deleteExpiredRows(env.DB, NOW + 365 * DAY)).hello_messages).toBe(1)
-  })
-
-  it('deletes an application whose date the told outcome moved on only when the new date passes', async () => {
-    await addApplication(NOW - DAY)
-    // Recording the outcome replaces the backstop with a later date.
-    await env.DB.prepare('UPDATE applications SET outcome_told_at = ?, delete_after = ?')
-      .bind(NOW - 10 * DAY, NOW + DAY)
-      .run()
-    await deleteExpiredRows(env.DB, NOW)
-    expect(await remaining('applications')).toEqual([NOW + DAY])
-    await deleteExpiredRows(env.DB, NOW + DAY)
-    expect(await remaining('applications')).toEqual([])
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(0)
+    expect(await remaining('forms_responses')).toEqual([NOW + DAY])
+    expect((await deleteExpiredRows(env.DB, NOW + DAY)).forms_responses).toBe(1)
+    expect(await remaining('forms_responses')).toEqual([])
   })
 
   it('does nothing on an empty database', async () => {
     expect(await deleteExpiredRows(env.DB, NOW)).toEqual({
-      form_submissions: 0,
-      hello_messages: 0,
-      applications: 0,
       email_log: 0,
       audit_log: 0,
       sessions: 0,
@@ -149,7 +150,7 @@ describe('deleteExpiredRows (audit log retention)', () => {
     const id = crypto.randomUUID()
     await env.DB.prepare(
       `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-       VALUES (?, ?, 'test-actor', 'mark_replied', 'hello_messages', ?, ?)`,
+       VALUES (?, ?, 'test-actor', 'view_form_response', 'forms_responses', ?, ?)`,
     )
       .bind(id, deleteAfter - 731 * DAY, uuid(), deleteAfter)
       .run()
@@ -177,11 +178,11 @@ describe('deleteExpiredRows (audit log retention)', () => {
   it('never aborts the run when its time is ahead of the database clock', async () => {
     const now = realNow()
     const future = await addAudit(now + DAY)
-    await addHello(now + DAY)
+    await addResponse(now + DAY)
     // A `now` past the entry's date, but the database clock is not there yet:
     // the entry stays, and the rest of the batch still runs.
     const deleted = await deleteExpiredRows(env.DB, now + 2 * DAY)
-    expect(deleted.hello_messages).toBe(1)
+    expect(deleted.forms_responses).toBe(1)
     expect(deleted.audit_log).toBe(0)
     expect(await auditLeft([future])).toEqual([future])
   })

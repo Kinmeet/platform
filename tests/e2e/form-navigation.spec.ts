@@ -71,7 +71,7 @@ for (const route of formRoutes) {
     })
     expect(policy, 'the new document should allow the spam check').toContain(TURNSTILE_ORIGIN)
     if (route.spamCheckOnLoad === false) {
-      // Its spam check is on a later step; apply.spec.ts checks it loads there.
+      // Its spam check is on its last page; form-homes.spec.ts checks it loads there.
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await page.waitForTimeout(1000)
       expect(requests, 'no spam check before it is needed').toEqual([])

@@ -368,6 +368,23 @@ describe('POST /api/f/<slug>', () => {
     expect(logs.some((line) => line.includes('response_turnstile_unavailable'))).toBe(true)
   })
 
+  it.each([
+    'TURNSTILE_SECRET_KEY',
+    'RATE_LIMIT_HMAC_KEY',
+    'SITE_ORIGIN',
+    'FORM_RATE_LIMITER',
+    'FORM_GLOBAL_RATE_LIMITER',
+  ])('fails closed without %s: unavailable, nothing kept, a code only', async (setting) => {
+    const { id, slug } = await openForm(env.DB)
+    expect(
+      await call('POST', `/api/f/${slug}`, { body: envelope(), env: { [setting]: undefined } }),
+    ).toMatchObject({ status: 503, body: { ok: false, error: 'unavailable' } })
+    expect(await responseIds(id)).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+    expect(logs.some((line) => line.includes('response_env_missing'))).toBe(true)
+    expect(logs.join('\n')).not.toContain('test-only-hmac-key')
+  })
+
   it('refuses an answer longer than its question allows', async () => {
     const { id, slug } = await openForm(env.DB)
     siteverify.action = slug
@@ -935,10 +952,10 @@ describe('admin routes on responses', () => {
       const { id, rid } = await answered()
       const secretary = await signedIn(env.DB, { roles: ['secretary'] })
       const key = { SAFEGUARDING_KEY: makeTestKey() }
-      expect(await call('POST', at(id, rid), { session: secretary, env: key })).toMatchObject({
-        status: 200,
-        body: { ok: true },
-      })
+      const first = await call('POST', at(id, rid), { session: secretary, env: key })
+      expect(first.status).toBe(200)
+      // Nothing from the response comes back (#36).
+      expect(first.body).toEqual({ ok: true })
       expect(await responseIds(id)).toEqual([])
       expect((await call('POST', at(id, rid), { session: secretary, env: key })).status).toBe(404)
     })

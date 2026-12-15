@@ -1,11 +1,10 @@
-import { findPurpose, type Purpose } from '../privacy/purposes'
+import { findPurpose, type FieldType, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
-import type { FieldType } from './definition'
 import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
 import { SOURCE_LOCALE } from './engine/types'
 import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
-import { copyProblems, hasSensitiveTerm } from './publish'
+import { copyProblems, hasSensitiveTerm } from './copy'
 
 /**
  * Kinmeet's rules over the forms engine (ADR-0011). The engine checks that a definition makes

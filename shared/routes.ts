@@ -1,4 +1,3 @@
-import { FORM_BODY_CAP_MAX } from './forms/body-cap'
 import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
@@ -18,12 +17,12 @@ export interface PublicRoute {
   /** The focused layout (the apply flow): no main nav and no footer. */
   focused?: boolean
   /**
-   * False when the spam check only appears on a later step, so the page
-   * contacts Cloudflare only once it's needed (apply step 4, Callum, #81).
-   * Form pages load it straight away otherwise. Any route that sets this
-   * must have a spec that reaches its spam-check step and asserts Turnstile
-   * loads there, as `tests/e2e/apply.spec.ts` does, because the
-   * no-third-party test no longer checks it on arrival (Nadia, #81).
+   * False when the spam check only appears on the form's last page, so the
+   * page contacts Cloudflare only once it's needed (Callum, #81). Form pages
+   * load it straight away otherwise. Any route that sets this must have a
+   * spec that reaches its last page and asserts Turnstile loads there, as
+   * `tests/e2e/form-homes.spec.ts` does, because the no-third-party test no
+   * longer checks it on arrival (Nadia, #81).
    */
   spamCheckOnLoad?: boolean
 }
@@ -68,8 +67,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     ...content.pages
       .filter((page) => page.published)
       .map((page) => ({ path: page.path, form: false })),
-    // Each role's apply flow (#15): every step is one page, so the policy allows the
-    // spam check throughout, but it only loads on step 4.
+    // Each role's application (#15), drawn from its stored form: every page of it is one
+    // address, so the policy allows the spam check throughout, but it only loads on the last.
     ...content.roles.map((role) => ({
       path: `/roles/${role.slug}/apply`,
       form: true,
@@ -116,6 +115,15 @@ export const accessRoutes: readonly string[] = [
 export const STORED_FORM_PAGE = /^\/f\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
 export const storedFormExample = '/f/sample-form'
 
+/**
+ * Stored forms with an address of their own (ADR-0011 phase 4): `/f/<slug>` for one of these
+ * redirects there, so each form is at one address. The slugs and ids come from migration 0011.
+ */
+export const formHomes: Readonly<Record<string, string>> = {
+  hello: '/say-hello',
+  ...Object.fromEntries(publishedRoles().map((role) => [role.slug, `/roles/${role.slug}/apply`])),
+}
+
 export function isFormRoute(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {
   const clean = path.split('?')[0]?.replace(/\/+$/, '') || '/'
   return STORED_FORM_PAGE.test(clean) || routes.some((route) => route.form && route.path === clean)
@@ -137,33 +145,10 @@ export function crossesFormBoundary(
 /**
  * The largest request body, in bytes, each route accepts. Enforced in front
  * of Nitro (server/entry/body-limit.ts), so a bigger body is refused with 413
- * before anything reads it (issue #54). A form's cap here must be at least
- * its schema's own cap (`bodyCapBytes` in docs/api/forms.md), which the route
- * still checks itself. Publishing refuses a form version whose cap is over
- * its route's limit here (`submitPathFor`), so a valid submission never gets
- * a 413. Apply takes the largest cap any stored form may have; say hello
- * keeps its own, smaller one (Nadia, #158).
+ * before anything reads it (issue #54). Routes with an id in the path are in
+ * `bodyLimitPatterns`; a route that reads its body still checks its own cap.
  */
-export const bodyLimits: Readonly<Record<string, number>> = {
-  '/api/hello': 22 * 1024,
-  '/api/apply': FORM_BODY_CAP_MAX,
-}
-
-/**
- * Where a stored form's submissions are sent. A form with no route of its own
- * gets the small default limit, so publishing refuses it until it has one.
- */
-export function submitPathFor(slug: string, kind: 'form' | 'application'): string {
-  if (kind === 'application') return '/api/apply'
-  return slug === 'hello' ? '/api/hello' : `/api/forms/${slug}`
-}
-
-/**
- * The form builder's draft save (#160): a definition and its text, at most
- * 32 KB and 64 KB of JSON characters, which may take up to three bytes each.
- * Behind Access, and the route checks the stored sizes itself.
- */
-export const FORM_DRAFT_BODY_LIMIT = 256 * 1024
+export const bodyLimits: Readonly<Record<string, number>> = {}
 
 /** Routes with an id in the path, which `bodyLimits` can't name one by one. */
 export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limit: number }[] = [
@@ -183,11 +168,6 @@ export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limi
   },
   // Creating a form sends its settings.
   { method: 'POST', pattern: /^\/api\/admin\/f$/, limit: 8 * 1024 },
-  {
-    method: 'PUT',
-    pattern: /^\/api\/admin\/forms\/[0-9a-f-]{36}\/draft$/,
-    limit: FORM_DRAFT_BODY_LIMIT,
-  },
 ]
 
 /** Any other route: no body on GET and HEAD, and only a small one otherwise. */

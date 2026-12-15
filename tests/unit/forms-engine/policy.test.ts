@@ -21,7 +21,7 @@ import {
   retentionMonths,
   type FormSettings,
 } from '../../../shared/forms/policy'
-import { hasSensitiveTerm } from '../../../shared/forms/publish'
+import { hasSensitiveTerm } from '../../../shared/forms/copy'
 import {
   trusteeApplication,
   trusteeApplicationSettings,

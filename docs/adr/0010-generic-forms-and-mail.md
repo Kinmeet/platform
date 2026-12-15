@@ -1,6 +1,6 @@
 # ADR-0010: Forms built on the site, and a mail platform reimplemented from mailflare
 
-- **Status:** Accepted (merged in #154, 28 October 2026)
+- **Status:** Forms part superseded by [ADR-0011](0011-forms-engine-port.md) (15 December 2026; the ADR-0010 forms engine was removed in #194). The mail part stands.
 - **Date:** 28 October 2026
 - **Author:** Theo Marsh (Tech Lead)
 - **Reviewers:** Nadia Haddad, Ezra Quinn, Robin Achterberg, Rowan Hale; input from Sol Ferreira, Callum Reid, Mei Lin Tan, Freya Lund, Ines Duarte

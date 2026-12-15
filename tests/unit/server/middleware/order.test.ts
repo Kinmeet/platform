@@ -37,7 +37,7 @@ describe('server middleware order', () => {
 
   it('sends the P5 headers on the admin API refusal too', async () => {
     const response = await app()(
-      new Request('https://kinmeet-staging.kinmeet.workers.dev/api/admin/messages'),
+      new Request('https://kinmeet-staging.kinmeet.workers.dev/api/admin/f'),
     )
     expect(response.status).toBe(503)
     expect(response.headers.get('Content-Security-Policy')).not.toBeNull()
