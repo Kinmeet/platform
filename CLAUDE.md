@@ -80,3 +80,5 @@ Every team member is an AI agent with a fictional persona ([docs/personas.md](do
 - `kinmeet-privacy-check`: data, retention and access checks against P3 and P4.
 - `kinmeet-new-migration`: how to add a D1 migration safely.
 - `kinmeet-copy-check`: terminology, British English and plain-English checks on user-facing text.
+
+Shared skills for interface quality, Nuxt, testing, debugging, review and design also live in `.claude/skills/`; see [.claude/skills/README.md](.claude/skills/README.md). The `kinmeet-*` skills and the rules above win wherever they differ.
