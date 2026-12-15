@@ -80,15 +80,16 @@ describe('admin sign-in', () => {
     expect(await response.json()).toEqual({
       ok: false,
       error: 'signed_out',
-      signIn: '/api/auth/sign-in',
+      signIn: '/sign-in',
     })
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
   })
 
-  it('sends the admin page to sign in, and comes back to it', async () => {
+  it('sends the admin page to the sign-in page, and comes back to it', async () => {
     const response = await call('/admin/forms')
     expect(response.status).toBe(302)
-    expect(response.headers.get('Location')).toBe('/api/auth/sign-in?next=%2Fadmin%2Fforms')
+    // The page offers a passkey and, until the switch-over, Kinmeet mail (#232).
+    expect(response.headers.get('Location')).toBe('/sign-in?next=%2Fadmin%2Fforms')
   })
 
   it('refuses a made-up session cookie, and clears it', async () => {

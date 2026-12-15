@@ -1,0 +1,742 @@
+import { env } from 'cloudflare:test'
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/server'
+import { createApp, createRouter, defineEventHandler, toWebHandler, type EventHandler } from 'h3'
+import { lookUpActor } from '../../../../server/utils/admin/guard'
+import { authConfig } from '../../../../server/utils/auth/config'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import adminSignIn from '../../../../server/middleware/10.admin-sign-in'
+import meHandler from '../../../../server/api/admin/me.get'
+import mailSignIn from '../../../../server/api/auth/sign-in.get'
+import signOut from '../../../../server/api/auth/sign-out.post'
+import signInStart from '../../../../server/api/auth/passkey/sign-in/start.post'
+import signInFinish from '../../../../server/api/auth/passkey/sign-in/finish.post'
+import stepUpStart from '../../../../server/api/auth/passkey/step-up/start.post'
+import stepUpFinish from '../../../../server/api/auth/passkey/step-up/finish.post'
+import enrolStart from '../../../../server/api/auth/passkey/enrol/start.post'
+import enrolFinish from '../../../../server/api/auth/passkey/enrol/finish.post'
+import switchStart from '../../../../server/api/auth/passkey/switch-over/start.post'
+import switchFinish from '../../../../server/api/auth/passkey/switch-over/finish.post'
+import { PREVIEW_RP_ID, type PasskeyConfig } from '../../../../server/identity/passkeys/config'
+import { issueEnrolmentLink } from '../../../../server/identity/passkeys/enrolment'
+import {
+  enrolPasskey,
+  listPasskeys,
+  registrationOptions,
+} from '../../../../server/identity/passkeys/passkeys'
+import { closePerson, invitePerson, suspendPerson } from '../../../../server/identity/people'
+import { endRole, grantRoleToPerson } from '../../../../server/identity/roles'
+import { endSessionsFor } from '../../../../server/identity/sessions'
+import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
+import {
+  OWN_EMAIL_SESSION_SECONDS,
+  SESSION_COOKIE,
+  SESSION_SECONDS,
+  sessionSecondsFor,
+} from '../../../../server/utils/auth/sessions'
+import { CEREMONY_COOKIE } from '../../../../server/identity/passkeys/ceremonies'
+import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
+import { SoftAuthenticator } from '../../helpers/soft-authenticator'
+import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
+
+// Passkey sign-in, the re-check, enrolment links and the switch-over
+// enrolment (#232, ADR-0016 step 2b), through the real routes and a made-up
+// authenticator. Made-up people, addresses and keys only.
+const ORIGIN = 'https://preview.kinmeet.org.uk'
+const CONFIG: PasskeyConfig = { rpID: PREVIEW_RP_ID, rpName: 'Kinmeet', origin: ORIGIN }
+const ACTOR = 'person:test-secretary'
+const MAIL_SUB = 'usr_testswitchover'
+
+// Made-up standard-tier keys (ADR-0015), fresh for this run only.
+const TEST_DATA_KEY = `v1.${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`
+const TEST_BLIND_INDEX_KEY = 'made-up blind index key for tests, 32 chars or more'
+
+let store: IdentityStore
+let allowRate = true
+const limiter = { limit: async () => ({ success: allowRate }) }
+
+const now = () => Math.floor(Date.now() / 1000)
+
+beforeEach(async () => {
+  allowRate = true
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const built = await identityStoreFromEnv({
+    DB: env.DB,
+    DATA_KEY: TEST_DATA_KEY,
+    BLIND_INDEX_KEY: TEST_BLIND_INDEX_KEY,
+  })
+  if (!built) throw new Error('test keys refused')
+  store = built
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions'),
+    env.DB.prepare('DELETE FROM enrolment_links'),
+    env.DB.prepare('DELETE FROM webauthn_ceremonies'),
+    env.DB.prepare('DELETE FROM passkeys'),
+    env.DB.prepare('DELETE FROM role_assignments'),
+    env.DB.prepare('DELETE FROM group_members'),
+    env.DB.prepare('DELETE FROM people'),
+  ])
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+function app() {
+  const router = createRouter()
+  const routes: [string, string, EventHandler][] = [
+    ['get', '/api/admin/me', meHandler],
+    ['get', '/api/auth/sign-in', mailSignIn],
+    ['post', '/api/auth/sign-out', signOut],
+    ['post', '/api/auth/passkey/sign-in/start', signInStart],
+    ['post', '/api/auth/passkey/sign-in/finish', signInFinish],
+    ['post', '/api/auth/passkey/step-up/start', stepUpStart],
+    ['post', '/api/auth/passkey/step-up/finish', stepUpFinish],
+    ['post', '/api/auth/passkey/enrol/start', enrolStart],
+    ['post', '/api/auth/passkey/enrol/finish', enrolFinish],
+    ['post', '/api/auth/passkey/switch-over/start', switchStart],
+    ['post', '/api/auth/passkey/switch-over/finish', switchFinish],
+  ]
+  for (const [method, path, handler] of routes)
+    (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
+  const instance = createApp()
+  instance.use(adminSignIn)
+  instance.use(router)
+  return toWebHandler(instance)
+}
+
+function routeEnv(extra: Record<string, unknown> = {}) {
+  return {
+    DB: env.DB,
+    SITE_ORIGIN: ORIGIN,
+    KINMEET_ENV: 'staging',
+    DATA_KEY: TEST_DATA_KEY,
+    BLIND_INDEX_KEY: TEST_BLIND_INDEX_KEY,
+    RATE_LIMIT_HMAC_KEY: 'made-up rate limit key for tests only',
+    FORM_RATE_LIMITER: limiter,
+    FORM_GLOBAL_RATE_LIMITER: limiter,
+    ...AUTH_ENV,
+    ...extra,
+  }
+}
+
+async function call(
+  path: string,
+  {
+    body,
+    cookies = [],
+    origin = ORIGIN,
+    method = body === undefined ? 'GET' : 'POST',
+    extraEnv = {},
+  }: {
+    body?: unknown
+    cookies?: string[]
+    origin?: string
+    method?: string
+    extraEnv?: Record<string, unknown>
+  } = {},
+) {
+  const headers: Record<string, string> = {}
+  if (cookies.length) headers.Cookie = cookies.join('; ')
+  if (method !== 'GET') {
+    headers.Origin = origin
+    headers['Content-Type'] = 'application/json'
+  }
+  return app()(
+    new Request(`${ORIGIN}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'manual',
+    }),
+    { cloudflare: { env: routeEnv(extraEnv) } },
+  )
+}
+
+function setCookie(response: Response, name: string): { value: string; line: string } | null {
+  for (const line of response.headers.getSetCookie()) {
+    const [pair] = line.split(';')
+    const [key, ...rest] = pair!.split('=')
+    if (key === name && rest.join('=') !== '') return { value: rest.join('='), line }
+  }
+  return null
+}
+
+async function managed(mailbox: string, roles: string[] = ['secretary'], oidcSub?: string) {
+  const id = await invitePerson(
+    store,
+    { kind: 'managed', callName: 'Sample Person', mailbox, domain: 'example.org', oidcSub },
+    ACTOR,
+  )
+  for (const role of roles) await grantRoleToPerson(store, id, { role }, ACTOR, now() - 60)
+  return id
+}
+
+/** Enrols a made-up passkey straight through the identity module. */
+async function enrolDirect(personId: string) {
+  const authenticator = new SoftAuthenticator(CONFIG)
+  const options = await registrationOptions(store, CONFIG, {
+    id: personId,
+    userName: 'sample@example.org',
+    displayName: 'Sample Person',
+  })
+  await enrolPasskey(store, CONFIG, {
+    personId,
+    challenge: options.challenge,
+    response: await authenticator.register(options),
+    now: now(),
+  })
+  return authenticator
+}
+
+/** Signs in through the routes; returns the finish response and the ceremony cookie used. */
+async function signIn(authenticator: SoftAuthenticator, cookies: string[] = []) {
+  const start = await call('/api/auth/passkey/sign-in/start', { body: {}, cookies })
+  expect(start.status).toBe(200)
+  const { options } = (await start.json()) as { options: PublicKeyCredentialRequestOptionsJSON }
+  const ceremony = setCookie(start, CEREMONY_COOKIE)!
+  const response = await authenticator.signIn(options)
+  const body = { response, next: '/admin/forms' }
+  const finish = await call('/api/auth/passkey/sign-in/finish', {
+    body,
+    cookies: [...cookies, `${CEREMONY_COOKIE}=${ceremony.value}`],
+  })
+  return { finish, ceremony: ceremony.value, body }
+}
+
+async function sessionRows() {
+  const { results } = await env.DB.prepare('SELECT * FROM sessions').all<Record<string, unknown>>()
+  return results
+}
+
+describe('starting a passkey ceremony', () => {
+  it('sets a short, strict, HttpOnly ceremony cookie and keeps only its hash', async () => {
+    const start = await call('/api/auth/passkey/sign-in/start', { body: {} })
+    expect(start.status).toBe(200)
+    const { line, value } = setCookie(start, CEREMONY_COOKIE)!
+    expect(line).toMatch(/HttpOnly/i)
+    expect(line).toMatch(/Secure/i)
+    expect(line).toMatch(/SameSite=Strict/i)
+    expect(line).toMatch(/Path=\//)
+    expect(line).toMatch(/Max-Age=600/)
+    const row = await env.DB.prepare('SELECT binding_hash FROM webauthn_ceremonies').first<{
+      binding_hash: string
+    }>()
+    expect(row?.binding_hash).not.toBe(value)
+  })
+
+  it('refuses another origin, and a body that is not JSON', async () => {
+    const other = await call('/api/auth/passkey/sign-in/start', {
+      body: {},
+      origin: 'https://example.com',
+    })
+    expect(other.status).toBe(403)
+    const bad = await app()(
+      new Request(`${ORIGIN}/api/auth/passkey/sign-in/start`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'text/plain' },
+        body: '{}',
+      }),
+      { cloudflare: { env: routeEnv() } },
+    )
+    expect(bad.status).toBe(403)
+    const extra = await call('/api/auth/passkey/sign-in/start', { body: { extra: 1 } })
+    expect(extra.status).toBe(400)
+    expect(await extra.json()).toEqual({ ok: false, error: 'bad_request' })
+  })
+
+  it('answers 503 where passkeys are not set up for the address or the keys are missing', async () => {
+    const live = await call('/api/auth/passkey/sign-in/start', {
+      body: {},
+      extraEnv: { KINMEET_ENV: 'live' },
+    })
+    expect(live.status).toBe(503)
+    const noKeys = await call('/api/auth/passkey/sign-in/start', {
+      body: {},
+      extraEnv: { DATA_KEY: undefined },
+    })
+    expect(noKeys.status).toBe(503)
+    expect(await noKeys.json()).toEqual({ ok: false, error: 'unavailable' })
+  })
+})
+
+describe('signing in with a passkey', () => {
+  it('starts a 12-hour platform session that holds nothing about the person in clear', async () => {
+    const id = await managed('sample.one')
+    const { finish } = await signIn(await enrolDirect(id))
+    expect(finish.status).toBe(200)
+    expect(await finish.json()).toEqual({ ok: true, next: '/admin/forms', notice: null })
+    const session = setCookie(finish, SESSION_COOKIE)!
+    expect(session.line).toMatch(/HttpOnly/i)
+    expect(session.line).toMatch(new RegExp(`Max-Age=${SESSION_SECONDS}`))
+
+    const rows = await sessionRows()
+    expect(rows).toHaveLength(1)
+    const row = rows[0]!
+    expect(row.subject).toBe(`person:${id}`)
+    expect(row.person_id).toBe(id)
+    expect(row.address).toBeNull()
+    expect(row.display_name).toBeNull()
+    expect(row.roles).toBeNull()
+    expect(row.refresh_ciphertext).toBeNull()
+    expect(row.id_hash).not.toBe(session.value)
+    expect(Number(row.expires_at) - Number(row.created_at)).toBe(SESSION_SECONDS)
+    expect(JSON.stringify(row)).not.toMatch(/sample|example\.org/i)
+
+    // The actor is built from people and role_assignments, and opened only to show them.
+    const me = await call('/api/admin/me', { cookies: [cookie(session.value)] })
+    expect(me.status).toBe(200)
+    expect(await me.json()).toMatchObject({
+      name: 'Sample Person',
+      address: 'sample.one@example.org',
+      roles: ['secretary'],
+      fresh: true,
+    })
+    // Their invitation became an active account.
+    const person = await env.DB.prepare('SELECT status FROM people WHERE id = ?')
+      .bind(id)
+      .first<{ status: string }>()
+    expect(person?.status).toBe('active')
+  })
+
+  it('gives own-email helpers 7 days and managed accounts 12 hours', () => {
+    expect(sessionSecondsFor('managed')).toBe(12 * 60 * 60)
+    expect(sessionSecondsFor('own_email')).toBe(7 * 24 * 60 * 60)
+    expect(OWN_EMAIL_SESSION_SECONDS).toBe(7 * 24 * 60 * 60)
+  })
+
+  it('refuses a suspended person, and starts no session', async () => {
+    const id = await managed('sample.two')
+    const authenticator = await enrolDirect(id)
+    await suspendPerson(store, id)
+    const { finish } = await signIn(authenticator)
+    expect(finish.status).toBe(403)
+    expect(await finish.json()).toEqual({ ok: false, error: 'cannot_sign_in' })
+    expect(setCookie(finish, SESSION_COOKIE)).toBeNull()
+    expect(await sessionRows()).toHaveLength(0)
+  })
+
+  it('refuses someone with no role at all', async () => {
+    const id = await managed('sample.three', [])
+    const { finish } = await signIn(await enrolDirect(id))
+    expect(finish.status).toBe(403)
+    expect(await finish.json()).toEqual({ ok: false, error: 'no_role' })
+    expect(await sessionRows()).toHaveLength(0)
+  })
+
+  it('refuses a replayed answer: the ceremony can be finished only once', async () => {
+    const id = await managed('sample.four')
+    const { finish, ceremony, body } = await signIn(await enrolDirect(id))
+    expect(finish.status).toBe(200)
+    const replay = await call('/api/auth/passkey/sign-in/finish', {
+      body,
+      cookies: [`${CEREMONY_COOKIE}=${ceremony}`],
+    })
+    expect(replay.status).toBe(400)
+    expect(await replay.json()).toEqual({ ok: false, error: 'expired' })
+    // And without the ceremony cookie at all.
+    const none = await call('/api/auth/passkey/sign-in/finish', { body })
+    expect(none.status).toBe(400)
+    expect(await sessionRows()).toHaveLength(1)
+  })
+
+  it('refuses a passkey nobody enrolled', async () => {
+    await managed('sample.five')
+    const stranger = new SoftAuthenticator(CONFIG)
+    await stranger.register(
+      await registrationOptions(store, CONFIG, {
+        id: 'not-a-person',
+        userName: 'nobody@example.org',
+        displayName: 'Nobody',
+      }),
+    )
+    const { finish } = await signIn(stranger)
+    expect(finish.status).toBe(400)
+    expect(await finish.json()).toEqual({ ok: false, error: 'passkey_refused' })
+  })
+
+  it('is rate limited, with no binding added', async () => {
+    const id = await managed('sample.six')
+    const authenticator = await enrolDirect(id)
+    allowRate = false
+    const { finish } = await signIn(authenticator)
+    expect(finish.status).toBe(429)
+    expect(await finish.json()).toEqual({ ok: false, error: 'rate_limited' })
+  })
+
+  it('logs codes only, never anything about the person', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const id = await managed('sample.seven')
+    const authenticator = await enrolDirect(id)
+    await suspendPerson(store, id)
+    await signIn(authenticator)
+    const logged = errors.mock.calls.map((args) => args.join(' ')).join('\n')
+    expect(logged).toContain('passkey_cannot_sign_in')
+    expect(logged).not.toMatch(/sample|example\.org|Sample Person/)
+  })
+})
+
+describe('ending platform sessions at once', () => {
+  async function signedInPerson(mailbox: string, roles = ['secretary']) {
+    const id = await managed(mailbox, roles)
+    const { finish } = await signIn(await enrolDirect(id))
+    return { id, token: setCookie(finish, SESSION_COOKIE)!.value }
+  }
+
+  it('suspending someone ends their sessions, and the next request is signed out', async () => {
+    const { id, token } = await signedInPerson('sample.eight')
+    expect((await call('/api/admin/me', { cookies: [cookie(token)] })).status).toBe(200)
+    await suspendPerson(store, id)
+    expect(await sessionRows()).toHaveLength(0)
+    expect((await call('/api/admin/me', { cookies: [cookie(token)] })).status).toBe(401)
+  })
+
+  it('closing someone ends their sessions', async () => {
+    const { id } = await signedInPerson('sample.nine')
+    await closePerson(store, id)
+    expect(await sessionRows()).toHaveLength(0)
+  })
+
+  it('a suspension that skips endSessionsFor still signs them out on the next request', async () => {
+    const { id, token } = await signedInPerson('sample.ten')
+    await env.DB.prepare("UPDATE people SET status = 'suspended' WHERE id = ?").bind(id).run()
+    expect((await call('/api/admin/me', { cookies: [cookie(token)] })).status).toBe(401)
+    expect(await sessionRows()).toHaveLength(0)
+  })
+
+  it('a role that ends takes effect on the next request, with no 15-minute lag', async () => {
+    const { id, token } = await signedInPerson('sample.eleven', ['secretary', 'treasurer'])
+    const me = async () =>
+      (await (await call('/api/admin/me', { cookies: [cookie(token)] })).json()) as {
+        roles: string[]
+      }
+    expect((await me()).roles).toEqual(expect.arrayContaining(['secretary', 'treasurer']))
+    const row = await env.DB.prepare(
+      "SELECT id FROM role_assignments WHERE person_id = ? AND role = 'treasurer'",
+    )
+      .bind(id)
+      .first<{ id: string }>()
+    await endRole(store, row!.id, ACTOR, now())
+    expect((await me()).roles).toEqual(['secretary'])
+  })
+
+  it('endSessionsFor also ends a Kinmeet mail session matched by oidc_sub', async () => {
+    const id = await managed('sample.twelve', ['secretary'], MAIL_SUB)
+    await signedInPerson('sample.thirteen')
+    await signedIn(env.DB, { subject: MAIL_SUB })
+    expect(await sessionRows()).toHaveLength(2)
+    expect(await endSessionsFor(store, id)).toBe(1)
+    const left = await sessionRows()
+    expect(left).toHaveLength(1)
+    expect(left[0]!.subject).not.toBe(`mail:${MAIL_SUB}`)
+  })
+
+  it('the daily deletion job removes a platform session at the end of its 12 hours', async () => {
+    await signedInPerson('sample.fifteenb')
+    expect((await deleteExpiredRows(env.DB, now() + 60)).sessions).toBe(0)
+    expect(await sessionRows()).toHaveLength(1)
+    expect((await deleteExpiredRows(env.DB, now() + SESSION_SECONDS + 1)).sessions).toBe(1)
+    expect(await sessionRows()).toHaveLength(0)
+  })
+
+  it('signing out deletes a platform session', async () => {
+    const { token } = await signedInPerson('sample.fourteen')
+    const out = await call('/api/auth/sign-out', { method: 'POST', cookies: [cookie(token)] })
+    expect(out.status).toBe(200)
+    expect(await sessionRows()).toHaveLength(0)
+  })
+})
+
+describe('the actor knows the person behind either kind of session', () => {
+  const whoIs = defineEventHandler(async (event) => {
+    const found = await lookUpActor(event, {
+      db: env.DB,
+      config: authConfig(AUTH_ENV),
+      store,
+    })
+    return found.status === 'ok'
+      ? { status: 'ok', id: found.actor.id, personId: found.actor.personId }
+      : { status: found.status }
+  })
+  const ask = (token: string) =>
+    toWebHandler(createApp().use(whoIs))(
+      new Request(`${ORIGIN}/who`, { headers: { Cookie: cookie(token) } }),
+    ).then((r) => r.json())
+
+  it('maps a platform session and a mail session matched by oidc_sub to one person', async () => {
+    const id = await managed('sample.thirtyone', ['secretary'], MAIL_SUB)
+    const { finish } = await signIn(await enrolDirect(id))
+    const platform = setCookie(finish, SESSION_COOKIE)!.value
+    const mail = await signedIn(env.DB, { subject: MAIL_SUB })
+    expect(await ask(platform)).toEqual({ status: 'ok', id: `person:${id}`, personId: id })
+    expect(await ask(mail)).toEqual({ status: 'ok', id: `mail:${MAIL_SUB}`, personId: id })
+    // A mail session matched to nobody has no person id.
+    expect(await ask(await signedIn(env.DB, { subject: 'usr_unmatched' }))).toMatchObject({
+      personId: null,
+    })
+  })
+
+  it('signs out a mail session whose matched person is suspended', async () => {
+    const id = await managed('sample.thirtytwo', ['secretary'], MAIL_SUB)
+    const mail = await signedIn(env.DB, { subject: MAIL_SUB })
+    await env.DB.prepare("UPDATE people SET status = 'suspended' WHERE id = ?").bind(id).run()
+    expect(await ask(mail)).toEqual({ status: 'signed_out' })
+    expect(await sessionRows()).toHaveLength(0)
+  })
+})
+
+describe('the passkey re-check (step-up)', () => {
+  async function stepUp(authenticator: SoftAuthenticator, token: string) {
+    const start = await call('/api/auth/passkey/step-up/start', {
+      body: {},
+      cookies: [cookie(token)],
+    })
+    expect(start.status).toBe(200)
+    const { options } = (await start.json()) as { options: PublicKeyCredentialRequestOptionsJSON }
+    const ceremony = setCookie(start, CEREMONY_COOKIE)!.value
+    return call('/api/auth/passkey/step-up/finish', {
+      body: { response: await authenticator.signIn(options), next: '/admin/forms' },
+      cookies: [cookie(token), `${CEREMONY_COOKIE}=${ceremony}`],
+    })
+  }
+
+  async function staleSession(mailbox: string) {
+    const id = await managed(mailbox)
+    const authenticator = await enrolDirect(id)
+    const { finish } = await signIn(authenticator)
+    const token = setCookie(finish, SESSION_COOKIE)!.value
+    await env.DB.prepare('UPDATE sessions SET reasserted_at = ? WHERE person_id = ?')
+      .bind(now() - 3600, id)
+      .run()
+    return { id, authenticator, token }
+  }
+
+  const reassertedAt = async (id: string) =>
+    (await env.DB.prepare('SELECT reasserted_at FROM sessions WHERE person_id = ?')
+      .bind(id)
+      .first<{ reasserted_at: number }>())!.reasserted_at
+
+  it('sets reasserted_at when the person confirms with their own passkey', async () => {
+    const { id, authenticator, token } = await staleSession('sample.fifteen')
+    const before = await reassertedAt(id)
+    const response = await stepUp(authenticator, token)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, next: '/admin/forms' })
+    expect(await reassertedAt(id)).toBeGreaterThan(before)
+    const me = await call('/api/admin/me', { cookies: [cookie(token)] })
+    expect(await me.json()).toMatchObject({ fresh: true })
+  })
+
+  it("refuses someone else's passkey, even a valid one", async () => {
+    const { id, token } = await staleSession('sample.sixteen')
+    const other = await enrolDirect(await managed('sample.seventeen'))
+    const before = await reassertedAt(id)
+    const response = await stepUp(other, token)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ ok: false, error: 'passkey_refused' })
+    expect(await reassertedAt(id)).toBe(before)
+  })
+
+  it('is only for platform sessions; a mail session confirms through mail', async () => {
+    const token = await signedIn(env.DB)
+    const start = await call('/api/auth/passkey/step-up/start', {
+      body: {},
+      cookies: [cookie(token)],
+    })
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_a_passkey_session' })
+    const signedOut = await call('/api/auth/passkey/step-up/start', { body: {} })
+    expect(signedOut.status).toBe(401)
+  })
+
+  it('CONFIRM_PATH sends a platform session to the passkey confirm page', async () => {
+    const { token } = await staleSession('sample.eighteen')
+    const response = await call('/api/auth/sign-in?confirm=1&next=%2Fadmin%2Fforms', {
+      cookies: [cookie(token)],
+    })
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe('/passkey/confirm?next=%2Fadmin%2Fforms')
+  })
+})
+
+describe('enrolling from an enrolment link', () => {
+  async function enrolWithLink(token: string, authenticator = new SoftAuthenticator(CONFIG)) {
+    const start = await call('/api/auth/passkey/enrol/start', { body: { token } })
+    if (start.status !== 200) return { start, finish: null, authenticator }
+    const { options } = (await start.json()) as { options: PublicKeyCredentialCreationOptionsJSON }
+    const ceremony = setCookie(start, CEREMONY_COOKIE)!.value
+    const finish = await call('/api/auth/passkey/enrol/finish', {
+      body: { token, response: await authenticator.register(options) },
+      cookies: [`${CEREMONY_COOKIE}=${ceremony}`],
+    })
+    return { start, finish, authenticator }
+  }
+
+  it('enrols a first passkey, uses the link up, and the person can then sign in', async () => {
+    const id = await managed('sample.nineteen')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    const { finish, authenticator } = await enrolWithLink(link.token)
+    expect(finish!.status).toBe(200)
+    expect(await finish!.json()).toEqual({ ok: true, kind: 'first' })
+    expect(await listPasskeys(store, id)).toHaveLength(1)
+    // Enrolling doesn't sign in; the person signs in with the new passkey.
+    expect(setCookie(finish!, SESSION_COOKIE)).toBeNull()
+
+    const again = await call('/api/auth/passkey/enrol/start', { body: { token: link.token } })
+    expect(again.status).toBe(410)
+    expect(await again.json()).toEqual({ ok: false, error: 'link_expired' })
+
+    const { finish: signedInNow } = await signIn(authenticator)
+    expect(signedInNow.status).toBe(200)
+  })
+
+  it('says an expired link has expired, so the page can say who to ask', async () => {
+    const id = await managed('sample.twenty')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: now() - 2 * 24 * 60 * 60,
+    })
+    const { start } = await enrolWithLink(link.token)
+    expect(start.status).toBe(410)
+    expect(await start.json()).toEqual({ ok: false, error: 'link_expired' })
+    const madeUp = await call('/api/auth/passkey/enrol/start', {
+      body: { token: 'x'.repeat(43) },
+    })
+    expect(madeUp.status).toBe(410)
+    expect(await listPasskeys(store, id)).toHaveLength(0)
+  })
+
+  it('a recovery link replaces every passkey, ends every session, and the person is told once', async () => {
+    const id = await managed('sample.twentyone')
+    const old = await enrolDirect(id)
+    const { finish: before } = await signIn(old)
+    const oldToken = setCookie(before, SESSION_COOKIE)!.value
+    expect(await sessionRows()).toHaveLength(1)
+
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'recovery',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    const { finish, authenticator } = await enrolWithLink(link.token)
+    expect(finish!.status).toBe(200)
+    expect(await finish!.json()).toEqual({ ok: true, kind: 'recovery' })
+    expect(await listPasskeys(store, id)).toHaveLength(1)
+    expect(await sessionRows()).toHaveLength(0)
+    expect((await call('/api/admin/me', { cookies: [cookie(oldToken)] })).status).toBe(401)
+
+    // The old passkey no longer works.
+    expect((await signIn(old)).finish.status).toBe(400)
+
+    const first = await signIn(authenticator)
+    expect(await first.finish.json()).toEqual({
+      ok: true,
+      next: '/admin/forms',
+      notice: 'recovered',
+    })
+    const second = await signIn(authenticator)
+    expect(await second.finish.json()).toMatchObject({ ok: true, notice: null })
+  })
+
+  it('refuses a person suspended after the link was issued', async () => {
+    const id = await managed('sample.twentytwo')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    await suspendPerson(store, id)
+    const { start } = await enrolWithLink(link.token)
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'cannot_sign_in' })
+    expect(await listPasskeys(store, id)).toHaveLength(0)
+  })
+})
+
+describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
+  async function mailSession(options: { authAgo?: number; amr?: string[] } = {}) {
+    const at = now() - (options.authAgo ?? 0)
+    const token = await signedIn(env.DB, { subject: MAIL_SUB, now: at })
+    if (options.amr) {
+      await env.DB.prepare('UPDATE sessions SET amr = ? WHERE subject = ?')
+        .bind(JSON.stringify(options.amr), `mail:${MAIL_SUB}`)
+        .run()
+    }
+    return token
+  }
+
+  async function switchOver(token: string, authenticator = new SoftAuthenticator(CONFIG)) {
+    const start = await call('/api/auth/passkey/switch-over/start', {
+      body: {},
+      cookies: [cookie(token)],
+    })
+    if (start.status !== 200) return { start, finish: null, authenticator }
+    const { options } = (await start.json()) as { options: PublicKeyCredentialCreationOptionsJSON }
+    const ceremony = setCookie(start, CEREMONY_COOKIE)!.value
+    const finish = await call('/api/auth/passkey/switch-over/finish', {
+      body: { response: await authenticator.register(options) },
+      cookies: [cookie(token), `${CEREMONY_COOKIE}=${ceremony}`],
+    })
+    return { start, finish, authenticator }
+  }
+
+  it('lets a fresh, two-step mail session enrol the first platform passkey', async () => {
+    const id = await managed('sample.twentythree', ['secretary'], MAIL_SUB)
+    const token = await mailSession()
+    const { finish, authenticator } = await switchOver(token)
+    expect(finish!.status).toBe(200)
+    expect(await finish!.json()).toEqual({ ok: true })
+    expect(await listPasskeys(store, id)).toHaveLength(1)
+    // The new passkey signs in on the platform.
+    expect((await signIn(authenticator)).finish.status).toBe(200)
+  })
+
+  it('refuses once the person already has a passkey', async () => {
+    const id = await managed('sample.twentyfour', ['secretary'], MAIL_SUB)
+    await enrolDirect(id)
+    const { start } = await switchOver(await mailSession())
+    expect(start.status).toBe(409)
+    expect(await start.json()).toEqual({ ok: false, error: 'already_enrolled' })
+    expect(await listPasskeys(store, id)).toHaveLength(1)
+  })
+
+  it('refuses a mail sign-in older than 5 minutes, and says where to confirm', async () => {
+    await managed('sample.twentyfive', ['secretary'], MAIL_SUB)
+    const { start } = await switchOver(await mailSession({ authAgo: 6 * 60 }))
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({
+      ok: false,
+      error: 'not_fresh',
+      confirm: '/api/auth/sign-in?confirm=1',
+    })
+  })
+
+  it('refuses a mail sign-in without two steps', async () => {
+    await managed('sample.twentysix', ['secretary'], MAIL_SUB)
+    const { start } = await switchOver(await mailSession({ amr: ['pwd'] }))
+    expect(start.status).toBe(403)
+    expect(await start.json()).toMatchObject({ error: 'not_fresh' })
+  })
+
+  it('refuses a mail session matched to nobody, and a platform session', async () => {
+    const { start } = await switchOver(await mailSession())
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+
+    const id = await managed('sample.twentyseven')
+    const { finish } = await signIn(await enrolDirect(id))
+    const platform = setCookie(finish, SESSION_COOKIE)!.value
+    const { start: fromPlatform } = await switchOver(platform)
+    expect(fromPlatform.status).toBe(403)
+    expect(await fromPlatform.json()).toEqual({ ok: false, error: 'not_a_mail_session' })
+  })
+})

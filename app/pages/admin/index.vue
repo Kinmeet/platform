@@ -19,6 +19,10 @@ useHead({
         <NuxtLink to="/admin/forms" class="underline">{{ t('admin.forms_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.forms_help') }}</p>
       </li>
+      <li>
+        <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
     </ul>
   </div>
 </template>
