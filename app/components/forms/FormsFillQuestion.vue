@@ -360,7 +360,13 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
     </template>
-    <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" :ui="invalidUi" />
+    <UInput
+      v-if="q.type === 'text.short'"
+      v-model="text"
+      class="w-full"
+      :autocomplete="q.autocomplete"
+      :ui="invalidUi"
+    />
     <template v-else-if="q.type === 'text.long'">
       <!-- Five lines and resizable, as before the engine (#323). -->
       <UTextarea

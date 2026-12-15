@@ -2,7 +2,7 @@
 // document per form version. Nothing in this folder imports
 // from the platform, so the same files run in the browser and in the Worker.
 
-/** The definition format this engine writes. Older formats are read through `upgradeDefinition`. */
+/** The definition format this engine writes and reads. There is only one so far. */
 export const FORMAT = 1
 
 export const QUESTION_TYPES = [
@@ -117,6 +117,13 @@ export interface Rule {
   message?: string
 }
 
+/**
+ * What a `text.short` question may tell the browser it asks for, so it can offer to fill it in
+ * (WCAG 1.3.5). Only these name purposes: the other types set their own (email, phone, address).
+ */
+export const NAME_AUTOCOMPLETE = ['name', 'given-name', 'family-name', 'nickname'] as const
+export type NameAutocomplete = (typeof NAME_AUTOCOMPLETE)[number]
+
 export interface Question {
   kind: 'question'
   id: string
@@ -136,6 +143,15 @@ export interface Question {
   required?: boolean | Condition
   visibleWhen?: Condition
   validation?: Rule[]
+  /** `text.short` only: what it asks for, from `NAME_AUTOCOMPLETE`. */
+  autocomplete?: NameAutocomplete
+  /**
+   * A page the person may want to read before answering, such as the rules a consent question
+   * refers to. Always `https:`; shown as a link that opens in a new tab, never as markup.
+   */
+  link?: { href: string; label: string }
+  /** What to say when a required question is left unanswered, in place of the general message. */
+  requiredMessage?: string
   dataClass: DataClass
 }
 /** A repeating group: the questions are answered once per entry. */
@@ -329,6 +345,12 @@ export interface Definition {
     submitLabel?: string
     confirmation?: string
     progress?: boolean
+    /**
+     * Show a "check your answers" step after the last page, where the person reads everything back
+     * and sends from there (`nextStep` with `review`). A route to an ending that doesn't submit
+     * skips it, as there is nothing to send.
+     */
+    review?: boolean
   }
   /** The form's words in each other language it is offered in. */
   translations?: Partial<Record<TranslatedLocale, Translation>>

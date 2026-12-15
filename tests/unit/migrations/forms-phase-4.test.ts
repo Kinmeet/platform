@@ -311,7 +311,7 @@ describe('moving the old answers (0011)', () => {
   it('deletes a moved response on its old deletion date, with its answers', async () => {
     await oldSubmission(unansweredRow)
     await migrate('0011', true)
-    // Today's deletion job runs on today's schema, so apply the later migrations too.
+    // Today's code runs on today's schema, so apply the later migrations too (0013 adds reviews).
     await migrate('9999', true)
     const due = RECEIVED + 365 * DAY
     expect((await deleteExpiredRows(db(), due - 1)).forms_responses).toBe(0)
@@ -322,6 +322,8 @@ describe('moving the old answers (0011)', () => {
   it('can pass a moved response to safeguarding', async () => {
     await oldSubmission(unansweredRow)
     await migrate('0011', true)
+    // Today's code runs on today's schema: the later migrations too (0013 adds reviews).
+    await migrate('9999', true)
     const form = (await findForm(db(), HELLO))!
     const version = (await liveVersion(db(), form))!
     const detail = (await readResponse(db(), HELLO, unansweredRow.id, 'test-actor', RECEIVED))!
