@@ -113,6 +113,7 @@ const fixedPairings: { what: string; text: string; background: string; minimum: 
   { what: 'focus ring on primary buttons', text: 'bark', background: 'sunwarm', minimum: OUTLINE },
   { what: 'invalid field border', text: 'error-base', background: 'elevated', minimum: OUTLINE },
   { what: 'error summary links', text: 'error-base', background: 'elevated', minimum: TEXT },
+  { what: 'success alert text', text: 'wilder-green', background: 'cream', minimum: TEXT },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be

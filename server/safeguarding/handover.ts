@@ -67,10 +67,13 @@ export async function handOverResponse(
   ) {
     throw new Error('handover_copy_mismatch')
   }
-  const [, , removed] = await main.batch([
-    // Answers and moves first: D1 counts what a cascade removes in `changes`.
+  const [, , , , removed] = await main.batch([
+    // Answers, moves and reviews first: D1 counts what a cascade removes in `changes`. Reviews
+    // are the reviewers' words about the response, so they go with it rather than across.
     main.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(item.id),
     main.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(item.id),
+    main.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(item.id),
+    main.prepare('DELETE FROM forms_review_rounds WHERE response_id = ?').bind(item.id),
     main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(item.id),
     main
       .prepare(

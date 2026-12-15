@@ -1,0 +1,525 @@
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
+import {
+  VOTES,
+  stageOf,
+  summarise,
+  tally,
+  validScores,
+  type Definition,
+  type Review,
+  type Vote,
+} from '../../shared/forms/engine'
+import type { Permission } from '../../shared/auth/permissions'
+import type { RoundView } from '../../shared/forms/reviews'
+import type { P4Role } from '../../shared/privacy/roles'
+import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import { mayRead } from './responses'
+import {
+  findForm,
+  usableLiveVersion,
+  versionById,
+  type StoredForm,
+  type StoredVersion,
+} from './store'
+
+/**
+ * Reviewing responses with scores or a vote (ADR-0011 phase 3d, #173).
+ *
+ * A stage of the kind `in_review` may ask for review. Each time a response arrives in it a round
+ * opens; it closes when the response moves on. The holders of the stage's reviewer role mark it or
+ * vote on it, each on their own: until somebody who may decide releases the round (or the stage
+ * reviews in the open), a reviewer sees only their own review and how many are in. A reviewer who
+ * declares a conflict of interest loses what they wrote, and from then on is refused the response.
+ *
+ * Kinmeet has no list of people, only roles from Kinmeet mail, so nobody is assigned up front: a
+ * review is written when a reviewer hands it in, and the queue is worked out from their roles.
+ */
+
+/** The most a reviewer may write as a comment. */
+export const COMMENT_MAX = 2000
+
+/** Who is looking, as far as reviews go. */
+export interface Viewer {
+  id: string
+  name: string
+  roles: readonly P4Role[]
+  permissions: ReadonlySet<Permission>
+}
+
+export interface RoundRow {
+  id: string
+  stage: string
+  openedAt: number
+  releasedAt: number | null
+  closedAt: number | null
+}
+
+interface ReviewRow {
+  reviewer: string
+  reviewer_name: string
+  status: 'submitted' | 'conflicted'
+  vote: Vote | null
+  scores: string | null
+  comment: string | null
+  at: number
+}
+
+/** The review a stage asks for, if any. */
+export const reviewAt = (def: Definition, stage: string | null | undefined): Review | undefined => {
+  const s = stageOf(def, stage)
+  return s?.kind === 'in_review' ? s.review : undefined
+}
+
+/**
+ * Whether this person reviews at a stage: they hold its reviewer role and may read responses.
+ * Named people are refused by the purpose policy, as there is nobody to name (`reviewer-people`).
+ */
+export const reviews = (viewer: Pick<Viewer, 'roles' | 'permissions'>, review: Review): boolean =>
+  !!review.reviewers.role &&
+  viewer.roles.includes(review.reviewers.role as P4Role) &&
+  viewer.permissions.has('submissions.read')
+
+/** Whether this person may release a round and see who voted which way: they may decide. */
+export const decides = (viewer: Pick<Viewer, 'permissions'>): boolean =>
+  viewer.permissions.has('submissions.decide')
+
+/**
+ * Opens a round as a response arrives in a stage that asks for review. Goes in the same batch as
+ * the change that brings it there, and only takes effect if the response is now in that stage.
+ */
+export function openRoundStatement(
+  db: D1Database,
+  responseId: string,
+  stage: string,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at)
+       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+    )
+    .bind(crypto.randomUUID(), responseId, stage, now, responseId, stage)
+}
+
+/** Closes any round a response has open, as it moves to `to`. What was written stays for the record. */
+export function closeRoundsStatement(
+  db: D1Database,
+  responseId: string,
+  to: string,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE forms_review_rounds SET closed_at = ?
+       WHERE response_id = ? AND closed_at IS NULL
+         AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+    )
+    .bind(now, responseId, responseId, to)
+}
+
+/** Deletes a response's rounds and reviews, before the response itself goes. */
+export function deleteReviewsStatements(db: D1Database, responseId: string): D1PreparedStatement[] {
+  return [
+    db.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(responseId),
+    db.prepare('DELETE FROM forms_review_rounds WHERE response_id = ?').bind(responseId),
+  ]
+}
+
+/** Whether this person has declared a conflict of interest on a response, in any round. */
+export async function isConflicted(
+  db: D1Database,
+  responseId: string,
+  viewerId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS yes FROM forms_reviews WHERE response_id = ? AND reviewer = ? AND status = 'conflicted' LIMIT 1`,
+    )
+    .bind(responseId, viewerId)
+    .first<{ yes: number }>()
+  return row !== null
+}
+
+/** A response's latest round: the open one, or the last to close. */
+export async function latestRound(db: D1Database, responseId: string): Promise<RoundRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, stage, opened_at, released_at, closed_at FROM forms_review_rounds
+       WHERE response_id = ? ORDER BY closed_at IS NULL DESC, opened_at DESC, id DESC LIMIT 1`,
+    )
+    .bind(responseId)
+    .first<{
+      id: string
+      stage: string
+      opened_at: number
+      released_at: number | null
+      closed_at: number | null
+    }>()
+  return row
+    ? {
+        id: row.id,
+        stage: row.stage,
+        openedAt: row.opened_at,
+        releasedAt: row.released_at,
+        closedAt: row.closed_at,
+      }
+    : null
+}
+
+const parseScores = (text: string | null): Record<string, number> =>
+  text ? (JSON.parse(text) as Record<string, number>) : {}
+
+/**
+ * What this person may see of a response's latest round. Before release (unless the stage reviews
+ * in the open) only how many reviews are in, and their own. After it, reviewers and those who may
+ * decide see the result. Who said what: for scores, to the same people; for a vote, only to those
+ * who may decide, and to nobody when the vote is secret. A reader who is neither sees the counts.
+ */
+export async function roundView(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  viewer: Viewer,
+): Promise<RoundView | null> {
+  const round = await latestRound(db, responseId)
+  const review = round ? reviewAt(def, round.stage) : undefined
+  if (!round || !review) return null
+  const { results } = await db
+    .prepare(
+      `SELECT reviewer, reviewer_name, status, vote, scores, comment, at FROM forms_reviews
+       WHERE round_id = ? ORDER BY reviewer_name, id`,
+    )
+    .bind(round.id)
+    .all<ReviewRow>()
+  const done = results.filter((r) => r.status === 'submitted')
+  const reviewer = reviews(viewer, review)
+  const decider = decides(viewer)
+  const shown = (reviewer || decider) && (round.releasedAt !== null || !!review.open)
+  const named = shown && (review.mode === 'scores' || (decider && !review.secret))
+  const marks = done.map((r) => parseScores(r.scores))
+  const own = results.find((r) => r.reviewer === viewer.id)
+  const quorum = review.mode === 'vote' ? (review.quorum ?? 1) : null
+  return {
+    stageKey: round.stage,
+    stage: stageOf(def, round.stage)?.name ?? round.stage,
+    mode: review.mode,
+    open: round.closedAt === null,
+    released: round.releasedAt !== null,
+    inTheOpen: !!review.open,
+    secret: !!review.secret,
+    submitted: done.length,
+    conflicted: results.length - done.length,
+    quorum,
+    quorate: done.length >= (quorum ?? 1),
+    reviewer,
+    decider,
+    mine: own
+      ? {
+          status: own.status,
+          vote: own.vote,
+          scores: parseScores(own.scores),
+          comment: own.comment ?? '',
+          at: own.at,
+        }
+      : null,
+    tally:
+      shown && review.mode === 'vote'
+        ? tally(
+            review,
+            done.map((r) => r.vote!),
+          )
+        : null,
+    summary: shown && review.mode === 'scores' ? summarise(review.criteria ?? [], marks) : null,
+    reviews: named
+      ? done.map((r, i) => ({
+          name: r.reviewer_name,
+          vote: r.vote,
+          scores: marks[i]!,
+          comment: r.comment ?? '',
+        }))
+      : null,
+  }
+}
+
+export type ReviewResult =
+  | 'saved'
+  | 'not_found'
+  | 'not_reviewer'
+  | 'closed'
+  | 'released'
+  | 'conflicted'
+  | 'no_vote'
+  | 'bad_scores'
+  | 'too_long'
+
+/** The HTTP status for each refusal of a review. */
+export const REVIEW_STATUS: Record<Exclude<ReviewResult, 'saved'>, number> = {
+  not_found: 404,
+  not_reviewer: 403,
+  conflicted: 403,
+  closed: 409,
+  released: 409,
+  no_vote: 422,
+  bad_scores: 422,
+  too_long: 422,
+}
+
+const reviewAudit = (
+  db: D1Database,
+  action: 'review_form_response' | 'declare_review_conflict' | 'release_form_reviews',
+  actor: string,
+  responseId: string,
+  now: number,
+  guard: { sql: string; params: unknown[] },
+) =>
+  db
+    .prepare(
+      `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+       SELECT ?, ?, ?, ?, 'forms_responses', ?, ? WHERE EXISTS (${guard.sql})`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      now,
+      actor,
+      action,
+      responseId,
+      auditLogDeleteAfter(now),
+      ...guard.params,
+    )
+
+/** The round still takes reviews: open and not released. */
+const TAKES_REVIEWS = `SELECT 1 FROM forms_review_rounds WHERE id = ? AND closed_at IS NULL AND released_at IS NULL`
+
+/** Checks the round and the person, before anything is written. */
+async function openFor(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  viewer: Viewer,
+): Promise<{ round: RoundRow; review: Review } | Exclude<ReviewResult, 'saved'>> {
+  const round = await latestRound(db, responseId)
+  const review = round ? reviewAt(def, round.stage) : undefined
+  if (!round || !review) return 'not_found'
+  if (!reviews(viewer, review)) return 'not_reviewer'
+  if (round.closedAt !== null) return 'closed'
+  if (round.releasedAt !== null) return 'released'
+  if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
+  return { round, review }
+}
+
+/**
+ * A reviewer hands in their review, or changes it, while the round is open and not released.
+ * A vote is for, against or abstain; scores give a whole number for each criterion, within its
+ * range. The comment is optional.
+ */
+export async function saveReview(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  viewer: Viewer,
+  input: { vote?: unknown; scores?: unknown; comment?: unknown },
+  now = nowSeconds(),
+): Promise<ReviewResult> {
+  const open = await openFor(db, def, responseId, viewer)
+  if (typeof open === 'string') return open
+  const { round, review } = open
+  let vote: Vote | null = null
+  let scores: string | null = null
+  if (review.mode === 'vote') {
+    if (!(VOTES as readonly unknown[]).includes(input.vote)) return 'no_vote'
+    vote = input.vote as Vote
+  } else {
+    const given =
+      input.scores && typeof input.scores === 'object' && !Array.isArray(input.scores)
+        ? (input.scores as Record<string, unknown>)
+        : null
+    if (!given || !validScores(review.criteria ?? [], given)) return 'bad_scores'
+    scores = JSON.stringify(given)
+  }
+  const comment = typeof input.comment === 'string' ? input.comment.trim() : ''
+  if (comment.length > COMMENT_MAX) return 'too_long'
+  const [written] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
+         SELECT ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ? WHERE EXISTS (${TAKES_REVIEWS})
+         ON CONFLICT (round_id, reviewer) DO UPDATE SET
+           reviewer_name = excluded.reviewer_name, vote = excluded.vote, scores = excluded.scores,
+           comment = excluded.comment, at = excluded.at
+         WHERE forms_reviews.status = 'submitted'`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        round.id,
+        responseId,
+        viewer.id,
+        viewer.name.slice(0, 200) || '-',
+        vote,
+        scores,
+        comment || null,
+        now,
+        round.id,
+      ),
+    reviewAudit(db, 'review_form_response', viewer.id, responseId, now, {
+      sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'submitted' AND at = ?`,
+      params: [round.id, viewer.id, now],
+    }),
+  ])
+  return (written?.meta.changes ?? 0) === 1 ? 'saved' : 'closed'
+}
+
+/**
+ * A reviewer declares a conflict of interest: anything they wrote in the round goes, and from now
+ * on they are refused the response and its reviews.
+ */
+export async function declareConflict(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  viewer: Viewer,
+  now = nowSeconds(),
+): Promise<ReviewResult> {
+  const open = await openFor(db, def, responseId, viewer)
+  if (typeof open === 'string') return open
+  const { round } = open
+  const [written] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
+         SELECT ?, ?, ?, ?, ?, 'conflicted', ? WHERE EXISTS (${TAKES_REVIEWS})
+         ON CONFLICT (round_id, reviewer) DO UPDATE SET
+           status = 'conflicted', vote = NULL, scores = NULL, comment = NULL, at = excluded.at
+         WHERE forms_reviews.status = 'submitted'`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        round.id,
+        responseId,
+        viewer.id,
+        viewer.name.slice(0, 200) || '-',
+        now,
+        round.id,
+      ),
+    reviewAudit(db, 'declare_review_conflict', viewer.id, responseId, now, {
+      sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'conflicted' AND at = ?`,
+      params: [round.id, viewer.id, now],
+    }),
+  ])
+  return (written?.meta.changes ?? 0) === 1 ? 'saved' : 'closed'
+}
+
+export type ReleaseResult = 'released' | 'not_found' | 'forbidden' | 'closed' | 'conflicted'
+
+/** Somebody who may decide releases a round: reviewers see its result, and no review changes. */
+export async function releaseRound(
+  db: D1Database,
+  def: Definition,
+  responseId: string,
+  viewer: Viewer,
+  now = nowSeconds(),
+): Promise<ReleaseResult> {
+  if (!decides(viewer)) return 'forbidden'
+  const round = await latestRound(db, responseId)
+  if (!round || !reviewAt(def, round.stage)) return 'not_found'
+  if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
+  if (round.closedAt !== null || round.releasedAt !== null) return 'closed'
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE forms_review_rounds SET released_at = ?, released_by = ?
+         WHERE id = ? AND released_at IS NULL AND closed_at IS NULL`,
+      )
+      .bind(now, viewer.id, round.id),
+    reviewAudit(db, 'release_form_reviews', viewer.id, responseId, now, {
+      sql: `SELECT 1 FROM forms_review_rounds WHERE id = ? AND released_by = ? AND released_at = ?`,
+      params: [round.id, viewer.id, now],
+    }),
+  ])
+  return (updated?.meta.changes ?? 0) === 1 ? 'released' : 'closed'
+}
+
+export interface Waiting {
+  formId: string
+  slug: string
+  title: string
+  responseId: string
+  receivedAt: number
+  stage: string
+  mode: Review['mode']
+  /** Whether this person has handed in a review yet. */
+  done: boolean
+  released: boolean
+  openedAt: number
+}
+
+/** The most rounds the queue looks at once. */
+export const QUEUE_MAX = 200
+
+/**
+ * The reviews this person is asked for now: every open round at a stage whose reviewer role they
+ * hold, on a form they may read, less any where they declared a conflict. Oldest first. It names
+ * the form and when the response arrived, never an answer, so it is not audited as a read.
+ */
+export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waiting[]> {
+  if (!viewer.permissions.has('submissions.read')) return []
+  const { results } = await db
+    .prepare(
+      `SELECT n.id AS round_id, n.stage, n.opened_at, n.released_at, r.id AS response_id,
+              r.received_at, r.form_id, r.version_id,
+              EXISTS (SELECT 1 FROM forms_reviews w WHERE w.round_id = n.id AND w.reviewer = ?1
+                      AND w.status = 'submitted') AS done
+       FROM forms_review_rounds n JOIN forms_responses r ON r.id = n.response_id
+       WHERE n.closed_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM forms_reviews c WHERE c.response_id = r.id
+                         AND c.reviewer = ?1 AND c.status = 'conflicted')
+       ORDER BY n.opened_at, n.id LIMIT ${QUEUE_MAX}`,
+    )
+    .bind(viewer.id)
+    .all<{
+      round_id: string
+      stage: string
+      opened_at: number
+      released_at: number | null
+      response_id: string
+      received_at: number
+      form_id: string
+      version_id: string
+      done: number
+    }>()
+  const forms = new Map<string, { form: StoredForm; live: StoredVersion } | null>()
+  const versions = new Map<string, StoredVersion | null>()
+  const out: Waiting[] = []
+  for (const r of results) {
+    if (!forms.has(r.form_id)) forms.set(r.form_id, await readable(db, r.form_id, viewer))
+    const readableForm = forms.get(r.form_id)
+    if (!readableForm) continue
+    if (!versions.has(r.version_id)) versions.set(r.version_id, await versionById(db, r.version_id))
+    const def = versions.get(r.version_id)?.definition
+    const review = def ? reviewAt(def, r.stage) : undefined
+    if (!def || !review || !reviews(viewer, review)) continue
+    out.push({
+      formId: r.form_id,
+      slug: readableForm.form.slug,
+      title: readableForm.live.definition.presentation?.title?.trim() || readableForm.form.slug,
+      responseId: r.response_id,
+      receivedAt: r.received_at,
+      stage: stageOf(def, r.stage)?.name ?? r.stage,
+      mode: review.mode,
+      done: r.done === 1,
+      released: r.released_at !== null,
+      openedAt: r.opened_at,
+    })
+  }
+  return out
+}
+
+/** The form and its live version, if this person may read its responses (as `readableForm`). */
+async function readable(
+  db: D1Database,
+  formId: string,
+  viewer: Viewer,
+): Promise<{ form: StoredForm; live: StoredVersion } | null> {
+  const form = await findForm(db, formId)
+  const live = form ? await usableLiveVersion(db, form) : null
+  return form && live && mayRead(live, viewer.roles) ? { form, live } : null
+}

@@ -39,6 +39,17 @@ describe('passing a form response to safeguarding', () => {
   it('moves it into the encrypted store under its English labels, and out of the forms tables', async () => {
     const { form, version, detail } = await oneResponse()
     const content = handoverContent(form, version, detail)
+    // A review of it goes with it, not across: reviewers' words stay out of the store (#173).
+    const round = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', ?)`,
+      ).bind(crypto.randomUUID(), round, detail.id, NOW),
+    ])
     const s = await store()
     expect(
       await handOverResponse(
@@ -62,7 +73,13 @@ describe('passing a form response to safeguarding', () => {
       answer: 'A made-up reason for a test.',
     })
 
-    for (const table of ['forms_responses', 'forms_answers', 'forms_moves']) {
+    for (const table of [
+      'forms_responses',
+      'forms_answers',
+      'forms_moves',
+      'forms_reviews',
+      'forms_review_rounds',
+    ]) {
       const column = table === 'forms_responses' ? 'id' : 'response_id'
       const left = await env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`)
         .bind(detail.id)

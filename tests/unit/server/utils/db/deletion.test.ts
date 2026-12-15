@@ -77,6 +77,8 @@ beforeEach(async () => {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM forms_answers'),
     env.DB.prepare('DELETE FROM forms_moves'),
+    env.DB.prepare('DELETE FROM forms_reviews'),
+    env.DB.prepare('DELETE FROM forms_review_rounds'),
     env.DB.prepare('DELETE FROM forms_responses'),
     env.DB.prepare('DELETE FROM email_log'),
   ])
@@ -115,6 +117,32 @@ describe('deleteExpiredRows (retention)', () => {
     expect(await remaining('forms_responses')).toEqual([NOW + DAY])
     expect((await deleteExpiredRows(env.DB, NOW + DAY)).forms_responses).toBe(1)
     expect(await remaining('forms_responses')).toEqual([])
+  })
+
+  it("deletes a response's review rounds and reviews with it, and keeps those of one still kept", async () => {
+    // Reviews are reviewers' words about the response, so they never outlive it (#173).
+    const review = async (responseId: string) => {
+      const round = uuid()
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'vote', ?)`,
+        ).bind(round, responseId, RECEIVED),
+        env.DB.prepare(
+          `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up note.', ?)`,
+        ).bind(uuid(), round, responseId, RECEIVED),
+      ])
+    }
+    const gone = await addResponse(NOW - DAY)
+    const kept = await addResponse(NOW + DAY)
+    await review(gone)
+    await review(kept)
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(1)
+    const left = await env.DB.prepare(
+      `SELECT (SELECT group_concat(response_id) FROM forms_reviews) AS reviews,
+              (SELECT group_concat(response_id) FROM forms_review_rounds) AS rounds`,
+    ).first()
+    expect(left).toEqual({ reviews: kept, rounds: kept })
   })
 
   it('does nothing on an empty database', async () => {
