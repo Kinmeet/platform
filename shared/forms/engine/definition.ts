@@ -8,10 +8,9 @@ import {
   DEFAULT_LIMITS,
   FORMAT,
   FUNCTIONS,
-  MARKING_OPERANDS,
   LOCALES,
-  MARKING_SHOWS,
   MOVERS,
+  NAME_AUTOCOMPLETE,
   OPERATORS,
   OTHER,
   PASS_MARKS,
@@ -67,12 +66,9 @@ const review = z.strictObject({
 const operand = z.union([
   z.strictObject({ answer: id }),
   z.strictObject({ calculation: id }),
-  z.strictObject({ fact: z.string().min(1).max(100) }),
-  z.strictObject({ attribute: z.string().min(1).max(100) }),
   z.strictObject({ today: z.literal(true) }),
   z.strictObject({ option: id }),
   z.strictObject({ value: literal }),
-  z.strictObject({ marking: z.enum(MARKING_OPERANDS) }),
 ])
 
 const comparison = z.strictObject({
@@ -95,65 +91,48 @@ const condition: z.ZodType<Condition> = z.lazy(() =>
 const rule = z.strictObject({
   rule: z.enum(RULES),
   value: z
-    .union([
-      z.string().max(500),
-      z.number(),
-      z.array(z.string().max(100)).max(30),
-      z.strictObject({ today: z.number().int() }),
-    ])
+    .union([z.string().max(500), z.number(), z.strictObject({ today: z.number().int() })])
     .optional(),
   message: z.string().max(300).optional(),
 })
 
-const feedback = z.string().max(500)
-const answerKey = z.strictObject({
-  correct: z.union([
-    z.array(z.string().min(1).max(300)).max(50),
-    z.boolean(),
-    z.strictObject({ min: z.number().optional(), max: z.number().optional() }),
-  ]),
-  points: z.number().int().min(0).max(100).optional(),
-  feedback: z.strictObject({ right: feedback.optional(), wrong: feedback.optional() }).optional(),
-})
-
-const question = z.strictObject({
-  kind: z.literal('question'),
-  id,
-  key,
-  type: z.enum(QUESTION_TYPES),
-  label: text,
-  help: text.optional(),
-  options: z
-    .array(
-      z.strictObject({
-        id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
-        label: z.string().max(300),
-      }),
-    )
-    .max(200)
-    .optional(),
-  allowOther: z.boolean().optional(),
-  source: z
-    .string()
-    .regex(/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/)
-    .optional(),
-  multiple: z.boolean().optional(),
-  scale: z
-    .strictObject({
-      min: z.number().int().optional(),
-      max: z.number().int(),
-      minLabel: z.string().max(60).optional(),
-      maxLabel: z.string().max(60).optional(),
-    })
-    .optional(),
-  required: z.union([z.boolean(), condition]).optional(),
-  visibleWhen: condition.optional(),
-  validation: z.array(rule).max(10).optional(),
-  dataClass: z.enum(DATA_CLASSES),
-  peopleInvolved: z.boolean().optional(),
-  openSearch: z.boolean().optional(),
-  answer: answerKey.optional(),
-}) satisfies z.ZodType<Question>
+const question = z
+  .strictObject({
+    kind: z.literal('question'),
+    id,
+    key,
+    type: z.enum(QUESTION_TYPES),
+    label: text,
+    help: text.optional(),
+    options: z
+      .array(
+        z.strictObject({
+          id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
+          label: z.string().max(300),
+        }),
+      )
+      .max(200)
+      .optional(),
+    allowOther: z.boolean().optional(),
+    multiple: z.boolean().optional(),
+    scale: z
+      .strictObject({
+        min: z.number().int().optional(),
+        max: z.number().int(),
+        minLabel: z.string().max(60).optional(),
+        maxLabel: z.string().max(60).optional(),
+      })
+      .optional(),
+    required: z.union([z.boolean(), condition]).optional(),
+    visibleWhen: condition.optional(),
+    validation: z.array(rule).max(10).optional(),
+    autocomplete: z.enum(NAME_AUTOCOMPLETE).optional(),
+    dataClass: z.enum(DATA_CLASSES),
+  })
+  .refine((q) => q.autocomplete === undefined || q.type === 'text.short', {
+    message: 'autocomplete is only for short text',
+    path: ['autocomplete'],
+  }) satisfies z.ZodType<Question>
 
 const group = z.strictObject({
   kind: z.literal('group'),
@@ -250,9 +229,6 @@ const definition = z.strictObject({
     )
     .max(30)
     .optional(),
-  marking: z
-    .strictObject({ passMark: z.number().int().min(0).optional(), show: z.enum(MARKING_SHOWS) })
-    .optional(),
   translations: z
     .partialRecord(
       z.enum(LOCALES.filter((l) => l !== SOURCE_LOCALE) as [TranslatedLocale]),
@@ -293,18 +269,7 @@ const definition = z.strictObject({
             to: key,
             label: z.string().max(100),
             who: z.enum(MOVERS),
-            when: condition.optional(),
             needsReason: z.boolean().optional(),
-            actions: z
-              .array(
-                z.strictObject({
-                  id: key,
-                  action: z.string().min(1).max(100),
-                  map: z.record(z.string().max(100), z.string().max(100)),
-                }),
-              )
-              .max(10)
-              .optional(),
           }),
         )
         .max(60),
@@ -334,6 +299,22 @@ export function questionsOf(
         for (const q of it.items) out.push({ question: q, page: p, group: it })
     }
   })
+  return out
+}
+
+/** Every id a definition uses (pages, items, the questions inside rows and groups, calculations
+ * and endings), so a new one can be made that collides with none of them. */
+export function idsOf(def: Definition): Set<string> {
+  const out = new Set<string>()
+  for (const page of def.pages) {
+    out.add(page.id)
+    for (const item of page.items) {
+      out.add(item.id)
+      if (item.kind === 'group' || item.kind === 'row') for (const q of item.items) out.add(q.id)
+    }
+  }
+  for (const c of def.calculations ?? []) out.add(c.id)
+  for (const e of def.endings ?? []) out.add(e.id)
   return out
 }
 
@@ -381,15 +362,6 @@ export function conditionsOf(
   })
   def.calculations?.forEach((c, i) =>
     inExpression(c.expression, ['calculations', i, 'expression'], c.id),
-  )
-  def.workflow?.transitions.forEach(
-    (t, i) =>
-      t.when &&
-      out.push({
-        condition: t.when,
-        path: ['workflow', 'transitions', i, 'when'],
-        owner: `move:${t.key}`,
-      }),
   )
   return out
 }
@@ -485,4 +457,14 @@ export function parseDefinition(input: unknown, limits: Limits = DEFAULT_LIMITS)
     limit('conditionDepth', conditionDepth(c.condition) > limits.conditionDepth, c.path)
 
   return faults.length ? { ok: false, faults } : { ok: true, definition: def }
+}
+
+/**
+ * A definition as it may leave the server for somebody answering. Nothing in the format is kept
+ * from them any more (correct answers went with quiz marking, ADR-0011 amendment), so this is a
+ * copy; every route that sends a definition to a browser still sends it through here, so anything
+ * the format gains that must stay on the server has one place to be taken out.
+ */
+export function publicDefinition(def: Definition): Definition {
+  return { ...def }
 }

@@ -120,7 +120,7 @@ function rightKind(c: Comparison): RightKind {
   if (kind === 'number') return 'number'
   if (kind === 'date') return 'date'
   if (q.type === 'yesno' || q.type === 'consent') return 'truth'
-  if (kind === 'single' || kind === 'multiple') return q.type === 'record' ? 'none' : 'option'
+  if (kind === 'single' || kind === 'multiple') return 'option'
   return 'text'
 }
 const one = (c: Comparison) =>

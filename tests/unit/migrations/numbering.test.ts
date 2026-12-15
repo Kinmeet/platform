@@ -22,9 +22,7 @@ interface Reservation {
   requiredBy?: number
 }
 const reserved: Record<number, Reservation> = {
-  // 0014 rebuilds audit_log with 0013's actions in its CHECK, so 0013 must apply first.
-  13: { file: '0013_forms_reviews.sql', pr: 196, until: '2027-01-31', requiredBy: 14 },
-  // Stream 4's sealing of form data, stacked on #196. 0017 to 0019 don't touch its tables.
+  // Stream 4's sealing of form data. 0017 to 0019 don't touch its tables.
   16: { file: '0016_seal_form_data.sql', pr: 269, until: '2027-01-31' },
 }
 

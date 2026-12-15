@@ -3,8 +3,9 @@
 // the version it was sent on. Only the roles the form names as readers get past the server, and
 // every look is audited there. From here a response moves on through the form's stages, is passed
 // to safeguarding (SG6) or is deleted before its date, and every response can be exported to a
-// spreadsheet file, after a check that says what the file holds. Only the actions the reader's
-// permissions allow are offered (#254); the server checks each one again.
+// spreadsheet file, after a check that says what the file holds. A response at a stage that asks
+// for review shows its reviews, and lets its reviewers vote or mark it. Only the actions the
+// reader's permissions allow are offered (#254); the server checks each one again.
 import {
   RECEIVED,
   isDecision,
@@ -15,6 +16,7 @@ import {
 } from '#shared/forms/engine'
 import { hasFreeText, type FormSettings } from '#shared/forms/policy'
 import type { RetentionBase } from '#shared/privacy/purposes'
+import type { RoundView } from '#shared/forms/reviews'
 import { backToArea } from '#shared/forms/areas'
 
 interface Summary {
@@ -96,6 +98,7 @@ const open = ref<{
   definition: Definition
   number: number | null
   retentionBase: RetentionBase | null
+  review: RoundView | null
 } | null>(null)
 const opening = ref<string | null>(null)
 const said = ref<{ tone: 'success' | 'error'; text: string; stepUp?: boolean } | null>(null)
@@ -111,7 +114,7 @@ const confirmLink = computed(
 const refusalText = (code: string) =>
   refusalMessage(code, { t, te }, ['forms.responses.refusals', BUILDER_REFUSALS])
 
-async function show(summary: Summary) {
+async function show(summary: Summary, focus = true) {
   opening.value = summary.id
   said.value = null
   confirmDelete.value = false
@@ -126,6 +129,7 @@ async function show(summary: Summary) {
         definition: Definition
         retentionBase?: RetentionBase
       } | null
+      review?: RoundView | null
     }>(`${base.value}/responses/${encodeURIComponent(summary.id)}`)
     if (!got.version) throw new Error('no version')
     open.value = {
@@ -133,9 +137,12 @@ async function show(summary: Summary) {
       definition: got.version.definition,
       number: got.version.number,
       retentionBase: got.version.retentionBase ?? null,
+      review: got.review ?? null,
     }
-    await nextTick()
-    heading.value?.focus()
+    if (focus) {
+      await nextTick()
+      heading.value?.focus()
+    }
   } catch (failure) {
     said.value = {
       tone: 'error',
@@ -145,6 +152,19 @@ async function show(summary: Summary) {
     opening.value = null
   }
 }
+
+// The review queue links here with `?response=<id>`: that response opens once the list is in.
+const asked = computed(() =>
+  typeof route.query.response === 'string' ? route.query.response : null,
+)
+watch(
+  () => list.value?.responses,
+  (responses) => {
+    const summary = asked.value ? responses?.find((r) => r.id === asked.value) : undefined
+    if (summary && !open.value && opening.value === null) void show(summary)
+  },
+  { immediate: true },
+)
 
 const pages = computed(() =>
   open.value ? formsAnswerPages(open.value.definition, open.value.response.answers, t) : [],
@@ -303,6 +323,24 @@ async function exportAll() {
     exporting.value = false
   }
 }
+// After a review is handed in or released, the response is read again so the panel shows what
+// the server now allows; after a conflict is declared it closes, as it can't be opened again.
+async function reviewed(text: string) {
+  const was = open.value?.response
+  const summary = was && list.value?.responses.find((r) => r.id === was.id)
+  if (summary) await show(summary, false)
+  said.value = { tone: 'success', text }
+  // The panel is drawn again, so focus would be lost: put it on the panel's heading (Robin, #196).
+  await focusFirst('response-review-heading')
+}
+async function conflicted(text: string) {
+  open.value = null
+  said.value = { tone: 'success', text }
+  await focusFirst('responses-list')
+}
+function reviewFailed(code: string) {
+  said.value = { tone: 'error', text: refusalText(code) }
+}
 const remove = () => act('delete', undefined, t('forms.responses.deleted'), true)
 const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_over'), true)
 </script>
@@ -404,6 +442,18 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
             </template>
           </dl>
         </div>
+
+        <FormsReviewPanel
+          v-if="open.review"
+          :key="`${open.response.id}:${open.review.mine?.at ?? ''}:${open.review.released}`"
+          :review="open.review"
+          :definition="open.definition"
+          :path="`${base}/responses/${encodeURIComponent(open.response.id)}`"
+          :at="at"
+          @changed="reviewed"
+          @conflicted="conflicted"
+          @failed="reviewFailed"
+        />
 
         <template v-if="open.response.moves.length">
           <h3>{{ t('forms.responses.history') }}</h3>

@@ -132,10 +132,8 @@ export function kindOfQuestion(q: Pick<Question, 'type' | 'multiple'>): ValueKin
     yesno: 'single',
     consent: 'single',
     'choice.dropdown': q.multiple ? 'multiple' : 'single',
-    record: q.multiple ? 'multiple' : 'single',
     'choice.multiple': 'multiple',
     'choice.ranking': 'multiple',
-    file: 'multiple',
     address: 'other',
   }
   return kinds[q.type]
@@ -158,5 +156,5 @@ const BY_KIND: Record<ValueKind, Operator[]> = {
   other: [...PRESENCE],
   any: [],
 }
-/** The comparisons the builder offers for a kind of value. `any` (a fact or attribute) takes them all. */
+/** The comparisons the builder offers for a kind of value. `any` (a fixed value or an option) takes them all. */
 export const operatorsFor = (kind: ValueKind): readonly Operator[] => BY_KIND[kind]

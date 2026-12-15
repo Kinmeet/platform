@@ -249,6 +249,18 @@ export async function versionById(db: D1Database, id: string): Promise<StoredVer
   return row ? toVersion(row) : null
 }
 
+/** Every version a form has published, the live one included: those responses can be on. */
+export async function publishedVersions(db: D1Database, formId: string): Promise<StoredVersion[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT ${VERSION_COLUMNS} FROM forms_versions
+       WHERE form_id = ? AND state IN ('published', 'superseded') ORDER BY number`,
+    )
+    .bind(formId)
+    .all<VersionRow>()
+  return results.map(toVersion)
+}
+
 /** The draft or pending version, if there is one. */
 export async function workingVersion(
   db: D1Database,

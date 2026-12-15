@@ -30,10 +30,7 @@ import {
   movesFrom,
   parseDefinition,
   publishable,
-  resubmitMove,
-  reviewWorkflow,
   stageOf,
-  statusOf,
 } from '../../../shared/forms/engine'
 import type { Condition, Definition, Question } from '../../../shared/forms/engine'
 
@@ -284,19 +281,23 @@ describe('what can never be reached', () => {
 })
 
 describe('stages', () => {
-  const names = {
-    received: 'Received',
-    review: 'In review',
-    returned: 'Returned',
-    approved: 'Approved',
-    declined: 'Declined',
-    start: 'Start review',
-    back: 'Return for changes',
-    resubmit: 'Send changes',
-    approve: 'Approve',
-    decline: 'Decline',
-  }
-  const staged = (): Definition => ({ ...two(), workflow: reviewWorkflow(names) })
+  /** Received, in review, and a decision, with every move made by the form's readers. */
+  const staged = (): Definition => ({
+    ...two(),
+    workflow: {
+      stages: [
+        { key: 'received', name: 'Received', kind: 'pending' },
+        { key: 'in_review', name: 'In review', kind: 'in_review' },
+        { key: 'approved', name: 'Approved', kind: 'approved' },
+        { key: 'declined', name: 'Declined', kind: 'declined' },
+      ],
+      transitions: [
+        { key: 'start_review', from: 'received', to: 'in_review', label: 'Start', who: 'staff' },
+        { key: 'approve', from: 'in_review', to: 'approved', label: 'Approve', who: 'staff' },
+        { key: 'decline', from: 'in_review', to: 'declined', label: 'Decline', who: 'staff' },
+      ],
+    },
+  })
   const codes = (def: Definition) => checkDefinition(def).map((p) => `${p.level}:${p.code}@${p.at}`)
 
   it('a form with no stages has one, Received, which is closed and final', () => {
@@ -306,30 +307,46 @@ describe('stages', () => {
     expect(movesFrom(two(), RECEIVED, 'staff')).toEqual([])
   })
 
-  it('the review starting point parses, has no problems, and offers each mover only their own moves', () => {
+  it('a staged form parses, has no problems, and offers the moves from each stage', () => {
     const def = staged()
     expect(parseDefinition(def).ok).toBe(true)
     expect(codes(def)).toEqual([])
     expect(firstStage(def).key).toBe('received')
-    expect(movesFrom(def, 'in_review', 'staff').map((t) => t.key)).toEqual([
-      'return',
-      'approve',
-      'decline',
-    ])
-    expect(movesFrom(def, 'in_review', 'submitter')).toEqual([])
-    expect(resubmitMove(def, 'returned')?.to).toBe('in_review')
-    expect(resubmitMove(def, 'in_review')).toBeUndefined()
-    expect(statusOf(stageOf(def, 'returned'))).toBe('Returned')
-    expect(
-      statusOf({ key: 'x', name: 'Panel', kind: 'in_review', status: ' Being considered ' }),
-    ).toBe('Being considered')
+    expect(stageOf(def, 'in_review')?.kind).toBe('in_review')
+    expect(movesFrom(def, 'in_review', 'staff').map((t) => t.key)).toEqual(['approve', 'decline'])
+  })
+
+  it('refuses the movers and the move condition it no longer has', () => {
+    for (const who of ['submitter', 'system'])
+      expect(
+        parseDefinition({
+          ...staged(),
+          workflow: {
+            ...staged().workflow,
+            transitions: [{ key: 'm', from: 'received', to: 'in_review', label: 'M', who }],
+          },
+        }).ok,
+      ).toBe(false)
+    const withCondition = staged()
+    Object.assign(withCondition.workflow!.transitions[0]!, {
+      when: { left: { answer: 'a' }, op: 'answered' },
+    })
+    expect(parseDefinition(withCondition).ok).toBe(false)
   })
 
   it('lists what is wrong with stages and moves', () => {
     const def = staged()
     const flow = def.workflow!
     flow.stages[1]!.name = ' '
-    flow.transitions = flow.transitions.filter((t) => t.key !== 'resubmit')
+    // A returned stage needs a way back for the person who answered, which nothing offers.
+    flow.stages.push({ key: 'returned', name: 'Returned', kind: 'returned' })
+    flow.transitions.push({
+      key: 'return',
+      from: 'in_review',
+      to: 'returned',
+      label: 'Return for changes',
+      who: 'staff',
+    })
     flow.transitions.push(
       { key: 'approve', from: 'received', to: 'nowhere', label: '', who: 'staff' },
       { key: 'loop', from: 'received', to: 'received', label: 'Loop', who: 'staff' },
@@ -363,20 +380,27 @@ describe('stages', () => {
     const flow = def.workflow!
     flow.stages[0]!.review = { mode: 'vote', reviewers: { people: ['acc_a', 'acc_b'] }, quorum: 2 }
     flow.stages[1]!.review = { mode: 'scores', reviewers: {}, criteria: [] }
-    flow.transitions.find((t) => t.key === 'return')!.needsReason = true
+    flow.transitions.find((t) => t.key === 'start_review')!.needsReason = true
     expect(codes(def).sort()).toEqual(
       [
         'error:review-wrong-kind@stage:received',
         'error:review-no-reviewers@stage:in_review',
         'error:review-no-criteria@stage:in_review',
-        'error:reason-not-decision@move:return',
+        'error:reason-not-decision@move:start_review',
       ].sort(),
     )
     flow.stages[0]!.review = undefined
     flow.stages[1]!.review = { mode: 'vote', reviewers: { people: ['acc_a'] }, quorum: 2 }
-    flow.transitions.find((t) => t.key === 'return')!.needsReason = undefined
+    flow.transitions.find((t) => t.key === 'start_review')!.needsReason = undefined
     flow.transitions.find((t) => t.key === 'decline')!.needsReason = true
     expect(codes(def)).toEqual(['error:review-quorum@stage:in_review'])
+    flow.stages[1]!.review = {
+      mode: 'scores',
+      reviewers: { role: 'rol_panel' },
+      criteria: [{ id: 'c1', label: 'Clear', max: 5 }],
+      secret: true,
+    }
+    expect(codes(def)).toEqual(['error:review-secret-marks@stage:in_review'])
     flow.stages[1]!.review = {
       mode: 'scores',
       reviewers: { role: 'rol_panel' },
