@@ -8,10 +8,23 @@ import { purposes } from '../../../shared/privacy/purposes'
 const page = vi.hoisted(() => ({ path: '/how-we-handle-data', published: true }))
 vi.mock('../../../shared/pages/data', () => ({ dataPage: page }))
 
+// Whether the notice's page exists is decided when the routes load, so the
+// shown case stands in for a published notice through `hasPage`.
+const notice = vi.hoisted(() => ({ published: false }))
+vi.mock('../../../shared/site-nav', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../shared/site-nav')>()
+  return {
+    ...actual,
+    hasPage: (path: string, routes?: Parameters<typeof actual.hasPage>[1]) =>
+      (notice.published && path === '/privacy') || actual.hasPage(path, routes),
+  }
+})
+
 const { default: DataPage } = await import('../../../app/pages/how-we-handle-data.vue')
 
 let wrappers: { unmount: () => void }[] = []
 afterEach(() => {
+  notice.published = false
   for (const wrapper of wrappers) wrapper.unmount()
   wrappers = []
 })
@@ -88,6 +101,26 @@ describe('how we handle data', () => {
   it('leaves out the privacy notice link while the notice is unpublished', async () => {
     const wrapper = await mount()
     expect(wrapper.find('a[href="/privacy"]').exists()).toBe(false)
+  })
+
+  it('links to the privacy notice once the notice is published', async () => {
+    notice.published = true
+    const wrapper = await mount()
+    const link = wrapper.find('a[href="/privacy"]')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toBe(copy('data_page.privacy_link'))
+  })
+
+  // A literal check, so a mistake shared by the page and the registry-driven
+  // test above can't pass both.
+  it('keeps a trustee application 6 months, with the trustee record line after', async () => {
+    const wrapper = await mount()
+    const lines = wrapper
+      .findAll('tbody tr[data-purpose="trustee_application"] [data-column="keep"] p')
+      .map((line) => line.text())
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('6 months')
+    expect(lines[1]).toContain('6 months')
   })
 
   it('gives the table column and row headers', async () => {

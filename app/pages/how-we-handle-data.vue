@@ -86,7 +86,8 @@ useHead({
                   <p v-for="line in row.keep" :key="line">{{ line }}</p>
                 </td>
                 <td role="cell" :data-label="t('data_page.table.readers')" data-column="readers">
-                  <ul class="data-readers">
+                  <!-- role="list" keeps the item count announced where list-style: none drops it. -->
+                  <ul class="data-readers" role="list">
                     <li v-for="reader in row.readers" :key="reader">{{ reader }}</li>
                   </ul>
                 </td>
