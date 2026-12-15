@@ -20,7 +20,12 @@ export default defineEventHandler(async (event) => {
   if (!comment) refuse(404, 'not_found')
   const result = await handOverReviewCommentFromEvent(
     event,
-    { id: comment.id, content: reviewCommentContent(form, id, comment), receivedAt: comment.at },
+    {
+      id: comment.id,
+      content: reviewCommentContent(form, id, comment),
+      receivedAt: comment.at,
+      comment: comment.comment,
+    },
     actor.id,
   )
   if (result !== 'handed_over') setResponseStatus(event, result === 'not_found' ? 404 : 503)

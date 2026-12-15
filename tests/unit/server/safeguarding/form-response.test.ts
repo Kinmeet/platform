@@ -146,7 +146,7 @@ describe('passing a form response to safeguarding', () => {
       comment: 'A made-up worry.',
     })
     const s = await store()
-    const item = { id: review, content, receivedAt: NOW }
+    const item = { id: review, content, receivedAt: NOW, comment: 'A made-up worry.' }
     const stored = crypto.randomUUID()
     expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW, stored)).toBe('handed_over')
     expect(await s.readBack(stored)).toEqual({ sourceForm: 'form', content, receivedAt: NOW })
@@ -180,6 +180,27 @@ describe('passing a form response to safeguarding', () => {
     expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('not_found')
   })
 
+  it('keeps a comment written after the copy was made', async () => {
+    const { detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A newer made-up note.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const s = await store()
+    const item = { id: review, content: '{}', receivedAt: NOW, comment: 'An older made-up note.' }
+    expect(await handOverReviewComment(env.DB, s, item, EDITOR, NOW)).toBe('not_found')
+    expect(
+      await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
+    ).toEqual({ comment: 'A newer made-up note.' })
+  })
+
   it('keeps the comment if the copy in the store does not match', async () => {
     const { detail } = await oneResponse()
     const round = crypto.randomUUID()
@@ -199,7 +220,7 @@ describe('passing a form response to safeguarding', () => {
       handOverReviewComment(
         env.DB,
         broken,
-        { id: review, content: '{}', receivedAt: NOW },
+        { id: review, content: '{}', receivedAt: NOW, comment: 'A made-up worry.' },
         EDITOR,
         NOW,
       ),

@@ -24,7 +24,7 @@ import conflictHandler from '../../../../server/api/admin/f/[id]/responses/[rid]
 import releaseHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/release.post'
 import commentHandOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/[review]/safeguarding.post'
 import queueHandler from '../../../../server/api/admin/f/reviews.get'
-import { QUEUE_MAX } from '../../../../server/forms/reviews'
+import { QUEUE_MAX, unlinkSecretStatements } from '../../../../server/forms/reviews'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
 import { findPurpose } from '../../../../shared/privacy/purposes'
 import { makeTestKey } from '../safeguarding/test-key'
@@ -1470,6 +1470,30 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     expect(rows.find((r) => r.status === 'submitted')!.reviewer).toMatch(/^secret:/)
     expect(rows.find((r) => r.status === 'conflicted')!.reviewer).toBe('mail:usr_testsecretmoveb')
     expect((await call('GET', at, { session: b })).status).toBe(403)
+  })
+
+  it('keeps the marks when unlinking a round of marks', async () => {
+    // Publishing now refuses secret marks (`review-secret-marks`), but a rewrite must still keep
+    // the marks rather than break the table's checks (Theo, #196).
+    const { rid, at } = await received(marked)
+    const a = await reviewer('secretmarks')
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    expect(
+      (await call('PUT', `${at}/review`, { session: a, body: { scores: { clear: 4, kind: 2 } } }))
+        .status,
+    ).toBe(200)
+    expect((await call('POST', `${at}/review/release`, { session: secretary })).status).toBe(200)
+    await env.DB.batch(
+      unlinkSecretStatements(env.DB, rid, 'marking', Math.floor(Date.now() / 1000)),
+    )
+    const row = await env.DB.prepare(
+      `SELECT reviewer, reviewer_name, scores FROM forms_reviews WHERE response_id = ?`,
+    )
+      .bind(rid)
+      .first<{ reviewer: string; reviewer_name: string; scores: string }>()
+    expect(row!.reviewer).toMatch(/^secret:/)
+    expect(row!.reviewer_name).toBe('-')
+    expect(JSON.parse(row!.scores)).toEqual({ clear: 4, kind: 2 })
   })
 
   it('keeps who voted which way in a vote that is not secret, after release and moving on', async () => {

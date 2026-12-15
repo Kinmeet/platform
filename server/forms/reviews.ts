@@ -146,11 +146,14 @@ export function unlinkSecretStatements(
          AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
                           AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`
   return [
+    // The random order matters: without it the rows would come back in index order (by reviewer)
+    // and their new rowids would follow it. Marks are kept as well as votes, so a secret round in
+    // either mode still satisfies the table's checks (Kit, Theo, #196).
     db
       .prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
          SELECT lower(hex(randomblob(16))), round_id, response_id,
-                'secret:' || lower(hex(randomblob(16))), '-', 'submitted', vote, NULL, NULL, ?
+                'secret:' || lower(hex(randomblob(16))), '-', 'submitted', vote, scores, NULL, ?
          FROM forms_reviews WHERE ${ended} ORDER BY random()`,
       )
       .bind(now, responseId, responseId, stage),

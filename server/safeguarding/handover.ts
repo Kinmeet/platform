@@ -123,7 +123,7 @@ export async function handOverResponseFromEvent(
 export async function handOverReviewComment(
   main: D1Database,
   store: HandoverStore,
-  item: { id: string; content: string; receivedAt: number },
+  item: { id: string; content: string; receivedAt: number; comment: string },
   actor: string,
   now = nowSeconds(),
   // Each hand-over is its own item, as a reviewer may write a new comment on the same review once
@@ -153,8 +153,9 @@ export async function handOverReviewComment(
   }
   const [blanked] = await main.batch([
     main
-      .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment IS NOT NULL')
-      .bind(item.id),
+      // Only the comment that was copied: a new one written meanwhile stays, to be passed on itself.
+      .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment = ?')
+      .bind(item.id, item.comment),
     main
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -172,7 +173,7 @@ export async function handOverReviewComment(
 /** The comment hand-over for an admin route. Fails closed, as the response's does. */
 export async function handOverReviewCommentFromEvent(
   event: H3Event,
-  item: { id: string; content: string; receivedAt: number },
+  item: { id: string; content: string; receivedAt: number; comment: string },
   actor: string,
 ): Promise<HandoverResult> {
   const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env

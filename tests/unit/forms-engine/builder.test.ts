@@ -380,6 +380,13 @@ describe('stages', () => {
     flow.stages[1]!.review = {
       mode: 'scores',
       reviewers: { role: 'rol_panel' },
+      criteria: [{ id: 'c1', label: 'Clear', max: 5 }],
+      secret: true,
+    }
+    expect(codes(def)).toEqual(['error:review-secret-marks@stage:in_review'])
+    flow.stages[1]!.review = {
+      mode: 'scores',
+      reviewers: { role: 'rol_panel' },
       criteria: [{ id: 'c1', label: ' ', max: 5 }],
     }
     expect(codes(def)).toEqual(['error:criterion-no-label@stage:in_review'])

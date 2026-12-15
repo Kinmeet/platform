@@ -562,6 +562,7 @@
         "review-no-criteria": "Add at least one thing for reviewers to mark.",
         "criterion-no-label": "Each thing to mark needs a name.",
         "review-quorum": "Fewer people are named than the least number who must vote.",
+        "review-secret-marks": "Only a vote can be secret. Turn off the secret setting, or review with a vote.",
         "reason-not-decision": "Only a move to an approved or declined stage can ask for a reason.",
         "unknown-action": "This move does something next that is not available now.",
         "action-unmapped": "Something this move does next needs an answer it has not been given.",
