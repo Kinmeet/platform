@@ -3,13 +3,13 @@
 // checks and the server stores: an option's id for a choice, whole pence for money, a calendar
 // date for a date. The builder's preview and the live form draw the same component. Question
 // types no P3 purpose allows yet (files, records) say they can't be answered here.
-import { OTHER, type Address, type Issue, type Question, type Value } from '#shared/forms/engine'
+import { OTHER, type Address, type Question, type Value } from '#shared/forms/engine'
 
 const props = defineProps<{
   question: Question
   required: boolean
   /** The engine's issues, or `server` for one only the server found. */
-  issues?: (Omit<Issue, 'rule'> & { rule: Issue['rule'] | 'server' })[]
+  issues?: ShownIssue[]
   other?: string
   /** The language the author's text is in, where it differs from the site's (WCAG 3.1.2). */
   textLang?: string
@@ -18,19 +18,6 @@ const emit = defineEmits<{ 'update:other': [text: string] }>()
 const model = defineModel<Value>()
 const { t } = useI18n()
 const q = computed(() => props.question)
-const TYPED = [
-  'email',
-  'phone',
-  'url',
-  'number',
-  'money',
-  'date',
-  'time',
-  'datetime',
-  'consent',
-  'rating',
-  'scale',
-]
 
 const name = computed(() => q.value.label.trim() || t('forms.fill.untitled'))
 // The author's words carry their language; ours, and a stand-in name, stay in the site's.
@@ -45,16 +32,12 @@ const grouped = computed(() =>
 const uid = useId()
 const error = computed(() => {
   const issue = props.issues?.[0]
-  if (!issue) return undefined
-  // An answer of the wrong kind is told what kind is wanted, where the type says it.
-  if (issue.rule === 'type' && TYPED.includes(q.value.type))
-    return t(`forms.issues.type_${q.value.type}`)
-  return issue.message || t(`forms.issues.${issue.rule}`, issue.params ?? {})
+  return issue ? issueMessage(t, issue, q.value.type) : undefined
 })
 // The author's own message for a rule is in their language; ours are in the site's.
 const errorIsAuthors = computed(() => {
   const issue = props.issues?.[0]
-  return !!issue?.message && !(issue.rule === 'type' && TYPED.includes(q.value.type))
+  return !!issue && issueIsAuthors(issue, q.value.type)
 })
 const options = computed(() => [
   ...(q.value.options ?? []).map((o) => ({ value: o.id, label: o.label, authored: true })),
@@ -163,37 +146,197 @@ const timePart = computed(() => text.value.slice(11, 16))
 const setDateTime = (date: string, time: string) => {
   text.value = date ? `${date}T${time || '00:00'}` : ''
 }
+
+// A grouped question draws its own fieldset, so the hint and the error sit under the question and
+// above its choices, as on the site's forms before the engine (#308). Every part points at both.
+const legendId = `${uid}-legend`
+const hintId = `${uid}-hint`
+const errorId = `${uid}-error`
+const describedBy = computed(
+  () =>
+    [error.value ? errorId : '', q.value.help ? hintId : ''].filter(Boolean).join(' ') || undefined,
+)
+// A wrong answer gets a 4px error outline as well as its message, so it never relies on colour.
+const invalidUi = computed(() => (error.value ? { base: 'ring-4 ring-error' } : undefined))
+const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefined))
 </script>
 
 <template>
-  <!-- UFormField shows its error in place of its help, but still points aria-describedby at the
-       help. So while there is an error the hint goes in the error box after it: it stays on the
-       page and is read with the error, and nothing points at a missing id (#248). -->
+  <!-- A grouped question: the legend names it, then its hint, then its error, then its choices or
+       parts, in reading order. The error and hint are tied to the group and to every part. The
+       choices' own radio group (Nuxt UI's) is named by the legend and described by the same
+       hint and error, and says when the answer is wrong, so VoiceOver, which may skip the outer
+       group's description, still hears them where the arrow keys move (Robin, #313). -->
+  <fieldset
+    v-if="grouped"
+    class="forms-question forms-question--group"
+    :aria-describedby="describedBy"
+  >
+    <legend class="forms-question__legend" :class="required ? 'forms-required' : ''">
+      <span :id="legendId" :lang="nameLang">{{ name }}</span>
+    </legend>
+    <p v-if="q.help" :id="hintId" class="forms-question__hint" :lang="textLang">{{ q.help }}</p>
+    <p
+      v-if="error"
+      :id="errorId"
+      class="forms-question__error"
+      :lang="errorIsAuthors ? textLang : undefined"
+    >
+      {{ error }}
+    </p>
+    <!-- Each part has its own id and label (APP-09, #212), and the question's error and hint. -->
+    <div v-if="q.type === 'datetime'" class="flex flex-wrap items-end gap-2">
+      <div class="space-y-1">
+        <label :for="`${uid}-date`" class="block text-sm text-muted">
+          {{ t('forms.fill.date') }}
+        </label>
+        <UInput
+          :id="`${uid}-date`"
+          type="date"
+          class="w-48"
+          :aria-invalid="error ? 'true' : 'false'"
+          :aria-describedby="describedBy"
+          :ui="invalidUi"
+          :model-value="datePart"
+          @update:model-value="setDateTime(String($event ?? ''), timePart)"
+        />
+      </div>
+      <div class="space-y-1">
+        <label :for="`${uid}-time`" class="block text-sm text-muted">
+          {{ t('forms.fill.time') }}
+        </label>
+        <UInput
+          :id="`${uid}-time`"
+          type="time"
+          class="w-32"
+          :aria-invalid="error ? 'true' : 'false'"
+          :aria-describedby="describedBy"
+          :ui="invalidUi"
+          :model-value="timePart"
+          @update:model-value="setDateTime(datePart, String($event ?? ''))"
+        />
+      </div>
+    </div>
+    <div v-else-if="q.type === 'address'" class="space-y-2">
+      <div v-for="part in ADDRESS" :key="part" class="space-y-1">
+        <label :for="`${uid}-${part}`" class="block text-sm text-muted">
+          {{ t(`forms.fill.address.${part}`) }}
+        </label>
+        <UInput
+          :id="`${uid}-${part}`"
+          :class="part === 'postcode' ? 'w-40' : 'w-full'"
+          :aria-invalid="error ? 'true' : 'false'"
+          :aria-describedby="describedBy"
+          :ui="invalidUi"
+          :model-value="address[part] ?? ''"
+          :autocomplete="AUTOCOMPLETE[part]"
+          @update:model-value="setAddress(part, String($event))"
+        />
+      </div>
+    </div>
+    <URadioGroup
+      v-else-if="q.type === 'choice.single'"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
+      :ui="{ item: choiceUi }"
+      :model-value="typeof model === 'string' ? model : undefined"
+      :items="options"
+      @update:model-value="model = $event as string"
+    >
+      <template #label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </URadioGroup>
+    <UCheckboxGroup
+      v-else-if="q.type === 'choice.multiple'"
+      v-model="list"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
+      :ui="{ item: choiceUi }"
+      :items="options"
+    >
+      <template #label="{ item }">
+        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
+      </template>
+    </UCheckboxGroup>
+    <URadioGroup
+      v-else-if="q.type === 'yesno'"
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
+      :ui="{ item: choiceUi }"
+      :model-value="typeof model === 'boolean' ? String(model) : undefined"
+      :items="[
+        { value: 'true', label: t('forms.fill.yes') },
+        { value: 'false', label: t('forms.fill.no') },
+      ]"
+      @update:model-value="model = $event === 'true'"
+    />
+    <URadioGroup
+      v-else
+      :aria-labelledby="legendId"
+      :aria-describedby="describedBy"
+      :aria-invalid="error ? 'true' : undefined"
+      :ui="{ fieldset: 'flex-wrap gap-2', item: choiceUi }"
+      orientation="horizontal"
+      variant="card"
+      :model-value="typeof model === 'number' ? String(model) : undefined"
+      :items="stepItems"
+      @update:model-value="model = Number($event)"
+    >
+      <template #description="{ item }">
+        <span :lang="textLang">{{ (item as { description?: string }).description }}</span>
+      </template>
+    </URadioGroup>
+    <div v-if="otherChosen" class="space-y-1">
+      <!-- A label that stays, named with the question too, so two of these on a page differ. -->
+      <label :id="`${uid}-other-label`" :for="`${uid}-other`" class="block text-sm font-medium">
+        {{ t('forms.fill.other') }}
+      </label>
+      <span :id="`${uid}-other-name`" class="sr-only" :lang="nameLang">{{ name }}</span>
+      <UInput
+        :id="`${uid}-other`"
+        class="w-full"
+        :model-value="other ?? ''"
+        :aria-labelledby="`${uid}-other-label ${uid}-other-name`"
+        @update:model-value="emit('update:other', String($event))"
+      />
+    </div>
+  </fieldset>
+  <!-- One control: its label, then the hint (the field's description, above the control), then
+       the error, which `order-first` draws above the control too. Both are tied to the control,
+       and every id they name is on the page (#248). -->
   <UFormField
-    :label="q.type === 'consent' || grouped ? undefined : name"
-    :help="q.type === 'consent' || error ? undefined : q.help"
-    :required="required && q.type !== 'consent' && !grouped"
+    v-else
+    class="forms-question"
+    :ui="{
+      container: 'flex flex-col',
+      error: 'order-first mt-0 mb-2 text-(length:--text-small) font-bold',
+    }"
+    :label="q.type === 'consent' ? undefined : name"
+    :description="q.type === 'consent' ? undefined : q.help"
+    :required="required && q.type !== 'consent'"
     :error="error"
   >
-    <template v-if="q.type !== 'consent' && !grouped" #label>
+    <template v-if="q.type !== 'consent'" #label>
       <span :lang="nameLang">{{ name }}</span>
     </template>
-    <template v-if="q.type !== 'consent' && q.help" #help>
+    <template v-if="q.type !== 'consent' && q.help" #description>
       <span :lang="textLang">{{ q.help }}</span>
     </template>
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
-      <span v-if="q.type !== 'consent' && q.help" class="mt-1 block text-muted" :lang="textLang">
-        {{ q.help }}
-      </span>
     </template>
-    <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
+    <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" :ui="invalidUi" />
     <UTextarea
       v-else-if="q.type === 'text.long'"
       v-model="text"
       class="w-full"
       :rows="4"
       autoresize
+      :ui="invalidUi"
     />
     <UInput
       v-else-if="q.type === 'email'"
@@ -202,6 +345,7 @@ const setDateTime = (date: string, time: string) => {
       type="email"
       inputmode="email"
       autocomplete="email"
+      :ui="invalidUi"
     />
     <UInput
       v-else-if="q.type === 'phone'"
@@ -209,6 +353,7 @@ const setDateTime = (date: string, time: string) => {
       type="tel"
       inputmode="tel"
       autocomplete="tel"
+      :ui="invalidUi"
     />
     <UInput
       v-else-if="q.type === 'url'"
@@ -216,79 +361,19 @@ const setDateTime = (date: string, time: string) => {
       type="url"
       inputmode="url"
       placeholder="https://"
+      :ui="invalidUi"
     />
-    <UInputNumber v-else-if="q.type === 'number'" v-model="number" class="w-40" />
+    <UInputNumber v-else-if="q.type === 'number'" v-model="number" class="w-40" :ui="invalidUi" />
     <UInputNumber
       v-else-if="q.type === 'money'"
       v-model="pounds"
       class="w-40"
       :step="0.01"
       :format-options="{ style: 'currency', currency: 'GBP' }"
+      :ui="invalidUi"
     />
-    <UInput v-else-if="q.type === 'date'" v-model="text" type="date" class="w-48" />
-    <UInput v-else-if="q.type === 'time'" v-model="text" type="time" class="w-32" />
-    <!-- Each part has its own id and label: inside one UFormField they would otherwise share the
-         field's id (APP-09, #212). The field's error and help still reach every part. -->
-    <fieldset v-else-if="q.type === 'datetime'">
-      <legend class="mb-1 font-medium" :class="required ? 'forms-required' : ''">
-        <span :lang="nameLang">{{ name }}</span>
-      </legend>
-      <div class="flex flex-wrap items-end gap-2">
-        <div class="space-y-1">
-          <label :for="`${uid}-date`" class="block text-sm text-muted">
-            {{ t('forms.fill.date') }}
-          </label>
-          <UInput
-            :id="`${uid}-date`"
-            type="date"
-            class="w-48"
-            :model-value="datePart"
-            @update:model-value="setDateTime(String($event ?? ''), timePart)"
-          />
-        </div>
-        <div class="space-y-1">
-          <label :for="`${uid}-time`" class="block text-sm text-muted">
-            {{ t('forms.fill.time') }}
-          </label>
-          <UInput
-            :id="`${uid}-time`"
-            type="time"
-            class="w-32"
-            :model-value="timePart"
-            @update:model-value="setDateTime(datePart, String($event ?? ''))"
-          />
-        </div>
-      </div>
-    </fieldset>
-    <URadioGroup
-      v-else-if="q.type === 'choice.single'"
-      :legend="name"
-      :ui="{ legend: required ? 'font-medium forms-required' : 'font-medium' }"
-      :model-value="typeof model === 'string' ? model : undefined"
-      :items="options"
-      @update:model-value="model = $event as string"
-    >
-      <template #legend>
-        <span :lang="nameLang">{{ name }}</span>
-      </template>
-      <template #label="{ item }">
-        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
-      </template>
-    </URadioGroup>
-    <UCheckboxGroup
-      v-else-if="q.type === 'choice.multiple'"
-      v-model="list"
-      :legend="name"
-      :ui="{ legend: required ? 'font-medium forms-required' : 'font-medium' }"
-      :items="options"
-    >
-      <template #legend>
-        <span :lang="nameLang">{{ name }}</span>
-      </template>
-      <template #label="{ item }">
-        <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
-      </template>
-    </UCheckboxGroup>
+    <UInput v-else-if="q.type === 'date'" v-model="text" type="date" class="w-48" :ui="invalidUi" />
+    <UInput v-else-if="q.type === 'time'" v-model="text" type="time" class="w-32" :ui="invalidUi" />
     <USelectMenu
       v-else-if="q.type === 'choice.dropdown' && q.multiple"
       v-model="list"
@@ -297,6 +382,7 @@ const setDateTime = (date: string, time: string) => {
       :items="options"
       value-key="value"
       :placeholder="t('forms.fill.choose')"
+      :ui="invalidUi"
     >
       <template #item-label="{ item }">
         <span :lang="optionLang(item)">{{ (item as { label: string }).label }}</span>
@@ -309,6 +395,7 @@ const setDateTime = (date: string, time: string) => {
       :items="options"
       value-key="value"
       :placeholder="t('forms.fill.choose')"
+      :ui="invalidUi"
       @update:model-value="model = $event as string"
     >
       <template #item-label="{ item }">
@@ -351,65 +438,13 @@ const setDateTime = (date: string, time: string) => {
       </ol>
       <p role="status" class="sr-only">{{ moved }}</p>
     </div>
-    <URadioGroup
-      v-else-if="q.type === 'yesno'"
-      :legend="name"
-      :ui="{ legend: required ? 'font-medium forms-required' : 'font-medium' }"
-      orientation="horizontal"
-      :model-value="typeof model === 'boolean' ? String(model) : undefined"
-      :items="[
-        { value: 'true', label: t('forms.fill.yes') },
-        { value: 'false', label: t('forms.fill.no') },
-      ]"
-      @update:model-value="model = $event === 'true'"
-    >
-      <template #legend>
-        <span :lang="nameLang">{{ name }}</span>
-      </template>
-    </URadioGroup>
-    <URadioGroup
-      v-else-if="q.type === 'rating' || q.type === 'scale'"
-      :legend="name"
-      :ui="{
-        legend: required ? 'font-medium forms-required' : 'font-medium',
-        fieldset: 'flex-wrap gap-2',
-      }"
-      orientation="horizontal"
-      variant="card"
-      :model-value="typeof model === 'number' ? String(model) : undefined"
-      :items="stepItems"
-      @update:model-value="model = Number($event)"
-    >
-      <template #legend>
-        <span :lang="nameLang">{{ name }}</span>
-      </template>
-      <template #description="{ item }">
-        <span :lang="textLang">{{ (item as { description?: string }).description }}</span>
-      </template>
-    </URadioGroup>
-    <fieldset v-else-if="q.type === 'address'" class="space-y-2">
-      <legend class="mb-1 font-medium" :class="required ? 'forms-required' : ''">
-        <span :lang="nameLang">{{ name }}</span>
-      </legend>
-      <div v-for="part in ADDRESS" :key="part" class="space-y-1">
-        <label :for="`${uid}-${part}`" class="block text-sm text-muted">
-          {{ t(`forms.fill.address.${part}`) }}
-        </label>
-        <UInput
-          :id="`${uid}-${part}`"
-          :class="part === 'postcode' ? 'w-40' : 'w-full'"
-          :model-value="address[part] ?? ''"
-          :autocomplete="AUTOCOMPLETE[part]"
-          @update:model-value="setAddress(part, String($event))"
-        />
-      </div>
-    </fieldset>
     <UCheckbox
       v-else-if="q.type === 'consent'"
       :model-value="model === true"
       :label="name"
       :description="q.help"
       :required="required"
+      :ui="{ root: choiceUi }"
       @update:model-value="model = $event === true ? true : undefined"
     >
       <template #label>
