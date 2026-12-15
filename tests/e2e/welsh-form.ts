@@ -8,10 +8,12 @@ export const welshFormPath = '/f/sample-welsh'
 
 const english = {
   title: 'About the meet',
+  note: 'This is a short sample form.',
   question: 'Will you come to the next meet?',
 }
 const welsh = {
   title: 'Am y cyfarfod',
+  note: 'Ffurflen sampl fer yw hon.',
   question: 'Fyddwch chi’n dod i’r cyfarfod nesaf?',
 }
 
@@ -22,6 +24,7 @@ export const welshForm: Definition = {
       id: 'p1',
       title: english.title,
       items: [
+        { kind: 'content', id: 'note', text: english.note },
         {
           kind: 'question',
           id: 'coming',
@@ -37,6 +40,7 @@ export const welshForm: Definition = {
   translations: {
     cy: {
       'page:p1.title': { text: welsh.title, source: english.title },
+      'item:note.text': { text: welsh.note, source: english.note },
       'item:coming.label': { text: welsh.question, source: english.question },
     },
   },

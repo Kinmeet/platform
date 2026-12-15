@@ -51,6 +51,11 @@ const error = computed(() => {
     return t(`forms.issues.type_${q.value.type}`)
   return issue.message || t(`forms.issues.${issue.rule}`, issue.params ?? {})
 })
+// The author's own message for a rule is in their language; ours are in the site's.
+const errorIsAuthors = computed(() => {
+  const issue = props.issues?.[0]
+  return !!issue?.message && !(issue.rule === 'type' && TYPED.includes(q.value.type))
+})
 const options = computed(() => [
   ...(q.value.options ?? []).map((o) => ({ value: o.id, label: o.label, authored: true })),
   ...(q.value.allowOther
@@ -173,6 +178,9 @@ const setDateTime = (date: string, time: string) => {
     <template v-if="q.type !== 'consent' && q.help" #help>
       <span :lang="textLang">{{ q.help }}</span>
     </template>
+    <template v-if="error" #error>
+      <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
+    </template>
     <UInput v-if="q.type === 'text.short'" v-model="text" class="w-full" />
     <UTextarea
       v-else-if="q.type === 'text.long'"
@@ -284,7 +292,9 @@ const setDateTime = (date: string, time: string) => {
       </template>
     </USelectMenu>
     <div v-else-if="q.type === 'choice.ranking'">
-      <ol :aria-label="name" :lang="nameLang" class="space-y-1.5">
+      <!-- Named by the question, in its own language; the buttons' names are ours. -->
+      <span :id="`${uid}-rank-name`" class="sr-only" :lang="nameLang">{{ name }}</span>
+      <ol :aria-labelledby="`${uid}-rank-name`" class="space-y-1.5">
         <li
           v-for="(id, i) in ranking"
           :key="id"
