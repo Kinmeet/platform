@@ -89,6 +89,15 @@ describe('length ceilings on typed answers', () => {
     ])
   })
 
+  it('counts a web address and an address part before trimming too', () => {
+    const base = 'https://example.com/'
+    const at = base + 'a'.repeat(2048 - base.length)
+    expect(issues(q('a', 'url'), ` ${at}`)).toEqual([{ rule: 'maxLength', params: { max: 2048 } }])
+    expect(issues(q('a', 'address'), { ...sample, line1: `${'x'.repeat(200)} ` })).toEqual([
+      { rule: 'maxLength', params: { max: 200, part: 'line1' } },
+    ])
+  })
+
   it('checks each part of an address against its own ceiling, and names the part', () => {
     for (const [part, max] of Object.entries(LENGTH_MAX.address)) {
       const at = { ...sample, [part]: 'x'.repeat(max) }

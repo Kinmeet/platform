@@ -33,8 +33,9 @@ export const TEXT_MAX = { 'text.short': 200, 'text.long': 5000 } as const
 /**
  * The longest any typed answer may be, whatever its rules say, in one place: text as `TEXT_MAX`,
  * an email address as the 254 characters a mail path may hold (RFC 5321), a web address at 2,048,
- * and each part of a postal address on its own. Counted before trimming, and before any pattern
- * runs, so a very long value never reaches a regular expression (#265).
+ * and each part of a postal address on its own (a postcode at 16, room for the longest real
+ * one with spacing to spare). Counted before trimming, and before any pattern runs, so a very
+ * long value never reaches a regular expression (#265).
  */
 export const LENGTH_MAX = {
   ...TEXT_MAX,
@@ -145,7 +146,7 @@ function shape(q: Question, value: unknown, other: unknown): Issue | null {
         if (!Object.hasOwn(LENGTH_MAX.address, part)) return wrong
         if (v !== undefined && v !== null && typeof v !== 'string') return wrong
       }
-      // Each part has its own ceiling; the first one over it is named, so the person knows which.
+      // Each part has its own ceiling; the first one over it is named, so the form can say which (#293).
       for (const [part, max] of Object.entries(LENGTH_MAX.address)) {
         const v = a[part as keyof Address]
         if (typeof v === 'string' && v.length > max)
