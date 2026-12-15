@@ -1,10 +1,593 @@
 {
   "site": {
-    "name": "Kinmeet"
+    "name": "Kinmeet",
+    "title_pattern": "{page} – {site}",
+    "skip_link": "Skip to main content",
+    "nav": {
+      "main_label": "Main",
+      "footer_label": "Footer",
+      "roles": "Roles",
+      "say_hello": "Say hello",
+      "promise": "Our all-ages promise",
+      "data": "How we handle data",
+      "accessibility": "Accessibility statement"
+    },
+    "leave": "Leave the application (answers won't be kept)",
+    "footer": {
+      "tagline": "Free, all-ages park meets for the alterhuman family. Being founded in the open, autumn 2026.",
+      "no_tracking": "No cookies, no trackers. The only outside script is a spam check on our forms.",
+      "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
+      "fonts_fredoka": "Fredoka",
+      "fonts_atkinson": "Atkinson Hyperlegible Next"
+    }
   },
   "home": {
-    "title": "Kinmeet is coming soon",
-    "lead": "Small, free, all-ages meets in parks and public spaces, run by volunteers in local groups across the UK.",
-    "status": "We are getting ready. Please check back soon."
+    "title": "Help us start Kinmeet",
+    "hero": {
+      "sticker": "Founding now",
+      "title": "We're starting Kinmeet. Want to help?",
+      "lede": "Kinmeet will be free, all-ages meets in parks for the alterhuman family: games, crafts and good company, run by local volunteers. Before the first one, we need a few more people.",
+      "see_roles": "See the roles",
+      "art_button": "Make us some art! It's a paid role",
+      "art_label": "A picnic in a park: blankets in an open ring, everyone welcome"
+    },
+    "roles": {
+      "title": "Roles we're looking for",
+      "lede": "None of these need experience. Each one comes with a written role description and a handover note.",
+      "read_more": "Read more and apply",
+      "read_more_label": "Read more and apply: {role}"
+    },
+    "parents": {
+      "title": "Here as a parent?",
+      "body": "Our all-ages promise and safeguarding policy are being written now. Our trustees will adopt them before anyone volunteers at a meet, and they'll be public before the first meet.",
+      "read_promise": "Read the promise"
+    }
+  },
+  "role_page": {
+    "all_roles": "All roles",
+    "glance": "At a glance",
+    "questions": "Questions first? {link}",
+    "next": "What happens after you apply"
+  },
+  "roles": {
+    "trustee": {
+      "title": "Trustee",
+      "summary": "Hold the keys with us: co-sign for the bank account, vote on big decisions, and say no when something's wrong.",
+      "tags": {
+        "volunteer": "Volunteer",
+        "how_many": "3 to 5 people",
+        "time": "An evening a month"
+      },
+      "page": {
+        "apply": "Apply to be a trustee",
+        "sections": {
+          "involves": {
+            "heading": "What it involves",
+            "body": "Trustees hold Kinmeet to account. You'll co-sign for the bank account with one other trustee, vote on the decisions that go in the decisions log, and read the minutes and the accounts with a critical eye. If something's wrong, you're one of the people who can say so and make it stop."
+          },
+          "asks": {
+            "heading": "What it asks",
+            "body": "An evening a month for a video meeting. Replying to messages within a week. Reading the minutes and the accounts when they're published."
+          },
+          "gets": {
+            "heading": "What you get",
+            "body": "A say in how Kinmeet works from the very beginning, a written role description and a handover note, and a first meeting with the agenda already written."
+          },
+          "good_to_know": {
+            "heading": "Good to know",
+            "body": "We're registering Kinmeet as a charity (a CIO) straight away. We'll ask the Charity Commission to keep trustees' names off its public register, but it only agrees where there's evidence of risk. If it says no, your legal name will be on the register. That's the one place it would appear, and we'll talk it through before you commit. If you'd personally be at risk, you can ask for your own name to be withheld too, and we'll help with that."
+          }
+        },
+        "glance": {
+          "paid": {
+            "label": "Paid?",
+            "value": "Volunteer"
+          },
+          "how_many": {
+            "label": "How many",
+            "value": "3 to 5 people"
+          },
+          "time": {
+            "label": "Time",
+            "value": "An evening a month, plus replies within a week"
+          },
+          "checks": {
+            "label": "Checks",
+            "value": "A basic DBS (criminal record) check, which we arrange and pay for, or enhanced if our checking body confirms the role is eligible"
+          },
+          "you_need": {
+            "label": "You need to be",
+            "value": "18 or over, and not related to, in a relationship with, or living with anyone already on the founding team"
+          }
+        },
+        "next": {
+          "reply": {
+            "title": "We reply within seven days",
+            "body": "Even if it's to say we need a bit longer."
+          },
+          "chat": {
+            "title": "A 30-minute chat",
+            "body": "On video or in a café, your choice. Bring questions; it's for you too."
+          },
+          "references": {
+            "title": "References, then we decide",
+            "body": "We ask two people who know you for a short reference. If it's a no, we tell you why."
+          },
+          "yes": {
+            "title": "If it's a yes",
+            "body": "A basic DBS check, which we arrange and pay for, a handover pack, and your appointment recorded in the minutes by role title."
+          }
+        }
+      }
+    },
+    "artist-mark": {
+      "title": "Artist: the mark",
+      "summary": "Draw our open-ring logo: leaves, stones and prints in a circle, with a gap for the door.",
+      "tags": {
+        "paid": "Paid",
+        "how_many": "1 person",
+        "time": "One commission"
+      }
+    },
+    "artist-illustration": {
+      "title": "Artist: illustration",
+      "summary": "The picnic scene on the front page, and a set of small spot drawings to go with it.",
+      "tags": {
+        "paid": "Paid",
+        "how_many": "1 or 2 people",
+        "time": "Paid per piece"
+      }
+    },
+    "safeguarding-lead": {
+      "title": "Safeguarding lead",
+      "summary": "The person anyone can turn to with a worry about someone's safety, including young people themselves. Trained before your first case, with a deputy to share the load.",
+      "tags": {
+        "volunteer": "Volunteer",
+        "trustee": "A trustee role",
+        "how_many": "1 person",
+        "time": "On call for concerns, with a deputy"
+      }
+    },
+    "treasurer": {
+      "title": "Treasurer",
+      "summary": "Keep the accounts, and publish a money summary by category every quarter, so anyone can see where it goes.",
+      "tags": {
+        "volunteer": "Volunteer",
+        "trustee": "A trustee role",
+        "how_many": "1 person",
+        "time": "Minutes a week"
+      }
+    },
+    "pilot-group-lead": {
+      "title": "Pilot group lead",
+      "summary": "Run one of our first meets near you, with friends if you've got them. We haven't picked any places yet: tell us where you are and we'll choose from who applies.",
+      "tags": {
+        "volunteer": "Volunteer",
+        "how_many": "A few people, plus friends",
+        "time": "One Saturday a month"
+      }
+    }
+  },
+  "apply": {
+    "applying_for": "Applying for: {role}",
+    "page_title": "Step {step} of {count}: {title}, {action}",
+    "page_title_error": "Error: Step {step} of {count}: {title}, {action}",
+    "progress": "Step {step} of {count}: {title}",
+    "steps_label": "Application steps",
+    "steps": {
+      "1": "Check it fits",
+      "2": "About you",
+      "3": "About the role",
+      "4": "Check and send"
+    },
+    "step_status": {
+      "done": "Done",
+      "current": "Current step",
+      "todo": "Not started"
+    },
+    "intro": "Four short steps, about five minutes. Your answers stay in this browser tab until you send them.",
+    "time_note": "About five minutes. Your answers stay in this browser tab until you send them.",
+    "about_you": {
+      "callName": {
+        "label": "What should we call you?",
+        "hint": "Your name or your community name. This is what we'll use."
+      },
+      "email": {
+        "label": "Email address",
+        "hint": "We'll only use it to reply about your application."
+      }
+    },
+    "continue": "Continue",
+    "back": "Back",
+    "send": "Send application",
+    "sending": "Sending your application.",
+    "change": "Change",
+    "change_label": "Change your answers: {section}",
+    "no_answer": "Not answered",
+    "where_it_goes": {
+      "heading": "Where this goes",
+      "body": "Your application is stored securely by Kinmeet, and only the founder reads it. If you're not appointed, we delete it 6 months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details."
+    },
+    "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
+    "errors": {
+      "summary": "There is 1 thing to fix | There are {count} things to fix",
+      "summary_item": "{question}: {message}",
+      "choice_required": "Choose an answer to carry on.",
+      "confirm_required": "Tick the box to confirm, or go back if one of the rules applies to you.",
+      "answer_required": "Answer this question to carry on. A few sentences is plenty.",
+      "answer_too_long": "Your answer is a bit long. Keep it to {max} characters or fewer.",
+      "callName": {
+        "required": "Tell us what to call you. A community name is fine.",
+        "too_long": "That's a long name. Keep it to {max} characters or fewer."
+      },
+      "email": {
+        "required": "Enter your email address, so we can reply.",
+        "too_long": "That email address is too long. Check it's typed correctly.",
+        "invalid_email": "That email address looks incomplete. Check it has a full domain, like name{'@'}example.com."
+      }
+    },
+    "fields": {
+      "callName": "What to call you",
+      "email": "Email address",
+      "spam_check": "Spam check"
+    },
+    "redirect": {
+      "restarted": "We've started again at step 1, because answers aren't kept if the page reloads.",
+      "earlier_step": "There's a step to finish first, so we've taken you to it."
+    },
+    "stop": {
+      "under_18": {
+        "title": "These roles need an adult",
+        "body": "Thanks for wanting to help. Every one of these roles involves checks, money or responsibility, so they're for people aged 18 or over.",
+        "next": "When meets start, all-ages is the whole point, and you'd be very welcome. If you're under 16, come along with a parent or carer. If you're 16 or 17, you can come on your own once a parent or carer has said yes."
+      },
+      "not_independent": {
+        "title": "Trustees need to be independent",
+        "body": "Thanks for wanting to help. Trustees hold each other to account, so a trustee can't be related to, in a relationship with, or living with anyone else on the founding team.",
+        "next": "Roles that aren't trustee roles, like the artists and pilot group leads, don't have this rule, so have a look at those."
+      },
+      "see_roles": "See all the roles",
+      "say_hello": "Say hello",
+      "page_title": "{title}, {action}"
+    },
+    "send_again": "Try sending again",
+    "failed": {
+      "title": "That didn't send",
+      "unavailable": "Something went wrong at our end, so your application may not have reached us. Your answers are still here, and trying again won't send it twice.",
+      "rate_limited": "There have been a lot of tries from here in a short time. Your answers are still here. Please wait a minute, then try again.",
+      "spam_check": "The spam check couldn't load, so your application can't be sent at the moment. Your answers are still here, but they'll be lost if the page reloads.",
+      "copy_note": "If it still won't send, copy your answers so you don't lose them.",
+      "copy": "Copy my answers",
+      "copied": "Copied. Paste them somewhere safe, like a note or an email to yourself.",
+      "copy_fallback": "Your answers are in the box below, already selected. Use your device's copy command to copy them.",
+      "copy_box_label": "Your answers",
+      "say_hello_note": "You can also tell us it didn't work on the say hello page."
+    },
+    "sent": {
+      "label": "Sent",
+      "title": "Thanks, {name}. Your application is with us.",
+      "receipt_queued": "We've emailed you a short receipt. It doesn't repeat your answers, so keep a note of anything you'd like to remember.",
+      "receipt_not_requested": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
+      "next": "What happens next",
+      "back_to_roles": "Back to the roles",
+      "questions": "Questions in the meantime? You can ask on the say hello page.",
+      "page_title": "Application sent, {action}"
+    }
+  },
+  "forms": {
+    "turnstile": {
+      "notice": "A Cloudflare spam check runs when you press Send. It's the only outside script on this site.",
+      "interactive": "One more step: tick the spam check box below to send.",
+      "unavailable": "The spam check couldn't load, so this form can't be sent at the moment. Your answers are still here. Check your connection, then reload the page.",
+      "failed": "The spam check didn't work that time. Your answers are still here. Please try sending again."
+    },
+    "errors": {
+      "text_required": "Write something here to send it.",
+      "text_too_long": "That's a bit long. Keep it to {max} characters or fewer.",
+      "choice_required": "Choose an answer to send this.",
+      "confirm_required": "Tick the box to send this."
+    },
+    "count": {
+      "limit": "You can use up to {max} characters.",
+      "left": "You have {count} character left | You have {count} characters left",
+      "over": "You have {count} character too many | You have {count} characters too many"
+    },
+    "reveals_more": "Depending on your answer, we may ask more questions.",
+    "safety_note": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
+  },
+  "hello": {
+    "page_title": "Say hello",
+    "page_title_error": "Error: Say hello",
+    "title": "Say hello",
+    "lede": "Questions, ideas, or just curious? A real person reads every message and replies within a week.",
+    "form_title": "Write to us",
+    "fields": {
+      "callName": "What to call you",
+      "email": "Email address",
+      "message": "Your message",
+      "spam_check": "Spam check"
+    },
+    "callName": {
+      "label": "What should we call you?",
+      "hint": "Your name or your community name."
+    },
+    "email": {
+      "label": "Email address",
+      "hint": "So we can reply. We won't use it for anything else."
+    },
+    "message": {
+      "label": "Your message"
+    },
+    "send": "Send message",
+    "send_again": "Try sending again",
+    "sending": "Sending your message.",
+    "errors": {
+      "callName": {
+        "required": "Tell us what to call you. A community name is fine.",
+        "too_long": "That's a long name. Keep it to {max} characters or fewer."
+      },
+      "email": {
+        "required": "Enter your email address, so we can reply.",
+        "too_long": "That email address is too long. Check it's typed correctly.",
+        "invalid_email": "That email address looks incomplete. Check it has a full domain, like name{'@'}example.com."
+      }
+    },
+    "kept": {
+      "heading": "What happens to your message",
+      "body": "Your message is stored securely by Kinmeet. We delete it automatically 12 months after our last reply to you, or 12 months after you sent it if we haven't replied.",
+      "safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately. If someone needs protecting, they may share it with services that can help, such as the police.",
+      "privacy": "The {link} has the details.",
+      "privacy_link": "privacy notice"
+    },
+    "danger": {
+      "heading": "If someone is in danger",
+      "body": "Call 999 straight away. Messages here aren't read around the clock."
+    },
+    "sent": {
+      "label": "Sent",
+      "title": "Thanks, {name}. Your message is with us.",
+      "body": "We reply within a week, to the email address you gave.",
+      "again": "Send another message",
+      "page_title": "Message sent"
+    },
+    "failed": {
+      "title": "That didn't send",
+      "unavailable": "Something went wrong at our end, so your message may not have reached us. What you wrote is still here, and trying again won't send it twice.",
+      "rate_limited": "There have been a lot of tries from here in a short time. What you wrote is still here. Please wait a minute, then try again.",
+      "spam_check": "The spam check couldn't load, so your message can't be sent at the moment. What you wrote is still here, but it'll be lost if the page reloads.",
+      "copy_note": "If it still won't send, copy your message so you don't lose it.",
+      "copy": "Copy my message",
+      "copied": "Copied. Paste it somewhere safe, like a note or an email to yourself.",
+      "copy_fallback": "Your message is in the box below, already selected. Use your device's copy command to copy it.",
+      "copy_box_label": "Your message, ready to copy"
+    },
+    "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it."
+  },
+  "email": {
+    "greeting": "Hello,",
+    "footer": "Kinmeet is a planned UK network of local groups run by volunteers.",
+    "applicationReceipt": {
+      "subject": "We have received your application",
+      "received": "We have received your application to help run Kinmeet.",
+      "next": "We read every application ourselves and will reply by email. You do not need to do anything else for now.",
+      "notYou": "If you did not apply, someone may have typed your email address by mistake. You can ignore this email.",
+      "signOff": "From the Kinmeet team"
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "lead": "Messages and applications sent through the website. Each one is deleted automatically on its deletion date.",
+    "loading": "Loading…",
+    "loadFailed": "This list could not be loaded. Please reload the page.",
+    "actionFailed": "That did not work. Please reload the page and try again.",
+    "refreshFailed": "That was saved, but the list could not be refreshed. Please reload the page.",
+    "email": "Email",
+    "received": "Received",
+    "deleteAfter": "Deleted after",
+    "forName": "for {name}",
+    "hello": {
+      "heading": "Say hello messages",
+      "empty": "There are no messages.",
+      "replied": "Last reply",
+      "notReplied": "Not replied yet",
+      "markReplied": "Mark replied",
+      "repliedDone": "Marked as replied to {name}. The deletion date has moved on."
+    },
+    "applications": {
+      "heading": "Applications",
+      "empty": "There are no applications.",
+      "role": "Role",
+      "connection": "Knows a founder",
+      "connectionAnswers": {
+        "friend_or_acquaintance": "Friend or acquaintance",
+        "no": "No",
+        "not_sure": "Not sure"
+      },
+      "conflict": "Conflict to declare: this applicant may know a founder.",
+      "outcomeTold": "Outcome told",
+      "outcomeNotTold": "Not told yet",
+      "markOutcomeTold": "Mark outcome told",
+      "outcomeToldDone": "Marked the outcome as told to {name}. The deletion date has changed."
+    },
+    "safeguarding": {
+      "pass": "Pass to safeguarding",
+      "confirmHeading": "Pass this to safeguarding?",
+      "immediateDanger": "If anyone is in immediate danger, call 999 first.",
+      "whatHappens": "This takes it off this page for good. No one can reply to it, mark it or see it here again.",
+      "doNotCopy": "Do not reply to it, forward it, copy it, screenshot it or delete it.",
+      "tellLead": "Afterwards, tell the safeguarding lead that you have passed something on.",
+      "confirm": "Yes, pass it to safeguarding",
+      "cancel": "Cancel",
+      "done": "Passed to safeguarding. Now tell the safeguarding lead."
+    }
+  },
+  "error_page": {
+    "not_found": {
+      "page_title": "Page not found",
+      "sticker": "Not here",
+      "title": "We can't find that page",
+      "body": "The link may be out of date, or the page may not be ready yet. Kinmeet is still being set up, so some pages come later."
+    },
+    "failed": {
+      "page_title": "Something went wrong",
+      "sticker": "Oops",
+      "title": "Something went wrong",
+      "body": "This page didn't load properly. Please try again in a minute."
+    },
+    "home": "Go to the home page"
+  },
+  "promise": {
+    "page_title": "",
+    "title": "",
+    "lede": "",
+    "sections": {
+      "policy": {
+        "heading": "",
+        "blocks": []
+      },
+      "ages": {
+        "heading": "",
+        "blocks": []
+      },
+      "adults": {
+        "heading": "",
+        "blocks": []
+      }
+    }
+  },
+  "privacy": {
+    "page_title": "Privacy notice",
+    "title": "Privacy notice",
+    "last_updated": "Last updated {date}.",
+    "intro": "Kinmeet is being set up as a charity for the alterhuman community. We collect as little about you as we can, we never track you, and we never sell or share your details for marketing.",
+    "controller": {
+      "heading": "Who is responsible for your data",
+      "not_yet": "Kinmeet is not yet a registered charity. Until it is, the person responsible for your data is Kinmeet's founder.",
+      "contact": "You can contact us at {address}.",
+      "cio": "When Kinmeet becomes a charity (a CIO), it will take over responsibility and we will update this page."
+    },
+    "collect": {
+      "heading": "What we collect",
+      "hello_label": "If you use the say hello form:",
+      "hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
+      "trustee_label": "If you apply to be a founding trustee:",
+      "trustee": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "form_label": "When you send a form:",
+      "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
+    },
+    "never": {
+      "heading": "What we never collect",
+      "analytics": "No analytics or tracking of any kind, and no advertising.",
+      "cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work.",
+      "ip": "No record of your IP address with anything you send us.",
+      "other_sites": "Nothing from other websites: our pages load only from our own site, apart from Turnstile on form pages."
+    },
+    "why": {
+      "heading": "Why we use it",
+      "what": "What",
+      "why": "Why",
+      "basis": "Legal reason",
+      "hello": {
+        "what": "Say hello messages",
+        "why": "To reply to you",
+        "basis": "Our legitimate interest in answering people who contact us"
+      },
+      "trustee": {
+        "what": "Trustee applications",
+        "why": "To choose Kinmeet's first trustees",
+        "basis": "Our legitimate interest in setting up the charity safely"
+      },
+      "turnstile": {
+        "what": "Turnstile check",
+        "why": "To stop spam and abuse of our forms",
+        "basis": "Our legitimate interest in keeping the forms safe"
+      }
+    },
+    "others": {
+      "heading": "Who else sees it",
+      "cloudflare": "Cloudflare",
+      "body": "Only {cloudflare}, which hosts our website and stores our data for us under a contract, and runs Turnstile. Cloudflare is not allowed to use your data for anything else. We keep our data in Europe where Cloudflare lets us choose. Nobody else sees your details unless the law requires it, or someone is at risk of harm."
+    },
+    "keep": {
+      "heading": "How long we keep it",
+      "hello": "Say hello messages: 12 months after our last reply.",
+      "trustee": "Trustee applications that are not taken forward: 6 months after we tell you.",
+      "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
+      "automatic": "The website deletes these automatically."
+    },
+    "rights": {
+      "heading": "Your rights",
+      "ask": "You can ask us for a copy of what we hold about you, ask us to correct it, or ask us to delete it. You can also object to how we use it.",
+      "email": "Email {address} and we will reply within one month. It is free.",
+      "complain": "If you are unhappy with how we handle your data, please tell us first. You can also complain to the Information Commissioner's Office at ico.org.uk or on 0303 123 1113."
+    },
+    "under_18": {
+      "heading": "If you are under 18",
+      "rights": "You have the same rights as everyone else. You do not need a parent's permission to write to us.",
+      "private": "Please do not send us anything private about yourself or anyone else in a message.",
+      "danger": "If you are worried about someone's safety, call 999 in an emergency."
+    },
+    "changes": {
+      "heading": "Changes",
+      "body": "We will update this page when Kinmeet becomes a charity and when we add new features, and show the date at the top."
+    },
+    "draft": {
+      "scrambled_ip": "To stop spam, our website briefly uses a scrambled version of your internet connection's address (IP address) to limit how many forms can be sent from one place in a minute. It is never saved with what you send and is forgotten within minutes.",
+      "turnstile_what": "Turnstile check and sending limits",
+      "backups": "After deletion, a copy may stay in our secure recovery backups for up to 7 days before it is gone for good.",
+      "collect_trustee": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "safety_what": "A message that tells us someone may be at risk",
+      "safety_why": "To keep people safe",
+      "keep_hello": "Say hello messages: 12 months after our last reply, or 12 months after you sent it if we haven't replied.",
+      "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
+      "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
+      "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
+    }
+  },
+  "accessibility": {
+    "page_title": "Accessibility statement",
+    "title": "Accessibility statement",
+    "last_reviewed": "Last reviewed {date}.",
+    "intro": "We want everyone in our community to be able to use this website, including people who use a screen reader, keyboard only, voice control, magnification or other tools.",
+    "aim": {
+      "heading": "What we aim for",
+      "body": "We build the site to meet the Web Content Accessibility Guidelines (WCAG) 2.2 at level AA. That means, for example, you can:",
+      "keyboard": "use every part of the site with a keyboard;",
+      "zoom": "zoom text up to 400% without losing content;",
+      "screen_reader": "use the site with a screen reader;",
+      "motion": "turn off animation through your device settings;",
+      "plain_english": "read the content in plain English."
+    },
+    "known": {
+      "heading": "What we know is not right yet",
+      "items": []
+    },
+    "report": {
+      "heading": "Telling us about a problem",
+      "email": "If something on the site does not work for you, or you need information in another format, email {address}.",
+      "then": "Tell us the page and what went wrong. We will reply within 5 working days and try to fix the problem or find another way to help."
+    },
+    "meets": {
+      "heading": "Meets",
+      "body": "If you need adjustments to take part in a meet, contact your local group or {address}. We will work with you to make it possible."
+    },
+    "test": {
+      "heading": "How we test",
+      "body": "We check the site with automated tools and by hand with a keyboard and screen readers before each major change. We review this statement every year."
+    }
+  },
+  "signIn": {
+    "title": "Signing in",
+    "lead": "We could not sign you in to the Kinmeet admin pages.",
+    "problem": {
+      "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
+      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one that ends in your name.",
+      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "passkey_required": "To do this, confirm it is you with your passkey. A password is not enough for this step.",
+      "expired": "Signing in took too long, or was started in another browser. Please try again.",
+      "refused": "Kinmeet mail did not confirm who you are. Please try again.",
+      "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
+    },
+    "tryAgain": "Try again"
   }
 }

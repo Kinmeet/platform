@@ -1,5 +1,7 @@
 import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { deployEnvironmentProblem } from './shared/deploy-env'
 import { buildSecurityHeaders } from './server/utils/security-headers'
 
 // Static files are served by Workers static assets without running the
@@ -17,13 +19,74 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   telemetry: false,
 
-  modules: ['@nuxtjs/i18n', '@nuxt/eslint'],
+  modules: ['@nuxt/ui', '@nuxtjs/i18n', '@nuxt/eslint', '@nuxthub/core', '@nuxtjs/robots'],
+
+  // Nuxt UI (ADR-0011). Our fonts are already bundled (ADR-0007), so its
+  // fonts module stays off. Colour mode stays off: it adds an inline script
+  // and the site has one theme.
+  ui: {
+    fonts: false,
+    colorMode: false,
+  },
+
+  // Icons never come from another origin (firm rule 1, ADR-0011). Every icon
+  // is bundled at build time from collections installed in node_modules
+  // (@iconify-json/lucide). With provider 'none' there is no runtime fetch
+  // at all, from the Iconify API, a CDN or our own icon endpoint. An icon
+  // name built at runtime won't render: list it in clientBundle.icons.
+  icon: {
+    provider: 'none',
+    fallbackToApi: false,
+    serverBundle: false,
+    clientBundle: {
+      scan: { globInclude: ['app/**/*.{vue,ts}', 'shared/**/*.ts'] },
+    },
+  },
+
+  // NuxtHub for hub:db only (ADR-0009). Wrangler is the only tool that
+  // applies migrations, everywhere: `bun run db:migrate:local` in development,
+  // scripts/d1-migrate.sh on deploy. hub:kv, hub:blob and hub:cache stay off.
+  hub: {
+    db: {
+      dialect: 'sqlite',
+      // The local D1 that Wrangler migrates, never libSQL.
+      driver: 'd1',
+      migrationsDirs: [fileURLToPath(new URL('./migrations/db', import.meta.url))],
+      applyMigrationsDuringDev: false,
+      applyMigrationsDuringBuild: false,
+    },
+  },
+
+  // No environment is indexed yet (#106). Staging and Previews never will be;
+  // whether live is indexed before launch goes to the founder's M1 review,
+  // and turning it on is this one setting. With it off, every page sends
+  // `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and
+  // /robots.txt disallows everything.
+  site: {
+    indexable: false,
+  },
+
+  robots: {
+    // On by default. Its client code can load a bot detection library and
+    // keep results in localStorage, which we don't want near visitors.
+    botDetection: false,
+    // Keep /robots.txt to the rules alone.
+    credits: false,
+  },
 
   css: ['~/assets/css/main.css'],
 
   features: {
     // Keep component CSS in files so the policy can stay style-src 'self'.
     inlineStyles: false,
+  },
+
+  runtimeConfig: {
+    public: {
+      // Set per environment by NUXT_PUBLIC_TURNSTILE_SITE_KEY in wrangler.jsonc
+      // (#20). Empty means the spam check can't load and forms say so.
+      turnstileSiteKey: '',
+    },
   },
 
   typescript: {
@@ -41,14 +104,37 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'cloudflare_module',
+    // Scheduled jobs (ADR-0002: server/tasks/). Each cron here must also be
+    // listed under `triggers.crons` in wrangler.jsonc, which is kept by hand.
+    experimental: { tasks: true },
+    scheduledTasks: {
+      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31).
+      '17 3 * * *': ['retention:delete-expired'],
+    },
     cloudflare: {
-      // wrangler.jsonc is kept by hand so environments and bindings are reviewed.
-      deployConfig: false,
+      // NuxtHub turns deployConfig on: the build writes .output/server/wrangler.json
+      // from the hand-kept wrangler.jsonc, flattening the CLOUDFLARE_ENV
+      // environment into it (ADR-0009). Bindings are still written only in
+      // wrangler.jsonc; scripts/check-generated-config.ts checks the result.
       nodeCompat: true,
     },
   },
 
+  // The deployed entry refuses oversized bodies before Nitro (ADR-0008).
+  // Production only: a custom entry breaks `nuxt dev`.
+  $production: {
+    nitro: {
+      entry: fileURLToPath(new URL('./worker/entry.ts', import.meta.url)),
+    },
+  },
+
   hooks: {
+    // Without CLOUDFLARE_ENV, Workers Builds would ship the local config, and
+    // `--env` can't save it, so the build stops first (ADR-0009).
+    'build:before': () => {
+      const problem = deployEnvironmentProblem(process.env)
+      if (problem) throw new Error(problem)
+    },
     'nitro:build:public-assets': async (nitro) => {
       const publicDir = nitro.options.output.publicDir
       // Pages must be rendered by the Worker so they get a nonce and, on form
@@ -58,6 +144,12 @@ export default defineNuxtConfig({
       const pages = files.filter((file) => file.endsWith('.html'))
       if (pages.length > 0) {
         throw new Error(`Prerendered pages are not allowed: ${pages.join(', ')}`)
+      }
+      // OFL condition 2: the font licences ship with the fonts (ADR-0007).
+      const licences = ['fonts/Fredoka-OFL.txt', 'fonts/AtkinsonHyperlegibleNext-OFL.txt']
+      const missing = licences.filter((licence) => !files.includes(licence))
+      if (missing.length > 0) {
+        throw new Error(`Font licences missing from the build: ${missing.join(', ')}`)
       }
       await writeFile(join(publicDir, '_headers'), staticAssetHeaders())
     },

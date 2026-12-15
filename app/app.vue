@@ -1,11 +1,14 @@
 <script setup lang="ts">
-const head = useLocaleHead()
+// Each page sets its own title; the site name goes after it (#11).
+const head = useSiteHead()
 </script>
 
 <template>
   <Html :lang="head.htmlAttrs?.lang">
     <Body>
-      <NuxtPage />
+      <NuxtLayout>
+        <NuxtPage />
+      </NuxtLayout>
     </Body>
   </Html>
 </template>
