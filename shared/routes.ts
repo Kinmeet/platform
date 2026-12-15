@@ -2,6 +2,7 @@ import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
+import { dataPage } from './pages/data'
 import { aboutPage } from './pages/about'
 
 /**
@@ -42,12 +43,15 @@ export interface DraftablePage {
  * - the all-ages promise (#77), once its copy is agreed;
  * - the privacy notice (#144) and the accessibility statement (#145), once
  *   the founder's M1 review has agreed them;
+ * - how we handle data (#302), generated from the purposes registry, which
+ *   the founder publishes with the privacy notice.
  * - the About page (#304), once the founder's M1 review agrees its words.
  */
 export const draftablePages: readonly DraftablePage[] = [
   promisePage,
   privacyPage,
   accessibilityPage,
+  dataPage,
   aboutPage,
 ]
 

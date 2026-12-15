@@ -10,6 +10,7 @@
       "roles": "Roles",
       "say_hello": "Say hello",
       "promise": "Our all-ages promise",
+      "privacy": "Privacy notice",
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
@@ -1105,6 +1106,40 @@
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
+  },
+  "data_page": {
+    "page_title": "How we handle data",
+    "title": "How we handle data",
+    "intro": "This page lists everything our forms can collect, why we collect it, how long we keep it and who can read it.",
+    "generated": "The website builds this page from the same list it uses to collect and delete information, so the two always match.",
+    "privacy": "Our {link} explains who is responsible for your data and what your rights are.",
+    "privacy_link": "privacy notice",
+    "table": {
+      "heading": "What our forms collect",
+      "what": "What",
+      "why": "Why",
+      "keep": "How long we keep it",
+      "readers": "Who can read it"
+    },
+    "keep": {
+      "replied": "{months} months after our last reply. If we haven't replied, {months} months after you sent it.",
+      "outcome_told": "If we don't take your application forward, {months} months after we tell you.",
+      "round_close": "If we haven't told you the outcome yet: {months} months after applications close, or {months} months after you applied if no closing date was set."
+    },
+    "readers": {
+      "organiser": "Local group organisers",
+      "group_safeguarding_contact": "Group safeguarding contacts",
+      "central_team": "The central team",
+      "secretary": "The secretary",
+      "treasurer": "The treasurer",
+      "safeguarding_lead": "The safeguarding lead and their deputy",
+      "trustee": "The trustees",
+      "chair": "The chair of the trustees",
+      "developer": "The developer"
+    },
+    "founder_roles": "Until the trustees are appointed, the founder holds all of these roles.",
+    "safeguarding": "If a message tells us someone may be at risk, it goes only to our safeguarding lead and their deputy. They keep it separately under our safeguarding policy, and the website does not delete it automatically.",
+    "automatic": "The website deletes everything in the table above automatically when its time is up."
   },
   "accessibility": {
     "page_title": "Accessibility statement",

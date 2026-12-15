@@ -3,6 +3,7 @@ import { publishedRoles } from '../../../shared/forms/roles'
 import { privacyPage } from '../../../shared/pages/privacy'
 import { accessibilityPage } from '../../../shared/pages/accessibility'
 import { promisePage } from '../../../shared/pages/promise'
+import { dataPage } from '../../../shared/pages/data'
 import { aboutPage } from '../../../shared/pages/about'
 import {
   accessRoutes,
@@ -199,8 +200,35 @@ describe('accessibility statement page', () => {
   })
 
   it('is the page the footer links to', () => {
-    expect(footerNav.find((link) => link.id === 'data')?.path).toBe(privacyPage.path)
     expect(footerNav.find((link) => link.id === 'accessibility')?.path).toBe(accessibilityPage.path)
+  })
+})
+
+// How we handle data (#302) is generated from the purposes registry and waits for the founder's
+// M1 review with the privacy notice. The notice has its own page, /privacy (plan 6.2).
+describe('how we handle data page', () => {
+  it('is a draft while unpublished, so its footer link stays hidden', () => {
+    expect(dataPage.published).toBe(false)
+    expect(draftRoutes).toContain(dataPage.path)
+    expect(hasPage(dataPage.path)).toBe(false)
+  })
+
+  it('becomes a public route once published, so the end-to-end checks load it', () => {
+    const routes = build(dataPage.path)
+    expect(routes).toContainEqual({ path: dataPage.path, form: false })
+    expect(hasPage(dataPage.path, routes)).toBe(true)
+  })
+
+  it('keeps every other route the same either way', () => {
+    const published = build(dataPage.path)
+    expect(published.filter((route) => route.path !== dataPage.path)).toEqual(build())
+  })
+
+  it('is a different page from the privacy notice, and each has its own footer link', () => {
+    expect(privacyPage.path).toBe('/privacy')
+    expect(dataPage.path).toBe('/how-we-handle-data')
+    expect(footerNav.find((link) => link.id === 'privacy')?.path).toBe(privacyPage.path)
+    expect(footerNav.find((link) => link.id === 'data')?.path).toBe(dataPage.path)
   })
 })
 
