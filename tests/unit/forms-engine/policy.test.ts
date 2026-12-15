@@ -392,7 +392,7 @@ describe('forms in Welsh', () => {
       'item:a.label',
       'Eich iechyd a’ch meddyginiaeth',
     )
-    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    expect(hasSensitiveTerm('Eich iechyd a’ch meddyginiaeth')).toBe(false)
     const before = { definition: welsh(english), settings }
     expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
     // A Welsh translation added to a form that had none.
@@ -412,6 +412,18 @@ describe('forms in Welsh', () => {
     const before = { definition: english, settings }
     const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
     expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
+  })
+  it('needs a second approver for a sensitive term in translated text that is not asking text', () => {
+    // Only a translated page title changes, which the Welsh asking-text rule doesn't cover, so
+    // only the term check over every language can catch it (Ezra, #297).
+    const before = translate(english, 'cy', 'page:p1.title', 'Un')
+    const after = translate(english, 'cy', 'page:p1.title', 'Your health')
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: before, settings }),
+    ).toBe(false)
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: after, settings }),
+    ).toBe(true)
   })
 })
 

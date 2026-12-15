@@ -280,7 +280,7 @@ function allText(def: Definition): string[] {
 }
 
 /**
- * Languages whose sensitive-term list no speaker has reviewed yet. The list in `publish.ts` is
+ * Languages whose sensitive-term list no speaker has reviewed yet. The list in `copy.ts` is
  * English, so in these languages the check can't see a sensitive term: until a reviewed list
  * exists, any new or changed asking text in them, and turning one on, needs a second person.
  */
@@ -323,7 +323,7 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (allText(next.definition).some((text) => hasSensitiveTerm({ 'en-GB': { text } }))) return true
+  if (allText(next.definition).some((text) => hasSensitiveTerm(text))) return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true

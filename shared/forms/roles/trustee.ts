@@ -2,7 +2,7 @@ import type { PublishedRole } from './types'
 
 /**
  * Trustee: the only role open in Sprint 1 (Q3). Its application form, with
- * its questions and wording, is the stored `trustee` form (ADR-0010).
+ * its questions and wording, is the stored `trustee` form (ADR-0011).
  */
 export const trustee = {
   slug: 'trustee',
