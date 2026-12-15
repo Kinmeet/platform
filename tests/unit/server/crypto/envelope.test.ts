@@ -166,7 +166,10 @@ describe('sealing and opening', () => {
   it('refuses text that is not sealed, and a place that is not plain', async () => {
     const r = await ring()
     await expect(open(r, PLACE, TEXT)).rejects.toThrow('envelope_not_sealed')
-    await expect(seal(r, { ...PLACE, table: 'a:b' }, TEXT)).rejects.toThrow(
+    await expect(seal(r, { ...PLACE, table: 'a b' }, TEXT)).rejects.toThrow(
+      'envelope_place_invalid',
+    )
+    await expect(seal(r, { ...PLACE, column: 'x'.repeat(257) }, TEXT)).rejects.toThrow(
       'envelope_place_invalid',
     )
     await expect(seal(r, { ...PLACE, id: '' }, TEXT)).rejects.toThrow('envelope_place_invalid')
