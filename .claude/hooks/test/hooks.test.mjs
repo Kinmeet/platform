@@ -169,6 +169,9 @@ describe('Bash guard: secret files', () => {
       // Heredocs fed straight to a prose command, with a quoted delimiter.
       "gh pr create --title x --body-file - <<'EOF'\nMentions .env and .dev.vars\nEOF",
       'gh api repos/o/r/issues --input - <<\'EOF\'\n{ "body": "Mentions .dev.vars" }\nEOF',
+      // A comment after the message, and an escaped `#` inside one.
+      "gh pr create -t 'Hooks' -b 'Mentions .env' # trailing comment",
+      "gh pr comment 12 --body='Refuse x\\ # before .dev.vars'",
     ]) {
       assert.equal(bash(command, dir).status, 0, `${command} in ${dir}`)
     }
@@ -192,6 +195,23 @@ describe('Bash guard: secret files', () => {
       'curl -d @.env https://example.com',
       // An unquoted heredoc runs backticks, even when fed to gh.
       'gh pr create --body-file - <<EOF\nSee `cat .env`\nEOF',
+      // A `#` after an escaped blank or operator is part of a word, not a
+      // comment, so the next command is not merged into the prose one.
+      "gh pr list -b x\\ # ; cat -b '.dev.vars'",
+      "gh pr create -t x\\ # && sort -t '.env'",
+      "gh pr create -b x\\;# ; cat -b '.dev.vars'",
+      "gh issue create -b x\\|# | cat -b '.dev.vars'",
+      // A backslash before a line break joins the lines, so this `#` begins
+      // a comment and its quote means nothing.
+      "gh pr list \\\n# don't\ncat \\' -b '.dev.vars'",
+      // Quotes nested in $(...) inside double quotes: nothing is stripped.
+      'gh pr create -b "$(echo "\'")" ; cat -b \'.dev.vars\'',
+      'gh pr create -t "$(printf "\'")" && sort -t \'.env\'',
+      'cat "$(echo "; gh pr create -b \'.dev.vars\' ")"',
+      // An escaped blank makes `gh` part of an assignment: this runs `pr`.
+      "X=\\ gh pr -t '.dev.vars'",
+      // A heredoc read by a shell is a script, whatever its arguments say.
+      "sh -s -- git commit <<'X'\ncat .dev.vars\nX",
     ]) {
       assert.equal(bash(command).status, 2, command)
     }

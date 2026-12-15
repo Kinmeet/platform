@@ -42,78 +42,181 @@ const MAX_SCAN_BYTES = 1024 * 1024
 // checked, but only from the command it belongs to (#200): `-b` or `-t`
 // before a quoted path is an ordinary flag in `cat`, `sort` or `head`.
 // Content is still scanned for secrets before a commit or push.
+//
+// What is prose is decided from the words that `scan()` finds, never by a
+// pattern over the raw text (Security Reviewer, #251). A flag and its value
+// are removed only where the scan sees both as words outside quotes and
+// comments, and only when the scan is sure it reads the command as bash
+// does. Anywhere the two could disagree, the text stays checked.
 
-// The start of a command: operators and space, then subshell or group
-// openers, then environment assignments and wrappers such as `env`. A prose
-// command is recognised only as the command word, never as a later argument
-// or in a comment (Security Reviewer, #251).
-const COMMAND_START = String.raw`^[\s;&|]*(?:[({!]\s*)*(?:(?:\w+=\S*|command|env|exec|nohup|time)\s+)*`
-const GIT_OPTIONS = String.raw`(?:\s+(?:-[cC]\s+\S+|--[\w-]+(?:=\S+)?))*`
-const GH_OPTIONS = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)\S+)?`
-const GIT_COMMIT = new RegExp(String.raw`${COMMAND_START}git${GIT_OPTIONS}\s+commit\b`)
-const GH_TEXT = new RegExp(String.raw`${COMMAND_START}gh${GH_OPTIONS}\s+(?:pr|issue)\b`)
-const GH_API = new RegExp(String.raw`${COMMAND_START}gh${GH_OPTIONS}\s+api\b`)
+// Blanks and the characters that end a word without ending a command.
+const BLANKS = new Set([' ', '\t', '(', ')', '<', '>'])
+// The characters that end a command: `;`, `&`, `&&`, `|`, `||`, line breaks.
+const SEPARATORS = new Set([';', '&', '|', '\n'])
 
-// A quoted value, unless it is double-quoted and runs a command: `$(...)` and
-// backticks inside double quotes are run, so that text is checked.
-const QUOTED = String.raw`("(?:[^"\\$` + '`' + String.raw`]|\\.|\$(?!\())*"|'[^']*')`
+// Scans a command the way bash splits it into commands and words. Returns
+// `parts`, the commands as [start, end) ranges that join back to the
+// original text; `words`, the [start, end) ranges of the words outside
+// comments, each with the index of its part; and `unsure`, true when bash
+// could read the quoting differently: a quote is left open, or a double
+// quote holds `$(...)`, `${...}` or backticks whose own quotes bash would
+// nest (`"$(echo "'")"`).
+//
+// `$'...'` is a quote in which `\'` is escaped. A `#` begins a comment only
+// at the start of a word, that is after an unescaped blank or separator, so
+// `x\ #` and `x\;#` are one word, as in bash. A backslash before a line
+// break joins the lines.
+function scan(text) {
+  const parts = []
+  const words = []
+  let partStart = 0
+  let wordStart = -1
+  let unsure = false
+  const endWord = (i) => {
+    if (wordStart !== -1) words.push({ start: wordStart, end: i, part: parts.length })
+    wordStart = -1
+  }
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '\\' && text[i + 1] === '\n') {
+      i++
+      continue
+    }
+    if (BLANKS.has(c) || SEPARATORS.has(c)) {
+      endWord(i)
+      if (SEPARATORS.has(c)) {
+        if (i > partStart) parts.push({ start: partStart, end: i })
+        partStart = i
+        while (text[i + 1] === c) i++
+      }
+      continue
+    }
+    if (c === '#' && wordStart === -1) {
+      const end = text.indexOf('\n', i)
+      i = (end === -1 ? text.length : end) - 1
+      continue
+    }
+    if (wordStart === -1) wordStart = i
+    if (c === '\\') i++
+    else if (c === "'") {
+      const end = text.indexOf("'", i + 1)
+      if (end === -1) unsure = true
+      i = end === -1 ? text.length : end
+    } else if (c === '$' && text[i + 1] === "'") {
+      let j = i + 2
+      while (j < text.length && text[j] !== "'") j += text[j] === '\\' ? 2 : 1
+      if (j >= text.length) unsure = true
+      i = j
+    } else if (c === '"') {
+      let j = i + 1
+      let nests = false
+      let depth = 0
+      let backticks = 0
+      for (; j < text.length && text[j] !== '"'; j++) {
+        const d = text[j]
+        if (d === '\\') j++
+        else if (d === '`') backticks++
+        else if (d === '$' && (text[j + 1] === '(' || text[j + 1] === '{')) nests = true
+        else if (d === '(' || d === '{') depth++
+        else if (d === ')' || d === '}') depth--
+      }
+      if (j >= text.length || backticks % 2 === 1 || (nests && depth !== 0)) unsure = true
+      i = j
+    }
+  }
+  endWord(text.length)
+  parts.push({ start: partStart, end: text.length })
+  return { parts, words, unsure }
+}
 
-// The message flags of one command: `flag` is the option, `joiner` what
-// comes between it and the quoted value.
-function messageFlags(segment) {
-  // `git commit -t` is a template file, so only -m and --message are text.
-  if (GIT_COMMIT.test(segment)) return { flag: '-m|--message', joiner: String.raw`(?:\s+|=)` }
-  if (GH_TEXT.test(segment)) return { flag: '-b|--body|-t|--title', joiner: String.raw`(?:\s+|=)` }
+// Splits a command into the commands it runs. The parts join back to the
+// original text.
+function segments(text) {
+  return scan(text).parts.map(({ start, end }) => text.slice(start, end))
+}
+
+// Words that may come before the command word: environment assignments and
+// wrappers such as `env`. A group opener (`{`, `!`) is skipped too.
+const ASSIGNMENT = /^[A-Za-z_]\w*=/
+const WRAPPERS = new Set(['{', '!', 'command', 'env', 'exec', 'nohup', 'time'])
+
+// The message flags of a prose command, given its words as text: `flags`
+// the options whose value is message text, and `field` for `gh api`, where
+// the value is `title=` or `body=` and then the text. Null for any other
+// command. The command word and subcommand must be plain words, so an
+// escaped or quoted spelling (`X=\ gh pr` runs `pr`) is never prose.
+function messageFlags(words) {
+  let i = 0
+  while (i < words.length && (ASSIGNMENT.test(words[i]) || WRAPPERS.has(words[i]))) i++
+  if (words[i] === 'git') {
+    i++
+    while (/^-[cC]$/.test(words[i] ?? '') || /^--[\w-]+(?:=\S+)?$/.test(words[i] ?? ''))
+      i += /^-[cC]$/.test(words[i]) ? 2 : 1
+    // `git commit -t` is a template file, so only -m and --message are text.
+    return words[i] === 'commit' ? { flags: ['-m', '--message'] } : null
+  }
+  if (words[i] !== 'gh') return null
+  i++
+  if (words[i] === '-R' || words[i] === '--repo') i += 2
+  else if (/^--repo=\S+$/.test(words[i] ?? '')) i++
+  if (words[i] === 'pr' || words[i] === 'issue') return { flags: ['-b', '--body', '-t', '--title'] }
   // `-F` and `--field` read a file when the value starts with `@`, so only
   // the raw fields are text.
-  if (GH_API.test(segment))
-    return { flag: '-f|--raw-field', joiner: String.raw`\s+(?:title|body)=` }
+  if (words[i] === 'api') return { flags: ['-f', '--raw-field'], field: /^(?:title|body)=/ }
   return null
 }
 
-function isProseCommand(segment) {
-  return messageFlags(segment) !== null
+// A quoted value whose text is not run: single quotes, or double quotes
+// without `$(...)` or backticks.
+const QUOTED = new RegExp(
+  String.raw`^(?:"(?:[^"\\$` + '`' + String.raw`]|\\.|\$(?!\())*"|'[^']*')$`,
+)
+
+// The words of each part of a scan, as text.
+function wordsByPart(text, { parts, words }) {
+  return parts.map((_, n) =>
+    words
+      .filter((word) => word.part === n)
+      .map((word) => ({ ...word, text: text.slice(word.start, word.end) })),
+  )
 }
 
-function withoutMessages(segment) {
-  const message = messageFlags(segment)
-  if (!message) return segment
-  const pattern = new RegExp(String.raw`(^|\s)(?:${message.flag})${message.joiner}${QUOTED}`, 'g')
-  return segment.replace(pattern, '$1')
+// True when the last command on a line is a prose command.
+function endsInProseCommand(line) {
+  const words = wordsByPart(line, scan(line)).at(-1)
+  return messageFlags(words.map((word) => word.text)) !== null
 }
 
-// Splits a command into the commands it runs, at `;`, `&`, `&&`, `|`, `||`
-// and line breaks outside quotes, so a quoted message may hold any of them.
-// `$'...'` is a quote in which `\'` is escaped. A `#` at the start of a word
-// begins a comment, whose quotes mean nothing. The parts join back to the
-// original text.
-function segments(text) {
-  const parts = []
-  let start = 0
-  let quote = null
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (quote) {
-      if (c === '\\' && quote !== "'") i++
-      else if (c === quote[quote.length - 1]) quote = null
-      continue
-    }
-    if (c === '\\') i++
-    else if (c === '$' && text[i + 1] === "'") {
-      quote = "$'"
-      i++
-    } else if (c === '"' || c === "'") quote = c
-    else if (c === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
-      const end = text.indexOf('\n', i)
-      i = (end === -1 ? text.length : end) - 1
-    } else if (c === ';' || c === '&' || c === '|' || c === '\n') {
-      if (i > start) parts.push(text.slice(start, i))
-      start = i
-      while (text[i + 1] === c) i++
+// The text with every message flag and its quoted value removed, as the scan
+// sees them. If the scan is unsure, nothing is removed.
+function withoutMessages(text) {
+  const result = scan(text)
+  if (result.unsure) return text
+  const cuts = []
+  for (const words of wordsByPart(text, result)) {
+    const message = messageFlags(words.map((word) => word.text))
+    if (!message) continue
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i].text
+      const flag = message.flags.find((f) => word === f || word.startsWith(`${f}=`))
+      if (!flag) continue
+      // `-m 'text'`, or `--message='text'` in one word.
+      const joined = word.length > flag.length && !message.field
+      const value = joined ? words[i] : words[i + 1]
+      if (!value) continue
+      let quoted = joined ? value.text.slice(flag.length + 1) : value.text
+      if (message.field) {
+        if (!message.field.test(quoted)) continue
+        quoted = quoted.replace(message.field, '')
+      }
+      if (!QUOTED.test(quoted)) continue
+      cuts.push([words[i].start, value.end])
+      if (!joined) i++
     }
   }
-  parts.push(text.slice(start))
-  return parts
+  let out = text
+  for (const [start, end] of cuts.reverse()) out = out.slice(0, start) + out.slice(end)
+  return out
 }
 
 // A heredoc: the line that opens it, and its body up to the delimiter line.
@@ -132,8 +235,8 @@ const HEREDOC = new RegExp(
 // command it is fed to is `git commit` or `gh`, or it is `cat` inside a
 // `$(...)` in such a command's message. `bash -s gh pr <<EOF` is a script.
 function feedsProse(opener) {
+  if (!endsInProseCommand(opener)) return false
   const command = segments(opener).at(-1)
-  if (!isProseCommand(command)) return false
   const inner = Math.max(command.lastIndexOf('$('), command.lastIndexOf('`'))
   return inner === -1 || /^[$(`]*\s*cat\s*$/.test(command.slice(inner))
 }
@@ -156,7 +259,7 @@ function withoutProse(command) {
     bodies.push(body)
     return `${start}${opener}${marker}${after}\0${bodies.length - 1}\0`
   })
-  const split = segments(rest).map(withoutMessages).join('')
+  const split = withoutMessages(rest)
   const bare = split
     .replace(/\0\d+\0/g, ' ')
     .replace(/\$'(?:[^'\\]|\\.)*'|'[^']*'|"(?:[^"\\]|\\.)*"/g, ' ')
