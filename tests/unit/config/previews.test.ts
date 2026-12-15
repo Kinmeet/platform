@@ -103,6 +103,7 @@ describe('Previews of the platform Worker', () => {
     // A Preview, and one deployment of it.
     expect(originAllowed('https://main.preview.kinmeet.org.uk', preview)).toBe(true)
     expect(originAllowed('https://6f0d92d3-main.preview.kinmeet.org.uk', preview)).toBe(true)
+    expect(originAllowed('https://a8e7cc28.preview.kinmeet.org.uk', preview)).toBe(true)
     expect(originAllowed('https://kinmeet.org.uk', preview)).toBe(false)
     expect(originAllowed('https://preview.kinmeet.org.uk', preview)).toBe(false)
     expect(originAllowed('https://a.b.preview.kinmeet.org.uk', preview)).toBe(false)

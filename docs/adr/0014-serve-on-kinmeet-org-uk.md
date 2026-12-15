@@ -18,7 +18,7 @@ Kinmeet now owns kinmeet.org.uk, which is in the Kinmeet Cloudflare account and 
 
 Sign-in through Kinmeet mail (ADR-0012) needs one known origin per environment for its redirect URLs.
 
-Cloudflare Worker Previews can use a custom domain. A domain `app.example.com` set to serve Previews only gives `<preview-name>.app.example.com`, and each deployment gets `<deployment-id>-<preview-name>.app.example.com`. Cloudflare creates the wildcard DNS record and certificate. With production switched off on that domain, only its subdomains route to the Worker: the bare host serves nothing.
+Cloudflare Worker Previews can use a custom domain. A domain `app.example.com` set to serve Previews only gives `<preview-name>.app.example.com`, and the docs say each deployment gets `<deployment-id>-<preview-name>.app.example.com`. In practice (the first Preview on 15 December 2026) a deployment came out as `<deployment-id>.app.example.com`; both are one label, so either is covered. Cloudflare creates the wildcard DNS record and certificate. With production switched off on that domain, only its subdomains route to the Worker: the bare host serves nothing.
 
 ## Decision
 
@@ -27,7 +27,7 @@ The founder chose these hostnames on 15 December 2026:
 | Environment | Host                                                                                                                                                                                                                      |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Live        | `https://kinmeet.org.uk`, a custom domain on the `platform` Worker's production. Admin is at `/admin` on the same origin.                                                                                                 |
-| Previews    | `https://<branch>.preview.kinmeet.org.uk`, with each deployment at `<id>-<branch>.preview.kinmeet.org.uk`. They come from `preview.kinmeet.org.uk` as a custom domain with `previews_enabled: true` and `enabled: false`. |
+| Previews    | `https://<branch>.preview.kinmeet.org.uk`, with each deployment at `<id>.preview.kinmeet.org.uk`. They come from `preview.kinmeet.org.uk` as a custom domain with `previews_enabled: true` and `enabled: false`. |
 | Staging     | `https://preview.kinmeet.org.uk`. A zone redirect rule (302, keeping the path and query) sends it to `https://main.preview.kinmeet.org.uk`.                                                                               |
 
 The founder asked for staging on the bare host itself. Cloudflare has no way to pin one Preview there, so the redirect is the closest fit.

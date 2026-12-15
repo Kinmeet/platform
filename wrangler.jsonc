@@ -174,7 +174,7 @@
       // kinmeet.org.uk (#184, ADR-0014). Production is served on the apex.
       // preview.kinmeet.org.uk serves Previews only (`enabled: false`): each
       // one at <branch>.preview.kinmeet.org.uk, each deployment at
-      // <id>-<branch>.preview.kinmeet.org.uk. The bare host is a zone redirect
+      // <id>.preview.kinmeet.org.uk (one label either way). The bare host is a zone redirect
       // rule to the `main` Preview (staging), since Cloudflare serves no
       // Preview there. An Access app covers *.preview.kinmeet.org.uk.
       "routes": [
