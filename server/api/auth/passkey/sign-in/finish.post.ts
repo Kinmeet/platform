@@ -15,6 +15,7 @@ import {
   takeCeremonyCookie,
 } from '../../../../utils/auth/passkey-routes'
 import {
+  clearSessionCookie,
   endSession,
   sessionToken,
   setSessionCookie,
@@ -51,14 +52,15 @@ export default definePasskeyRoute(
       response: body.response,
       now: ctx.now,
     })
+    // A passkey that checks out replaces whatever session this browser had,
+    // even if it is then refused for having no role.
+    const existing = sessionToken(ctx.event)
+    if (existing) await endSession(ctx.db, authConfig(ctx.env), existing)
     if ((await activeGrants(ctx.store, person.id, ctx.now)).length === 0) {
+      if (existing) clearSessionCookie(ctx.event)
       throw new PasskeyRefusal(403, 'no_role')
     }
     await recordSignIn(ctx.store, person.id, ctx.now)
-
-    // A new sign-in replaces whatever session this browser had.
-    const existing = sessionToken(ctx.event)
-    if (existing) await endSession(ctx.db, authConfig(ctx.env), existing)
     const { token, maxAge } = await startPersonSession(ctx.db, {
       personId: person.id,
       kind: person.kind,
