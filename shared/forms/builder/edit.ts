@@ -79,6 +79,11 @@ export function keyFrom(def: Definition, label: string, except?: string): string
 }
 
 const SCALE_TOP = 5
+/** The length limit a new text question starts with; the author may change it up to the policy's cap. */
+const DEFAULT_LENGTH: Partial<Record<QuestionType, number>> = {
+  'text.short': 100,
+  'text.long': 2000,
+}
 
 /**
  * The least the policy allows, and never below `internal`: an author may raise it, or lower a
@@ -106,6 +111,9 @@ export function blankQuestion(def: Definition, type: QuestionType, label = ''): 
     ]
   if (type === 'rating') q.scale = { max: SCALE_TOP }
   if (type === 'scale') q.scale = { min: 1, max: SCALE_TOP }
+  // Every text answer has the engine's ceiling; start new questions lower.
+  const limit = DEFAULT_LENGTH[type]
+  if (limit !== undefined) q.validation = [{ rule: 'maxLength', value: limit }]
   return q
 }
 export const blankContent = (def: Definition): Content => ({
