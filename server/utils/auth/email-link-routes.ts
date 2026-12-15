@@ -18,7 +18,7 @@ import {
   setResponseStatus,
   toWebRequest,
 } from 'h3'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { IdentityError, identityStoreFromEnv, type IdentityStore } from '../../identity/store'
 import { isSameOriginJsonPost, parseJsonObject, readCappedBody } from '../forms/request'
 import { withinRateLimit } from '../forms/rate-limit'
@@ -26,6 +26,13 @@ import { originAllowed } from '../forms/site-origin'
 import type { SignInMailerEnv } from '../email/sign-in-link'
 import { authEnv } from './config'
 import type { PasskeyEnv } from './passkey-routes'
+
+/** An email link's token: what `randomToken()` makes. */
+export const linkToken = z
+  .string()
+  .min(32)
+  .max(100)
+  .regex(/^[A-Za-z0-9_-]+$/)
 
 /** Both routes take a small body: an address, or a token. */
 export const EMAIL_LINK_BODY_CAP = 1024
