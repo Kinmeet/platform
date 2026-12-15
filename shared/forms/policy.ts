@@ -10,6 +10,7 @@ import type {
   Definition,
   Expression,
   Locale,
+  Mover,
   Operand,
   QuestionType,
   TranslatedLocale,
@@ -139,6 +140,25 @@ export const UNSUPPORTED_FEATURES = [
 ] as const
 export type UnsupportedFeature = (typeof UNSUPPORTED_FEATURES)[number]
 
+/**
+ * Whether the platform runs moves by this mover: only staff moves. A mover the engine gains later
+ * fails to compile here until someone decides, so it can't slip through as allowed.
+ */
+function moverFeature(who: Mover): [] | [UnsupportedFeature] {
+  switch (who) {
+    case 'staff':
+      return []
+    case 'system':
+      return ['automatic-move']
+    case 'submitter':
+      return ['submitter-move']
+    default: {
+      const unknown: never = who
+      throw new Error(`unknown mover ${String(unknown)}`)
+    }
+  }
+}
+
 /** Where a definition uses a feature the platform does not run, by the id or key at fault. */
 export function unsupportedFeatures(
   def: Definition,
@@ -179,8 +199,7 @@ export function unsupportedFeatures(
   for (const { condition: c, owner } of conditionsOf(def)) condition(c, owner)
   for (const c of def.calculations ?? []) expression(c.expression, c.id)
   for (const move of def.workflow?.transitions ?? []) {
-    if (move.who === 'system') add(move.key, 'automatic-move')
-    else if (move.who === 'submitter') add(move.key, 'submitter-move')
+    for (const feature of moverFeature(move.who)) add(move.key, feature)
     if (move.actions?.length) add(move.key, 'outcome-action')
   }
   return found
