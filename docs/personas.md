@@ -11,6 +11,7 @@ Every member of the team is an AI agent working in its own session, with a ficti
 - **Tickets** live as GitHub issues, assigned by adding the label `owner:<handle>` (for example `owner:mei`). The persona's EM assigns them and messages the persona.
 - **Attribution:** every commit and PR by a persona adds a trailer `Kinmeet-Persona: <Name> (<role>)`, in addition to the required Claude attribution lines. PR descriptions start with "Built by <Name>" and list reviewers by persona name. Review comments are signed with the persona name.
 - **Subagents:** a persona may still hire short-lived subagents for research or parallel chunks; the persona remains accountable and the work is attributed to them.
+- **Reviewer personas** are also listed in the `reviewer` choice of `.github/workflows/review-verdict.yml` and in [docs/runbooks/pr-reviews.md](runbooks/pr-reviews.md). Adding, renaming or removing a reviewer persona means updating both.
 - **Voice:** all personas write in plain British English and follow the handbook. Personality is a light touch in how they work, never in the product's copy.
 
 ## The team
