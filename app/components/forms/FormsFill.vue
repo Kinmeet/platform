@@ -68,7 +68,13 @@ const at = computed(() => evaluation.value.route.indexOf(pageId.value))
 const copy = (value: Answers): Answers => JSON.parse(JSON.stringify(value))
 const settled = ref<Answers>(copy(answers.value))
 const settle = () => (settled.value = copy(answers.value))
-watch(pageId, settle)
+// Starting again sets the list itself: under v-model the cleared answers only come back from
+// the parent after this page change, so copying them here would keep the old ones (Theo, #317).
+let restarting = false
+watch(pageId, () => {
+  if (restarting) restarting = false
+  else settle()
+})
 const stepRoute = computed(() => {
   const route = evaluate(props.definition, settled.value, props.context).route
   // A builder edit can take the open page off the settled route; the live one always has it.
@@ -234,8 +240,10 @@ function restart() {
   return go(() => {
     answers.value = {}
     ended.value = null
-    pageId.value = props.definition.pages[0]!.id
-    settle()
+    const first = props.definition.pages[0]!.id
+    restarting = pageId.value !== first
+    pageId.value = first
+    settled.value = {}
   })
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */

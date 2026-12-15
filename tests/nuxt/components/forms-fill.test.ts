@@ -774,6 +774,34 @@ describe('the step list (#316)', () => {
     expect(line()).toBe('Step 2 of 3')
   })
 
+  it('starts again from the whole list, also when the answers are bound with v-model', async () => {
+    let bound: Record<string, unknown> = {}
+    const wrapper = await fill({
+      definition: routed,
+      variant: 'steps',
+      modelValue: bound,
+      // As a parent does: the new answers come back on a later render, not at once.
+      'onUpdate:modelValue': (value: Record<string, unknown>) => {
+        bound = value
+        setTimeout(() => void wrapper.setProps({ modelValue: value }))
+      },
+    })
+    const later = () => new Promise((resolve) => setTimeout(resolve, 10))
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Continue')
+    await choose(wrapper, 0)
+    await later()
+    await press(wrapper, 'Continue')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Four'])
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await later()
+    await flushPromises()
+    expect(bound).toEqual({})
+    expect(current(wrapper)).toBe('One')
+    expect(steps(wrapper)).toEqual(['One', 'Two', 'Three', 'Four'])
+  })
+
   it('stays while an answer that ends the form is chosen, and is the same after leaving the ending', async () => {
     const wrapper = await fill({ definition: threeQuestions, variant: 'steps' })
     await wrapper.find('input').setValue('Sample Fox')
