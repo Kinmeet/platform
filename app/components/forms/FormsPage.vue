@@ -6,7 +6,6 @@
 // (shared/routes.ts): the spam check loads with it, and moving onto or off it loads a new
 // document (#20). Answers are held in memory only, and kept on any failure.
 import type { Answers, Definition, Locale } from '#shared/forms/engine'
-import { HELLO_ADDRESS } from '#shared/contact'
 
 const props = withDefaults(
   defineProps<{
@@ -19,8 +18,14 @@ const props = withDefaults(
      * only once it's needed (Callum, #81), as the route says (`spamCheckOnLoad`).
      */
     spamCheckOnLoad?: boolean
+    /**
+     * An address people can write to instead when the form can't run (ADR-0015). Only a page
+     * whose purpose that inbox already serves passes one (say hello's hello inbox): an
+     * application sent there would reach the wrong readers and lose its keeping time (P3, P4).
+     */
+    contact?: string
   }>(),
-  { indexed: false, spamCheckOnLoad: true },
+  { indexed: false, spamCheckOnLoad: true, contact: undefined },
 )
 
 interface OpenForm {
@@ -167,21 +172,26 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
       <h1 class="text-2xl font-semibold" :lang="textLang">{{ title }}</h1>
       <!-- What the page says before its form, such as what to do if someone is in danger
            (plan 6.3, go-live condition 2): read before the first question, never after Send. -->
-      <slot name="before" :open="true" />
+      <slot name="before" :has-form="true" />
       <!-- Drawn in the browser only: the controls set inline styles, which our policy refuses in
            server-rendered HTML but allows from script (P5). Sending needs the browser anyway. -->
       <!-- With scripts on, the browser treats a noscript's contents as text, so Vue would report
            a mismatch; it is expected here. -->
+      <!-- This text is fixed, in the site's language, not the form's: a page that offers an
+           address passes it in, so a translated form can't drop or change it. -->
       <noscript data-allow-mismatch="children">
-        <i18n-t keypath="forms.fill.noscript" tag="p" scope="global">
+        <i18n-t v-if="contact" keypath="forms.fill.noscript_email" tag="p" scope="global">
           <template #address>
-            <a :href="`mailto:${HELLO_ADDRESS}`">{{ HELLO_ADDRESS }}</a>
+            <a :href="`mailto:${contact}`">{{ contact }}</a>
           </template>
         </i18n-t>
+        <p v-else>{{ t('forms.fill.noscript') }}</p>
       </noscript>
       <ClientOnly>
         <template #fallback>
-          <p>{{ t('forms.fill.loading') }}</p>
+          <!-- Hidden where scripts can't run, so it never says "loading" under the noscript text
+               (ADR-0015). -->
+          <p class="[@media(scripting:none)]:hidden">{{ t('forms.fill.loading') }}</p>
         </template>
         <div>
           <FormsFill
@@ -225,7 +235,7 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
       <h1 class="text-2xl font-semibold">{{ title }}</h1>
       <!-- The page's notes still show when its form can't be loaded, so the danger note is never
            lost with it. -->
-      <slot name="before" :open="false" />
+      <slot name="before" :has-form="false" />
       <p>{{ t(`forms.fill.${failure}`) }}</p>
       <UButton
         v-if="failure === 'unavailable'"

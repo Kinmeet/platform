@@ -116,7 +116,23 @@ test.describe('say hello without JavaScript', () => {
     const email = page.getByRole('link', { name: HELLO_ADDRESS })
     await expect(email).toBeVisible()
     await expect(email).toHaveAttribute('href', `mailto:${HELLO_ADDRESS}`)
+    // How messages are kept is true only of the form, so it isn't shown beside email.
+    await expect(page.getByRole('heading', { name: hello.kept.heading })).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
     // The accessibility scan needs scripts, so it runs on the page with them on (above).
+  })
+})
+
+test.describe('the trustee application without JavaScript', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('says it needs JavaScript, and offers no email address', async ({ page }) => {
+    // An emailed application would reach the hello inbox's readers, not the application's (#242).
+    await page.goto('/roles/trustee/apply')
+    // Playwright's text search skips noscript, so the paragraph is found by its place.
+    await expect(page.locator('noscript p')).toHaveText(fill.noscript)
+    await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0)
+    await expect(page.getByText(fill.loading)).toBeHidden()
   })
 })
 
