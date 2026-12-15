@@ -76,4 +76,5 @@ export type IdentityErrorCode =
   | 'role_team_not_allowed'
   | 'membership_is_role_grant'
   | 'two_people_required'
+  | 'own_role_change'
   | 'safeguarding_team_not_nestable'

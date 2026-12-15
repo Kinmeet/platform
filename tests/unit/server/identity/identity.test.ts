@@ -88,8 +88,13 @@ async function code(promise: Promise<unknown>): Promise<string> {
   return 'no_error'
 }
 
-function managed(mailbox: string, callName = 'Test Organiser') {
-  return invitePerson(store, { kind: 'managed', callName, mailbox, domain: DOMAIN }, ACTOR, NOW)
+function managed(mailbox: string, callName = 'Test Organiser', oidcSub?: string) {
+  return invitePerson(
+    store,
+    { kind: 'managed', callName, mailbox, domain: DOMAIN, oidcSub },
+    ACTOR,
+    NOW,
+  )
 }
 
 function ownEmail(address: string, callName = 'Test Helper') {
@@ -507,6 +512,62 @@ describe('roles', () => {
       'two_people_required',
     )
     expect(await removeMember(store, safeguarding, deputy, ACTOR, TWO, NOW)).toBe(true)
+
+    // Leaving: ending everything someone holds directly needs two people too.
+    await grantRoleToPerson(
+      store,
+      lead,
+      { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+      ACTOR,
+      NOW + 3,
+    )
+    expect(await code(endAllRoles(store, lead, ACTOR, NOW + 4))).toBe('two_people_required')
+    expect(await endAllRoles(store, lead, ACTOR, NOW + 4, { confirmedBy: CONFIRMER })).toBe(1)
+  })
+
+  it('never lets someone act on their own safeguarding lead role', async () => {
+    const lead = await managed('sample.lead', 'Sample Lead', 'test-lead-sub')
+    const asLead = 'mail:test-lead-sub'
+    // Granting it to yourself, or confirming your own grant.
+    expect(
+      await code(
+        grantRoleToPerson(
+          store,
+          lead,
+          { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+          asLead,
+          NOW,
+        ),
+      ),
+    ).toBe('own_role_change')
+    expect(
+      await code(
+        grantRoleToPerson(
+          store,
+          lead,
+          { role: 'safeguarding_lead', confirmedBy: asLead },
+          ACTOR,
+          NOW,
+        ),
+      ),
+    ).toBe('own_role_change')
+    const id = await grantRoleToPerson(
+      store,
+      lead,
+      { role: 'safeguarding_lead', confirmedBy: CONFIRMER },
+      ACTOR,
+      NOW,
+    )
+    // Ending it, or everything, as the person themselves.
+    expect(
+      await code(endRole(store, id, `person:${lead}`, NOW + 1, { confirmedBy: CONFIRMER })),
+    ).toBe('own_role_change')
+    expect(
+      await code(endAllRoles(store, lead, ACTOR, NOW + 1, { confirmedBy: `person:${lead}` })),
+    ).toBe('own_role_change')
+    // Ordinary roles are not affected.
+    const trustee = await grantRoleToPerson(store, lead, { role: 'trustee' }, asLead, NOW)
+    await endRole(store, trustee, asLead, NOW + 1)
   })
 
   it('never passes the safeguarding lead role to a group nested inside the safeguarding team', async () => {
