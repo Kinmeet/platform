@@ -131,7 +131,8 @@ const editGroup = (fn: (g: Group) => void, field?: string) => edit<Group>(fn, fi
 function setGroupLabel(value: string) {
   editGroup((g) => {
     g.label = value
-    g.key = keyFrom(def.value, value || 'group', g.id)
+    // As for questions, the export name stays put once the form has been published.
+    if (!props.published) g.key = keyFrom(def.value, value || 'group', g.id)
   }, 'label')
 }
 /** An empty box takes the limit away; the least is never below none. */
@@ -526,7 +527,11 @@ const problemTitle = (problem: AnyProblem) =>
         </p>
       </template>
 
-      <FormsBuilderCalculation v-else-if="calculation" :calculation="calculation" />
+      <FormsBuilderCalculation
+        v-else-if="calculation"
+        :calculation="calculation"
+        :published="published"
+      />
 
       <template v-else-if="content">
         <h2 id="forms-details-heading">{{ t('forms.builder.details.text_block') }}</h2>

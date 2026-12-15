@@ -89,6 +89,7 @@ function add(into: string) {
 }
 /** Moves a question within its repeating group or pair; a pair keeps its two in either order. */
 function shiftInner(parent: Group | Row, question: Question, by: number) {
+  blocked.value = ''
   const at = parent.items.indexOf(question)
   const to = at + by
   if (to < 0 || to >= parent.items.length) return
@@ -102,6 +103,7 @@ function shiftInner(parent: Group | Row, question: Question, by: number) {
     draft.apply({ definition: swapped })
   }
   announcement.value = t('forms.builder.outline.moved', { name: itemName(question) })
+  void keepMoving(question.id, by)
 }
 
 // ---- calculations ----
@@ -113,18 +115,30 @@ function newCalculation() {
   announcement.value = t('forms.builder.calculations.added')
 }
 function shiftCalculation(c: Calculation, by: number) {
+  blocked.value = ''
   draft.apply({ definition: moveCalculation(def.value, c.id, by) })
   announcement.value = t('forms.builder.outline.moved', { name: calculationName(c) })
+  void keepMoving(c.id, by)
 }
 function dropCalculation(c: Calculation) {
   const name = calculationName(c)
   if (dependents(def.value, c.id).length > 0) {
-    announcement.value = t('forms.builder.outline.used_elsewhere', { name })
+    // Shown as well as said, as for questions (Robin, #183).
+    blocked.value = t('forms.builder.outline.used_elsewhere', { name })
+    announcement.value = blocked.value
     return
   }
+  blocked.value = ''
+  const all = (def.value.calculations ?? []).map((x) => x.id)
+  const at = all.indexOf(c.id)
   draft.apply({ definition: removeCalculation(def.value, c.id) })
   if (selected.value === c.id) selected.value = 'form'
   announcement.value = t('forms.builder.outline.removed', { name })
+  void focusFirst(
+    all[at + 1] && idOf('pick', all[at + 1]!),
+    all[at - 1] && idOf('pick', all[at - 1]!),
+    `${uid}-add-calculation`,
+  )
 }
 function newPage(after?: string) {
   const made = addPage(def.value, after)
@@ -194,8 +208,9 @@ const endingName = (title: string) => title || t('forms.fill.untitled')
 /** What else reads this item or page, or for a page, anything on it (Theo, #182). */
 function usedBy(id: string, isPage: boolean): string[] {
   const page = isPage ? def.value.pages.find((p) => p.id === id) : undefined
+  const own = def.value.pages.flatMap((p) => p.items).find((i) => i.id === id)
   const inside = new Set<string>([id])
-  for (const item of page?.items ?? []) {
+  for (const item of page?.items ?? (own ? [own] : [])) {
     inside.add(item.id)
     if (item.kind === 'row' || item.kind === 'group') for (const q of item.items) inside.add(q.id)
   }
@@ -209,9 +224,19 @@ function remove(id: string, name: string, isPage = false) {
   }
   blocked.value = ''
   // Where focus goes once the row is gone: the next row, else the one before, else adding.
-  const page = def.value.pages.find((p) => p.items.some((i) => i.id === id))
   const pages = def.value.pages
-  const siblings = isPage ? pages.map((p) => p.id) : (page?.items.map((i) => i.id) ?? [])
+  const page = pages.find((p) => p.items.some((i) => i.id === id))
+  const parent = pages
+    .flatMap((p) => p.items)
+    .find(
+      (i): i is Group | Row =>
+        (i.kind === 'group' || i.kind === 'row') && i.items.some((q) => q.id === id),
+    )
+  const siblings = isPage
+    ? pages.map((p) => p.id)
+    : parent
+      ? parent.items.map((q) => q.id)
+      : (page?.items.map((i) => i.id) ?? [])
   const at = siblings.indexOf(id)
   draft.apply({ definition: isPage ? removePage(def.value, id) : removeItem(def.value, id) })
   if (selected.value === id) selected.value = 'form'
@@ -219,6 +244,7 @@ function remove(id: string, name: string, isPage = false) {
   void focusFirst(
     siblings[at + 1] && idOf('pick', siblings[at + 1]!),
     siblings[at - 1] && idOf('pick', siblings[at - 1]!),
+    parent && idOf('pick', parent.id),
     page && `${uid}-add-${page.id}`,
   )
 }
@@ -353,6 +379,7 @@ function remove(id: string, name: string, isPage = false) {
             >
               <li v-for="(inner, n) in item.items" :key="inner.id" class="forms-outline__row">
                 <button
+                  :id="idOf('pick', inner.id)"
                   type="button"
                   class="forms-outline__pick"
                   :aria-current="selected === inner.id ? 'true' : undefined"
@@ -364,11 +391,13 @@ function remove(id: string, name: string, isPage = false) {
                     v-if="count(inner.id)"
                     color="error"
                     variant="subtle"
-                    :label="String(count(inner.id))"
+                    icon="i-lucide-circle-alert"
+                    :label="problemLabel(count(inner.id)!)"
                   />
                 </button>
                 <span v-if="!locked" class="forms-outline__tools">
                   <UButton
+                    :id="idOf('up', inner.id)"
                     icon="i-lucide-arrow-up"
                     variant="ghost"
                     size="xs"
@@ -377,6 +406,7 @@ function remove(id: string, name: string, isPage = false) {
                     @click="shiftInner(item, inner, -1)"
                   />
                   <UButton
+                    :id="idOf('down', inner.id)"
                     icon="i-lucide-arrow-down"
                     variant="ghost"
                     size="xs"
@@ -486,6 +516,7 @@ function remove(id: string, name: string, isPage = false) {
       <ol class="forms-outline__items">
         <li v-for="(calc, c) in def.calculations ?? []" :key="calc.id" class="forms-outline__row">
           <button
+            :id="idOf('pick', calc.id)"
             type="button"
             class="forms-outline__pick"
             :aria-current="selected === calc.id ? 'true' : undefined"
@@ -499,11 +530,13 @@ function remove(id: string, name: string, isPage = false) {
               v-if="count(calc.id)"
               color="error"
               variant="subtle"
-              :label="String(count(calc.id))"
+              icon="i-lucide-circle-alert"
+              :label="problemLabel(count(calc.id)!)"
             />
           </button>
           <span v-if="!locked" class="forms-outline__tools">
             <UButton
+              :id="idOf('up', calc.id)"
               icon="i-lucide-arrow-up"
               variant="ghost"
               size="xs"
@@ -512,6 +545,7 @@ function remove(id: string, name: string, isPage = false) {
               @click="shiftCalculation(calc, -1)"
             />
             <UButton
+              :id="idOf('down', calc.id)"
               icon="i-lucide-arrow-down"
               variant="ghost"
               size="xs"
@@ -532,6 +566,7 @@ function remove(id: string, name: string, isPage = false) {
       </ol>
       <UButton
         v-if="!locked"
+        :id="`${uid}-add-calculation`"
         icon="i-lucide-plus"
         variant="outline"
         :label="t('forms.builder.calculations.add')"

@@ -333,6 +333,11 @@
   border: 1px solid var(--colour-rule);
   border-radius: 0.5rem;
 }
+/* Each stage and move is a fieldset; its legend names it, so the repeated fields are told apart. */
+.forms-stages__legend {
+  font-weight: 700;
+  padding: 0 0.25rem;
+}
 .forms-stages__end {
   margin-top: 1rem;
 }

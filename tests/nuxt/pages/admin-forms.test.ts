@@ -531,4 +531,128 @@ describe('form builder', () => {
       'decline',
     ])
   })
+
+  it('names each stage and move, and every decision asks for a reason with no way to turn it off', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const section = wrapper.find('.forms-stages')
+    const legends = section.findAll('legend').map((l: { text: () => string }) => l.text())
+    expect(legends).toContain('Stage 2: In review')
+    expect(legends).toContain('Move 2: Accept')
+    expect(section.text()).not.toContain('Ask for a reason')
+    // The remove button is named by what it removes, with no visible text to contradict it.
+    const remove = button(wrapper, 'Remove Start review')
+    expect(remove.text()).toBe('')
+
+    // Pointing "Start review" at Accepted makes it a decision, so it asks for a reason.
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    const before = saves.length
+    const to = section.findAll('fieldset.forms-stages__item')[4]!
+    expect(to.find('legend').text()).toBe('Move 1: Start review')
+    await remove.trigger('click')
+    await flushPromises()
+    // Focus goes to the move now in its place.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Remove Accept')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(before), { timeout: 3000 })
+    const workflow = saves.at(-1)!.definition.workflow!
+    expect(workflow.transitions.map((m) => [m.key, m.needsReason])).toEqual([
+      ['approve', true],
+      ['decline', true],
+    ])
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('keeps a group’s export key once the form has been published', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      min: 1,
+      items: [
+        {
+          kind: 'question',
+          id: 'q-age',
+          key: 'age',
+          type: 'number',
+          label: 'Age',
+          dataClass: 'personal',
+        },
+      ],
+    })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const wrapper = await mount(FormBuilder, `/admin/forms/${LIVE_ID}`)
+      await wrapper.findAll('.forms-outline__items .forms-outline__pick')[0]!.trigger('click')
+      await wrapper.find('.forms-details input').setValue('Attendee')
+      await vi.advanceTimersByTimeAsync(1000)
+      await vi.waitFor(() => expect(saves).toHaveLength(1))
+      expect(saves[0]!.definition.pages[0]!.items[0]).toMatchObject({
+        key: 'people',
+        label: 'Attendee',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps focus after removing a question from a group', async () => {
+    start.pages[0]!.items.push({
+      kind: 'group',
+      id: 'g-people',
+      key: 'people',
+      label: 'Person',
+      items: [
+        {
+          kind: 'question',
+          id: 'q-a',
+          key: 'a',
+          type: 'text.short',
+          label: 'First made-up',
+          dataClass: 'internal',
+        },
+        {
+          kind: 'question',
+          id: 'q-b',
+          key: 'b',
+          type: 'text.short',
+          label: 'Second made-up',
+          dataClass: 'internal',
+        },
+      ],
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Remove First made-up').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.textContent).toContain('Second made-up')
+  })
+
+  it('says visibly why a calculation can’t be removed, and keeps focus after a row goes', async () => {
+    start.calculations = [
+      { id: 'c-one', key: 'one', label: 'Made-up total', type: 'number', expression: { value: 1 } },
+      {
+        id: 'c-two',
+        key: 'two',
+        label: 'Made-up double',
+        type: 'number',
+        expression: { fn: 'add', args: [{ calculation: 'c-one' }, { calculation: 'c-one' }] },
+      },
+    ]
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Remove Made-up total').trigger('click')
+    expect(wrapper.find('.forms-outline').text()).toContain(
+      "Made-up total can't be removed because the form's logic refers to it.",
+    )
+    // In the second, focus stays in the formula once a row goes.
+    const pick = wrapper
+      .findAll('.forms-outline__pick')
+      .find((b: { text: () => string }) => b.text().includes('Made-up double'))!
+    await pick.trigger('click')
+    await button(wrapper, 'Remove row 1').trigger('click')
+    await flushPromises()
+    // One row is left, which can't be removed, so focus goes to adding a row.
+    expect(document.activeElement?.textContent).toContain('Add a row')
+  })
 })

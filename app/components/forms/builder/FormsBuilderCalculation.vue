@@ -14,7 +14,11 @@ import {
 } from '#shared/forms/builder/formula'
 import type { Calculation, CalculationType } from '#shared/forms/engine'
 
-const props = defineProps<{ calculation: Calculation }>()
+const props = defineProps<{
+  calculation: Calculation
+  /** Whether the form has ever been published: from then on the export name stays put. */
+  published?: boolean
+}>()
 const draft = inject(FORM_DRAFT)!
 const { t } = useI18n()
 
@@ -36,7 +40,7 @@ function apply(fn: (c: Calculation) => void, field?: string) {
 }
 function setLabel(label: string) {
   draft.apply(
-    { definition: labelCalculation(def.value, id.value, label, true) },
+    { definition: labelCalculation(def.value, id.value, label, !props.published) },
     `${id.value}:label`,
   )
 }
@@ -120,7 +124,10 @@ function addRow() {
   const f = formula.value
   if (!f) return
   setFormula({ ...f, rows: [...f.rows, { op: 'add', term: { value: 0 } }] })
+  void focusFirst(rowId('op', f.rows.length))
 }
+const uid = useId()
+const rowId = (part: string, i: number | 'add') => `${uid}-${part}-${i}`
 function removeRow(index: number) {
   const f = formula.value
   if (!f || f.rows.length < 2) return
@@ -128,6 +135,8 @@ function removeRow(index: number) {
   // The first row has no sign.
   const [first, ...rest] = rows
   setFormula({ ...f, rows: [{ term: first!.term }, ...rest] })
+  // The row now in its place, else the one before, else adding a row (Robin, #183).
+  void focusFirst(rowId('remove', index), rowId('remove', index - 1), rowId('remove', 'add'))
 }
 const valueOf = (term: Term) => ('value' in term ? term.value : 0)
 </script>
@@ -183,6 +192,7 @@ const valueOf = (term: Term) => ('value' in term ? term.value : 0)
           <li v-for="(row, i) in formula.rows" :key="i" class="forms-details__option">
             <USelect
               v-if="i > 0"
+              :id="rowId('op', i)"
               :model-value="row.op ?? 'add'"
               :items="opItems"
               class="w-36"
@@ -204,6 +214,7 @@ const valueOf = (term: Term) => ('value' in term ? term.value : 0)
               @update:model-value="changeRow(i, { term: { value: Number($event ?? 0) } })"
             />
             <UButton
+              :id="rowId('remove', i)"
               icon="i-lucide-x"
               variant="ghost"
               size="xs"
@@ -214,6 +225,7 @@ const valueOf = (term: Term) => ('value' in term ? term.value : 0)
           </li>
         </ol>
         <UButton
+          :id="rowId('remove', 'add')"
           icon="i-lucide-plus"
           variant="outline"
           :label="t('forms.builder.calculations.add_row')"
