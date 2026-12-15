@@ -15,9 +15,9 @@ import type { P4Role } from '../../shared/privacy/roles'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
 import { mayRead } from './responses'
 import {
-  findForm,
+  listForms,
+  publishedVersions,
   usableLiveVersion,
-  versionById,
   type StoredForm,
   type StoredVersion,
 } from './store'
@@ -457,11 +457,30 @@ export const QUEUE_MAX = 200
 
 /**
  * The reviews this person is asked for now: every open round at a stage whose reviewer role they
- * hold, on a form they may read, less any where they declared a conflict. Oldest first. It names
- * the form and when the response arrived, never an answer, so it is not audited as a read.
+ * hold, on a form they may read, less any where they declared a conflict, and less any released
+ * before they reviewed, as there is nothing left for them to do. Oldest first. The forms, versions
+ * and stages they review are worked out first and bound into the query, so other forms' rounds
+ * never crowd theirs out of the limit (Theo, #196). It names the form and when the response
+ * arrived, never an answer, so it is not audited as a read.
  */
 export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waiting[]> {
   if (!viewer.permissions.has('submissions.read')) return []
+  const forms = new Map<string, { form: StoredForm; live: StoredVersion }>()
+  const versions = new Map<string, StoredVersion>()
+  const places: string[] = []
+  for (const form of await listForms(db)) {
+    const live = await usableLiveVersion(db, form)
+    if (!live || !mayRead(live, viewer.roles)) continue
+    forms.set(form.id, { form, live })
+    for (const version of await publishedVersions(db, form.id))
+      for (const stage of version.definition.workflow?.stages ?? []) {
+        const review = reviewAt(version.definition, stage.key)
+        if (!review || !reviews(viewer, review)) continue
+        versions.set(version.id, version)
+        places.push(`${version.id} ${stage.key}`)
+      }
+  }
+  if (!places.length) return []
   const { results } = await db
     .prepare(
       `SELECT n.id AS round_id, n.stage, n.opened_at, n.released_at, r.id AS response_id,
@@ -470,11 +489,14 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
                       AND w.status = 'submitted') AS done
        FROM forms_review_rounds n JOIN forms_responses r ON r.id = n.response_id
        WHERE n.closed_at IS NULL
+         AND r.version_id || ' ' || n.stage IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS (SELECT 1 FROM forms_reviews c WHERE c.response_id = r.id
                          AND c.reviewer = ?1 AND c.status = 'conflicted')
+         AND (n.released_at IS NULL OR EXISTS (SELECT 1 FROM forms_reviews w
+              WHERE w.round_id = n.id AND w.reviewer = ?1 AND w.status = 'submitted'))
        ORDER BY n.opened_at, n.id LIMIT ${QUEUE_MAX}`,
     )
-    .bind(viewer.id)
+    .bind(viewer.id, JSON.stringify(places))
     .all<{
       round_id: string
       stage: string
@@ -486,40 +508,24 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
       version_id: string
       done: number
     }>()
-  const forms = new Map<string, { form: StoredForm; live: StoredVersion } | null>()
-  const versions = new Map<string, StoredVersion | null>()
-  const out: Waiting[] = []
-  for (const r of results) {
-    if (!forms.has(r.form_id)) forms.set(r.form_id, await readable(db, r.form_id, viewer))
-    const readableForm = forms.get(r.form_id)
-    if (!readableForm) continue
-    if (!versions.has(r.version_id)) versions.set(r.version_id, await versionById(db, r.version_id))
+  return results.flatMap((r) => {
+    const readable = forms.get(r.form_id)
     const def = versions.get(r.version_id)?.definition
     const review = def ? reviewAt(def, r.stage) : undefined
-    if (!def || !review || !reviews(viewer, review)) continue
-    out.push({
-      formId: r.form_id,
-      slug: readableForm.form.slug,
-      title: readableForm.live.definition.presentation?.title?.trim() || readableForm.form.slug,
-      responseId: r.response_id,
-      receivedAt: r.received_at,
-      stage: stageOf(def, r.stage)?.name ?? r.stage,
-      mode: review.mode,
-      done: r.done === 1,
-      released: r.released_at !== null,
-      openedAt: r.opened_at,
-    })
-  }
-  return out
-}
-
-/** The form and its live version, if this person may read its responses (as `readableForm`). */
-async function readable(
-  db: D1Database,
-  formId: string,
-  viewer: Viewer,
-): Promise<{ form: StoredForm; live: StoredVersion } | null> {
-  const form = await findForm(db, formId)
-  const live = form ? await usableLiveVersion(db, form) : null
-  return form && live && mayRead(live, viewer.roles) ? { form, live } : null
+    if (!readable || !def || !review) return []
+    return [
+      {
+        formId: r.form_id,
+        slug: readable.form.slug,
+        title: readable.live.definition.presentation?.title?.trim() || readable.form.slug,
+        responseId: r.response_id,
+        receivedAt: r.received_at,
+        stage: stageOf(def, r.stage)?.name ?? r.stage,
+        mode: review.mode,
+        done: r.done === 1,
+        released: r.released_at !== null,
+        openedAt: r.opened_at,
+      },
+    ]
+  })
 }

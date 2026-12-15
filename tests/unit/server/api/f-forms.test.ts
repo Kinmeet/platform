@@ -23,6 +23,7 @@ import reviewHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/r
 import conflictHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/conflict.post'
 import releaseHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/release.post'
 import queueHandler from '../../../../server/api/admin/f/reviews.get'
+import { QUEUE_MAX } from '../../../../server/forms/reviews'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
 import { findPurpose } from '../../../../shared/privacy/purposes'
 import { makeTestKey } from '../safeguarding/test-key'
@@ -1416,6 +1417,45 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     ).toEqual([])
     const developer = await signedIn(env.DB, { roles: ['developer'], subject: 'usr_testdev' })
     expect((await call('GET', '/api/admin/f/reviews', { session: developer })).status).toBe(403)
+  })
+
+  it("finds a person's reviews behind more than a queue's worth of others", async () => {
+    // Older open rounds on a form this reviewer can't read must not fill the limit (Theo, #196).
+    const other = await openForm(env.DB)
+    const version = (await env.DB.prepare(`SELECT id FROM forms_versions WHERE form_id = ?`)
+      .bind(other.id)
+      .first<{ id: string }>())!.id
+    const rows = Array.from({ length: QUEUE_MAX + 1 }, () => crypto.randomUUID())
+    await env.DB.batch(
+      rows.flatMap((id, n) => [
+        env.DB.prepare(
+          `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, stage, received_at, delete_after)
+           VALUES (?, ?, ?, ?, 'en-GB', 'chatting', ?, ?)`,
+        ).bind(id, id, other.id, version, n + 1, 4_000_000_000),
+        env.DB.prepare(
+          `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+        ).bind(crypto.randomUUID(), id, n + 1),
+      ]),
+    )
+    const { rid } = await received(marked)
+    const a = await reviewer('crowda')
+    expect((await call('GET', '/api/admin/f/reviews', { session: a })).body.reviews).toMatchObject([
+      { responseId: rid },
+    ])
+  })
+
+  it('drops a round from the queue once released, unless the person reviewed it', async () => {
+    const { rid, at } = await received(voted({ quorum: 1 }))
+    const a = await reviewer('releaseda')
+    const b = await reviewer('releasedb')
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+    await call('PUT', `${at}/review`, { session: a, body: { vote: 'for' } })
+    expect((await call('POST', `${at}/review/release`, { session: secretary })).status).toBe(200)
+    expect((await call('GET', '/api/admin/f/reviews', { session: a })).body.reviews).toMatchObject([
+      { responseId: rid, done: true, released: true },
+    ])
+    expect((await call('GET', '/api/admin/f/reviews', { session: b })).body.reviews).toEqual([])
   })
 
   it('deletes reviews with their response, and leaves a conflicted response out of an export', async () => {
