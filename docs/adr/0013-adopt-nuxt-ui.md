@@ -1,6 +1,6 @@
 # ADR-0013: Adopt Nuxt UI, with every icon bundled at build time
 
-- **Status:** Proposed
+- **Status:** Accepted (released to live by the founder in #189, 15 December 2026)
 - **Date:** 15 December 2026
 - **Author:** Claude, at the founder's request (no persona)
 - **Reviewers:** Tech Lead; Security Reviewer (third-party requests, CSP); Accessibility Reviewer
@@ -22,7 +22,7 @@ Use Nuxt UI 4 (`@nuxt/ui` 4.13.2, with Tailwind CSS 4) for new interface work, s
 - **Icons render as SVG** (`icon.mode: 'svg'`, added with the forms screens, #173). In the default CSS mode, an icon first drawn in the browser gets a `<style>` element added by script, which the CSP refuses without a nonce.
 - **Theme:** Nuxt UI's colour variables point at our design tokens (`app/assets/css/nuxt-ui-theme.css`), so its text and buttons meet the contrast the rest of the site does.
 - **Controls that set inline styles** (radio groups, for example) are drawn in the browser only, inside `<ClientOnly>`: the CSP refuses `style` attributes in server-rendered HTML, but allows styles set from script.
-- **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS is unlayered and wins over Tailwind's layers.
+- **CSS:** Tailwind's theme and utilities layers and `@nuxt/ui` are imported in `main.css`, but not Tailwind's preflight reset, so the existing pages keep their look. Our own CSS sits in a `legacy` cascade layer, above Tailwind's theme and Nuxt UI's base rules but below `utilities`, so a utility class on an element always wins over our element rules (#209; while it was unlayered, rules such as `fieldset { border: 0 }` silently beat every utility). The focus rules (`app/assets/css/focus.css`) are the one exception: they stay outside the layers, above `utilities`, on purpose, so our 3px bark ring beats Nuxt UI's own `focus-visible:outline-primary/25` ring (about 1.5:1 on cream) on every control (#266).
 
 Existing public pages and components are not rewritten in this change. New screens use Nuxt UI; an existing screen moves over when it is next reworked.
 

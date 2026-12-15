@@ -40,9 +40,14 @@ describe('the Workers Builds build check', () => {
     )
   })
 
-  it('lets a Workers Builds build for live or staging through', () => {
+  it('lets a Workers Builds build for live through', () => {
     expect(deployEnvironmentProblem({ WORKERS_CI: '1', CLOUDFLARE_ENV: 'live' })).toBeNull()
-    expect(deployEnvironmentProblem({ WORKERS_CI: '1', CLOUDFLARE_ENV: 'staging' })).toBeNull()
+  })
+
+  it('stops a Workers Builds build for the retired staging Worker (#199)', () => {
+    expect(deployEnvironmentProblem({ WORKERS_CI: '1', CLOUDFLARE_ENV: 'staging' })).toMatch(
+      /"staging"/,
+    )
   })
 
   it('leaves local and CI builds alone', () => {
@@ -55,7 +60,8 @@ describe('wrangler.jsonc for NuxtHub', () => {
   it("pins Wrangler's migrations table on every DB, so no migration runs twice", () => {
     const databases = levels(config).flatMap((level) => level.d1_databases ?? [])
     const db = databases.filter((d) => d.binding === 'DB')
-    expect(db.length).toBeGreaterThanOrEqual(4)
+    // Local, live and live's Previews.
+    expect(db.length).toBeGreaterThanOrEqual(3)
     for (const entry of db) expect(entry.migrations_table).toBe('d1_migrations')
   })
 

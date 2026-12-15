@@ -21,8 +21,8 @@ export function normaliseForChecks(value: string): string {
   return value.normalize('NFKC').replace(/\p{Cf}/gu, '')
 }
 
-/** Common US spellings, with the British one to use. */
-const US_SPELLINGS: readonly { pattern: RegExp; use: string }[] = [
+/** Common US spellings, with the British one to use. `check:copy` uses them too. */
+export const US_SPELLINGS: readonly { pattern: RegExp; use: string }[] = [
   { pattern: /\bcolor(?:s|ed|ful)?\b/i, use: 'colour' },
   { pattern: /\bfavor(?:s|ed|ite|ites)?\b/i, use: 'favour' },
   { pattern: /\bbehavior(?:s|al)?\b/i, use: 'behaviour' },
