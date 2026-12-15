@@ -117,6 +117,13 @@ export interface Rule {
   message?: string
 }
 
+/**
+ * What a `text.short` question may tell the browser it asks for, so it can offer to fill it in
+ * (WCAG 1.3.5). Only these name purposes: the other types set their own (email, phone, address).
+ */
+export const NAME_AUTOCOMPLETE = ['name', 'given-name', 'family-name', 'nickname'] as const
+export type NameAutocomplete = (typeof NAME_AUTOCOMPLETE)[number]
+
 export interface Question {
   kind: 'question'
   id: string
@@ -136,6 +143,8 @@ export interface Question {
   required?: boolean | Condition
   visibleWhen?: Condition
   validation?: Rule[]
+  /** `text.short` only: what it asks for, from `NAME_AUTOCOMPLETE`. */
+  autocomplete?: NameAutocomplete
   dataClass: DataClass
 }
 /** A repeating group: the questions are answered once per entry. */
