@@ -1,6 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types'
-import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
-import { decryptRecord, encryptRecord, keyringFrom, type SafeguardingKeyring } from './crypto'
+import { nowSeconds, safeguardingAuditDeleteAfter } from '../utils/retention'
+import {
+  decryptRecord,
+  encryptRecord,
+  itemIdFor,
+  keyringFrom,
+  type SafeguardingKeyring,
+} from './crypto'
 
 /**
  * The interim safeguarding store (#36), as the founder chose on #95: a table
@@ -19,13 +25,21 @@ import { decryptRecord, encryptRecord, keyringFrom, type SafeguardingKeyring } f
 export type SourceForm = 'hello' | 'apply' | 'form'
 
 export interface HandedOverItem {
-  /** The id of the row in the main database it came from. */
+  /**
+   * The item's id: for hand-overs since #117, an HMAC of the row it came from (`idsFor`), so it
+   * can't be matched to that row's audit entries. Items handed over before keep the row's id.
+   */
   id: string
   sourceForm: SourceForm
   /** The submission as it was sent, as JSON text. */
   content: string
   receivedAt: number
   handedOverAt: number
+  /**
+   * Who passed it on (#117, plan 09.4), sealed inside the ciphertext so only the lead sees it.
+   * Absent on items handed over before it was recorded.
+   */
+  handedOverBy?: { id: string; name: string }
 }
 
 /**
@@ -35,12 +49,18 @@ export interface HandedOverItem {
 export type HandedOverSummary = Pick<HandedOverItem, 'id' | 'handedOverAt'> & { opened: boolean }
 
 export interface SafeguardingStore {
+  /**
+   * The ids an item from `source` (`<table>:<row id>`) may have: under the current key first, then
+   * under the previous key during a rotation, so a hand-over retried across a rotation still
+   * finds the copy it made.
+   */
+  idsFor(source: string): Promise<string[]>
   /** Encrypts and adds an item. Does nothing if an item with this id already exists. */
   insert(item: HandedOverItem): Promise<void>
   /** Decrypts the stored copy, so the hand-over can check it before deleting the original. */
   readBack(
     id: string,
-  ): Promise<Pick<HandedOverItem, 'sourceForm' | 'content' | 'receivedAt'> | null>
+  ): Promise<Pick<HandedOverItem, 'sourceForm' | 'content' | 'receivedAt' | 'handedOverBy'> | null>
   /** Ids, hand-over times and whether each was opened, newest first, for the lead's list (#93). */
   list(): Promise<HandedOverSummary[]>
   /**
@@ -53,13 +73,14 @@ export interface SafeguardingStore {
 }
 
 /** The side of the store the admin hand-over may use: it writes and checks, never shows content. */
-export type HandoverStore = Pick<SafeguardingStore, 'insert' | 'readBack'>
+export type HandoverStore = Pick<SafeguardingStore, 'idsFor' | 'insert' | 'readBack'>
 
 /** What is encrypted for each item. */
 interface SealedFields {
   sourceForm: SourceForm
   receivedAt: number
   content: string
+  handedOverBy?: { id: string; name: string }
 }
 
 interface ItemRow {
@@ -102,11 +123,16 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
   }
 
   return {
+    async idsFor(source) {
+      const keys = [keyring.current, ...(keyring.previous ? [keyring.previous] : [])]
+      return Promise.all(keys.map((key) => itemIdFor(key, source)))
+    },
     async insert(item) {
       const sealed: SealedFields = {
         sourceForm: item.sourceForm,
         receivedAt: item.receivedAt,
         content: item.content,
+        ...(item.handedOverBy ? { handedOverBy: item.handedOverBy } : {}),
       }
       const record = await encryptRecord(keyring, item.id, JSON.stringify(sealed))
       await db
@@ -122,7 +148,12 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
       const item = await read(id)
       return item === null
         ? null
-        : { sourceForm: item.sourceForm, content: item.content, receivedAt: item.receivedAt }
+        : {
+            sourceForm: item.sourceForm,
+            content: item.content,
+            receivedAt: item.receivedAt,
+            handedOverBy: item.handedOverBy,
+          }
     },
     async list() {
       const { results } = await db
@@ -150,7 +181,7 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
             `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
              VALUES (?, ?, ?, 'open_safeguarding_item', 'safeguarding_items', ?, ?)`,
           )
-          .bind(crypto.randomUUID(), now, actor, id, auditLogDeleteAfter(now))
+          .bind(crypto.randomUUID(), now, actor, id, safeguardingAuditDeleteAfter(now))
           .run()
       } catch {
         throw new Error('safeguarding_audit_failed')
