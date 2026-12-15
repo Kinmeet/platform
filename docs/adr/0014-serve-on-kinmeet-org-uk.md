@@ -24,11 +24,11 @@ Cloudflare Worker Previews can use a custom domain. A domain `app.example.com` s
 
 The founder chose these hostnames on 15 December 2026:
 
-| Environment | Host                                                                                                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Live        | `https://kinmeet.org.uk`, a custom domain on the `platform` Worker's production. Admin is at `/admin` on the same origin.                                                                                                 |
+| Environment | Host                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live        | `https://kinmeet.org.uk`, a custom domain on the `platform` Worker's production. Admin is at `/admin` on the same origin.                                                                                        |
 | Previews    | `https://<branch>.preview.kinmeet.org.uk`, with each deployment at `<id>.preview.kinmeet.org.uk`. They come from `preview.kinmeet.org.uk` as a custom domain with `previews_enabled: true` and `enabled: false`. |
-| Staging     | `https://preview.kinmeet.org.uk`. A zone redirect rule (302, keeping the path and query) sends it to `https://main.preview.kinmeet.org.uk`.                                                                               |
+| Staging     | `https://preview.kinmeet.org.uk`. A zone redirect rule (302, keeping the path and query) sends it to `https://main.preview.kinmeet.org.uk`.                                                                      |
 
 The founder asked for staging on the bare host itself. Cloudflare has no way to pin one Preview there, so the redirect is the closest fit.
 
