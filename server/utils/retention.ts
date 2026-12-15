@@ -32,6 +32,11 @@ export function addMonths(seconds: number, months: number): number {
   return Math.floor(date.getTime() / 1000)
 }
 
+/** Adds whole days of 24 hours. People's records use it (server/identity/retention.ts). */
+export function addDays(seconds: number, days: number): number {
+  return seconds + days * 24 * 60 * 60
+}
+
 /** Admin audit log: 2 years after the action. */
 export function auditLogDeleteAfter(at: number): number {
   return addMonths(at, AUDIT_LOG_RETENTION_MONTHS)

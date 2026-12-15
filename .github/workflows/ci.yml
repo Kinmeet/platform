@@ -29,7 +29,15 @@ jobs:
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
+      # Banned terms and US spellings in translations, form seeds and docs.
       - run: bun run check:copy
+      # Email addresses in tests and form seeds are made up (plan 17.2).
+      - run: bun run check:fixtures
+      # Worker binding types match wrangler.jsonc (#49). Before the build, so
+      # the build output can't change them. CI, which has no .dev.vars, is the
+      # reference: run `bun run check:worker-types` locally without a .dev.vars
+      # too, or wrangler adds its secret names and the file differs.
+      - run: bun run check:worker-types
       # The whole suite, with the plan 17.4 coverage thresholds (vitest.config.ts).
       - run: bun run test:coverage
       - run: bun run test:hooks

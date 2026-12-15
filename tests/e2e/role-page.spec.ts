@@ -46,11 +46,11 @@ test.describe('role page', () => {
     }
   })
 
-  test('links back to the roles list on the home page', async ({ page }) => {
+  test('links back to the open roles list', async ({ page }) => {
     await page.goto('/roles/trustee')
     await page.getByRole('link', { name: en.role_page.all_roles }).click()
-    await expect(page).toHaveURL(/\/#roles$/)
-    await expect(page.locator('#roles')).toBeVisible()
+    await expect(page).toHaveURL(/\/roles$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(en.home.roles.title)
   })
 
   test('is a 404 for draft and unknown roles', async ({ request }) => {

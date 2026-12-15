@@ -60,6 +60,8 @@ export interface PublishedContent {
 export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
   return [
     { path: '/', form: false },
+    // The open roles list (#301).
+    { path: '/roles', form: false },
     // One page per published role (#13), so publishing a role adds its page here.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
