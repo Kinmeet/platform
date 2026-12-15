@@ -36,7 +36,11 @@ Only for data that is lost or corrupted and can't be fixed forward with a migrat
 
    Wrangler asks you to confirm, then prints the bookmark to undo the restore. Copy it into the incident record straight away.
 
-5. **Record what was lost:** the time window and counts only, never content, as P7 asks.
+5. **Keep the admin closed.** Tell everyone with an admin role not to use it until step 9 is done. Data removed since the restore point is back: answers past their retention, ended sessions and removed roles ([database.md](../database.md#copies-outside-the-tables)).
+6. **Let the deletion job run** before anyone uses the data ([deletion job](../database.md#deletion-job)). Check its log shows a run after the restore.
+7. **Re-check hand-overs.** The acting safeguarding lead, never an agent, checks every disclosure handed over since the restore point. A hand-over made after it has come back in clear in the form's responses list, so the lead hands it over again and removes the general copy ([database.md](../database.md#interim-safeguarding-store-safeguarding_items)).
+8. **End every session** by rotating `AUTH_SECRET` ([rotate secrets](rotate-secrets.md)), which signs everyone out, and re-apply any role change made since the restore point.
+9. **Open the admin again**, and record what was lost: the time window and counts only, never content, as P7 asks.
 
 ## Steps: rehearse on staging
 
