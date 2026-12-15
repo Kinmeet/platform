@@ -14,7 +14,7 @@ function app() {
   const instance = createApp()
   for (const name of names) instance.use(modules[name]!.default)
   instance.use(defineEventHandler(() => 'ok'))
-  // No Cloudflare env, so the admin guard fails closed.
+  // No Cloudflare env, so the admin sign-in fails closed (503).
   return toWebHandler(instance, { cloudflare: { env: {} } } as never)
 }
 
@@ -25,7 +25,7 @@ describe('server middleware order', () => {
 
   it('sends the P5 headers on the admin refusal', async () => {
     const response = await app()(new Request('https://kinmeet-staging.kinmeet.workers.dev/admin'))
-    expect(response.status).toBe(403)
+    expect(response.status).toBe(503)
     const expected = buildSecurityHeaders({ path: '/admin', nonce: 'x' })
     for (const name of Object.keys(expected)) {
       expect(response.headers.get(name), name).not.toBeNull()
@@ -39,7 +39,7 @@ describe('server middleware order', () => {
     const response = await app()(
       new Request('https://kinmeet-staging.kinmeet.workers.dev/api/admin/messages'),
     )
-    expect(response.status).toBe(403)
+    expect(response.status).toBe(503)
     expect(response.headers.get('Content-Security-Policy')).not.toBeNull()
     expect(response.headers.get('X-Frame-Options')).toBe('DENY')
   })

@@ -60,6 +60,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     { path: '/', form: false },
     // One page per published role (#13), so publishing a role adds its page here.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
+    // Where a sign-in that did not work lands (#174). Not indexed.
+    { path: '/sign-in', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.
@@ -92,10 +94,10 @@ export const draftRoutes: readonly string[] = draftablePages
   .map((page) => page.path)
 
 /**
- * Pages behind Cloudflare Access (P4), such as the founder's admin page. They
- * are never public, so they can't be loaded like the routes above. Instead,
- * the end-to-end tests check that each one refuses a visitor without an
- * Access token, with the P5 headers and no third-party requests. A page here
+ * Pages that need a signed-in person (P4, #174), such as the admin pages.
+ * They are never public, so they can't be loaded like the routes above.
+ * Instead, the end-to-end tests check that each one refuses a visitor who is
+ * not signed in, with the P5 headers and no third-party requests. A page here
  * must not also be in `publicRoutes`.
  */
 export const accessRoutes: readonly string[] = ['/admin']

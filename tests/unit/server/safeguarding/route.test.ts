@@ -1,31 +1,24 @@
 import { env } from 'cloudflare:test'
 import { createApp, defineEventHandler, toWebHandler } from 'h3'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import adminAccess from '../../../../server/middleware/10.admin-access'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import helloHandOver from '../../../../server/api/admin/hello/[id]/safeguarding.post'
 import applyHandOver from '../../../../server/api/admin/applications/[id]/safeguarding.post'
 import submissionHandOver from '../../../../server/api/admin/submissions/[id]/safeguarding.post'
-import { clearAccessKeyCache } from '../../../../server/utils/admin/access'
-import { AUD, TEAM, makeKey, signToken } from '../utils/admin/access-token'
+import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
 import { makeTestKey } from './test-key'
 
-// The two "Pass to safeguarding" routes behind admin Access (#36).
+// The two "Pass to safeguarding" routes behind the admin sign-in (#36, #174).
 // Made-up test data only.
 const ORIGIN = 'https://kinmeet-staging.kinmeet.workers.dev'
-let key: Awaited<ReturnType<typeof makeKey>>
 let helloId: string
 let applicationId: string
 let submissionId: string
 let errorLog: ReturnType<typeof vi.spyOn>
 
-beforeAll(async () => {
-  key = await makeKey('key-1')
-})
-
 beforeEach(async () => {
-  clearAccessKeyCache()
   vi.spyOn(globalThis, 'fetch').mockImplementation(
-    async () => new Response(JSON.stringify({ keys: [key.jwk] })),
+    async () => new Response('not expected', { status: 500 }),
   )
   errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
   // The store refuses deletes, so each test uses fresh ids.
@@ -79,7 +72,7 @@ async function pass(
   { token, store = true }: { token?: string; store?: boolean } = {},
 ) {
   const headers: Record<string, string> = { Origin: ORIGIN }
-  if (token) headers['Cf-Access-Jwt-Assertion'] = token
+  if (token) headers.Cookie = cookie(token)
   return app()(new Request(`${ORIGIN}${path}`, { method: 'POST', headers }), {
     cloudflare: {
       env: {
@@ -87,16 +80,14 @@ async function pass(
         ...(store ? { SAFEGUARDING_KEY: makeTestKey() } : {}),
         SITE_ORIGIN: ORIGIN,
         KINMEET_ENV: 'staging',
-        ACCESS_TEAM_DOMAIN: TEAM,
-        ACCESS_AUD: AUD,
+        ...AUTH_ENV,
       },
     },
   })
 }
 
 const fresh = () => {
-  const now = Math.floor(Date.now() / 1000)
-  return signToken(key, { iat: now, nbf: now, exp: now + 600 })
+  return signedIn(env.DB)
 }
 
 const helloPath = () => `/api/admin/hello/${helloId}/safeguarding`
@@ -120,10 +111,12 @@ async function copied(id: string) {
 }
 
 describe('pass to safeguarding routes', () => {
-  it('refuses anyone without a valid Access token, and moves nothing', async () => {
+  it('refuses anyone signed out, and moves nothing', async () => {
     for (const path of [helloPath(), applyPath()]) {
-      expect((await pass(path)).status).toBe(403)
-      expect((await pass(path, { token: 'not-a-token' })).status).toBe(403)
+      expect((await pass(path)).status).toBe(401)
+      expect((await pass(path, { token: 'not-a-token' })).status).toBe(401)
+      const treasurer = await signedIn(env.DB, { roles: ['treasurer'] })
+      expect((await pass(path, { token: treasurer })).status).toBe(403)
     }
     expect(await stillListed()).toEqual({ hello: true, apply: true })
     expect(await copied(helloId)).toBe(false)
@@ -211,9 +204,9 @@ describe('the generic pass to safeguarding route (#160)', () => {
     )
   }
 
-  it('refuses anyone without a valid Access token, and moves nothing', async () => {
+  it('refuses anyone signed out, and moves nothing', async () => {
     await submitTo(await formIdOf('hello'), { message: 'Made-up disclosure.' })
-    expect((await pass(path())).status).toBe(403)
+    expect((await pass(path())).status).toBe(401)
     expect(await listed()).toBe(true)
     expect(await copied(submissionId)).toBe(false)
   })

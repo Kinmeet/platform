@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:test'
 import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import adminAccess from '../../../../server/middleware/10.admin-access'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import listHandler from '../../../../server/api/admin/forms.get'
 import createHandler from '../../../../server/api/admin/forms.post'
 import detailHandler from '../../../../server/api/admin/forms/[id].get'
@@ -12,7 +12,6 @@ import statusHandler from '../../../../server/api/admin/forms/[id]/status.post'
 import submissionsHandler from '../../../../server/api/admin/forms/[id]/submissions.get'
 import repliedHandler from '../../../../server/api/admin/submissions/[id]/replied.post'
 import outcomeHandler from '../../../../server/api/admin/submissions/[id]/outcome-told.post'
-import { clearAccessKeyCache } from '../../../../server/utils/admin/access'
 import type {
   AdminFormCheck,
   AdminFormDetail,
@@ -21,13 +20,12 @@ import type {
 } from '../../../../shared/admin'
 import type { PublicForm } from '../../../../shared/forms/view'
 import { FORM_DRAFT_BODY_LIMIT } from '../../../../shared/routes'
-import { AUD, TEAM, makeKey, signToken } from '../utils/admin/access-token'
+import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
 
 // The form builder's API and the generic submissions list (ADR-0010 phase B,
 // #160), behind the real admin middleware. Made-up test data only.
 const ORIGIN = 'https://kinmeet-staging.kinmeet.workers.dev'
-const ACTOR = '00000000-0000-4000-8000-00000000f00d'
-let key: Awaited<ReturnType<typeof makeKey>>
+const ACTOR = TEST_ACTOR
 
 /** Every field any of these routes can reply with. */
 interface Reply extends Partial<AdminFormDetail> {
@@ -42,14 +40,9 @@ interface Reply extends Partial<AdminFormDetail> {
 
 type Text = Record<string, Record<string, string>>
 
-beforeAll(async () => {
-  key = await makeKey('key-1')
-})
-
 beforeEach(() => {
-  clearAccessKeyCache()
   vi.spyOn(globalThis, 'fetch').mockImplementation(
-    async () => new Response(JSON.stringify({ keys: [key.jwk] })),
+    async () => new Response('not expected', { status: 500 }),
   )
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -79,8 +72,7 @@ function app() {
 }
 
 async function token() {
-  const now = Math.floor(Date.now() / 1000)
-  return signToken(key, { iat: now, nbf: now, exp: now + 600 })
+  return signedIn(env.DB)
 }
 
 async function call(
@@ -89,13 +81,20 @@ async function call(
   {
     body,
     signed = true,
+    session,
     origin = ORIGIN,
     contentType = 'application/json',
-  }: { body?: unknown; signed?: boolean; origin?: string | null; contentType?: string } = {},
+  }: {
+    body?: unknown
+    signed?: boolean
+    session?: string
+    origin?: string | null
+    contentType?: string
+  } = {},
 ) {
   const headers: Record<string, string> = {}
   if (origin) headers.Origin = origin
-  if (signed) headers['Cf-Access-Jwt-Assertion'] = await token()
+  if (signed) headers.Cookie = cookie(session ?? (await token()))
   if (body !== undefined) headers['Content-Type'] = contentType
   const response = await app()(
     new Request(`${ORIGIN}${path}`, {
@@ -109,8 +108,7 @@ async function call(
           DB: env.DB,
           SITE_ORIGIN: ORIGIN,
           KINMEET_ENV: 'staging',
-          ACCESS_TEAM_DOMAIN: TEAM,
-          ACCESS_AUD: AUD,
+          ...AUTH_ENV,
         },
       },
     },
@@ -150,7 +148,7 @@ async function auditCount() {
   return (await env.DB.prepare('SELECT count(*) AS n FROM audit_log').first<{ n: number }>())!.n
 }
 
-describe('without a valid Access token', () => {
+describe('when signed out', () => {
   it('every route refuses, and nothing is written', async () => {
     const id = await freshApplication()
     const before = await auditCount()
@@ -167,8 +165,8 @@ describe('without a valid Access token', () => {
       ['POST', `/api/admin/submissions/${id}/outcome-told`],
     ] as [string, string, unknown?][]) {
       const response = await call(method, path, { body, signed: false })
-      expect(response.status, `${method} ${path}`).toBe(403)
-      expect(response.body).toEqual({ ok: false, error: 'forbidden' })
+      expect(response.status, `${method} ${path}`).toBe(401)
+      expect(response.body).toEqual({ ok: false, error: 'signed_out', signIn: '/api/auth/sign-in' })
     }
     expect(await auditCount()).toBe(before)
     expect(await env.DB.prepare(`SELECT 1 FROM forms WHERE slug = 'sample-new'`).first()).toBeNull()
@@ -187,6 +185,42 @@ describe('without a valid Access token', () => {
       expect(response.status).toBe(403)
     }
     expect((await call('GET', `/api/admin/forms/${id}`)).body!.form!.status).toBe('open')
+  })
+})
+
+describe('permissions (P4) and the passkey re-check (#174)', () => {
+  it('refuses a role without the permission, and writes nothing', async () => {
+    const before = await auditCount()
+    const treasurer = await signedIn(env.DB, { roles: ['treasurer'] })
+    const created = await call('POST', '/api/admin/forms', {
+      body: { slug: 'sample-refused', kind: 'form' },
+      session: treasurer,
+    })
+    expect(created.status).toBe(403)
+    expect(await auditCount()).toBe(before)
+  })
+
+  it('asks for a passkey before publishing, and publishes nothing', async () => {
+    const id = await freshApplication()
+    const notFresh = await signedIn(env.DB, { fresh: false })
+    const published = await call('POST', `/api/admin/forms/${id}/publish`, { session: notFresh })
+    expect(published.status).toBe(403)
+    expect(published.body).toMatchObject({
+      data: { ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' },
+    })
+    const stale = await signedIn(env.DB, { now: Math.floor(Date.now() / 1000) - 6 * 60 })
+    expect((await call('POST', `/api/admin/forms/${id}/publish`, { session: stale })).status).toBe(
+      403,
+    )
+  })
+
+  it('lets central team read submissions but not edit forms', async () => {
+    const id = await freshApplication()
+    const central = await signedIn(env.DB, { roles: ['central_team'] })
+    expect(
+      (await call('GET', `/api/admin/forms/${id}/submissions`, { session: central })).status,
+    ).toBe(200)
+    expect((await call('GET', `/api/admin/forms/${id}`, { session: central })).status).toBe(403)
   })
 })
 

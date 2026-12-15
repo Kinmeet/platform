@@ -1,23 +1,19 @@
 import type { H3Event } from 'h3'
-import { getRequestHeader, setResponseHeader, setResponseStatus } from 'h3'
+import { getRequestHeader, sendRedirect, setResponseHeader, setResponseStatus } from 'h3'
+import { actorFromSession } from '../auth/actor'
+import { authConfig, authEnv } from '../auth/config'
+import {
+  ProviderUnavailable,
+  clearSessionCookie,
+  loadSession,
+  sessionToken,
+} from '../auth/sessions'
 import { originAllowed } from '../forms/site-origin'
-import { verifyAccessToken, type AccessIdentity } from './access'
 
-/** Paths behind Cloudflare Access: the admin page and its API. */
+/** Paths that need a signed-in person: the admin pages and their API. */
 export function isAdminPath(path: string): boolean {
   const clean = path.split('?')[0] ?? ''
   return /^\/(api\/)?admin(\/|$)/.test(clean)
-}
-
-interface AdminEnv {
-  ACCESS_TEAM_DOMAIN?: string
-  ACCESS_AUD?: string
-  SITE_ORIGIN?: string
-  KINMEET_ENV?: string
-}
-
-function adminEnv(event: H3Event): AdminEnv {
-  return (event.context as { cloudflare?: { env?: AdminEnv } }).cloudflare?.env ?? {}
 }
 
 export function forbidden(event: H3Event) {
@@ -26,25 +22,23 @@ export function forbidden(event: H3Event) {
 }
 
 /**
- * Checks the Access token on an admin request and keeps the identity on the
- * event. Returns `null` when the request may go on, or the refusal to send.
- * Fails closed: no configuration, no token or an unreachable key set all
- * refuse.
+ * Loads the signed-in person for an admin request and keeps them on the
+ * event as `event.context.actor` (#174). Returns `null` when the request may
+ * go on, or the refusal to send. Fails closed: no sign-in configuration, no
+ * session, or a provider that cannot be reached all refuse.
+ *
+ * Signing in proves who someone is; each route still checks the permission
+ * its action needs (`requirePermission`).
  */
-export async function guardAdminRequest(event: H3Event, fetcher: typeof fetch = fetch) {
+export async function guardAdminRequest(event: H3Event) {
   setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow')
-  const env = adminEnv(event)
-  let identity: AccessIdentity | null = null
-  try {
-    identity = await verifyAccessToken(
-      getRequestHeader(event, 'Cf-Access-Jwt-Assertion'),
-      { teamDomain: env.ACCESS_TEAM_DOMAIN ?? '', audience: env.ACCESS_AUD ?? '' },
-      { fetcher },
-    )
-  } catch {
-    console.error(JSON.stringify({ code: 'admin_access_keys_unavailable' }))
+  const env = authEnv(event)
+  const config = authConfig(env)
+  if (!config || !env.DB) {
+    console.error(JSON.stringify({ code: 'sign_in_not_configured' }))
+    setResponseStatus(event, 503)
+    return { ok: false, error: 'sign_in_unavailable' }
   }
-  if (identity === null) return forbidden(event)
 
   // Actions change data, so they must also come from our own admin page.
   if (event.method !== 'GET' && event.method !== 'HEAD') {
@@ -54,13 +48,26 @@ export async function guardAdminRequest(event: H3Event, fetcher: typeof fetch = 
     }
   }
 
-  event.context.adminIdentity = identity
-  return null
-}
+  let session
+  try {
+    session = await loadSession(env.DB, config, sessionToken(event))
+  } catch (error) {
+    if (!(error instanceof ProviderUnavailable)) throw error
+    console.error(JSON.stringify({ code: 'auth_provider_unavailable' }))
+    setResponseStatus(event, 503)
+    return { ok: false, error: 'sign_in_unavailable' }
+  }
 
-/** The verified identity set by the admin middleware. */
-export function adminIdentity(event: H3Event): AccessIdentity {
-  const identity = event.context.adminIdentity as AccessIdentity | undefined
-  if (!identity) throw new Error('admin_identity_missing')
-  return identity
+  if (!session) {
+    if (sessionToken(event)) clearSessionCookie(event)
+    const path = event.path.split('?')[0] ?? '/admin'
+    if (path.startsWith('/api/')) {
+      setResponseStatus(event, 401)
+      return { ok: false, error: 'signed_out', signIn: '/api/auth/sign-in' }
+    }
+    return sendRedirect(event, `/api/auth/sign-in?${new URLSearchParams({ next: path })}`, 302)
+  }
+
+  event.context.actor = actorFromSession(session)
+  return null
 }
