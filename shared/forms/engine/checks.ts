@@ -57,6 +57,7 @@ export type ProblemCode =
   | 'review-no-criteria'
   | 'criterion-no-label'
   | 'review-quorum'
+  | 'review-secret-marks'
   | 'reason-not-decision'
   | 'respondent-missing'
   | 'respondent-twice'
@@ -320,6 +321,8 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
       const people = review.reviewers.people?.length ?? 0
       if (!review.reviewers.role && !people) error('review-no-reviewers', at)
       if (review.mode === 'scores') {
+        // Only a vote can be secret: marks are shown with who gave them (Theo, #196).
+        if (review.secret) error('review-secret-marks', at)
         if (!review.criteria?.length) error('review-no-criteria', at)
         else if (review.criteria.some((c) => !c.label.trim())) error('criterion-no-label', at)
       }
