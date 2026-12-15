@@ -43,10 +43,18 @@ Secrets are never in the repository. Each environment needs its own values, set 
 | `OIDC_CLIENT_SECRET`   | Sign-in through Kinmeet mail (#174, ADR-0012)                                       | From that environment's client in Kinmeet mail |
 | `SAFEGUARDING_KEY`     | Encrypting handed-over safeguarding items (#36, #95). The founder sets the live one | `printf 'v1.%s' "$(openssl rand -base64 32)"`  |
 
+Every deployed environment is the one `platform` Worker, so every command names it the same way. Checked with Wrangler 4.173.1, with `NAME` standing for the secret:
+
 ```sh
-openssl rand -base64 32 | bunx wrangler preview base-config secret put RATE_LIMIT_HMAC_KEY --env live --config wrangler.jsonc
-openssl rand -base64 32 | bunx wrangler secret put RATE_LIMIT_HMAC_KEY --env live --config wrangler.jsonc
+# Live (production of `platform`).
+openssl rand -base64 32 | bunx wrangler secret put NAME --env live --config wrangler.jsonc
+# Every new Preview: the Preview base config, which each new Preview starts with.
+openssl rand -base64 32 | bunx wrangler preview base-config secret put NAME --env live --config wrangler.jsonc
+# The running staging Preview (`main`). This also makes a new deployment of that Preview.
+openssl rand -base64 32 | bunx wrangler preview secret put NAME --name main --env live --config wrangler.jsonc
 ```
+
+`--env live` is there only so Wrangler targets the Worker named `platform`: the `previews` block lives under `env.live` in `wrangler.jsonc`. It does not mean the value goes to live in the Preview commands. `--config wrangler.jsonc` makes Wrangler read the hand-kept file, because after a build it would otherwise read the generated one and ignore `--env` (ADR-0009). There is no `--env staging` any more (#199): it named a Worker, `kinmeet-staging`, that doesn't exist. **If Wrangler ever offers to create a new Worker, answer no**: the command names the wrong Worker, and saying yes leaves a stray Worker in the account.
 
 **`SAFEGUARDING_KEY`** is different from the others (Nadia's condition 3 on #95). The founder generates and sets the live key themselves, with `wrangler secret put SAFEGUARDING_KEY --env live --config wrangler.jsonc` or in the dashboard, and keeps an offline copy in a password manager with MFA or on paper somewhere physically secure. It never goes in `vars`, the repository, a chat, an issue, an email or a cloud document, and no agent is ever asked to handle it. Losing it loses every record it encrypted. Staging and Previews each get their own key, generated the same way, holding made-up data only. The `v1.` prefix is the key version; a rotation adds `SAFEGUARDING_KEY_PREVIOUS` for a while ([runbook](runbooks/rotate-safeguarding-key.md)). It is not in `secrets.required`: without it, the safeguarding routes answer `503` and store nothing.
 
