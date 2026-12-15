@@ -40,6 +40,8 @@ const props = defineProps<{
    */
   variant?: 'plain' | 'page' | 'steps'
   eyebrow?: string
+  /** The page's own heading once the answers are sent, in place of the general one (#323). */
+  sentTitle?: string
 }>()
 const emit = defineEmits<{ ended: [ending: Ending | 'sent' | null] }>()
 const answers = defineModel<Answers>({ default: () => ({}) })
@@ -356,7 +358,7 @@ const headingClass = computed(
         :class="headingClass"
         :lang="ended === 'sent' ? undefined : textLang"
       >
-        {{ ended === 'sent' ? t('forms.fill.sent') : ended.title }}
+        {{ ended === 'sent' ? (sentTitle ?? t('forms.fill.sent')) : ended.title }}
       </component>
       <FormsText
         :lang="textLang"
