@@ -35,7 +35,12 @@
   },
   // Turnstile site keys are public. Local runs use Cloudflare's always-pass
   // test key; each deployed environment has its own widget (#20).
-  "vars": { "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "1x00000000000000000000AA" },
+  "vars": {
+    "NUXT_PUBLIC_TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    // The one address sign-in links are sent from (#232, ADR-0016). It must
+    // match the binding's allowed_sender_addresses below.
+    "SIGN_IN_EMAIL_FROM": "no-reply@kinmeet.org.uk",
+  },
   // Must match nitro.scheduledTasks in nuxt.config.ts (daily deletion job, #31).
   "triggers": { "crons": ["17 3 * * *"] },
   // Local bindings are simulated on this machine; the ids only label them.
@@ -61,6 +66,12 @@
       "namespace_id": "1002",
       "simple": { "limit": 100, "period": 60 },
     },
+  ],
+  // Email sign-in links for own-email helpers (#232, ADR-0016): Cloudflare
+  // Email Service, restricted to one sender address and used only for the
+  // fixed sign-in template. Locally Wrangler simulates sending.
+  "send_email": [
+    { "name": "SIGN_IN_EMAIL", "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"] },
   ],
 
   "env": {
@@ -110,6 +121,8 @@
         "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
         "OIDC_CLIENT_ID": "mfc_FIy_CD91tY99PZ_htHB5WA",
         "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
+        // The one address sign-in links are sent from (#232); matches send_email below.
+        "SIGN_IN_EMAIL_FROM": "no-reply@kinmeet.org.uk",
       },
       "triggers": { "crons": ["17 3 * * *"] },
       "secrets": {
@@ -146,6 +159,12 @@
           "simple": { "limit": 100, "period": 60 },
         },
       ],
+      // Email sign-in links (#232, ADR-0016): one sender, fixed template only.
+      // Sending needs kinmeet.org.uk onboarded for Email Sending (a founder
+      // step); until then each send fails and is logged as a code only.
+      "send_email": [
+        { "name": "SIGN_IN_EMAIL", "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"] },
+      ],
       // Every branch except `live`, including `main` (staging). Previews do
       // not inherit production settings, so everything they need is here.
       // Made-up data only: never name a kinmeet-live resource here (a unit
@@ -171,6 +190,8 @@
           "OIDC_ISSUER": "https://mail.kinmeet.org.uk",
           "OIDC_CLIENT_ID": "mfc_FYuPzx8_inImfME6IVxS7w",
           "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
+          // The one address sign-in links are sent from (#232); matches send_email below.
+          "SIGN_IN_EMAIL_FROM": "no-reply@kinmeet.org.uk",
         },
         "d1_databases": [
           {
@@ -194,6 +215,11 @@
             "namespace_id": "1402",
             "simple": { "limit": 100, "period": 60 },
           },
+        ],
+        // Email sign-in links (#232): the same one sender as live. Previews
+        // hold made-up addresses only, so their links go nowhere real.
+        "send_email": [
+          { "name": "SIGN_IN_EMAIL", "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"] },
         ],
       },
     },
