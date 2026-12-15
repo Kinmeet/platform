@@ -152,6 +152,8 @@ describe('admin sign-in', () => {
       expect(response.status).toBe(403)
       expect(await response.json()).toEqual({ ok: false, error: 'forbidden' })
     }
+    const head = await call('/api/admin/f', { method: 'HEAD', token, fetchSite: 'cross-site' })
+    expect(head.status).toBe(403)
   })
 
   it('lets an admin API read from our own page, or with no Sec-Fetch-Site, through', async () => {

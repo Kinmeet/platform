@@ -24,7 +24,9 @@ export function isAdminPath(path: string): boolean {
  * they did not mean to do. Our own pages always send `same-origin`; a client
  * that sends no `Sec-Fetch-Site` at all is let through, as for the forms
  * routes (docs/api/forms.md). The admin pages themselves stay reachable by
- * a link.
+ * a link. The admin pages' fetches must stay `server: false`: in server
+ * rendering the forwarded request would carry the page load's own
+ * `Sec-Fetch-Site` and be refused.
  */
 function isCrossSiteApiRead(event: H3Event): boolean {
   if (!event.path.startsWith('/api/admin/')) return false
