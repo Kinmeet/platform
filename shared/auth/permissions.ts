@@ -31,6 +31,11 @@ export const permissions = [
   'safeguarding.read',
   'audit.read',
   'system.health',
+  /**
+   * Registers, re-keys and removes the apps people sign in to through the
+   * platform (#233, ADR-0016). Registering and re-keying need a fresh passkey.
+   */
+  'apps.manage',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -67,7 +72,7 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
   treasurer: [],
   safeguarding_lead: ['safeguarding.read', 'safeguarding.hand_over', 'audit.read'],
   trustee: ['forms.approve_second', 'submissions.decide'],
-  chair: ['audit.read'],
+  chair: ['audit.read', 'apps.manage'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

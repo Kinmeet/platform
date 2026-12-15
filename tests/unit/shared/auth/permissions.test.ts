@@ -24,6 +24,11 @@ describe('role permissions', () => {
     expect(readers).toEqual(['safeguarding_lead'])
   })
 
+  it('let only the chair manage the apps people sign in to (#233)', () => {
+    const managers = p4Roles.filter((role) => rolePermissions[role].includes('apps.manage'))
+    expect(managers).toEqual(['chair'])
+  })
+
   it('give the developer no personal data', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })
@@ -44,7 +49,13 @@ describe('role permissions', () => {
     const roles = knownRoles(['chair', 'owner', 42, 'central_team'])
     expect(roles).toEqual(['central_team', 'chair'])
     expect([...permissionsFor(roles)].sort()).toEqual(
-      ['audit.read', 'safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+      [
+        'apps.manage',
+        'audit.read',
+        'safeguarding.hand_over',
+        'submissions.move',
+        'submissions.read',
+      ].sort(),
     )
     expect(knownRoles('secretary')).toEqual([])
   })

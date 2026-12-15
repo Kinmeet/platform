@@ -2,7 +2,8 @@
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
 // person may do in it is checked again on the server. Today that is the forms and their
 // responses (ADR-0011), and, for the safeguarding lead and deputy only, what has been passed to
-// safeguarding, with how many items nobody has opened yet (#93). The admin layout sets noindex.
+// safeguarding, with how many items nobody has opened yet (#93); and, for whoever manages them,
+// the apps that sign people in through the platform (#233). The admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
@@ -16,6 +17,7 @@ const { data: me } = useFetch<{
 // The link follows the permission, so a failed count never hides it (Ezra, #244).
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
+const managesApps = computed(() => me.value?.permissions.includes('apps.manage') ?? false)
 </script>
 
 <template>
@@ -29,6 +31,10 @@ const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
+      <li v-if="managesApps">
+        <NuxtLink to="/admin/apps" class="underline">{{ t('admin.apps_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.apps_help') }}</p>
       </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">

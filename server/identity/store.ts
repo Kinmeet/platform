@@ -81,6 +81,7 @@ export type IdentityErrorCode =
   | 'redirect_uri_invalid'
   | 'client_name_invalid'
   | 'client_not_found'
+  | 'client_is_public'
   | 'authorisation_request_invalid'
   | 'ceremony_invalid'
   | 'passkey_invalid'
