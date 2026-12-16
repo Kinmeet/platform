@@ -33,3 +33,25 @@ const whenFormat = new Intl.DateTimeFormat('en-GB', {
 export function adminWhen(seconds: number): string {
   return whenFormat.format(new Date(seconds * 1000))
 }
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeZone: 'Europe/London',
+})
+
+/** Unix seconds as "25 Oct 2026", for a table column. */
+export function adminDay(seconds: number): string {
+  return dayFormat.format(new Date(seconds * 1000))
+}
+
+/** The statuses the people list can show on its own, in the order its filters list them. */
+export const peopleStatuses = ['active', 'invited', 'suspended', 'closed'] as const
+export type PeopleStatus = (typeof peopleStatuses)[number]
+
+/** Not `warning`: its subtle badge text fails the contrast check (WCAG 1.4.3). */
+export const peopleStatusColour = {
+  invited: 'info',
+  active: 'success',
+  suspended: 'error',
+  closed: 'neutral',
+} as const

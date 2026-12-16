@@ -607,23 +607,75 @@ test('adding a person shows them on the list and their page, which pass the scan
   await expectNoAxeFailures(page)
 
   await page.getByRole('link', { name: 'Open their page' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Test Helper' })).toBeVisible()
-  await expect(page.getByText('Own email address', { exact: true })).toBeVisible()
+  // Their page opens in a slide-over above the list (the founder's option D).
+  const details = page.getByRole('dialog', { name: 'Test Helper' })
+  await expect(details).toBeVisible()
+  await expect(details.getByText('Own email address', { exact: true }).first()).toBeVisible()
   // Never the address itself.
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
   await expectNoAxeFailures(page)
 
   // After any action the button pressed may be gone, so focus moves to what was said (Robin,
   // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
-  await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
-  await page.getByRole('button', { name: 'Close this account' }).click()
-  const notice = page.locator('[role="status"][tabindex="-1"]')
+  // Closing can't be undone, so it asks first, in a dialog of its own.
+  await details.getByRole('button', { name: 'Close the account' }).click()
+  const confirm = page.getByRole('dialog', { name: "Close Test Helper's account?" })
+  const closeButton = confirm.getByRole('button', { name: 'Close this account' })
+  await expect(closeButton).toBeDisabled()
+  await confirm.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
+  await closeButton.click()
+  await expect(confirm).toBeHidden()
+  const notice = details.locator('[role="status"][tabindex="-1"]')
   await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
   await expect(notice).toBeFocused()
 
   await open(page, '/admin/people')
   await expect(page.getByRole('link', { name: 'Test Helper' }).first()).toBeVisible()
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+})
+
+// The list's filters and search live in the address, and a person opens over the list and
+// closes back to it as it was left (the founder's option D).
+test('the people list filters by status and search, and a person opens over it', async ({
+  page,
+}) => {
+  await open(page, '/admin/people')
+  const table = page.getByRole('table')
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toBeVisible()
+  // Managed accounts show their whole Kinmeet address.
+  await expect(table.getByText(/^test\.ash@/)).toBeVisible()
+
+  await page.getByRole('button', { name: /Suspended/ }).click()
+  await expect(page).toHaveURL(/status=suspended/)
+  await expect(page.getByRole('button', { name: /Suspended/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(table.getByRole('rowheader', { name: /Test Suspended/ })).toBeVisible()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: /Everyone/ }).click()
+  await page.getByRole('searchbox', { name: 'Search people' }).fill('birch')
+  await expect(page).toHaveURL(/q=birch/)
+  await expect(table.getByRole('rowheader', { name: /Test Birch/ })).toBeVisible()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
+
+  await table.getByRole('link', { name: 'Test Birch' }).click()
+  const details = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(details).toBeVisible()
+  await expect(page).toHaveURL(/\/admin\/people\/[^?]+\?q=birch/)
+  await expectNoAxeFailures(page)
+  await details.getByRole('button', { name: 'Close' }).first().click()
+  await expect(details).toBeHidden()
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/admin/people' && url.search === '?q=birch',
+  )
+
+  await page.getByRole('searchbox', { name: 'Search people' }).fill('nobody like this')
+  await expect(page.getByRole('heading', { name: 'Nobody matches' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show everyone' }).click()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toBeVisible()
 })
 
 test('adding a managed account asks for a passkey check first, and the refusal passes the scan', async ({

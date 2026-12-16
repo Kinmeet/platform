@@ -189,12 +189,23 @@ function focusPage() {
 }
 if (import.meta.client) {
   let loaded = false
+  // A page with child pages that open over it (people and a person) counts as one page: opening or
+  // closing a child leaves focus to the page, which puts it in the slide-over or back on its row.
+  let shownPage = route.matched[0]?.path
   const removePageHook = useNuxtApp().hook('page:finish', () => {
+    const page = route.matched[0]?.path
+    const samePage = page === shownPage
+    shownPage = page
     if (!loaded) {
       loaded = true
       return
     }
-    nextTick(focusPage)
+    if (samePage) return
+    nextTick(() => {
+      // A page that opened in a slide-over (a person, adding a person) has put focus in it.
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return
+      focusPage()
+    })
   })
   onUnmounted(removePageHook)
 }
