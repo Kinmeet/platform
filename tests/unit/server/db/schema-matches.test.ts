@@ -28,6 +28,7 @@ describe('Drizzle schemas match the migrated database', () => {
 
   it('describes at least the identity, passkey, session and provider tables', () => {
     expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual([
+      'email_sign_in_links',
       'enrolment_links',
       'group_members',
       'group_subgroups',
