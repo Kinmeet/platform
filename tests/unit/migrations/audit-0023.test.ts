@@ -66,7 +66,8 @@ const listViews = new Set([
 async function migrate(through: boolean) {
   await applyD1Migrations(
     db(),
-    env.TEST_DB_MIGRATIONS.filter((m) => (through ? true : m.name.slice(0, 4) < '0023')),
+    // Up to 0023 itself: 0024 moves the rules out of the CHECK (audit-actions-0024.test.ts).
+    env.TEST_DB_MIGRATIONS.filter((m) => m.name.slice(0, 4) < (through ? '0024' : '0023')),
   )
 }
 

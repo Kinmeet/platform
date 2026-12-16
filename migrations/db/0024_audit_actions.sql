@@ -7,7 +7,10 @@
 -- action is now an INSERT INTO audit_actions in a migration. The log itself is unchanged: same
 -- columns, same rows, same append-only triggers and indexes.
 --
--- `needs_target` keeps the old rule that only the two list views name no row.
+-- The rows are exactly what 0023's CHECK allowed: 0013's forms and safeguarding actions, the
+-- registered apps (0021), the directory (0022) and the people admin (0023). `needs_target` keeps
+-- the old rule that only the list views (hello messages, applications, people, directory) name
+-- no row.
 
 CREATE TABLE audit_actions (
   action TEXT NOT NULL,
@@ -53,7 +56,24 @@ INSERT INTO audit_actions (action, target_table, needs_target) VALUES
   ('declare_review_conflict', 'forms_responses', 1),
   ('release_form_reviews', 'forms_responses', 1),
   ('pass_to_safeguarding', 'safeguarding_items', 1),
-  ('open_safeguarding_item', 'safeguarding_items', 1);
+  ('open_safeguarding_item', 'safeguarding_items', 1),
+  ('register_oidc_client', 'oidc_clients', 1),
+  ('rotate_oidc_client_secret', 'oidc_clients', 1),
+  ('remove_oidc_client', 'oidc_clients', 1),
+  ('view_people', 'people', 0),
+  ('view_directory', 'people', 0),
+  ('view_person', 'people', 1),
+  ('invite_person', 'people', 1),
+  ('suspend_person', 'people', 1),
+  ('reinstate_person', 'people', 1),
+  ('close_person', 'people', 1),
+  ('issue_enrolment_link', 'people', 1),
+  ('grant_role', 'role_assignments', 1),
+  ('end_role', 'role_assignments', 1),
+  ('create_group', 'groups', 1),
+  ('view_group', 'groups', 1),
+  ('set_group_member', 'group_members', 1),
+  ('remove_group_member', 'group_members', 1);
 
 -- The rules are part of the record of what may be logged: no change or removal once released.
 CREATE TRIGGER audit_actions_no_update BEFORE UPDATE ON audit_actions
