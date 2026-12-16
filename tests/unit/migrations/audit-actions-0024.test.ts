@@ -8,10 +8,12 @@ const db = () => env.STEP_DB
 const NOW = 1_800_000_000
 const LATER = NOW + 60
 
-async function migrate(before: boolean) {
+async function migrate(before: boolean, upTo?: string) {
   await applyD1Migrations(
     db(),
-    env.TEST_DB_MIGRATIONS.filter((m) => (before ? m.name < '0024' : true)),
+    env.TEST_DB_MIGRATIONS.filter((m) =>
+      before ? m.name < '0024' : upTo === undefined || m.name.slice(0, 4) <= upTo,
+    ),
   )
 }
 
@@ -137,7 +139,8 @@ describe('audit actions as rows (0024)', () => {
     await migrate(true)
     for (const [action, table, needsTarget] of allowedBy0023)
       await entry(action, table, needsTarget ? 'made-up-target' : null)
-    await migrate(false)
+    // Only up to 0024 itself: later migrations add their own actions (0026: set_form_window).
+    await migrate(false, '0024')
     const { results } = await db()
       .prepare(`SELECT action, target_table, needs_target FROM audit_actions`)
       .all<{ action: string; target_table: string; needs_target: number }>()

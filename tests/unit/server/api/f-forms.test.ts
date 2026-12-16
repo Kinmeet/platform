@@ -29,13 +29,21 @@ import { QUEUE_MAX, unlinkSecretStatements } from '../../../../server/forms/revi
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
 import { findPurpose } from '../../../../shared/privacy/purposes'
 import { makeTestKey } from '../safeguarding/test-key'
+import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
 import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../../../shared/forms/seeds/trustee-application'
-import { approve, findForm, requestPublish, saveDraft } from '../../../../server/forms/store'
+import {
+  approve,
+  findForm,
+  requestPublish,
+  saveDraft,
+  setWindow,
+} from '../../../../server/forms/store'
+import { addMonths } from '../../../../server/utils/retention'
 import { bodyLimitFor } from '../../../../shared/routes'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
@@ -674,6 +682,126 @@ describe('admin routes', () => {
         body: { opensAt: null, closesAt: null, responseCap: null },
       }),
     ).toMatchObject({ status: 404 })
+  })
+
+  it('re-dates kept applications when the round’s close moves or the form closes early (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testredate' })
+    const put = (closesAt: number | null) =>
+      call('PUT', `/api/admin/f/${id}/window`, {
+        session: secretary,
+        body: { opensAt: null, closesAt, responseCap: null },
+      })
+    const day = 24 * 60 * 60
+    // The last day of a month at a set time, so the date must clamp as addMonths does: 31 August
+    // plus 6 months is 29 February 2028.
+    const longWindow = Date.UTC(2027, 7, 31, 13, 45) / 1000
+    expect(await put(longWindow)).toMatchObject({ status: 200 })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const [waiting, told] = await responseIds(id)
+    // One outcome already told: its date counts from that, and nothing here moves it.
+    await env.DB.prepare(
+      `UPDATE forms_responses SET decided_at = received_at, outcome_told_at = received_at,
+           delete_after = 3000000000
+       WHERE id = ?`,
+    )
+      .bind(told)
+      .run()
+    const row = () =>
+      env.DB.prepare(`SELECT received_at, delete_after FROM forms_responses WHERE id = ?`)
+        .bind(waiting)
+        .first<{ received_at: number; delete_after: number }>()
+    const toldDate = async () =>
+      (
+        await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+          .bind(told)
+          .first<{ delete_after: number }>()
+      )?.delete_after
+    expect((await row())?.delete_after).toBe(addMonths(longWindow, 6))
+
+    // A window corrected to a shorter one brings the date forward.
+    const shorter = Date.UTC(2027, 11, 31, 9, 30) / 1000
+    expect(await put(shorter)).toMatchObject({ status: 200 })
+    expect((await row())?.delete_after).toBe(addMonths(shorter, 6))
+    expect(addMonths(shorter, 6)).toBe(Date.UTC(2028, 5, 30, 9, 30) / 1000)
+
+    // No closing time: counted from receipt.
+    expect(await put(null)).toMatchObject({ status: 200 })
+    const received = (await row())!.received_at
+    expect((await row())?.delete_after).toBe(addMonths(received, 6))
+
+    // Closing the form early ends the round now; opening it again counts from its closing time.
+    const later = Math.floor(Date.now() / 1000) + 30 * day
+    expect(await put(later)).toMatchObject({ status: 200 })
+    const before = Math.floor(Date.now() / 1000)
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/status`, {
+          session: secretary,
+          body: { status: 'closed' },
+        })
+      ).status,
+    ).toBe(200)
+    const after = Math.floor(Date.now() / 1000)
+    const closedDate = (await row())!.delete_after
+    expect(closedDate).toBeGreaterThanOrEqual(addMonths(Math.max(received, before), 6))
+    expect(closedDate).toBeLessThanOrEqual(addMonths(after, 6))
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/status`, {
+          session: secretary,
+          body: { status: 'open' },
+        })
+      ).status,
+    ).toBe(200)
+    expect((await row())?.delete_after).toBe(addMonths(later, 6))
+    expect(await toldDate()).toBe(3000000000)
+  })
+
+  it('refuses a cap that a response arriving meanwhile has passed, and changes nothing (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const audits = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+        )
+          .bind(id)
+          .first<{ n: number }>()
+      )?.n
+    // A response is kept between setWindow's read (count 1, so a cap of 1 passes) and its batch.
+    const racing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare(`UPDATE forms_forms SET response_count = response_count + 1 WHERE id = ?`)
+              .bind(id)
+              .run()
+            return target.batch(statements)
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const now = Math.floor(Date.now() / 1000)
+    expect(
+      await setWindow(
+        racing,
+        id,
+        { opensAt: null, closesAt: now + 86_400, responseCap: 1 },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'cap_below_count' })
+    expect(await findForm(env.DB, id)).toMatchObject({
+      closesAt: null,
+      responseCap: null,
+      responseCount: 2,
+    })
+    expect(await audits()).toBe(0)
   })
 
   it('refuses a role without the permission', async () => {
