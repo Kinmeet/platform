@@ -8,9 +8,10 @@ import { appsStore, auditApp, refusal } from '../../../../utils/admin/apps'
 const body = z.object({ on: z.boolean() }).strict()
 
 /**
- * Switches an app on or off. Switched off, it gets no new sign-ins and its
- * tokens stop refreshing, so everyone is out of it within 15 minutes; its
- * settings and secret are kept for when it is switched back on. Needs
+ * Switches an app on or off. Switching off refuses new sign-ins and ends its
+ * codes and refresh tokens, so everyone is out of it within 15 minutes (the
+ * life of an access token) and switching on again brings no old session back.
+ * Its settings and secret are kept. Needs
  * `apps.manage` and a fresh passkey; the change and its audit entry are
  * written together or not at all.
  */

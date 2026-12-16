@@ -774,7 +774,7 @@ test('the apps page opens an app and registering in slide-overs, with nothing re
 
   await page.getByRole('button', { name: /Sample Mail/ }).click()
   const details = page.getByRole('dialog', { name: 'Sample Mail' })
-  await expect(details.getByText('kmc_e2eMadeUpSampleClient00')).toBeVisible()
+  await expect(details.getByText('kmc_e2eMadeUpSampleClient0')).toBeVisible()
   await expect(details.getByRole('switch')).toBeChecked()
   await expect(page).toHaveURL(/[?&]app=/)
   await expectNoAxeFailures(page)
@@ -783,9 +783,14 @@ test('the apps page opens an app and registering in slide-overs, with nothing re
   await expectNoAxeFailures(page)
   await page.keyboard.press('Escape')
   await expect(details).toBeHidden()
+  // Back on the row that opened it, not the top of the page.
+  await expect(page.getByRole('button', { name: /Sample Mail/ })).toBeFocused()
 
   await page.getByRole('button', { name: 'Register an app' }).first().click()
   const register = page.getByRole('dialog', { name: 'Register an app' })
   await expect(register.getByRole('radio', { name: /Confidential/ })).toBeChecked()
   await expectNoAxeFailures(page)
+  await register.getByRole('button', { name: 'Cancel' }).click()
+  await expect(register).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Register an app' })).toBeFocused()
 })

@@ -157,6 +157,12 @@ function checkbox(label: string): HTMLButtonElement {
   if (!found) throw new Error(`no checkbox "${label}"`)
   return found.closest('[data-slot="root"]')!.querySelector<HTMLButtonElement>('[role="checkbox"]')!
 }
+// happy-dom can't submit a form from a button outside it (`form="…"`), so submit it directly.
+function submitRegister() {
+  panel()!
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+}
 async function type(input: HTMLInputElement, value: string) {
   input.value = value
   input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -252,7 +258,7 @@ describe('the apps page', () => {
     ]
     await type(name!, 'Sample Wiki')
     await type(uri!, OTHER)
-    button(panel()!, 'Register the app').click()
+    submitRegister()
     await vi.waitFor(() => expect(writes.map((w) => w.path)).toEqual(['register']))
     expect(writes[0]!.body).toEqual({
       name: 'Sample Wiki',
@@ -262,7 +268,9 @@ describe('the apps page', () => {
       allowedGroups: [],
     })
     await vi.waitFor(() => expect(panel()?.textContent).toContain(MADE_UP_SECRET))
-    expect(page.text()).toContain('Sample Wiki is registered and switched off.')
+    expect(panel()!.textContent).toContain('Sample Wiki is registered and switched off.')
+    // The secret's warning is the first thing heard.
+    expect(document.activeElement?.textContent).toContain("won't be shown again")
     const done = button(panel()!, 'Done')
     expect(done.disabled).toBe(true)
     checkbox("I've put the secret in the app").click()
@@ -283,6 +291,57 @@ describe('the apps page', () => {
     button(panel()!, 'Remove it').click()
     await vi.waitFor(() => expect(page.text()).toContain('Sample Mail has been removed.'))
     expect(writes.map((w) => w.path)).toEqual(['remove'])
+    // No row left to go back to, so focus goes to the way to register one.
+    expect(document.activeElement?.id).toBe('apps-register')
+  })
+
+  it('gives focus back to the app’s row when the details close', async () => {
+    const page = await mount()
+    await openApp(page)
+    ;(document.activeElement as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+    await vi.waitFor(() => expect(panel()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe(`app-row-${APP}`))
+  })
+
+  it('asks before closing with unsaved changes, and can drop them', async () => {
+    const page = await mount()
+    await openApp(page)
+    await showTab('Redirect URIs')
+    await type(panel()!.querySelector<HTMLInputElement>('input[type="url"]')!, OTHER)
+    button(panel()!, 'Add').click()
+    await flushPromises()
+    ;(document.activeElement as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+    await flushPromises()
+    expect(panel()!.textContent).toContain('Close without saving your changes?')
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep editing')
+    button(panel()!, 'Keep editing').click()
+    await flushPromises()
+    expect(panel()!.textContent).toContain('Unsaved changes')
+    expect(document.activeElement?.getAttribute('role')).toBe('tab')
+
+    ;(document.activeElement as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    )
+    await flushPromises()
+    button(panel()!, 'Discard changes').click()
+    await vi.waitFor(() => expect(panel()).toBeNull())
+    expect(writes).toEqual([])
+  })
+
+  it('says what is missing when registering, and goes to that field', async () => {
+    const page = await mount()
+    button(page.element, 'Register an app').click()
+    await vi.waitFor(() => expect(panel()).not.toBeNull())
+    await flushPromises()
+    submitRegister()
+    await flushPromises()
+    expect(panel()!.textContent).toContain('Give the app a name.')
+    expect(document.activeElement?.tagName).toBe('INPUT')
+    expect(writes).toEqual([])
   })
 
   it('tells someone without the permission, and offers nothing to do', async () => {

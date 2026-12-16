@@ -1026,6 +1026,81 @@ describe('registered apps in the admin', () => {
     expect(await env.DB.prepare('SELECT count(*) AS n FROM oidc_clients').first('n')).toBe(0)
   })
 
+  /** Signs the made-up organiser in to the app and exchanges the code for tokens. */
+  async function tokensFor(clientId: string, auth: string) {
+    const { token } = await signedInPerson()
+    const code = (await codeFor(clientId, token)).get('code')!
+    const response = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'authorization_code', code, code_verifier: VERIFIER, redirect_uri: REDIRECT },
+        auth,
+      ),
+    )
+    expect(response.status).toBe(200)
+    return (await response.json()) as Record<string, string>
+  }
+  const refresh = (refreshToken: string, auth: string) =>
+    call('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: refreshToken }, auth))
+
+  it('refuses the next refresh once access is narrowed past someone, and keeps refusing', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const tokens = await tokensFor(clientId, auth)
+    const narrowed = await post(`/api/admin/apps/${id}/access`, cookie, {
+      allowedRoles: ['treasurer'],
+      allowedGroups: [],
+    })
+    expect(narrowed.status).toBe(200)
+    const refused = await refresh(tokens.refresh_token!, auth)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({
+      error: 'invalid_grant',
+      error_description: 'client_not_allowed',
+    })
+    // Widening it again does not bring the ended refresh family back.
+    await post(`/api/admin/apps/${id}/access`, cookie, { allowedRoles: [], allowedGroups: [] })
+    expect((await refresh(tokens.refresh_token!, auth)).status).not.toBe(200)
+  })
+
+  it('ends the refresh tokens of an app when it is switched off, so switching on brings none back', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const tokens = await tokensFor(clientId, auth)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: false })).status).toBe(200)
+    // A switched-off app can't even authenticate.
+    expect((await refresh(tokens.refresh_token!, auth)).status).toBe(401)
+    const left = await env.DB.prepare(
+      'SELECT count(*) AS n FROM oidc_refresh_tokens WHERE client_id = ?',
+    )
+      .bind(id)
+      .first('n')
+    expect(left).toBe(0)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: true })).status).toBe(200)
+    expect((await refresh(tokens.refresh_token!, auth)).status).not.toBe(200)
+  })
+
+  it('refuses a code sent to a redirect URI that has since been removed', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const { token } = await signedInPerson()
+    const code = (await codeFor(clientId, token)).get('code')!
+    const changed = await post(`/api/admin/apps/${id}/redirects`, cookie, { redirectUris: [OTHER] })
+    expect(changed.status).toBe(200)
+    const exchanged = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'authorization_code', code, code_verifier: VERIFIER, redirect_uri: REDIRECT },
+        auth,
+      ),
+    )
+    expect(exchanged.status).toBe(400)
+    expect(await exchanged.json()).toMatchObject({ error: 'invalid_grant' })
+  })
+
   it('has no secret to re-key on a public app', async () => {
     const cookie = await admin()
     const { id } = await client({ confidential: false })

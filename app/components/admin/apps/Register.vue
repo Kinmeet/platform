@@ -5,9 +5,11 @@
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   registered: [app: { id: string; name: string; confidential: boolean; secret: string | null }]
+  closed: []
 }>()
 
 const { t, te } = useI18n()
+const uid = useId()
 
 const name = ref('')
 const redirect = ref('')
@@ -15,6 +17,15 @@ const kind = ref<'confidential' | 'public'>('confidential')
 const busy = ref(false)
 const problem = ref<string | null>(null)
 const uriProblem = ref<string | null>(null)
+const nameProblem = ref<string | null>(null)
+
+// Closed, focus goes back to whatever opened it, which only the page knows.
+const content = {
+  onCloseAutoFocus(event: Event) {
+    event.preventDefault()
+    emit('closed')
+  },
+}
 
 watch(open, (now) => {
   if (!now) return
@@ -23,6 +34,7 @@ watch(open, (now) => {
   kind.value = 'confidential'
   problem.value = null
   uriProblem.value = null
+  nameProblem.value = null
 })
 
 const kinds = computed(() => [
@@ -38,8 +50,13 @@ async function register() {
   if (busy.value) return
   const uri = redirect.value.trim()
   const uriFault = redirectProblem(uri, [])
+  nameProblem.value = name.value.trim() ? null : t('admin.apps.name_missing')
   uriProblem.value = uriFault ? t(`admin.apps.redirect_errors.${uriFault}`) : null
-  if (uriFault) return
+  // To the first field with a problem, so its message is read.
+  if (nameProblem.value || uriFault) {
+    await focusFirst(nameProblem.value ? `${uid}-name` : undefined, `${uid}-redirect`)
+    return
+  }
   busy.value = true
   problem.value = null
   try {
@@ -83,23 +100,32 @@ async function register() {
 <template>
   <USlideover
     v-model:open="open"
+    :content="content"
     side="right"
     :title="t('admin.apps.register')"
     :description="t('admin.apps.new_lead')"
     :ui="{ content: 'sm:max-w-xl', title: 'text-2xl!' }"
   >
     <template #body>
-      <form id="apps-register" class="space-y-5" novalidate @submit.prevent="register">
+      <form id="apps-register-form" class="space-y-5" novalidate @submit.prevent="register">
         <div role="alert">
           <UAlert v-if="problem" color="error" variant="subtle" :title="problem" />
         </div>
         <UFormField
           :label="t('admin.apps.name')"
-          :help="t('admin.apps.name_help')"
+          :help="nameProblem ? undefined : t('admin.apps.name_help')"
+          :error="nameProblem ?? undefined"
           name="name"
           required
         >
-          <UInput v-model="name" autocomplete="off" maxlength="80" class="w-full" />
+          <UInput
+            :id="`${uid}-name`"
+            v-model="name"
+            autocomplete="off"
+            maxlength="80"
+            class="w-full"
+            @update:model-value="nameProblem = null"
+          />
         </UFormField>
         <UFormField
           :label="t('admin.apps.redirect_first')"
@@ -109,6 +135,7 @@ async function register() {
           required
         >
           <UInput
+            :id="`${uid}-redirect`"
             v-model="redirect"
             type="url"
             inputmode="url"
@@ -140,9 +167,9 @@ async function register() {
         />
         <UButton
           type="submit"
-          form="apps-register"
+          form="apps-register-form"
           :loading="busy"
-          :disabled="busy || !name.trim() || !redirect.trim()"
+          :disabled="busy"
           :label="t('admin.apps.submit')"
         />
       </div>

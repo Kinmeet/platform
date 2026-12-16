@@ -59,7 +59,7 @@ process.stdout.write(
     // Made-up: the hash is of nothing, so no secret opens it.
     `INSERT INTO oidc_clients (id, client_id, name, redirect_uris, client_secret_hash,
        client_secret_prefix, disabled, created_by, created_at, updated_at)
-     VALUES (${quote(SAMPLE_APP)}, 'kmc_e2eMadeUpSampleClient00', 'Sample Mail',
+     VALUES (${quote(SAMPLE_APP)}, 'kmc_e2eMadeUpSampleClient0', 'Sample Mail',
        '["https://app-test.example.org/auth/callback"]', ${quote('0'.repeat(64))}, 'kmcs_e2e0',
        0, 'e2e-seed', ${now}, ${now});`,
     `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage,

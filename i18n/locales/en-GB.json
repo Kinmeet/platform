@@ -1399,7 +1399,7 @@
       "switch_on": "On: people can sign in",
       "switch_off": "Off: nobody can sign in",
       "switched_on": "{name} is on.",
-      "switched_off": "{name} is off. Existing tokens stop refreshing within 15 minutes.",
+      "switched_off": "{name} is off. Its refresh tokens are ended and access tokens expire within 15 minutes.",
       "tabs": {
         "overview": "Overview",
         "redirects": "Redirect URIs",
@@ -1469,6 +1469,7 @@
       "new_lead": "New apps start switched off, so you can set access before anyone signs in.",
       "name": "Name",
       "name_help": "Shown to people when they sign in. Up to 80 characters.",
+      "name_missing": "Give the app a name.",
       "redirect_first": "Redirect URI",
       "redirect_first_help": "Exact https URI the app sends. You can add more later.",
       "kind": "Client type",

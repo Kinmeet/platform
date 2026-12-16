@@ -18,11 +18,13 @@ const props = defineProps<{
   app: AdminApp | null
   groups: AppGroupChoice[]
   issuer: string
+  /** Something to say as the details open, such as that the app was just registered. */
+  notice?: string | null
 }>()
 const open = defineModel<boolean>('open', { required: true })
 const tab = defineModel<Tab>('tab', { default: 'overview' })
 const fresh = defineModel<FreshSecret | null>('fresh', { default: null })
-const emit = defineEmits<{ changed: []; removed: [name: string] }>()
+const emit = defineEmits<{ changed: []; removed: [name: string]; closed: [] }>()
 
 const { t, te } = useI18n()
 const uid = useId()
@@ -60,7 +62,7 @@ watch(
     resetDraft()
     removing.value = false
     secretAck.value = false
-    said.value = null
+    said.value = props.notice ? { text: props.notice, problem: false } : null
     void loadChanges()
   },
   { immediate: true },
@@ -83,11 +85,42 @@ const shown = computed({
   set: (value: boolean) => {
     if (!value && dirty.value) {
       discarding.value = true
+      void focusFirst(`${uid}-keep`)
       return
     }
     open.value = value
   },
 })
+// Keep editing, Undo and Save take away the button that was pressed, so focus goes back to the
+// tab being edited rather than to the top of the slide-over.
+const tabsRoot = useTemplateRef<HTMLElement>('tabsRoot')
+async function focusActiveTab() {
+  await nextTick()
+  tabsRoot.value?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')?.focus()
+}
+function keepEditing() {
+  discarding.value = false
+  void focusActiveTab()
+}
+function undo() {
+  resetDraft()
+  void focusActiveTab()
+}
+
+// Opened with a secret to copy, the "won't be shown again" warning is heard first. Closed, focus
+// goes back to whatever opened it, which only the page knows.
+const content = {
+  onOpenAutoFocus(event: Event) {
+    if (!freshSecret.value) return
+    event.preventDefault()
+    void focusFirst(`${uid}-secret-once`)
+  },
+  onCloseAutoFocus(event: Event) {
+    event.preventDefault()
+    emit('closed')
+  },
+}
+
 function discard() {
   resetDraft()
   open.value = false
@@ -198,6 +231,8 @@ function addUri() {
   const uri = newUri.value.trim()
   const problem = redirectProblem(uri, redirects.value)
   uriProblem.value = problem ? t(`admin.apps.redirect_errors.${problem}`) : null
+  // Back in the field either way: to hear what is wrong, or to add the next one.
+  void focusFirst(`${uid}-uri`)
   if (problem) return
   redirects.value.push(uri)
   newUri.value = ''
@@ -207,8 +242,8 @@ function removeUri(uri: string) {
   redirects.value = redirects.value.filter((item) => item !== uri)
 }
 
-function save() {
-  return act('save', async () => {
+async function save() {
+  await act('save', async () => {
     if (redirectsDirty.value) {
       await withPasskeyCheck(() =>
         $fetch(path('redirects'), {
@@ -231,6 +266,7 @@ function save() {
     void loadChanges()
     return t('admin.apps.saved')
   })
+  await focusActiveTab()
 }
 
 function rotate() {
@@ -274,6 +310,7 @@ function remove() {
 <template>
   <USlideover
     v-model:open="shown"
+    :content="content"
     side="right"
     :title="app ? visibleText(app.name) : ''"
     :description="
@@ -304,277 +341,289 @@ function remove() {
           @update:model-value="switchApp"
         />
 
-        <UTabs
-          v-model="tab"
-          :items="tabs"
-          :unmount-on-hide="false"
-          :ui="{ trigger: TAB_TRIGGER, list: 'flex-wrap' }"
-        >
-          <template #trailing="{ item }">
-            <span v-if="item.dirty" class="size-2 rounded-full bg-warning" aria-hidden="true" />
-            <span v-if="item.dirty" class="sr-only">{{ t('admin.apps.unsaved_dot') }}</span>
-          </template>
+        <div ref="tabsRoot">
+          <UTabs
+            v-model="tab"
+            :items="tabs"
+            :unmount-on-hide="false"
+            :ui="{ trigger: TAB_TRIGGER, list: 'flex-wrap' }"
+          >
+            <template #trailing="{ item }">
+              <span v-if="item.dirty" class="size-2 rounded-full bg-warning" aria-hidden="true" />
+              <span v-if="item.dirty" class="sr-only">{{ t('admin.apps.unsaved_dot') }}</span>
+            </template>
 
-          <template #overview>
-            <div class="space-y-6 pt-2">
-              <dl class="space-y-3">
-                <div>
-                  <dt class="text-sm font-medium">{{ t('admin.apps.client_id') }}</dt>
-                  <dd>
-                    <AdminAppsCopy :value="app.clientId" :what="t('admin.apps.client_id')" />
-                  </dd>
-                </div>
-                <div>
-                  <dt class="text-sm font-medium">{{ t('admin.apps.issuer') }}</dt>
-                  <dd><AdminAppsCopy :value="issuer" :what="t('admin.apps.issuer')" /></dd>
-                </div>
-                <div>
-                  <dt class="text-sm font-medium">{{ t('admin.apps.secret') }}</dt>
-                  <dd class="text-sm">
-                    <code v-if="app.secretPrefix">{{
-                      t('admin.apps.secret_starts', { prefix: app.secretPrefix })
-                    }}</code>
-                    <template v-else>{{ t('admin.apps.secret_none') }}</template>
-                  </dd>
-                </div>
-              </dl>
+            <template #overview>
+              <div class="space-y-6 pt-2">
+                <dl class="space-y-3">
+                  <div>
+                    <dt class="text-sm font-medium">{{ t('admin.apps.client_id') }}</dt>
+                    <dd>
+                      <AdminAppsCopy :value="app.clientId" :what="t('admin.apps.client_id')" />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-sm font-medium">{{ t('admin.apps.issuer') }}</dt>
+                    <dd><AdminAppsCopy :value="issuer" :what="t('admin.apps.issuer')" /></dd>
+                  </div>
+                  <div>
+                    <dt class="text-sm font-medium">{{ t('admin.apps.secret') }}</dt>
+                    <dd class="text-sm">
+                      <code v-if="app.secretPrefix">{{
+                        t('admin.apps.secret_starts', { prefix: app.secretPrefix })
+                      }}</code>
+                      <template v-else>{{ t('admin.apps.secret_none') }}</template>
+                    </dd>
+                  </div>
+                </dl>
 
-              <section :aria-labelledby="`${uid}-access`" class="space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 :id="`${uid}-access`" class="text-sm font-medium">
-                    {{ t('admin.apps.access_heading') }}
-                  </h3>
-                  <UButton
-                    variant="link"
-                    size="sm"
-                    :label="t('admin.apps.change')"
-                    :aria-describedby="`${uid}-access`"
-                    @click="tab = 'access'"
-                  />
-                </div>
-                <p class="text-sm">{{ whoSaved }}</p>
-              </section>
-
-              <section :aria-labelledby="`${uid}-redirects`" class="space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 :id="`${uid}-redirects`" class="text-sm font-medium">
-                    {{ t('admin.apps.redirects_heading') }}
-                  </h3>
-                  <UButton
-                    variant="link"
-                    size="sm"
-                    :label="t('admin.apps.change')"
-                    :aria-describedby="`${uid}-redirects`"
-                    @click="tab = 'redirects'"
-                  />
-                </div>
-                <ul class="list-none ps-0 space-y-1 text-sm">
-                  <li v-for="uri in app.redirectUris" :key="uri">
-                    <code class="break-all">{{ uri }}</code>
-                  </li>
-                </ul>
-              </section>
-
-              <section :aria-labelledby="`${uid}-changes`" class="space-y-2">
-                <h3 :id="`${uid}-changes`" class="text-sm font-medium">
-                  {{ t('admin.apps.changes') }}
-                </h3>
-                <p v-if="changesFailed" class="text-sm text-muted">
-                  {{ t('admin.apps.changes_failed') }}
-                </p>
-                <USkeleton v-else-if="changes === null" class="h-12 w-full" />
-                <p v-else-if="changes.length === 0" class="text-sm text-muted">
-                  {{ t('admin.apps.changes_none') }}
-                </p>
-                <ul v-else class="list-none ps-0 divide-y divide-default text-sm">
-                  <li
-                    v-for="(change, index) in changes"
-                    :key="`${change.at}-${index}`"
-                    class="flex justify-between gap-4 py-1.5"
-                  >
-                    <span>{{ changeText(change.action) }}</span>
-                    <span class="text-muted tabular-nums">{{ when(change.at) }}</span>
-                  </li>
-                </ul>
-              </section>
-
-              <section
-                :aria-labelledby="`${uid}-remove-heading`"
-                class="space-y-2 rounded-md border border-error/40 p-4"
-              >
-                <h3 :id="`${uid}-remove-heading`" class="text-sm font-medium">
-                  {{ t('admin.apps.remove_heading') }}
-                </h3>
-                <p class="text-sm text-muted">{{ t('admin.apps.remove_help') }}</p>
-                <UButton
-                  v-if="!removing"
-                  :id="`${uid}-remove`"
-                  color="error"
-                  variant="outline"
-                  :disabled="busy !== null"
-                  :label="t('admin.apps.remove')"
-                  @click="askRemove"
-                />
-                <div v-else role="group" :aria-labelledby="`${uid}-remove-check`" class="space-y-2">
-                  <p :id="`${uid}-remove-check`" tabindex="-1" class="font-medium">
-                    {{ t('admin.apps.remove_warning', { name: visibleText(app.name) }) }}
-                  </p>
-                  <p class="flex flex-wrap gap-2">
+                <section :aria-labelledby="`${uid}-access`" class="space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 :id="`${uid}-access`" class="text-sm font-medium">
+                      {{ t('admin.apps.access_heading') }}
+                    </h3>
                     <UButton
-                      color="error"
-                      :loading="busy === 'remove'"
-                      :disabled="busy !== null"
-                      :label="t('admin.apps.remove_confirm')"
-                      @click="remove"
+                      variant="link"
+                      size="sm"
+                      :label="t('admin.apps.change')"
+                      :aria-describedby="`${uid}-access`"
+                      @click="tab = 'access'"
+                    />
+                  </div>
+                  <p class="text-sm">{{ whoSaved }}</p>
+                </section>
+
+                <section :aria-labelledby="`${uid}-redirects`" class="space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 :id="`${uid}-redirects`" class="text-sm font-medium">
+                      {{ t('admin.apps.redirects_heading') }}
+                    </h3>
+                    <UButton
+                      variant="link"
+                      size="sm"
+                      :label="t('admin.apps.change')"
+                      :aria-describedby="`${uid}-redirects`"
+                      @click="tab = 'redirects'"
+                    />
+                  </div>
+                  <ul class="list-none ps-0 space-y-1 text-sm">
+                    <li v-for="uri in app.redirectUris" :key="uri">
+                      <code class="break-all">{{ uri }}</code>
+                    </li>
+                  </ul>
+                </section>
+
+                <section :aria-labelledby="`${uid}-changes`" class="space-y-2">
+                  <h3 :id="`${uid}-changes`" class="text-sm font-medium">
+                    {{ t('admin.apps.changes') }}
+                  </h3>
+                  <p v-if="changesFailed" class="text-sm text-muted">
+                    {{ t('admin.apps.changes_failed') }}
+                  </p>
+                  <USkeleton v-else-if="changes === null" class="h-12 w-full" />
+                  <p v-else-if="changes.length === 0" class="text-sm text-muted">
+                    {{ t('admin.apps.changes_none') }}
+                  </p>
+                  <ul v-else class="list-none ps-0 divide-y divide-default text-sm">
+                    <li
+                      v-for="(change, index) in changes"
+                      :key="`${change.at}-${index}`"
+                      class="flex justify-between gap-4 py-1.5"
+                    >
+                      <span>{{ changeText(change.action) }}</span>
+                      <span class="text-muted tabular-nums">{{ when(change.at) }}</span>
+                    </li>
+                  </ul>
+                </section>
+
+                <section
+                  :aria-labelledby="`${uid}-remove-heading`"
+                  class="space-y-2 rounded-md border border-error/40 p-4"
+                >
+                  <h3 :id="`${uid}-remove-heading`" class="text-sm font-medium">
+                    {{ t('admin.apps.remove_heading') }}
+                  </h3>
+                  <p class="text-sm text-muted">{{ t('admin.apps.remove_help') }}</p>
+                  <UButton
+                    v-if="!removing"
+                    :id="`${uid}-remove`"
+                    color="error"
+                    variant="outline"
+                    :disabled="busy !== null"
+                    :label="t('admin.apps.remove')"
+                    @click="askRemove"
+                  />
+                  <div
+                    v-else
+                    role="group"
+                    :aria-labelledby="`${uid}-remove-check`"
+                    class="space-y-2"
+                  >
+                    <p :id="`${uid}-remove-check`" tabindex="-1" class="font-medium">
+                      {{ t('admin.apps.remove_warning', { name: visibleText(app.name) }) }}
+                    </p>
+                    <p class="flex flex-wrap gap-2">
+                      <UButton
+                        color="error"
+                        :loading="busy === 'remove'"
+                        :disabled="busy !== null"
+                        :label="t('admin.apps.remove_confirm')"
+                        @click="remove"
+                      />
+                      <UButton
+                        color="neutral"
+                        variant="outline"
+                        :label="t('admin.apps.cancel')"
+                        @click="cancelRemove"
+                      />
+                    </p>
+                  </div>
+                </section>
+              </div>
+            </template>
+
+            <template #redirects>
+              <div class="space-y-4 pt-2">
+                <p class="text-sm text-muted">{{ t('admin.apps.redirects_help') }}</p>
+                <ul class="list-none ps-0 divide-y divide-default rounded-md border border-default">
+                  <li
+                    v-for="uri in redirects"
+                    :key="uri"
+                    class="flex items-center gap-2 px-3 py-2 text-sm"
+                  >
+                    <code class="min-w-0 flex-1 break-all">{{ uri }}</code>
+                    <UBadge
+                      v-if="!app.redirectUris.includes(uri)"
+                      color="warning"
+                      variant="subtle"
+                      size="sm"
+                      :label="t('admin.apps.redirect_is_new')"
                     />
                     <UButton
                       color="neutral"
-                      variant="outline"
-                      :label="t('admin.apps.cancel')"
-                      @click="cancelRemove"
+                      variant="ghost"
+                      size="sm"
+                      icon="i-lucide-x"
+                      :disabled="redirects.length <= 1"
+                      :aria-label="t('admin.apps.redirect_remove', { uri })"
+                      @click="removeUri(uri)"
                     />
-                  </p>
-                </div>
-              </section>
-            </div>
-          </template>
-
-          <template #redirects>
-            <div class="space-y-4 pt-2">
-              <p class="text-sm text-muted">{{ t('admin.apps.redirects_help') }}</p>
-              <ul class="list-none ps-0 divide-y divide-default rounded-md border border-default">
-                <li
-                  v-for="uri in redirects"
-                  :key="uri"
-                  class="flex items-center gap-2 px-3 py-2 text-sm"
-                >
-                  <code class="min-w-0 flex-1 break-all">{{ uri }}</code>
-                  <UBadge
-                    v-if="!app.redirectUris.includes(uri)"
-                    color="warning"
-                    variant="subtle"
-                    size="sm"
-                    :label="t('admin.apps.redirect_is_new')"
+                  </li>
+                </ul>
+                <p v-if="redirects.length <= 1" class="text-sm text-muted">
+                  {{ t('admin.apps.redirect_errors.last') }}
+                </p>
+                <form class="flex items-start gap-2" novalidate @submit.prevent="addUri">
+                  <UFormField
+                    :label="t('admin.apps.redirect_new')"
+                    :error="uriProblem ?? undefined"
+                    name="redirect-new"
+                    class="flex-1"
+                  >
+                    <UInput
+                      :id="`${uid}-uri`"
+                      v-model="newUri"
+                      type="url"
+                      inputmode="url"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="https://"
+                      :disabled="redirects.length >= MAX_REDIRECT_URIS"
+                      class="w-full"
+                      @update:model-value="uriProblem = null"
+                    />
+                  </UFormField>
+                  <UButton
+                    type="submit"
+                    color="neutral"
+                    variant="outline"
+                    class="mt-6"
+                    :disabled="redirects.length >= MAX_REDIRECT_URIS"
+                    :label="t('admin.apps.redirect_add')"
                   />
+                </form>
+              </div>
+            </template>
+
+            <template #access>
+              <div class="space-y-4 pt-2">
+                <p class="text-sm text-muted">{{ t('admin.apps.access_help') }}</p>
+                <UCheckboxGroup
+                  v-model="roles"
+                  name="roles"
+                  :legend="t('admin.apps.roles')"
+                  :items="roleItems"
+                  :ui="{ fieldset: 'grid gap-2 sm:grid-cols-2' }"
+                />
+                <UCheckboxGroup
+                  v-if="groupItems.length > 0"
+                  v-model="groupIds"
+                  name="groups"
+                  :legend="t('admin.apps.groups')"
+                  :items="groupItems"
+                  :ui="{ fieldset: 'grid gap-2 sm:grid-cols-2' }"
+                />
+                <p class="text-sm font-medium">{{ t('admin.apps.access_now', { who: whoNow }) }}</p>
+              </div>
+            </template>
+
+            <template #secret>
+              <div class="space-y-4 pt-2">
+                <p v-if="!app.confidential" class="text-sm">{{ t('admin.apps.secret_public') }}</p>
+                <template v-else-if="freshSecret">
+                  <div :id="`${uid}-secret-once`" tabindex="-1">
+                    <UAlert
+                      color="warning"
+                      variant="subtle"
+                      icon="i-lucide-triangle-alert"
+                      :title="t('admin.apps.secret_once')"
+                    />
+                  </div>
+                  <AdminAppsCopy :value="freshSecret" :what="t('admin.apps.secret')" />
+                  <UCheckbox v-model="secretAck" :label="t('admin.apps.secret_ack')" />
+                  <UButton
+                    :disabled="!secretAck"
+                    :label="t('admin.apps.secret_done')"
+                    @click="secretDone"
+                  />
+                </template>
+                <template v-else>
+                  <p class="text-sm">
+                    <code v-if="app.secretPrefix">{{
+                      t('admin.apps.secret_starts', { prefix: app.secretPrefix })
+                    }}</code>
+                  </p>
+                  <p class="text-sm text-muted">{{ t('admin.apps.secret_help') }}</p>
                   <UButton
                     color="neutral"
-                    variant="ghost"
-                    size="sm"
-                    icon="i-lucide-x"
-                    :disabled="redirects.length <= 1"
-                    :aria-label="t('admin.apps.redirect_remove', { uri })"
-                    @click="removeUri(uri)"
+                    variant="outline"
+                    icon="i-lucide-key-round"
+                    :loading="busy === 'rotate'"
+                    :disabled="busy !== null"
+                    :label="t('admin.apps.rotate')"
+                    @click="rotate"
                   />
-                </li>
-              </ul>
-              <p v-if="redirects.length <= 1" class="text-sm text-muted">
-                {{ t('admin.apps.redirect_errors.last') }}
-              </p>
-              <form class="flex items-start gap-2" novalidate @submit.prevent="addUri">
-                <UFormField
-                  :label="t('admin.apps.redirect_new')"
-                  :error="uriProblem ?? undefined"
-                  name="redirect-new"
-                  class="flex-1"
-                >
-                  <UInput
-                    v-model="newUri"
-                    type="url"
-                    inputmode="url"
-                    autocomplete="off"
-                    spellcheck="false"
-                    placeholder="https://"
-                    :disabled="redirects.length >= MAX_REDIRECT_URIS"
-                    class="w-full"
-                    @update:model-value="uriProblem = null"
-                  />
-                </UFormField>
-                <UButton
-                  type="submit"
-                  color="neutral"
-                  variant="outline"
-                  class="mt-6"
-                  :disabled="redirects.length >= MAX_REDIRECT_URIS"
-                  :label="t('admin.apps.redirect_add')"
-                />
-              </form>
-            </div>
-          </template>
-
-          <template #access>
-            <div class="space-y-4 pt-2">
-              <p class="text-sm text-muted">{{ t('admin.apps.access_help') }}</p>
-              <UCheckboxGroup
-                v-model="roles"
-                name="roles"
-                :legend="t('admin.apps.roles')"
-                :items="roleItems"
-                :ui="{ fieldset: 'grid gap-2 sm:grid-cols-2' }"
-              />
-              <UCheckboxGroup
-                v-if="groupItems.length > 0"
-                v-model="groupIds"
-                name="groups"
-                :legend="t('admin.apps.groups')"
-                :items="groupItems"
-                :ui="{ fieldset: 'grid gap-2 sm:grid-cols-2' }"
-              />
-              <p class="text-sm font-medium">{{ t('admin.apps.access_now', { who: whoNow }) }}</p>
-            </div>
-          </template>
-
-          <template #secret>
-            <div class="space-y-4 pt-2">
-              <p v-if="!app.confidential" class="text-sm">{{ t('admin.apps.secret_public') }}</p>
-              <template v-else-if="freshSecret">
-                <UAlert
-                  color="warning"
-                  variant="subtle"
-                  icon="i-lucide-triangle-alert"
-                  :title="t('admin.apps.secret_once')"
-                />
-                <AdminAppsCopy :value="freshSecret" :what="t('admin.apps.secret')" />
-                <UCheckbox v-model="secretAck" :label="t('admin.apps.secret_ack')" />
-                <UButton
-                  :disabled="!secretAck"
-                  :label="t('admin.apps.secret_done')"
-                  @click="secretDone"
-                />
-              </template>
-              <template v-else>
-                <p class="text-sm">
-                  <code v-if="app.secretPrefix">{{
-                    t('admin.apps.secret_starts', { prefix: app.secretPrefix })
-                  }}</code>
-                </p>
-                <p class="text-sm text-muted">{{ t('admin.apps.secret_help') }}</p>
-                <UButton
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-key-round"
-                  :loading="busy === 'rotate'"
-                  :disabled="busy !== null"
-                  :label="t('admin.apps.rotate')"
-                  @click="rotate"
-                />
-              </template>
-            </div>
-          </template>
-        </UTabs>
+                </template>
+              </div>
+            </template>
+          </UTabs>
+        </div>
       </template>
     </template>
 
     <template v-if="dirty" #footer>
       <div class="flex w-full flex-wrap items-center gap-2">
         <template v-if="discarding">
-          <p class="me-auto text-sm font-medium" role="alert">
+          <p :id="`${uid}-discard`" class="me-auto text-sm font-medium">
             {{ t('admin.apps.discard_question') }}
           </p>
           <UButton
+            :id="`${uid}-keep`"
             color="neutral"
             variant="outline"
             :label="t('admin.apps.keep_editing')"
-            @click="discarding = false"
+            :aria-describedby="`${uid}-discard`"
+            @click="keepEditing"
           />
           <UButton color="error" :label="t('admin.apps.discard')" @click="discard" />
         </template>
@@ -589,7 +638,7 @@ function remove() {
             icon="i-lucide-undo-2"
             :disabled="busy !== null"
             :label="t('admin.apps.undo')"
-            @click="resetDraft"
+            @click="undo"
           />
           <UButton
             :loading="busy === 'save'"

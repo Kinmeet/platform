@@ -23,7 +23,12 @@ import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import { isAllowedRedirectUri, MAX_REDIRECT_URIS } from '../../../shared/identity/redirect-uris'
 import type { P4Role } from '../../../shared/privacy/roles'
 import { groups } from '../../db/schema/identity'
-import { oidcClients, type OidcClient } from '../../db/schema/oidc'
+import {
+  oidcAuthorizationCodes,
+  oidcClients,
+  oidcRefreshTokens,
+  type OidcClient,
+} from '../../db/schema/oidc'
 import { base64url, sha256Hex } from '../../utils/auth/crypto'
 import { effectiveGroupIds } from '../groups'
 import { activeGrants, isP4Role } from '../roles'
@@ -156,15 +161,20 @@ const nothingAlongside: Alongside = () => []
  * is built by Drizzle and handed to D1 as its SQL and bound parameters, the
  * same statement Drizzle would run.
  */
+type Statement = { toSQL(): { sql: string; params: unknown[] } }
+
 async function inOneBatch(
   store: IdentityStore,
-  change: { toSQL(): { sql: string; params: unknown[] } },
+  change: Statement | Statement[],
   rowId: string,
   alongside: Alongside,
 ): Promise<void> {
   const d1 = rawD1(store)
-  const { sql, params } = change.toSQL()
-  await d1.batch([d1.prepare(sql).bind(...params), ...alongside(rowId)])
+  const statements = (Array.isArray(change) ? change : [change]).map((one) => {
+    const { sql, params } = one.toSQL()
+    return d1.prepare(sql).bind(...params)
+  })
+  await d1.batch([...statements, ...alongside(rowId)])
 }
 
 export interface NewClient {
@@ -340,7 +350,15 @@ export async function setClientDisabled(
     .update(oidcClients)
     .set({ disabled, updatedAt: now })
     .where(eq(oidcClients.id, id))
-  await inOneBatch(store, update, id, alongside)
+  // Switching off ends every sign-in to the app there and then: its unused codes and its refresh
+  // tokens go in the same batch, so switching it on again never brings an old session back.
+  const ends = disabled
+    ? [
+        store.db.delete(oidcAuthorizationCodes).where(eq(oidcAuthorizationCodes.clientId, id)),
+        store.db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.clientId, id)),
+      ]
+    : []
+  await inOneBatch(store, [update, ...ends], id, alongside)
 }
 
 /** The client with this public id, or `null`. Disabled clients are returned; callers check. */

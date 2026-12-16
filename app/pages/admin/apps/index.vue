@@ -45,9 +45,21 @@ const tab = ref<'overview' | 'redirects' | 'access' | 'secret'>('overview')
 const fresh = ref<FreshSecret | null>(null)
 const registering = ref(false)
 const said = ref<string | null>(null)
+// What to say in the details as they open, such as that the app was just registered.
+const notice = ref<string | null>(null)
+// Where focus goes back to once a slide-over has gone (WCAG 2.4.3): the row that opened the
+// details, or the row now in a removed app's place. Messages wait until then too, because the
+// page is hidden from screen readers while a slide-over is open.
+let lastOpened: string | null = null
+let afterRemove: { text: string; index: number } | null = null
+let justRegistered = false
 
 async function showApp(id: string | null, firstTab: typeof tab.value = 'overview') {
-  if (id) tab.value = firstTab
+  if (id) {
+    tab.value = firstTab
+    lastOpened = id
+    said.value = null
+  }
   const query = { ...route.query }
   if (id) query.app = id
   else delete query.app
@@ -73,15 +85,49 @@ function rowSummary(app: AdminApp) {
 }
 const initial = (name: string) => visibleText(name).trim().charAt(0).toUpperCase() || '?'
 
+const rowId = (id: string) => `app-row-${id}`
+
+function startRegistering() {
+  said.value = null
+  registering.value = true
+}
+
 async function registered(app: { id: string; name: string; secret: string | null }) {
+  justRegistered = true
   if (app.secret) fresh.value = { appId: app.id, secret: app.secret }
-  said.value = t('admin.apps.created', { name: visibleText(app.name) })
+  notice.value = t('admin.apps.created', { name: visibleText(app.name) })
   await refresh()
   await showApp(app.id, app.secret ? 'secret' : 'access')
 }
+async function registerClosed() {
+  // Straight into the new app's details, which take focus themselves.
+  if (justRegistered) {
+    justRegistered = false
+    return
+  }
+  await focusFirst('apps-register', 'apps-title')
+}
+
 async function removed(name: string) {
-  said.value = t('admin.apps.removed', { name })
+  afterRemove = {
+    text: t('admin.apps.removed', { name }),
+    index: apps.value.findIndex((app) => app.id === lastOpened),
+  }
   await refresh()
+}
+async function panelClosed() {
+  // A secret is shown once: closing without "Done" doesn't keep it for later.
+  fresh.value = null
+  notice.value = null
+  if (afterRemove) {
+    const { text, index } = afterRemove
+    afterRemove = null
+    said.value = text
+    const next = apps.value[Math.min(index, apps.value.length - 1)]
+    await focusFirst(next ? rowId(next.id) : undefined, 'apps-register', 'apps-title')
+    return
+  }
+  await focusFirst(lastOpened ? rowId(lastOpened) : undefined, 'apps-register', 'apps-title')
 }
 </script>
 
@@ -89,15 +135,16 @@ async function removed(name: string) {
   <div class="admin-page">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="min-w-0 max-w-3xl">
-        <h1>{{ t('admin.apps.title') }}</h1>
+        <h1 id="apps-title" tabindex="-1">{{ t('admin.apps.title') }}</h1>
         <p class="mt-2 text-muted">{{ t('admin.apps.lead') }}</p>
       </div>
       <UButton
         v-if="!refusal"
+        id="apps-register"
         icon="i-lucide-plus"
         class="shrink-0"
         :label="t('admin.apps.register')"
-        @click="registering = true"
+        @click="startRegistering"
       />
     </div>
 
@@ -151,7 +198,7 @@ async function removed(name: string) {
           {
             label: t('admin.apps.register'),
             icon: 'i-lucide-plus',
-            onClick: () => (registering = true),
+            onClick: startRegistering,
           },
         ]"
         variant="outline"
@@ -162,6 +209,7 @@ async function removed(name: string) {
       >
         <li v-for="app in apps" :key="app.id">
           <button
+            :id="rowId(app.id)"
             type="button"
             class="flex w-full items-center gap-3 p-4 text-start hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-primary"
             :aria-current="app.id === openId ? 'true' : undefined"
@@ -195,10 +243,16 @@ async function removed(name: string) {
         :app="selected"
         :groups="groups"
         :issuer="issuer"
+        :notice="notice"
         @changed="refresh()"
         @removed="removed"
+        @closed="panelClosed"
       />
-      <AdminAppsRegister v-model:open="registering" @registered="registered" />
+      <AdminAppsRegister
+        v-model:open="registering"
+        @registered="registered"
+        @closed="registerClosed"
+      />
     </ClientOnly>
   </div>
 </template>
