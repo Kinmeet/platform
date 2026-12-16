@@ -24,6 +24,11 @@ const mailProblem = computed(() =>
     : (problems.find((code) => code === route.query.problem) ?? 'refused'),
 )
 const next = computed(() => (typeof route.query.next === 'string' ? route.query.next : '/admin'))
+const mailSignInHref = computed(() =>
+  route.query.next
+    ? `/api/auth/sign-in?next=${encodeURIComponent(next.value)}`
+    : '/api/auth/sign-in',
+)
 
 const busy = ref(false)
 const failure = ref<string | null>(null)
@@ -101,14 +106,12 @@ useHead({
 
       <h2>{{ t('signIn.mail.heading') }}</h2>
       <p>{{ t('signIn.mail.intro') }}</p>
-      <!-- A form, not a link: it starts a sign-in at Kinmeet mail rather than
-           opening a page here, so the server answers with a redirect. -->
-      <form method="get" action="/api/auth/sign-in">
-        <input v-if="route.query.next" type="hidden" name="next" :value="next" />
-        <button type="submit" class="button button--secondary">
-          {{ mailProblem ? t('signIn.tryAgain') : t('signIn.mail.button') }}
-        </button>
-      </form>
+      <!-- A link, not a form: the server answers with a redirect to Kinmeet
+           mail, and the CSP's form-action 'self' blocks a form whose
+           redirect leaves this origin, so a form button here did nothing. -->
+      <a :href="mailSignInHref" class="button button--secondary">
+        {{ mailProblem ? t('signIn.tryAgain') : t('signIn.mail.button') }}
+      </a>
     </template>
   </div>
 </template>
