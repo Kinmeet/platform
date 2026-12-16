@@ -114,6 +114,5 @@ async function signOut() {
       </i18n-t>
     </footer>
     <!-- The passkey re-check, opened by an action that needs it (#377). -->
-    <AdminPasskeyCheck />
   </div>
 </template>

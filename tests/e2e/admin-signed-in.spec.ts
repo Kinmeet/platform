@@ -49,7 +49,8 @@ async function expectNoAxeFailures(page: Page) {
       document
         .getAnimations()
         .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .map((a) => a.finished),
+        // An animation cut short (a button's spinner swapped out) rejects; it has settled too.
+        .map((a) => a.finished.catch(() => undefined)),
     ),
   )
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
@@ -604,6 +605,8 @@ test('adding a managed account asks for a passkey check first, on the page, and 
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
+  // Focus goes back to the button that opened it (WCAG 2.4.3).
+  await expect(page.getByRole('button', { name: "Confirm it's you" })).toBeFocused()
   await expectNoAxeFailures(page)
 })
 
