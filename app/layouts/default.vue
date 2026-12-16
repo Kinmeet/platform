@@ -2,10 +2,10 @@
   <div class="site">
     <SkipLink />
     <SiteHeader />
-    <CookieNote />
     <main id="main" class="site__main" tabindex="-1">
       <slot />
     </main>
+    <CookieNote />
     <SiteFooter />
   </div>
 </template>

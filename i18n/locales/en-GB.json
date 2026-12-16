@@ -17,8 +17,8 @@
     "leave": "Leave the application (answers won't be kept)",
     "cookie_note": {
       "title": "A cookie notice, just because",
-      "body": "We don't use tracking cookies, so we don't need this. We're showing it anyway. The only outside script here is a spam check on our forms.",
-      "privacy": "The {link} has the details.",
+      "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
+      "privacy": "Read the full {link}.",
       "privacy_link": "privacy notice",
       "close": "Fair enough"
     },
@@ -1519,7 +1519,7 @@
     "never": {
       "heading": "What we never collect",
       "analytics": "No analytics or tracking of any kind, and no advertising.",
-      "cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work. If you close our cookie note, your browser remembers that until you close the tab, and it isn't sent to us.",
+      "cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work.",
       "ip": "No record of your IP address with anything you send us.",
       "other_sites": "Nothing from other websites: our pages load only from our own site, apart from Turnstile on form pages."
     },
@@ -1581,6 +1581,7 @@
       "safety_why": "To keep people safe",
       "keep_say_hello": "Say hello messages: {months} months after our last reply, or {months} months after you sent it if we haven't replied.",
       "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
+      "never_cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work. If you close our cookie note, your browser remembers that in its own storage for this visit, not in a cookie. It holds only that you closed it, isn't sent to us, and is cleared when you close the tab.",
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
