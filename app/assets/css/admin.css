@@ -1359,3 +1359,333 @@
 .directory-badge {
   flex: none;
 }
+
+/*
+ * The org chart (pages/admin/directory/org-chart, components/admin/OrgChartItem): the board in a
+ * band, then the reporting lines as nested lists. On a wide screen the lists are drawn as a tree,
+ * top down, with lines between the boxes; on a narrow one they are indented, one under another.
+ */
+.org-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+.org-chart__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-4);
+}
+.org-chart__search {
+  flex: 0 1 24rem;
+}
+.org-chart__switch {
+  padding-bottom: var(--space-2);
+}
+
+.org-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-sand);
+}
+.admin-shell .org-board h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.org-board__people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One person: a white patch with their name and first role. */
+.org-person {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 8rem;
+  max-width: 12rem;
+  padding: var(--space-3);
+  border: 2px solid var(--colour-wilder-green);
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  color: var(--colour-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.org-person:hover {
+  box-shadow: var(--shadow-button-small);
+}
+.org-person--small {
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-width: 1px;
+  border-color: var(--colour-rule);
+}
+.org-board .org-person--small {
+  width: auto;
+  align-items: start;
+  text-align: start;
+}
+.org-person__name {
+  color: var(--colour-heading);
+  font-weight: var(--weight-bold);
+}
+.org-person__role {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.org-person__flag {
+  margin-top: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sunwarm-light);
+  color: var(--colour-text);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+}
+.org-person--safeguarding {
+  border-color: var(--colour-sunwarm);
+}
+/* A search: the matches and their lines stand out, everyone else steps back. */
+.org-person--line {
+  background: var(--colour-selected);
+}
+.org-person--match {
+  border-color: var(--colour-bark);
+  border-width: 3px;
+  background: var(--colour-sunwarm-light);
+}
+.org-person--dim {
+  border-color: var(--colour-rule);
+  background: var(--colour-cream);
+}
+.org-person--dim .org-person__name {
+  color: var(--colour-text-muted);
+}
+
+/* A group nobody manages yet: a dashed box, so the gap shows. */
+.org-vacancy {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 15rem;
+  padding: var(--space-3) var(--space-4);
+  border: 2px dashed var(--colour-stone);
+  border-radius: var(--radius-note);
+  background: var(--colour-cream);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+/* The people with nobody under them, stacked in one column. */
+.org-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* Shrinks on a narrow screen, so deep nesting never makes the page scroll sideways (Robin). */
+  min-width: min(9rem, 100%);
+  max-width: 12rem;
+  margin: 0 auto;
+  padding: var(--space-2);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  background: var(--colour-sand);
+  list-style: none;
+}
+
+/* Narrow screens: indented lists with a rule down the side. */
+.org-branch {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.org-branch .org-branch {
+  margin-top: var(--space-3);
+  margin-inline-start: var(--space-4);
+  padding-inline-start: var(--space-4);
+  border-inline-start: 2px solid var(--colour-meadow);
+}
+.org-item + .org-item {
+  margin-top: var(--space-3);
+}
+.org-item > .org-stack {
+  margin: 0;
+}
+
+/* Wide screens: a tree drawn top down, with lines from each box to the boxes under it. */
+@media (min-width: 64rem) {
+  .org-tree-scroll {
+    max-width: 100%;
+    /* Room for the top box's focus ring inside the scroll area. */
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-4);
+    overflow-x: auto;
+  }
+  .org-tree,
+  .org-tree .org-branch {
+    display: flex;
+    justify-content: center;
+    width: max-content;
+    min-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .org-tree .org-branch {
+    position: relative;
+    padding-top: 1.25rem;
+  }
+  .org-tree .org-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    padding: 1.25rem var(--space-1) 0;
+  }
+  .org-tree > .org-item {
+    padding-top: 0;
+  }
+  /* The line across, from this box's neighbours, and down into the box. */
+  .org-tree .org-branch > .org-item::before,
+  .org-tree .org-branch > .org-item::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 50%;
+    width: 50%;
+    height: 1.25rem;
+    border-top: 2px solid var(--colour-meadow);
+  }
+  .org-tree .org-branch > .org-item::after {
+    right: auto;
+    left: 50%;
+    border-left: 2px solid var(--colour-meadow);
+  }
+  .org-tree .org-branch > .org-item:only-child::before {
+    display: none;
+  }
+  .org-tree .org-branch > .org-item:only-child::after {
+    border-top: 0;
+  }
+  .org-tree .org-branch > .org-item:first-child::before,
+  .org-tree .org-branch > .org-item:last-child::after {
+    border-top: 0;
+  }
+  .org-tree .org-branch > .org-item:last-child::before {
+    border-right: 2px solid var(--colour-meadow);
+    border-radius: 0 6px 0 0;
+  }
+  .org-tree .org-branch > .org-item:last-child:not(:only-child)::after {
+    border-left: 0;
+  }
+  .org-tree .org-branch > .org-item:first-child:not(:only-child)::after {
+    border-radius: 6px 0 0 0;
+  }
+  /* The line down from a box to the row under it. */
+  .org-tree .org-branch::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 1.25rem;
+    border-left: 2px solid var(--colour-meadow);
+  }
+  .org-tree .org-item + .org-item {
+    margin-top: 0;
+  }
+}
+
+/* Applications (#321, option A): the title and its one action share a row, the waiting count is a
+   sunwarm patch so a number above nothing stands out, and quiet text says "None" instead of 0. */
+.admin-applications__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.admin-applications__top p {
+  margin-top: var(--space-2);
+  color: var(--colour-text-muted);
+}
+.admin-applications__table th,
+.admin-applications__table td {
+  vertical-align: middle;
+}
+.admin-applications__name {
+  display: block;
+  font-weight: var(--weight-bold);
+}
+.admin-applications__waiting {
+  display: inline-block;
+  min-width: 2rem;
+  padding: 0 var(--space-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sunwarm);
+  color: var(--colour-bark);
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+.admin-applications__none,
+.admin-applications__note {
+  color: var(--colour-text-muted);
+}
+.admin-applications__state {
+  border-radius: var(--radius-pill);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+.admin-applications__state--open {
+  background: var(--colour-selected);
+  color: var(--colour-wilder-green-deep);
+}
+.admin-applications__state--role_not_open,
+.admin-applications__state--closed {
+  background: var(--colour-sand);
+  color: var(--colour-text);
+}
+.admin-applications__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.admin-applications__not-yet {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--colour-rule);
+}
+.admin-applications__toggle {
+  padding-inline: 0;
+  font-size: inherit;
+}
+.admin-applications__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.admin-applications__panel {
+  display: grid;
+  gap: var(--space-4);
+}
+/* The side panel is drawn outside the dashboard, so its title takes the dashboard's h2 size here. */
+.admin-applications__slideover h2 {
+  font-size: clamp(1.375rem, 1.3rem + 0.3vw, 1.625rem);
+}

@@ -158,8 +158,9 @@ export const accessRoutes: readonly string[] = [
   '/admin/groups/00000000-0000-4000-8000-0000000f0301',
   // Registered apps for the platform's sign-in provider (#233).
   '/admin/apps',
-  // The volunteer directory (#234).
+  // The volunteer directory and its org chart (#234).
   '/admin/directory',
+  '/admin/directory/org-chart',
   // Volunteer roles (ADR-0020). The trustee role's id comes from migration 0029.
   '/admin/roles',
   '/admin/roles/00000000-0000-4000-8000-0000000a0001',
