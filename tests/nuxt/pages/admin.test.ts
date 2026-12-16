@@ -123,7 +123,7 @@ describe('the admin home', () => {
     )
     // Messages kept are for reference, so they never stand out as something to do.
     expect(linkTo(page, '/admin/hello')).toMatch(
-      /^Say hello\s*4\s*Messages kept\s*Each is deleted on its deletion date$/,
+      /^Say hello\s*4\s*Messages kept\s*Deleted automatically after the set time$/,
     )
     const hello = page.findAll('a').find((a) => a.attributes('href') === '/admin/hello')
     expect(hello?.classes()).not.toContain('admin-tile--urgent')
@@ -149,13 +149,13 @@ describe('the admin home', () => {
     page.unmount()
   })
 
-  it('says less than a day for something that arrived today', async () => {
+  it('says arrived today for something that arrived today', async () => {
     permissions = ['submissions.read']
     reviewsWaiting = [{ done: false, receivedAt: daysAgo(0) }]
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     await vi.waitFor(() => expect(linkTo(page, '/admin/forms/reviews')).toMatch(/\d/))
-    expect(linkTo(page, '/admin/forms/reviews')).toContain('Oldest waiting less than a day')
+    expect(linkTo(page, '/admin/forms/reviews')).toContain('Oldest arrived today')
     page.unmount()
   })
 
@@ -177,13 +177,27 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual([
       '/admin/people/new',
-      '/admin/groups#groups-new',
+      '/admin/groups',
       '/admin/directory',
       '/admin/passkey',
     ])
     expect(linkTo(page, '/admin/people/new')).toBe('Add a person')
-    expect(linkTo(page, '/admin/groups#groups-new')).toBe('Create a group')
+    expect(linkTo(page, '/admin/groups')).toBe('Create a group')
     expect(linkTo(page, '/admin/directory')).toBe('Find a volunteer')
+    page.unmount()
+  })
+
+  it('offers no quick action the person may not use (Theo, #388)', async () => {
+    // People and the directory readable, but no right to add people or manage groups.
+    permissions = ['people.read', 'directory.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(hrefs(page)).toEqual(['/admin/directory', '/admin/passkey'])
+    expect(page.text()).not.toContain('Add a person')
+    expect(page.text()).not.toContain('Create a group')
+    // Nor any band or tile: those follow their own permissions (Ezra, #388).
+    expect(page.find('section.admin-band').exists()).toBe(false)
+    expect(page.findAll('.admin-tile')).toHaveLength(0)
     page.unmount()
   })
 
@@ -235,7 +249,7 @@ describe('the admin home', () => {
     await flushPromises()
     const band = page.find('section.admin-band')
     expect(band.classes()).toContain('admin-band--waiting')
-    expect(band.find('h2').text()).toBe("2 items haven't been opened")
+    expect(band.find('h2').text()).toBe("2 safeguarding items haven't been opened")
     expect(linkTo(page, '/admin/safeguarding')).toBe('Open safeguarding')
     page.unmount()
   })
@@ -257,7 +271,7 @@ describe('the admin home', () => {
     const page = await mountSuspended(AdminHome)
     await flushPromises()
     expect(page.find('section.admin-band h2').text()).toBe(
-      "Couldn't check for items not yet opened",
+      "Couldn't check safeguarding for items not yet opened",
     )
     expect(linkTo(page, '/admin/safeguarding')).toBe('Open safeguarding')
     page.unmount()

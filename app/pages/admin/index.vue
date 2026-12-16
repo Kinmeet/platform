@@ -17,8 +17,8 @@ const { data: me } = useFetch<{
   safeguardingUnopened: number | 'unknown' | null
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 const can = (permission: string) => me.value?.permissions.includes(permission) ?? false
-// The link follows the permission, so a failed count never hides it (Ezra, #244).
-// People and groups (#230): shown to the roles that can read them; the server checks again.
+// Each area follows its permission, so a failed count never hides it (Ezra, #244). People, groups
+// and apps have no number here (the people list is audited); they count only towards `nothing`.
 const peopleReader = computed(() => can('people.read'))
 const lead = computed(() => can('safeguarding.read'))
 const directory = computed(() => can('directory.read'))
@@ -74,7 +74,8 @@ const earliest = (times: (number | null)[]) =>
 
 /**
  * "Oldest waiting 4 days": whole days since the oldest arrived, as one whole sentence per key.
- * The counts are read in the browser, so the clock is the browser's too.
+ * The counts are read in the browser, so the clock is the browser's too. It is read once, when
+ * the counts arrive: a page left open overnight keeps the earlier wording until it is reloaded.
  */
 function oldestLine(at: number | null): string | null {
   if (at === null) return null
@@ -169,7 +170,7 @@ const safeguarding = computed(() => {
     waiting: count !== null && count > 0,
     title:
       count === null
-        ? t('admin.safeguarding_unknown')
+        ? t('admin.overview.safeguarding_unknown')
         : count > 0
           ? t('admin.overview.safeguarding_waiting', { count }, count)
           : t('admin.overview.safeguarding_none'),
@@ -181,7 +182,7 @@ const actions = computed(() =>
   [
     can('people.invite') && { to: '/admin/people/new', icon: 'i-lucide-plus', key: 'add_person' },
     can('groups.manage') && {
-      to: '/admin/groups#groups-new',
+      to: '/admin/groups',
       icon: 'i-lucide-plus',
       key: 'create_group',
     },
@@ -214,7 +215,10 @@ const actions = computed(() =>
       aria-labelledby="overview-safeguarding"
     >
       <span class="admin-band__icon" aria-hidden="true">
-        <UIcon name="i-lucide-shield-check" class="size-6" />
+        <UIcon
+          :name="safeguarding.waiting ? 'i-lucide-shield-alert' : 'i-lucide-shield-check'"
+          class="size-6"
+        />
       </span>
       <div class="admin-band__text">
         <h2 id="overview-safeguarding" class="admin-band__title">{{ safeguarding.title }}</h2>
@@ -240,7 +244,7 @@ const actions = computed(() =>
             </span>
             <span class="mt-3 block">
               <template v-if="tile.count === 'loading'">
-                <USkeleton class="h-12 w-14" />
+                <span class="admin-tile__skeleton" aria-hidden="true" />
                 <span class="sr-only">{{ t('admin.overview.loading') }}</span>
               </template>
               <span v-else-if="tile.count === 'unknown'" class="block text-sm text-muted">

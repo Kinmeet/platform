@@ -141,6 +141,20 @@
   transform: translate(2px, 2px);
   box-shadow: 4px 4px 0 var(--colour-wilder-green);
 }
+@media (prefers-reduced-motion: reduce) {
+  .admin-tile--urgent:hover {
+    transform: none;
+  }
+}
+/* While a number loads: a quiet block in its place. Not a live region; the words for screen
+   readers sit beside it (Robin, #388). */
+.admin-tile__skeleton {
+  display: block;
+  width: 3.5rem;
+  height: 3rem;
+  border-radius: var(--radius-field);
+  background: var(--colour-sand);
+}
 .admin-tile__name {
   font-family: var(--font-display);
   font-weight: var(--weight-display);

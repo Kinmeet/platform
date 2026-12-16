@@ -70,6 +70,8 @@ interface VersionRow {
   requested_by: string | null
 }
 
+/** Seconds in a day: the forms list gives arrival days, never times (#388). */
+const DAY = 86_400
 const FORM_COLUMNS = `id, slug, status, live_version, opens_at, closes_at, response_cap, response_count`
 const VERSION_COLUMNS = `id, form_id, state, number, definition, settings, edit_revision, edited_by, requested_by`
 
@@ -171,8 +173,9 @@ export interface ListedForm extends StoredForm {
   /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
   waiting: number
   /**
-   * When the oldest of the waiting ones arrived (Unix seconds), or `null` when none waits. A time
-   * only, for the overview's "oldest waiting" line: never whose it is or what it says.
+   * The UTC day the oldest of the waiting ones arrived (Unix seconds at that day's start), or
+   * `null` when none waits. A day only, for the overview's "oldest waiting" line: never the exact
+   * time, whose it is or what it says (Ezra, #388).
    */
   oldestWaitingAt: number | null
 }
@@ -226,7 +229,8 @@ export async function listForms(
     purpose: typeof row.purpose === 'string' ? row.purpose : null,
     kept: row.kept,
     waiting: row.waiting,
-    oldestWaitingAt: row.oldest_waiting_at ?? null,
+    oldestWaitingAt:
+      row.oldest_waiting_at === null ? null : row.oldest_waiting_at - (row.oldest_waiting_at % DAY),
   }))
 }
 

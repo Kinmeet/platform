@@ -683,6 +683,9 @@ describe('admin routes', () => {
     const listed = (list.body.forms as { id: string }[]).map((f) => f.id)
     expect(listed).toContain(id)
     expect(listed).not.toContain(other.body.id)
+    // A reviewer who may not read responses is never told when any arrived (Ezra, #388).
+    for (const form of list.body.forms as Record<string, unknown>[])
+      expect(form).not.toHaveProperty('oldestWaitingAt')
 
     const loaded = await call('GET', `/api/admin/f/${id}`, { session: trustee })
     expect(loaded).toMatchObject({
@@ -1623,8 +1626,10 @@ describe('admin routes on responses', () => {
         .bind(rid)
         .first<{ received_at: number }>()
     )?.received_at
-    // The overview's "oldest waiting" line: when the oldest undecided one arrived, a time only.
-    expect(await listed()).toMatchObject({ kept: 1, waiting: 1, oldestWaitingAt: received })
+    // The overview's "oldest waiting" line: the UTC day the oldest undecided one arrived, never
+    // its exact time (Ezra, #388).
+    const day = received! - (received! % 86_400)
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 1, oldestWaitingAt: day })
     // Moving on without a decision leaves it waiting.
     expect(
       (
