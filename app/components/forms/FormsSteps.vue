@@ -10,8 +10,11 @@ const props = defineProps<{
   at: number
   /** The language of the page titles, where they are the author's. */
   textLang?: string
+  /** The step whose title is ours, not the author's: "Check and send" (#310). */
+  ours?: number
 }>()
 const { t } = useI18n()
+const langOf = (index: number) => (index === props.ours ? undefined : props.textLang)
 const state = (index: number) =>
   index < props.at ? 'done' : index === props.at ? 'current' : 'todo'
 </script>
@@ -23,7 +26,7 @@ const state = (index: number) =>
         <template #step>{{ at + 1 }}</template>
         <template #count>{{ titles.length }}</template>
         <template #title>
-          <span :lang="textLang">{{ titles[at] }}</span>
+          <span :lang="langOf(at)">{{ titles[at] }}</span>
         </template>
       </i18n-t>
       <div class="forms-steps__bar" aria-hidden="true">
@@ -44,7 +47,7 @@ const state = (index: number) =>
       >
         <span class="forms-steps__number" aria-hidden="true">{{ index + 1 }}</span>
         <span class="forms-steps__text">
-          <span class="forms-steps__title" :lang="textLang">{{ title }}</span>
+          <span class="forms-steps__title" :lang="langOf(index)">{{ title }}</span>
           <span class="forms-steps__status">{{ t(`apply.step_status.${state(index)}`) }}</span>
         </span>
       </li>
