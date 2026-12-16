@@ -44,6 +44,8 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   // seals its made-up people with the same data key.
   DATA_KEY: E2E_DATA_KEY,
   BLIND_INDEX_KEY: 'e2e-made-up-blind-index-key-for-local-runs-only',
+  // A local run: mail is captured, never sent, so the say hello reply box can be used (#396).
+  KINMEET_ENV: 'local',
 }
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */

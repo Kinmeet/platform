@@ -16,6 +16,8 @@ export interface DeletionCounts {
   sessions: number
   /** ADR-0011 responses, with their answers, moves and reviews (#173). */
   forms_responses: number
+  /** Mail sent or received about a response, with it or past its own date (#396). */
+  mail_messages: number
   /** People whose account was closed, never accepted or left idle (ADR-0016); roles and memberships go with them. */
   people: number
   /** Provider codes past their 60 seconds, used or not (ADR-0016). */
@@ -41,6 +43,7 @@ export async function deleteExpiredRows(
     emailLog,
     auditLog,
     sessions,
+    mail,
     ,
     ,
     ,
@@ -80,6 +83,13 @@ export async function deleteExpiredRows(
       .prepare('DELETE FROM audit_log WHERE delete_after <= ? AND delete_after <= unixepoch()')
       .bind(now),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
+    // Mail about a response goes with it, and a message past its own date goes anyway (#396).
+    db
+      .prepare(
+        `DELETE FROM mail_messages WHERE delete_after <= ?1 OR response_id IN
+             (SELECT id FROM forms_responses WHERE delete_after <= ?1)`,
+      )
+      .bind(now),
     // Answers, moves and reviews first, so the response's own count is only responses. (D1 counts
     // rows a cascade removes in `changes`; the cascade stays as the safety net.)
     db
@@ -149,6 +159,7 @@ export async function deleteExpiredRows(
     audit_log: auditLog?.meta.changes ?? 0,
     sessions: sessions?.meta.changes ?? 0,
     forms_responses: responses?.meta.changes ?? 0,
+    mail_messages: mail?.meta.changes ?? 0,
     people: people?.meta.changes ?? 0,
     oidc_authorization_codes: codes?.meta.changes ?? 0,
     oidc_refresh_tokens: refreshTokens?.meta.changes ?? 0,

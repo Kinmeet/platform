@@ -5,6 +5,7 @@ import { mayRead } from '../../forms/responses'
 import { listForms, usableLiveVersion } from '../../forms/store'
 import { requirePermission } from '../../utils/auth/actor'
 import { useDb } from '../../utils/db/env'
+import { mailboxSenderOf } from '../../mail/outbound'
 
 /**
  * The say hello page (the founder's choice of 16 December 2026). It needs only the right to read
@@ -14,7 +15,8 @@ import { useDb } from '../../utils/db/env'
  * for, else the first open one, else the first. `show` is `waiting`, `replied` or `all`. The
  * overview is audited as `view_say_hello`. `setup` names a say hello form not published yet,
  * for someone who may edit it. `can` tells the screen which actions to offer; each action's own
- * route checks again.
+ * route checks again. `sending` says whether replies go out from hello@ here: `live`, `capture`
+ * (a test site, where nothing is really sent) or null (not set up, so replies are marked by hand).
  */
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'submissions.read')
@@ -45,6 +47,7 @@ export default defineEventHandler(async (event) => {
       ? await helloOverview(await useSealedDb(event), chosen.id, actor.id, { show })
       : null,
     setup: unpublished && has('forms.edit') ? unpublished.id : null,
+    sending: mailboxSenderOf(event, 'hello')?.mode ?? null,
     can: {
       reply: has('submissions.move'),
       delete: has('submissions.delete'),

@@ -974,7 +974,10 @@ test.describe('the admin areas', () => {
     await expect(page).toHaveURL(/message=/)
     await expect(dialog).toContainText('test.kestrel@example.org')
     await expect(dialog).toContainText('Do they need to stay the whole time?')
-    await expect(dialog.getByRole('button', { name: 'Mark as replied' })).toBeVisible()
+    // This Worker is a test site, so replies are kept but never emailed (#396).
+    await expect(dialog.getByRole('textbox', { name: 'Your reply' })).toBeVisible()
+    await expect(dialog).toContainText('This is a test site, so nothing is really emailed.')
+    await expect(dialog.getByRole('button', { name: 'I replied another way' })).toBeVisible()
     await expectNoAxeFailures(page)
 
     // A check before passing it on, which says what happens, and can be backed out of.
@@ -990,37 +993,98 @@ test.describe('the admin areas', () => {
     await expect(page).not.toHaveURL(/message=/)
   })
 
+  test('every part of a conversation can be reached on a very small screen', async ({ page }) => {
+    // 320 by 256: a 1280 by 1024 screen zoomed to 400% (WCAG 1.4.10), or a phone with its
+    // keyboard open. Nothing in the conversation may be cut off (Robin, #411).
+    await page.setViewportSize({ width: 320, height: 256 })
+    await open(page, '/admin/hello')
+    await page.getByRole('button', { name: 'Open the conversation with Test Kestrel' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Test Kestrel' })
+    // The conversation itself has room, and the keyboard can reach it to scroll it.
+    const thread = dialog.getByRole('list', { name: 'Conversation' })
+    await expect(thread).toHaveAttribute('tabindex', '0')
+    const first = thread.getByText('Do they need to stay the whole time?')
+    await first.scrollIntoViewIfNeeded()
+    await expect(first).toBeInViewport({ ratio: 1 })
+    for (const control of [
+      dialog.getByRole('textbox', { name: 'Your reply' }),
+      dialog.getByRole('button', { name: 'Send reply' }),
+      dialog.getByRole('button', { name: 'I replied another way' }),
+      dialog.getByRole('button', { name: 'Pass to safeguarding' }),
+      dialog.getByRole('button', { name: 'Delete now' }),
+    ]) {
+      await control.scrollIntoViewIfNeeded()
+      await expect(control).toBeInViewport({ ratio: 1 })
+    }
+    await page.keyboard.press('Escape')
+  })
+
+  test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
+    // Sample Wren was already replied to, so the waiting counts other tests check don't change.
+    await open(page, '/admin/hello')
+    await page.getByRole('link', { name: /^Replied/ }).click()
+    await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
+    const box = dialog.getByRole('textbox', { name: 'Your reply' })
+    await dialog.getByRole('button', { name: 'Send reply' }).click()
+    await expect(dialog).toContainText('Write your reply first.')
+    await expect(box).toBeFocused()
+    await box.fill('Yes: the link is on the Discord page of the website.')
+    await dialog.getByRole('button', { name: 'Send reply' }).click()
+    await expect(dialog.getByRole('status')).toContainText(
+      'Reply kept, but not emailed, because this is a test site.',
+    )
+    await expect(dialog).toContainText('Yes: the link is on the Discord page of the website.')
+    await expect(dialog).toContainText('You, ')
+    await expect(box).toHaveValue('')
+    await expectNoAxeFailures(page)
+  })
+
   test('applications lists the application forms only, and their screens come back to it', async ({
     page,
   }) => {
     await open(page, '/admin/applications')
     const table = page.locator('main table')
-    await expect(table.getByRole('rowheader').first()).toContainText('Founding trustee')
+    // Rows are named by the volunteer role that shares the form's address (ADR-0020).
+    await expect(table.getByRole('rowheader').first()).toContainText('Trustee')
+    await expect(table.getByRole('rowheader').first()).toContainText('/roles/trustee/apply')
+    await expect(table).not.toContainText('Founding trustee')
     await expect(table).not.toContainText('/f/hello')
     const row = table.getByRole('row').filter({ hasText: '/f/sample-form' })
-    await expect(row).toContainText('Open')
+    await expect(row).toContainText('Taking applications')
     // One made-up application, not yet decided: waiting and kept.
     await expect(row.getByRole('cell').nth(1)).toHaveText('1')
     await expect(row.getByRole('cell').nth(2)).toHaveText('1')
-    await expect(table.getByRole('row').filter({ hasText: '/f/sample-draft' })).toContainText(
-      'Not published',
-    )
-    await expect(
-      page.getByRole('heading', { name: 'Open applications for another role' }),
-    ).toBeVisible()
+    // A form that isn't published waits below, folded away.
+    const toggle = page.getByRole('button', { name: /^Not taking applications yet/ })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(page.locator('#applications-not-yet-list')).toContainText('/f/sample-draft')
+    await expectNoAxeFailures(page)
 
-    await row.getByRole('link', { name: 'Read applications' }).click()
+    await row.getByRole('link', { name: 'Read applications for Form at /f/sample-form' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
     await page.getByRole('link', { name: 'Back to applications' }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
 
-    await row.getByRole('link', { name: 'Change the questions' }).click()
+    await table
+      .getByRole('row')
+      .filter({ hasText: '/f/sample-form' })
+      .getByRole('button', { name: 'More for Form at /f/sample-form' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Change the questions' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
     await page
       .getByRole('navigation', { name: 'You are here' })
       .getByRole('link', { name: 'Applications' })
       .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+
+    // Opening applications for a role happens in a side panel, at the role's own address.
+    await page.getByRole('button', { name: 'Open applications for a role' }).click()
+    const panel = page.getByRole('dialog', { name: 'Open applications for a role' })
+    await expect(panel).toBeVisible()
+    await expectNoAxeFailures(page)
   })
 
   test('the forms list still works, though nothing links to it', async ({ page }) => {

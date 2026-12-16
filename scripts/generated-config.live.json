@@ -39,6 +39,7 @@
     },
     "logpush": false,
     "var_names": [
+      "HELLO_EMAIL_FROM",
       "KINMEET_ENV",
       "NUXT_PUBLIC_TURNSTILE_SITE_KEY",
       "OIDC_ADDRESS_DOMAIN",
@@ -82,6 +83,10 @@
       {
         "name": "SIGN_IN_EMAIL",
         "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"]
+      },
+      {
+        "name": "MAIL",
+        "allowed_sender_addresses": ["hello@kinmeet.org.uk"]
       }
     ]
   },

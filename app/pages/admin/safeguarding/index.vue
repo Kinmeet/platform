@@ -590,7 +590,13 @@ const statusColour = (value: CaseStatus) =>
               <p v-if="content.raw !== null" class="whitespace-pre-wrap sg-text">
                 {{ visibleText(content.raw) }}
               </p>
-              <p v-else-if="content.rows.length === 0 && content.comments.length === 0">
+              <p
+                v-else-if="
+                  content.rows.length === 0 &&
+                  content.comments.length === 0 &&
+                  content.mail.length === 0
+                "
+              >
                 {{ t('admin.safeguarding.nothing') }}
               </p>
               <dl v-else-if="content.rows.length" class="sg-answers">
@@ -614,6 +620,22 @@ const statusColour = (value: CaseStatus) =>
                       }}
                     </dt>
                     <dd class="whitespace-pre-wrap">{{ visibleText(c.comment) }}</dd>
+                  </template>
+                </dl>
+              </template>
+              <!-- Say hello emails that went across with the message (#411). -->
+              <template v-if="content.raw === null && content.mail.length">
+                <h4>{{ t('admin.safeguarding.mail') }}</h4>
+                <dl class="sg-answers">
+                  <template v-for="(m, n) in content.mail" :key="n">
+                    <dt>
+                      {{
+                        m.at === null
+                          ? t(`admin.safeguarding.mail_${m.direction}_undated`)
+                          : t(`admin.safeguarding.mail_${m.direction}`, { when: at(m.at) })
+                      }}
+                    </dt>
+                    <dd class="whitespace-pre-wrap sg-text">{{ visibleText(m.text) }}</dd>
                   </template>
                 </dl>
               </template>

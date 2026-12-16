@@ -1159,3 +1159,85 @@
     margin-top: 0;
   }
 }
+
+/* Applications (#321, option A): the title and its one action share a row, the waiting count is a
+   sunwarm patch so a number above nothing stands out, and quiet text says "None" instead of 0. */
+.admin-applications__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.admin-applications__top p {
+  margin-top: var(--space-2);
+  color: var(--colour-text-muted);
+}
+.admin-applications__table th,
+.admin-applications__table td {
+  vertical-align: middle;
+}
+.admin-applications__name {
+  display: block;
+  font-weight: var(--weight-bold);
+}
+.admin-applications__waiting {
+  display: inline-block;
+  min-width: 2rem;
+  padding: 0 var(--space-2);
+  border: var(--border-thin);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sunwarm);
+  color: var(--colour-bark);
+  font-weight: var(--weight-bold);
+  text-align: center;
+}
+.admin-applications__none,
+.admin-applications__note {
+  color: var(--colour-text-muted);
+}
+.admin-applications__state {
+  border-radius: var(--radius-pill);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+}
+.admin-applications__state--open {
+  background: var(--colour-selected);
+  color: var(--colour-wilder-green-deep);
+}
+.admin-applications__state--role_not_open,
+.admin-applications__state--closed {
+  background: var(--colour-sand);
+  color: var(--colour-text);
+}
+.admin-applications__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.admin-applications__not-yet {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--colour-rule);
+}
+.admin-applications__toggle {
+  padding-inline: 0;
+  font-size: inherit;
+}
+.admin-applications__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.admin-applications__panel {
+  display: grid;
+  gap: var(--space-4);
+}
+/* The side panel is drawn outside the dashboard, so its title takes the dashboard's h2 size here. */
+.admin-applications__slideover h2 {
+  font-size: clamp(1.375rem, 1.3rem + 0.3vw, 1.625rem);
+}
