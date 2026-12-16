@@ -11,6 +11,7 @@ import draftHandler from '../../../../server/api/admin/f/[id]/draft.put'
 import publishHandler from '../../../../server/api/admin/f/[id]/publish.post'
 import approveHandler from '../../../../server/api/admin/f/[id]/approve.post'
 import statusHandler from '../../../../server/api/admin/f/[id]/status.post'
+import windowHandler from '../../../../server/api/admin/f/[id]/window.put'
 import responsesHandler from '../../../../server/api/admin/f/[id]/responses/index.get'
 import responseHandler from '../../../../server/api/admin/f/[id]/responses/[rid].get'
 import moveHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/move.post'
@@ -34,7 +35,7 @@ import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../../../shared/forms/seeds/trustee-application'
-import { approve, requestPublish, saveDraft } from '../../../../server/forms/store'
+import { approve, findForm, requestPublish, saveDraft } from '../../../../server/forms/store'
 import { bodyLimitFor } from '../../../../shared/routes'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
@@ -81,6 +82,7 @@ function app() {
     ['post', '/api/admin/f/:id/publish', publishHandler],
     ['post', '/api/admin/f/:id/approve', approveHandler],
     ['post', '/api/admin/f/:id/status', statusHandler],
+    ['put', '/api/admin/f/:id/window', windowHandler],
     ['post', '/api/admin/f/:id/withdraw', withdrawHandler],
     ['get', '/api/admin/f/:id/responses', responsesHandler],
     ['get', '/api/admin/f/:id/responses/export', exportHandler],
@@ -597,6 +599,7 @@ describe('admin routes', () => {
         ['POST', `/api/admin/f/${id}/approve`, { revision: 1 }],
         ['POST', `/api/admin/f/${id}/status`, { status: 'closed' }],
         ['POST', `/api/admin/f/${id}/withdraw`, undefined],
+        ['PUT', `/api/admin/f/${id}/window`, { opensAt: null, closesAt: null, responseCap: 1 }],
       ]
       for (const [method, path, body] of routes)
         expect(await call(method, path, { session, body }), `${method} ${path}`).toMatchObject({
@@ -606,6 +609,72 @@ describe('admin routes', () => {
       expect((await findOpen(id)).status).toBe('open')
     },
   )
+
+  it('sets when a form opens and closes and its cap, checks each, and audits the change (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testwindow' })
+    const put = (body: unknown) =>
+      call('PUT', `/api/admin/f/${id}/window`, { session: secretary, body })
+    const now = Math.floor(Date.now() / 1000)
+    const day = 24 * 60 * 60
+    const window = { opensAt: now - day, closesAt: now + 30 * day, responseCap: 2 }
+
+    expect(await put(window)).toMatchObject({ status: 200, body: { ok: true } })
+    expect(await findForm(env.DB, id)).toMatchObject({
+      opensAt: window.opensAt,
+      closesAt: window.closesAt,
+      responseCap: 2,
+    })
+    const audited = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+    )
+      .bind(id)
+      .first<{ n: number }>()
+    expect(audited?.n).toBe(1)
+
+    // The public form follows the window and the cap.
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect(await call('POST', `/api/f/${slug}`, { body: envelope() })).toMatchObject({
+      body: { ok: false, error: 'full' },
+    })
+
+    for (const [body, error] of [
+      [{ ...window, responseCap: 1 }, 'cap_below_count'],
+      [{ ...window, closesAt: now - 60 }, 'closes_in_past'],
+      [{ ...window, opensAt: now + 40 * day }, 'closes_before_opens'],
+      [{ ...window, responseCap: 0 }, 'invalid'],
+      [{ ...window, responseCap: 2.5 }, 'invalid'],
+      [{ ...window, opensAt: '2027-01-01' }, 'invalid'],
+      [{ ...window, closesAt: now + 5 * 366 * day }, 'invalid'],
+      [{ opensAt: null, closesAt: null }, 'invalid'],
+      [[1, 2, 3], 'invalid'],
+    ] as const)
+      expect(await put(body), JSON.stringify(body)).toMatchObject({
+        status: 422,
+        body: { ok: false, error },
+      })
+    // Nothing refused changed the form or wrote to the log.
+    expect(await findForm(env.DB, id)).toMatchObject({ responseCap: 2 })
+    const after = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+    )
+      .bind(id)
+      .first<{ n: number }>()
+    expect(after?.n).toBe(1)
+
+    expect(await put({ opensAt: now + day, closesAt: null, responseCap: null })).toMatchObject({
+      status: 200,
+    })
+    expect(await call('GET', `/api/f/${slug}`)).toMatchObject({ body: { ok: false } })
+    expect(
+      await call('PUT', `/api/admin/f/made-up-form/window`, {
+        session: secretary,
+        body: { opensAt: null, closesAt: null, responseCap: null },
+      }),
+    ).toMatchObject({ status: 404 })
+  })
 
   it('refuses a role without the permission', async () => {
     const volunteer = await signedIn(env.DB, { roles: ['treasurer'] })

@@ -579,3 +579,69 @@ export async function setStatus(
   ])
   return (changed?.meta.changes ?? 0) === 1 ? 'ok' : 'not_found'
 }
+
+/** The latest a form may open or close, from now: a window further out is a mistake, not a plan. */
+export const WINDOW_LIMIT_SECONDS = 2 * 366 * 24 * 60 * 60
+/** The largest response cap a form may set. */
+export const RESPONSE_CAP_MAX = 100_000
+
+export type WindowError =
+  'not_found' | 'invalid' | 'closes_before_opens' | 'closes_in_past' | 'cap_below_count'
+
+const whenOrNull = (value: unknown, now: number): number | null | undefined => {
+  if (value === null) return null
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return undefined
+  return Math.abs(value - now) <= WINDOW_LIMIT_SECONDS ? value : undefined
+}
+
+/**
+ * Sets when a form opens and closes, and how many responses it takes (SRV-06, #225), from
+ * `{ opensAt, closesAt, responseCap }`: Unix seconds or `null`, and a whole number or `null`. Every
+ * field must be given, so a missing one is never read as "remove". Each is checked here, and the
+ * table's own CHECKs stand behind them. The closing time is also the backstop the retention rule
+ * counts from (`deleteAfterFor`, D-12), so it must be in the future: to close a form now, close it.
+ * A cap below the responses already kept is refused. Writes `set_form_window`, once, only if the
+ * row changed.
+ */
+export async function setWindow(
+  db: D1Database,
+  formId: string,
+  input: Record<string, unknown>,
+  actor: string,
+  now = nowSeconds(),
+): Promise<{ ok: true } | { ok: false; error: WindowError }> {
+  const opensAt = whenOrNull(input.opensAt, now)
+  const closesAt = whenOrNull(input.closesAt, now)
+  const cap =
+    input.responseCap === null
+      ? null
+      : Number.isSafeInteger(input.responseCap) &&
+          (input.responseCap as number) >= 1 &&
+          (input.responseCap as number) <= RESPONSE_CAP_MAX
+        ? (input.responseCap as number)
+        : undefined
+  if (opensAt === undefined || closesAt === undefined || cap === undefined)
+    return { ok: false, error: 'invalid' }
+  if (opensAt !== null && closesAt !== null && closesAt <= opensAt)
+    return { ok: false, error: 'closes_before_opens' }
+  if (closesAt !== null && closesAt <= now) return { ok: false, error: 'closes_in_past' }
+  const form = await findForm(db, formId)
+  if (!form) return { ok: false, error: 'not_found' }
+  if (cap !== null && cap < form.responseCount) return { ok: false, error: 'cap_below_count' }
+  const [changed] = await db.batch([
+    // The count guard keeps a response that arrived since the read from breaking the cap's CHECK.
+    db
+      .prepare(
+        `UPDATE forms_forms SET opens_at = ?, closes_at = ?, response_cap = ?
+         WHERE id = ? AND (? IS NULL OR response_count <= ?)`,
+      )
+      .bind(opensAt, closesAt, cap, formId, cap, cap),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'set_form_window', 'forms_forms', ?, ? WHERE changes() = 1`,
+      )
+      .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
+  ])
+  return (changed?.meta.changes ?? 0) === 1 ? { ok: true } : { ok: false, error: 'cap_below_count' }
+}
