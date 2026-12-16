@@ -33,7 +33,7 @@ A client may name P4 roles and groups (migration 0021). Someone may use it if it
 
 ## Registered apps in the admin
 
-`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Registering an app, replacing its secret and removing it also need a passkey check in the last five minutes. Each is written to the audit log against `oidc_clients` with the client's row id, in the same D1 batch as the change, so a refused entry undoes the change.
+`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Registering an app, replacing its secret and removing it also need a passkey check in the last 30 minutes. Each is written to the audit log against `oidc_clients` with the client's row id, in the same D1 batch as the change, so a refused entry undoes the change.
 
 | Route                             | What it does                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------ |
