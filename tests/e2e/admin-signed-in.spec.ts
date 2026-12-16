@@ -112,6 +112,12 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   // The trail leads back to the overview.
   const trail = page.getByRole('navigation', { name: 'You are here' })
   await expect(trail.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/admin')
+  // A plain way back to the public site, not only the wordmark (#398).
+  await expect(
+    page
+      .getByRole('complementary')
+      .getByRole('link', { name: 'Go to the Kinmeet website', exact: true }),
+  ).toHaveAttribute('href', '/')
 
   // A phone: the sidebar is hidden, the menu button opens it, and nothing scrolls sideways.
   await page.setViewportSize({ width: 320, height: 640 })

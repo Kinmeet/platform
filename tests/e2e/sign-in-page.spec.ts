@@ -44,6 +44,10 @@ for (const path of signInPages) {
       'href',
       '/',
     )
+    // A way back that says what it is, not only the wordmark (#398).
+    await expect(
+      page.getByRole('contentinfo').getByRole('link', { name: 'Back to the Kinmeet website' }),
+    ).toHaveAttribute('href', '/')
   })
 }
 

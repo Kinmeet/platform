@@ -21,8 +21,13 @@ const links = liveLinks(footerNav).filter((link) => ['data', 'accessibility'].in
       <slot />
     </main>
     <footer class="sign-in-site__footer">
-      <nav v-if="links.length > 0" :aria-label="t('signInShell.footerLabel')">
+      <nav :aria-label="t('signInShell.footerLabel')">
         <ul>
+          <!-- The wordmark in the panel goes home too, but a link that says so is easier to find
+               (the founder, #398). -->
+          <li>
+            <NuxtLink to="/">{{ t('signInShell.back_to_site') }}</NuxtLink>
+          </li>
           <li v-for="link in links" :key="link.id">
             <NuxtLink :to="linkHref(link)">{{ t(`site.nav.${link.id}`) }}</NuxtLink>
           </li>
