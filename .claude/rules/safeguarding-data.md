@@ -15,5 +15,5 @@ Source: the founder's decisions on #36 and #95 (26 October 2026), with the condi
   - a Time Travel restore of a live database;
   - Cloudflare calls that handle the key on anything but the literal staging Worker, `platform-staging`;
   - D1 commands on a database other than the main `DB` databases in `wrangler.jsonc`.
-- **Never work around a hook.** If you think you need access, stop and tell your EM. The answer goes to the safeguarding lead, not to you.
+- **Never work around a hook.** If you think you need access, stop and tell the founder. The answer goes to the safeguarding lead, not to you.
 - **At M2c**, the order is: move each record into browser-side encryption, check that every record opens, then destroy the live key and its offline copy, then drop the table.
