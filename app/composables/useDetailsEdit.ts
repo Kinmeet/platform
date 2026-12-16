@@ -1,6 +1,9 @@
 // What every details panel of the form builder shares: the draft it edits, one edit helper that
 // changes the chosen page, question, group or text block on a copy, and its "shown when" logic.
 // Typing in one box is one undo step, so an edit may name its field.
+//
+// Every panel must render exactly one `h2#forms-details-heading`: the details section is named by
+// it (`aria-labelledby` in FormsBuilderDetails.vue), so a panel without one leaves it unnamed.
 import { change, earlier } from '#shared/forms/builder/edit'
 import type { Condition, Content, Group, Page, Question } from '#shared/forms/engine'
 

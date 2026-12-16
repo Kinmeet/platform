@@ -5,9 +5,10 @@
 // the outline's own prefix, so the outline can move focus to them after a change.
 const props = withDefaults(
   defineProps<{
-    /** The outline's id prefix; with `id`, the ids of the pick, up and down buttons. */
+    /** The outline's id prefix; with `itemId`, the ids of the pick, up and down buttons. */
     prefix: string
-    id: string
+    /** The page, item or calculation this row stands for. */
+    itemId: string
     name: string
     /** What it is, such as its question type. A page shows its name alone. */
     type?: string
@@ -26,7 +27,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ pick: []; up: []; down: []; remove: [] }>()
 const { t } = useI18n()
-const idOf = (part: string) => `${props.prefix}-${part}-${props.id}`
+const idOf = (part: string) => `${props.prefix}-${part}-${props.itemId}`
 const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n }, n)
 </script>
 
@@ -39,7 +40,8 @@ const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n 
     :aria-current="current ? 'true' : undefined"
     @click="emit('pick')"
   >
-    <template v-if="page">{{ name }}</template>
+    <!-- The space keeps the name apart from the badge in the button's name, whatever the CSS. -->
+    <template v-if="page">{{ name }}{{ ' ' }}</template>
     <template v-else>
       <span class="forms-outline__name">{{ name }}</span>
       <span v-if="type !== undefined" class="forms-outline__type">{{ type }}</span>

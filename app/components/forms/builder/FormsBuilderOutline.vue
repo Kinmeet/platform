@@ -282,8 +282,8 @@ function remove(id: string, name: string, isPage = false) {
       <li v-for="(page, p) in def.pages" :key="page.id" class="forms-outline__page">
         <div class="forms-outline__row">
           <FormsBuilderOutlineRow
-            :id="page.id"
             :prefix="uid"
+            :item-id="page.id"
             page
             :name="pageName(page, p)"
             :count="count(page.id)"
@@ -301,8 +301,8 @@ function remove(id: string, name: string, isPage = false) {
         <ol class="forms-outline__items">
           <li v-for="(item, i) in page.items" :key="item.id" class="forms-outline__row">
             <FormsBuilderOutlineRow
-              :id="item.id"
               :prefix="uid"
+              :item-id="item.id"
               :name="itemName(item)"
               :type="itemType(item)"
               :count="count(item.id)"
@@ -321,8 +321,8 @@ function remove(id: string, name: string, isPage = false) {
             >
               <li v-for="(inner, n) in item.items" :key="inner.id" class="forms-outline__row">
                 <FormsBuilderOutlineRow
-                  :id="inner.id"
                   :prefix="uid"
+                  :item-id="inner.id"
                   :name="itemName(inner)"
                   :type="itemType(inner)"
                   :count="count(inner.id)"
@@ -428,8 +428,8 @@ function remove(id: string, name: string, isPage = false) {
       <ol class="forms-outline__items">
         <li v-for="(calc, c) in def.calculations ?? []" :key="calc.id" class="forms-outline__row">
           <FormsBuilderOutlineRow
-            :id="calc.id"
             :prefix="uid"
+            :item-id="calc.id"
             :name="calculationName(calc)"
             :type="t(`forms.builder.calculations.types.${calc.type}`)"
             :count="count(calc.id)"

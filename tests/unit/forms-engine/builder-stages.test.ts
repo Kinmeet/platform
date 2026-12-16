@@ -67,14 +67,28 @@ describe('starting and removing stages', () => {
     expect('workflow' in def).toBe(false)
   })
 
-  it('never changes the definition it was given', () => {
+  it('never changes the definition it was given, whichever edit is made', () => {
     const before = started()
     const frozen = JSON.stringify(before)
-    addStage(before)
-    moveStage(before, 'approved', -1)
-    removeStage(before, 'in_review')
-    removeWorkflow(before)
-    expect(JSON.stringify(before)).toBe(frozen)
+    // Every exported edit of the workflow, each with a change it would make on its input.
+    const edits: ((def: Definition) => Definition)[] = [
+      (def) => changeWorkflow(def, (w) => w.stages.pop()),
+      (def) => startWorkflow(def, words),
+      (def) => removeWorkflow(def),
+      (def) => changeStage(def, 'approved', (s) => (s.kind = 'in_review')),
+      (def) => addStage(def),
+      (def) => moveStage(def, 'approved', -1),
+      (def) => removeStage(def, 'in_review'),
+      (def) => setStageStatus(def, 'received', 'Made-up status'),
+      (def) => changeTransition(def, 'start_review', (m) => (m.to = 'approved')),
+      (def) => addTransition(def),
+      (def) => removeTransition(def, 'approve'),
+    ]
+    expect(edits).toHaveLength(11)
+    for (const edit of edits) {
+      expect(edit(before)).not.toBe(before)
+      expect(JSON.stringify(before)).toBe(frozen)
+    }
   })
 })
 

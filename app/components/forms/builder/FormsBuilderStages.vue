@@ -78,7 +78,10 @@ function shiftStage(index: number, by: number) {
   if (!stage) return
   // Named before the move: afterwards another stage is in its place (APP-10, #215).
   const name = stageName(stage, index)
-  apply(moveStage(def.value, stage.key, by))
+  const next = moveStage(def.value, stage.key, by)
+  // Past either end nothing moves, so there is nothing to undo or to say.
+  if (next === def.value) return
+  apply(next)
   announcement.value = t('forms.builder.outline.moved', { name })
   void keepMoving(stage.key, by)
 }

@@ -46,6 +46,7 @@ const problemTitle = (problem: AnyProblem) =>
 </script>
 
 <template>
+  <!-- Every panel below renders the h2#forms-details-heading that names this section. -->
   <section class="forms-details" aria-labelledby="forms-details-heading">
     <ul v-if="shown.length" class="forms-details__problems">
       <li v-for="(problem, n) in shown" :key="n">
