@@ -75,11 +75,15 @@ async function add() {
         ? { kind: 'managed', callName: callName.value, mailbox: mailbox.value }
         : { kind: 'own_email', callName: callName.value, address: address.value }
     // Never retried: a second request would add a second invitation or replace the link.
-    const reply = await $fetch<{
-      ok: true
-      id: string
-      link: { url: string; expiresAt: number } | null
-    }>('/api/admin/people', { method: 'POST', body, retry: 0 })
+    // The one exception is after the passkey re-check (#377): the refusal did nothing, so
+    // the second try is the first that counts.
+    const reply = await withPasskeyCheck(() =>
+      $fetch<{
+        ok: true
+        id: string
+        link: { url: string; expiresAt: number } | null
+      }>('/api/admin/people', { method: 'POST', body, retry: 0 }),
+    )
     added.value = { id: reply.id, name: callName.value.trim(), link: reply.link }
     callName.value = ''
     mailbox.value = ''
