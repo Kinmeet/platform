@@ -33,9 +33,9 @@ async function request() {
 </script>
 
 <template>
-  <section aria-labelledby="email-link-heading">
+  <section class="sign-in-method" aria-labelledby="email-link-heading">
     <h2 id="email-link-heading">{{ t('signIn.email.heading') }}</h2>
-    <p>{{ t('signIn.email.intro') }}</p>
+    <p class="small muted">{{ t('signIn.email.intro') }}</p>
     <form novalidate @submit.prevent="request">
       <UFormField
         :label="t('signIn.email.label')"
@@ -53,16 +53,29 @@ async function request() {
           class="w-full"
         />
       </UFormField>
-      <p>
-        <UButton type="submit" :loading="busy" :label="t('signIn.email.button')" />
-      </p>
+      <UButton
+        type="submit"
+        block
+        size="lg"
+        variant="outline"
+        icon="i-lucide-send"
+        :loading="busy"
+        :label="t('signIn.email.button')"
+      />
     </form>
     <div id="email-link-announcement" role="status" aria-live="polite" tabindex="-1">
-      <UAlert v-if="sent" color="success" variant="subtle" :title="t('signIn.email.sent')" />
+      <UAlert
+        v-if="sent"
+        color="success"
+        variant="subtle"
+        icon="i-lucide-mail-check"
+        :title="t('signIn.email.sent')"
+      />
       <UAlert
         v-if="failure"
         color="error"
         variant="subtle"
+        icon="i-lucide-circle-alert"
         :title="t(`signIn.email.problem.${failure}`)"
       />
     </div>

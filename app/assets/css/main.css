@@ -1,7 +1,8 @@
 /*
- * The cascade layers, lowest first (#209). Our own stylesheets from before
- * Nuxt UI sit in `legacy`: above Tailwind's theme and Nuxt UI's base rules,
- * so the public pages keep their look, and below `utilities`, so a Tailwind
+ * The cascade layers, lowest first (#209). Our own hand-written page CSS
+ * sits in `legacy` (the name is from before Nuxt UI; new page stylesheets
+ * such as sign-in.css go there too): above Tailwind's theme and Nuxt UI's
+ * base rules, so the pages keep their look, and below `utilities`, so a Tailwind
  * or Nuxt UI class on an element always beats our element rules (a
  * `fieldset` keeps its `border p-4`; a radio label keeps `font-medium`).
  * Without this list, the layers would be ordered by where each first
@@ -52,6 +53,7 @@
 @import './promise.css' layer(legacy);
 @import './privacy.css' layer(legacy);
 @import './statement.css' layer(legacy);
+@import './sign-in.css' layer(legacy);
 
 /*
  * The focus ring stays outside the layers, so it beats Nuxt UI's own focus
