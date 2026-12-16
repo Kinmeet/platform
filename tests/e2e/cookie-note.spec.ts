@@ -177,7 +177,8 @@ for (const viewport of [
       const withNote = await footerHeight()
       await closeButton(page).click()
       await expect(toggle(page)).toHaveCount(0)
-      expect([withButton, withNote]).toEqual([await footerHeight(), await footerHeight()])
+      const without = await footerHeight()
+      expect({ withButton, withNote }).toEqual({ withButton: without, withNote: without })
     })
 
     test('never hides the control that has keyboard focus (WCAG 2.4.11)', async ({ page }) => {

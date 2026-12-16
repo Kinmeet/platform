@@ -82,8 +82,12 @@ async function morph(next: boolean) {
   if (!element || !before || !after || typeof element.animate !== 'function') return
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const timing = { duration: MORPH_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
-  // A second press during the morph starts afresh. Cancel first: oncancel removes the class.
-  element.getAnimations({ subtree: true }).forEach((animation) => animation.cancel())
+  // A second press during the morph starts afresh. The old animation's handlers are cleared
+  // first, because its cancel event arrives later and would take the clip off the new one.
+  for (const animation of element.getAnimations({ subtree: true })) {
+    animation.onfinish = animation.oncancel = null
+    animation.cancel()
+  }
   element.classList.add('is-morphing')
   const growing = element.animate(
     [
