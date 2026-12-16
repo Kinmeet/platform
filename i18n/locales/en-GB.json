@@ -28,7 +28,8 @@
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
-      "source_link": "the website's source code"
+      "source_link": "the website's source code",
+      "volunteer_sign_in": "Volunteer sign-in"
     }
   },
   "home": {
@@ -1127,6 +1128,7 @@
       "sidebar_label": "Admin areas",
       "sidebar_aside": "Admin menu",
       "home_link": "Kinmeet home page",
+      "site_link": "Go to the Kinmeet website",
       "admin_badge": "Admin",
       "breadcrumb_label": "You are here",
       "groups": {
@@ -1941,7 +1943,8 @@
   },
   "signInShell": {
     "sticker": "For volunteers",
-    "footerLabel": "About this site"
+    "footerLabel": "About this site",
+    "back_to_site": "Back to the Kinmeet website"
   },
   "signInLink": {
     "title": "Sign in with your link",
