@@ -253,6 +253,20 @@ const readerOpen = computed({
 })
 const opening = ref<string | null>(null)
 const said = ref<{ tone: 'success' | 'error'; text: string; stepUp?: boolean } | null>(null)
+
+// A response's number is its place among those kept, so it changes as older ones are deleted;
+// its link doesn't, and is what to pass on (Ezra, #403). The footer's status region says what
+// happened.
+async function copyLink(id: string) {
+  const link = new URL(route.path, window.location.origin)
+  link.searchParams.set('response', id)
+  try {
+    await navigator.clipboard.writeText(link.href)
+    said.value = { tone: 'success', text: t('forms.responses.link_copied') }
+  } catch {
+    said.value = { tone: 'error', text: t('forms.responses.link_not_copied') }
+  }
+}
 const busy = ref(false)
 const reason = ref('')
 const reasonError = ref('')
@@ -522,8 +536,9 @@ async function dropped(responseId: string, stage: string) {
   // that move needs one, or say it can't go there (Theo, #403).
   await show(summary, { focus: false })
   if (open.value?.response.id !== responseId) return
-  const own = allowedFrom(open.value.definition, open.value.response.stage).find(
-    (m) => m.to === stage,
+  // On the same version, the move already chosen; on another, that version's move to the stage.
+  const own = allowedFrom(open.value.definition, open.value.response.stage).find((m) =>
+    sameVersion ? m.key === transition.key : m.to === stage,
   )
   if (own) await move(own)
   else {
@@ -881,6 +896,15 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               />
             </span>
           </nav>
+
+          <p class="forms-reader__link">
+            <UButton
+              variant="link"
+              icon="i-lucide-link"
+              :label="t('forms.responses.copy_link')"
+              @click="copyLink(open.summary.id)"
+            />
+          </p>
 
           <dl v-if="open.response.address" class="forms-responses__answers">
             <dt>{{ t('forms.responses.address') }}</dt>

@@ -97,6 +97,8 @@ let cursors: string[]
 let stageAsked: (string | null)[]
 /** The version the listed responses were sent on; the live one is version-1. */
 let listVersion: string
+/** Stages of particular responses in the list, where they differ from `stage`. */
+let rowStages: Record<string, string>
 /** While set, reading a response waits for it, as a slow network would. */
 let gate: Promise<void> | null
 let wrappers: { unmount: () => void }[] = []
@@ -124,6 +126,7 @@ beforeEach(() => {
   stageAsked = []
   listVersion = 'version-1'
   gate = null
+  rowStages = {}
   can = { ...ALL }
 })
 afterEach(() => {
@@ -160,7 +163,7 @@ registerEndpoint(`${base}/responses`, {
       ok: true,
       responses: shown.map((id, n) => ({
         id,
-        stage,
+        stage: rowStages[id] ?? stage,
         receivedAt: 1_798_000_000 - n,
         versionId: listVersion,
         locale: 'en-GB',
@@ -581,6 +584,24 @@ describe('a form’s responses', () => {
     await vi.waitFor(() => expect(status()).toBe('Responses at New: 1.'))
   })
 
+  it('copies a link to the response, since its number can change (Ezra, #403)', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    try {
+      const wrapper = await mount()
+      await openFirst(wrapper)
+      await button('Copy link to this response').trigger('click')
+      await vi.waitFor(() =>
+        expect(page().find('[role="dialog"]').text()).toContain('Link copied.'),
+      )
+      expect(writeText).toHaveBeenCalledWith(
+        `${window.location.origin}/admin/forms/${FORM_ID}/responses?response=${RESPONSE_ID}`,
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('opens the response the review queue links to', async () => {
     await mount(`?response=${RESPONSE_ID}`)
     await vi.waitFor(() => expect(reader().exists()).toBe(true))
@@ -645,6 +666,23 @@ describe('the board (#387)', () => {
     const card = wrapper.find('.forms-board__card')
     expect(card.attributes('aria-pressed')).toBeUndefined()
     expect(card.attributes('aria-roledescription')).toBeUndefined()
+  })
+
+  it('steps through responses in the order they came in, not column by column (Theo, #403)', async () => {
+    pages = { '': { ids: [other(1), other(2), RESPONSE_ID], total: 3, newer: 0, next: null } }
+    rowStages = { [other(1)]: 'checking' }
+    const wrapper = await mount('?view=board')
+    const columns = wrapper.findAll('.forms-board__column')
+    expect(
+      columns[0]!.findAll('.forms-board__card').map((c) => c.attributes('data-response')),
+    ).toEqual([other(2), RESPONSE_ID])
+    expect(columns[1]!.find('.forms-board__card').attributes('data-response')).toBe(other(1))
+
+    await wrapper.find(`[data-response="${other(2)}"]`).trigger('click')
+    await vi.waitFor(() => expect(reader().text()).toContain('2 of 3 shown'))
+    await button('Newer').trigger('click')
+    await vi.waitFor(() => expect(reader().text()).toContain('1 of 3 shown'))
+    expect(page().find('[role="dialog"]').text()).toContain('Response 3')
   })
 
   it('offers only the stages the reader may move to', async () => {

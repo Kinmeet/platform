@@ -1029,7 +1029,7 @@
         }
       },
       "page_title": "Responses: {name}",
-      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted.",
+      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted. To refer to one, copy its link from the reader.",
       "views": {
         "label": "Show responses as",
         "table": "Table",
@@ -1069,6 +1069,9 @@
         "newer": "Newer",
         "older": "Older"
       },
+      "copy_link": "Copy link to this response",
+      "link_copied": "Link copied. Use it rather than the number to refer to this response.",
+      "link_not_copied": "The link couldn't be copied. Copy it from the address bar instead.",
       "other_actions_help": "Each of these removes the response from here and can't be undone.",
       "confirm_move": "{move} with this reason",
       "deleted_on": "Deleted on {day}",
