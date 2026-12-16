@@ -1227,6 +1227,7 @@
       "idle": "This closes itself after 5 minutes without use.",
       "idle_warning": "This will close in a minute because it hasn't been used. Anything you haven't saved will be lost.",
       "keep_open": "Keep it open",
+      "idle_closed": "Item {n} was closed after 5 minutes without use. Open it again to carry on.",
       "status_done": "Marked as {status}.",
       "note_done": "Note added.",
       "wrote": "What they wrote",
@@ -1264,7 +1265,8 @@
         "hint": "For example: replied by email and offered a call.",
         "add": "Add note",
         "empty": "Write the note first.",
-        "too_long": "Notes can be up to {n} characters."
+        "too_long": "Notes can be up to {n} characters.",
+        "copy_first": "Confirming takes you away from this page, and your note isn't kept. Copy it somewhere safe on this device first, then paste it back."
       }
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened",

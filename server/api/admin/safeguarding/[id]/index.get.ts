@@ -2,8 +2,9 @@ import { createError, defineEventHandler, getRouterParam } from 'h3'
 import { ITEM_ID, leadView } from '../../../../safeguarding/view'
 
 /**
- * One handed-over item, decrypted for the lead to read (#93). The audit entry is written before
- * anything is returned. An item that isn't there answers 404 and writes none. Its notes and status come with it (design D). One that can't be
+ * One handed-over item, decrypted for the lead to read (#93), with its notes and status (design
+ * D). The audit entry is written before anything is returned. An item that isn't there answers
+ * 404 and writes none. One that can't be
  * decrypted (a key missing after a rotation) answers 503, writes no entry, so it stays "not yet
  * opened", and logs a code with the item id only. A failed audit write also answers 503 and
  * shows nothing.

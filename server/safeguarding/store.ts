@@ -22,9 +22,9 @@ import {
  * content.
  */
 
-/** Where an item came from: the two ADR-0010 lists, or any ADR-0011 form (`form`). */
 export { CASE_STATUSES, NOTE_MAX, type CaseStatus }
 
+/** Where an item came from: the two ADR-0010 lists, or any ADR-0011 form (`form`). */
 export type SourceForm = 'hello' | 'apply' | 'form'
 
 export interface HandedOverItem {
@@ -137,10 +137,6 @@ interface ItemRow {
   handed_over_at: number
 }
 
-/**
- * Whether anyone has opened an item: an `open_safeguarding_item` audit entry names it. Read from
- * the audit log, so nothing new about who read what is stored.
- */
 /** Where an item is up to: its status row, else `new`. */
 const STATUS = `COALESCE(
   (SELECT status FROM safeguarding_status WHERE item_id = safeguarding_items.id), 'new'
@@ -171,6 +167,10 @@ interface NoteRow {
  */
 const noteBinding = (itemId: string, noteId: string) => `${itemId}:${noteId}`
 
+/**
+ * Whether anyone has opened an item: an `open_safeguarding_item` audit entry names it. Read from
+ * the audit log, so nothing new about who read what is stored.
+ */
 const OPENED = `EXISTS (
   SELECT 1 FROM audit_log
   WHERE action = 'open_safeguarding_item' AND target_table = 'safeguarding_items'
@@ -390,13 +390,34 @@ export async function boardNumbers(
   return { from, to, passedOn, open: passedOn - closed, closed }
 }
 
-/** The calendar quarter (UTC) that `now` falls in, as [from, to) in seconds. */
+const UK = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  year: 'numeric',
+  month: 'numeric',
+  hour: 'numeric',
+  hourCycle: 'h23',
+})
+function ukParts(seconds: number) {
+  const parts = Object.fromEntries(
+    UK.formatToParts(new Date(seconds * 1000)).map((part) => [part.type, part.value]),
+  )
+  return { year: Number(parts.year), month: Number(parts.month) - 1, hour: Number(parts.hour) }
+}
+/** Midnight UK time on the first of a month (`month` may run past 11), in seconds. */
+function ukMonthStart(year: number, month: number): number {
+  const utcMidnight = Date.UTC(year, month, 1) / 1000
+  // At UTC midnight UK time is either midnight (GMT) or 01:00 (BST).
+  return utcMidnight - ukParts(utcMidnight).hour * 3600
+}
+
+/**
+ * The calendar quarter that `now` falls in, in UK time (as the page shows it), as [from, to) in
+ * seconds.
+ */
 export function quarterOf(now: number): { from: number; to: number } {
-  const date = new Date(now * 1000)
-  const first = Math.floor(date.getUTCMonth() / 3) * 3
-  const from = Date.UTC(date.getUTCFullYear(), first, 1) / 1000
-  const to = Date.UTC(date.getUTCFullYear(), first + 3, 1) / 1000
-  return { from, to }
+  const { year, month } = ukParts(now)
+  const first = Math.floor(month / 3) * 3
+  return { from: ukMonthStart(year, first), to: ukMonthStart(year, first + 3) }
 }
 
 interface StoreEnv {

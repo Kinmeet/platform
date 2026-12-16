@@ -193,11 +193,36 @@ describe("the board's numbers", () => {
     })
   })
 
-  it('use calendar quarters', () => {
+  it('use calendar quarters in UK time, summer time included', () => {
+    // 1 October starts in summer time (BST, UTC+1), so its midnight is 23:00 UTC the day before.
     expect(quarterOf(Date.UTC(2026, 11, 16, 14) / 1000)).toEqual({
-      from: Date.UTC(2026, 9, 1) / 1000,
+      from: Date.UTC(2026, 8, 30, 23) / 1000,
       to: Date.UTC(2027, 0, 1) / 1000,
     })
     expect(quarterOf(Date.UTC(2027, 0, 1) / 1000).from).toBe(Date.UTC(2027, 0, 1) / 1000)
+    // 00:30 on 1 July UK time is still 30 June in UTC, but it belongs to July to September.
+    expect(quarterOf(Date.UTC(2027, 5, 30, 23, 30) / 1000)).toEqual({
+      from: Date.UTC(2027, 5, 30, 23) / 1000,
+      to: Date.UTC(2027, 8, 30, 23) / 1000,
+    })
+    // 1 April starts in summer time; the January quarter before it ends at 23:00 UTC on 31 March.
+    expect(quarterOf(Date.UTC(2027, 1, 10) / 1000)).toEqual({
+      from: Date.UTC(2027, 0, 1) / 1000,
+      to: Date.UTC(2027, 2, 31, 23) / 1000,
+    })
+  })
+
+  it('give a quarter whose last moment is still in its last month, in UK time', () => {
+    const month = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'Europe/London' })
+    for (const [at, first, last] of [
+      [Date.UTC(2027, 1, 10), 'January', 'March'],
+      [Date.UTC(2027, 4, 10), 'April', 'June'],
+      [Date.UTC(2027, 7, 10), 'July', 'September'],
+      [Date.UTC(2027, 10, 10), 'October', 'December'],
+    ] as const) {
+      const { from, to } = quarterOf(at / 1000)
+      expect(month.format(new Date(from * 1000))).toBe(first)
+      expect(month.format(new Date((to - 1) * 1000))).toBe(last)
+    }
   })
 })

@@ -176,6 +176,7 @@ test('an item opens in a slide-over, can be hidden, takes a status and a note, a
   )
   await panel.getByRole('button', { name: 'Add note' }).click()
   await expect(panel.getByText('Write the note first.')).toBeVisible()
+  await expect(panel.getByLabel('Add a note')).toBeFocused()
   await panel.getByLabel('Add a note').fill('Made-up note: replied by email.')
   await panel.getByRole('button', { name: 'Add note' }).click()
   await expect(panel.getByText('Made-up note: replied by email.')).toBeVisible()
@@ -189,5 +190,7 @@ test('an item opens in a slide-over, can be hidden, takes a status and a note, a
 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Focus goes back to the button the item was opened from.
+  await expect(page.getByRole('button', { name: 'Open item 3' })).toBeFocused()
   await expect(page.getByText(/A made-up message/)).toHaveCount(0)
 })

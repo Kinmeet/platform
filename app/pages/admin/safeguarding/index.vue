@@ -201,6 +201,7 @@ async function openItem(summary: Summary & { number: number }) {
     )
     open.value = got.item
     number.value = summary.number
+    lastOpened.value = summary.id
     hidden.value = false
     updateRow(summary.id, { opened: true })
     noteText.value = ''
@@ -211,6 +212,15 @@ async function openItem(summary: Summary & { number: number }) {
   } finally {
     opening.value = null
   }
+}
+
+// Focus goes back to the row's button the item was opened from (the slide-over has no trigger of
+// its own to return to).
+const lastOpened = ref<string | null>(null)
+function focusRow() {
+  const id = lastOpened.value
+  if (!id) return
+  nextTick(() => document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus())
 }
 
 function closeItem() {
@@ -239,7 +249,12 @@ function touch() {
   warning.value = false
   if (!open.value) return
   warn = setTimeout(() => (warning.value = true), IDLE_MS - WARN_MS)
-  idle = setTimeout(closeItem, IDLE_MS)
+  idle = setTimeout(closedForIdle, IDLE_MS)
+}
+function closedForIdle() {
+  const n = number.value
+  closeItem()
+  if (n !== null) said.value = { text: t('admin.safeguarding.idle_closed', { n }), stepUp: false }
 }
 // Scrolling the slide-over is use too. Scroll events don't bubble, so they are caught on the way down.
 function scrolled() {
@@ -480,6 +495,7 @@ const statusColour = (value: CaseStatus) =>
                   variant="outline"
                   color="neutral"
                   :aria-busy="opening === row.id ? 'true' : undefined"
+                  :data-item="row.id"
                   :label="t('admin.safeguarding.open', { n: row.number })"
                   @click="openItem(row)"
                 />
@@ -498,6 +514,7 @@ const statusColour = (value: CaseStatus) =>
         open ? t('admin.safeguarding.heading', { when: at(open.handedOverAt) }) : undefined
       "
       :ui="{ content: 'max-w-xl', title: 'text-2xl' }"
+      :content="{ onCloseAutoFocus: (event: Event) => (event.preventDefault(), focusRow()) }"
     >
       <template #body>
         <div
@@ -517,6 +534,7 @@ const statusColour = (value: CaseStatus) =>
               :title="panelSaid.text"
             >
               <template v-if="panelSaid.stepUp" #description>
+                <p v-if="noteText.trim()">{{ t('admin.safeguarding.notes.copy_first') }}</p>
                 <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
               </template>
             </UAlert>
