@@ -49,8 +49,9 @@ export default defineConfig({
           name: 'unit',
           include: ['tests/unit/**/*.test.ts'],
           setupFiles: ['tests/unit/setup/apply-migrations.ts'],
-          // Vitest blanks CSS imports by default; the contrast test reads these three.
-          css: { include: [/(tokens|components|nuxt-ui-theme)\.css/] },
+          // Vitest blanks CSS imports by default; the contrast and page-width tests read our own
+          // stylesheets.
+          css: { include: [/app\/assets\/css\/[a-z-]+\.css/] },
         },
       },
       await defineVitestProject({

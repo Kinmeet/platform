@@ -6,9 +6,8 @@ import { aboutPage } from '#shared/pages/about'
 // the page is published. Each paragraph is one key, in the order `aboutPage.sections` lists.
 const { t } = useI18n()
 
-if (!aboutPage.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
+const draftPreview = useDraftPreview(aboutPage.published, aboutPage.path)
 
 useHead({
   title: () => t('about.page_title'),
@@ -18,6 +17,7 @@ useHead({
 
 <template>
   <div class="about-page">
+    <DraftNotice v-if="draftPreview" />
     <!-- The privacy notice's layout: an intro, then one patch per section. -->
     <div class="privacy-intro">
       <h1>{{ t('about.title') }}</h1>
