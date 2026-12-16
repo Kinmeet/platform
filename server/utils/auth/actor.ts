@@ -2,8 +2,9 @@
  * Who is acting, and what they may do (#174, plan 5.4; ADR-0016).
  *
  * The admin middleware loads the actor for every admin request. Routes then
- * call `requirePermission` for the action they perform; a route that only
- * needs "signed in" calls `requireActor`. Permissions come from P4 roles
+ * call `requirePermission` for the action they perform, or
+ * `requireAnyPermission` where more than one permission leads in; a route that
+ * only needs "signed in" calls `requireActor`. Permissions come from P4 roles
  * (shared/auth/permissions.ts): granted in Kinmeet mail for a mail session,
  * or read from `role_assignments` on every request for a platform session.
  */
@@ -162,10 +163,38 @@ export function requireGroupPermission(
 }
 
 function requireFreshIfNeeded(actor: Actor, permission: Permission, fresh: boolean): void {
-  if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) {
-    throw createError({
-      statusCode: 403,
-      data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },
-    })
+  if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) throw stepUp()
+}
+
+/**
+ * The actor, if they hold at least one of the permissions; otherwise a 403. For a route that more
+ * than one permission leads into, such as reading a form to edit it or to review it; the route
+ * then looks at `actor.permissions` for what each one lets them do.
+ *
+ * A fresh permission does not belong in the list: a route acting on it after this check would
+ * skip its passkey check for someone who also holds a plain one (Nadia, #254). Check it with
+ * `requirePermission`, or pass `{ fresh: true }` to ask for a passkey check whatever they hold.
+ * A list with a fresh permission and no `{ fresh: true }` throws, as a mistake in the route.
+ */
+export function requireAnyPermission(
+  event: H3Event,
+  anyOf: readonly Permission[],
+  { fresh = false }: { fresh?: boolean } = {},
+): Actor {
+  if (!fresh && anyOf.some((permission) => freshPermissions.has(permission))) {
+    throw new Error('require_any_permission_fresh_in_list')
   }
+  const actor = requireActor(event)
+  if (!anyOf.some((permission) => actor.permissions.has(permission))) {
+    throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
+  }
+  if (fresh && !isFresh(actor)) throw stepUp()
+  return actor
+}
+
+function stepUp() {
+  return createError({
+    statusCode: 403,
+    data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },
+  })
 }

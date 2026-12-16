@@ -169,7 +169,7 @@ describe('pass to safeguarding', () => {
         version,
         item.id,
         { transition: 'chat', reason: null },
-        { id: EDITOR, canDecide: true },
+        { id: EDITOR, canMove: true, canDecide: true },
         NOW + 100,
       ),
     ).toBe('not_found')
