@@ -150,7 +150,7 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { status, body } = await call(replyPath(m), ['central_team'], {
       body: { text: 'Hello.' },
-      env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+      env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
     })
     expect(status).toBe(502)
     expect((body.data as { error?: string }).error).toBe('send_failed')
@@ -169,15 +169,15 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
     const binding = { send: vi.fn().mockResolvedValue({ messageId: 'cf-sample' }) }
     const { status, body } = await call(replyPath(m), ['central_team'], {
       body: { text: 'Hello from the central team.' },
-      env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+      env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
     })
     expect(status).toBe(200)
     expect(body).toMatchObject({ ok: true, captured: false })
     expect(binding.send).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: { email: 'hello@kinmeet.org.uk', name: 'Kinmeet' },
+        from: { email: 'hello@example.org', name: 'Kinmeet' },
         to: 'sample.otter@example.org',
-        replyTo: 'hello@kinmeet.org.uk',
+        replyTo: 'hello@example.org',
       }),
     )
   })

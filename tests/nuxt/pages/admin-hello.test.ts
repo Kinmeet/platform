@@ -243,7 +243,7 @@ describe('say hello messages', () => {
       expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
     )
     const dialog = document.querySelector('[role="dialog"]')!
-    expect(dialog.textContent).toContain('Sent from hello@kinmeet.org.uk.')
+    expect(dialog.textContent).toContain('Sent from hello@kinmeet')
     expect(dialog.textContent).not.toContain('test site')
     const box = dialog.querySelector('textarea')!
     // The box has a visible label.

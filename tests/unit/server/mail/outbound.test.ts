@@ -14,7 +14,7 @@ describe('mailboxSender', () => {
     const binding = { send: vi.fn() }
     for (const KINMEET_ENV of ['local', 'test', 'preview', 'staging']) {
       const sender = mailboxSender(
-        { KINMEET_ENV, MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+        { KINMEET_ENV, MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
         'hello',
       )
       expect(sender?.mode).toBe('capture')
@@ -26,26 +26,26 @@ describe('mailboxSender', () => {
   it('sends on live from the shared address, with replies coming back to it', async () => {
     const binding = { send: vi.fn().mockResolvedValue({ messageId: 'cf-sample-id' }) }
     const sender = mailboxSender(
-      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
       'hello',
     )
     expect(sender?.mode).toBe('live')
     expect(await sender!.send(MAIL)).toEqual({ providerId: 'cf-sample-id' })
     expect(binding.send).toHaveBeenCalledWith({
-      from: { email: 'hello@kinmeet.org.uk', name: 'Kinmeet' },
-      replyTo: 'hello@kinmeet.org.uk',
+      from: { email: 'hello@example.org', name: 'Kinmeet' },
+      replyTo: 'hello@example.org',
       ...MAIL,
     })
   })
 
   it('fails closed without the binding, without the address, or with another address', () => {
     const binding = { send: vi.fn() }
-    const from = 'hello@kinmeet.org.uk'
+    const from = 'hello@example.org'
     expect(mailboxSender({ KINMEET_ENV: 'live', HELLO_EMAIL_FROM: from }, 'hello')).toBeNull()
     expect(mailboxSender({ KINMEET_ENV: 'live', MAIL: binding }, 'hello')).toBeNull()
     expect(
       mailboxSender(
-        { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'no-reply@kinmeet.org.uk' },
+        { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'no-reply@example.org' },
         'hello',
       ),
     ).toBeNull()
@@ -58,7 +58,7 @@ describe('mailboxSender', () => {
   it('keeps no provider id it can not use', async () => {
     const binding = { send: vi.fn().mockResolvedValue(undefined) }
     const sender = mailboxSender(
-      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
       'hello',
     )
     expect(await sender!.send(MAIL)).toEqual({ providerId: null })
@@ -72,7 +72,7 @@ describe('the address backstop', () => {
     expect(() => checkRecipient('sample@example.org')).not.toThrow()
     const binding = { send: vi.fn() }
     const sender = mailboxSender(
-      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@kinmeet.org.uk' },
+      { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
       'hello',
     )
     await expect(
