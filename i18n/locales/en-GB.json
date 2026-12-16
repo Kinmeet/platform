@@ -15,9 +15,15 @@
       "accessibility": "Accessibility statement"
     },
     "leave": "Leave the application (answers won't be kept)",
+    "cookie_note": {
+      "title": "A cookie notice, just because",
+      "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
+      "privacy": "Read the full {link}.",
+      "privacy_link": "privacy notice",
+      "close": "Fair enough"
+    },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
-      "no_tracking": "No tracking cookies and no trackers. The only outside script is a spam check on our forms.",
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
@@ -1087,6 +1093,48 @@
       "sign_out_failed_title": "Signing out didn't work",
       "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
     },
+    "shell": {
+      "sidebar_label": "Admin areas",
+      "sidebar_aside": "Admin menu",
+      "home_link": "Kinmeet home page",
+      "admin_badge": "Admin",
+      "breadcrumb_label": "You are here",
+      "groups": {
+        "inbox": "Messages",
+        "safeguarding": "Safeguarding",
+        "people": "People and groups",
+        "sign_in": "Sign-in"
+      },
+      "nav": {
+        "overview": "Overview",
+        "hello": "Say hello",
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "safeguarding": "Safeguarding",
+        "people": "People",
+        "groups": "Groups and teams",
+        "directory": "Directory",
+        "apps": "Apps",
+        "passkey": "Passkey"
+      },
+      "open_menu": "Open the admin menu",
+      "narrow_menu": "Show the menu as icons only"
+    },
+    "overview": {
+      "title": "Overview",
+      "lead": "What needs you today, and the way into each area.",
+      "needs_you": "Needs you",
+      "everything_else": "Everything else",
+      "loading": "Loading the number",
+      "unknown": "Couldn't load the number",
+      "open_area": "Open {area}",
+      "tiles": {
+        "hello": "Messages kept",
+        "applications": "Waiting for a decision",
+        "reviews": "Waiting for your review",
+        "safeguarding": "Not yet opened"
+      }
+    },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
     "safeguarding_link": "Safeguarding",
@@ -1594,6 +1642,7 @@
       "safety_why": "To keep people safe",
       "keep_say_hello": "Say hello messages: {months} months after our last reply, or {months} months after you sent it if we haven't replied.",
       "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
+      "never_cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work. If you close our cookie note, your browser remembers that in its own storage for this visit, not in a cookie. It holds only that you closed it, isn't sent to us, and is cleared when you close the tab.",
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }

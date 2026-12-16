@@ -136,7 +136,8 @@ describe('say hello messages', () => {
       `/admin/forms/${HELLO}/responses`,
     )
     expect(link(wrapper, 'Change the form')?.attributes('href')).toBe(`/admin/forms/${HELLO}`)
-    expect(link(wrapper, 'Back to admin home')?.attributes('href')).toBe('/admin')
+    // The way back is the dashboard's sidebar and trail, so the page has no link of its own.
+    expect(link(wrapper, 'Back to admin home')).toBeUndefined()
   })
 
   it('names each say hello form by its address, so two never share a heading or link name', async () => {
@@ -185,7 +186,7 @@ describe('say hello messages', () => {
     const wrapper = await mount(Hello, '/admin/hello')
     expect(wrapper.text()).toContain("There's no say hello form.")
     expect(wrapper.find('form').exists()).toBe(false)
-    expect(hrefs(wrapper)).toEqual(['/admin'])
+    expect(hrefs(wrapper)).toEqual([])
   })
 
   it('offers to sign in again when the sign-in has ended', async () => {

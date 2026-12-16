@@ -40,12 +40,20 @@ interface Versions {
 }
 
 /**
+ * The area a loaded form belongs to: its live version's purpose first, as its responses were
+ * collected under it, then its working version's. Until the form has loaded, none.
+ */
+export function formAreaOf(form: Versions | null | undefined): FormArea | null {
+  return areaOf(form?.live?.settings.purpose ?? form?.working?.settings.purpose)
+}
+
+/**
  * The way back from a form's editor or responses to its area, and the i18n key of the link's
  * words. The live version's purpose comes first, as its responses were collected under it. Until
  * the form has loaded, or if it has no area, the way back is the admin home.
  */
 export function backToArea(form: Versions | null | undefined): { to: string; label: string } {
-  const area = areaOf(form?.live?.settings.purpose ?? form?.working?.settings.purpose)
+  const area = formAreaOf(form)
   return area
     ? { to: areaPaths[area], label: `admin.areas.back.${area}` }
     : { to: '/admin', label: 'admin.areas.back.home' }

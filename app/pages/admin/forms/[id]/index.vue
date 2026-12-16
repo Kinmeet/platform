@@ -19,7 +19,7 @@ import {
   type SecondApprovalReason,
 } from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
-import { backToArea } from '#shared/forms/areas'
+import { backToArea, formAreaOf } from '#shared/forms/areas'
 import { ukToday } from '#shared/dates'
 
 /** The builder's tabs: plain when not chosen, white on the site's green when chosen. */
@@ -53,6 +53,8 @@ interface Loaded {
 }
 
 definePageMeta({ layout: 'admin' })
+// The sidebar and the top bar's trail show the area this form belongs to (#321).
+const adminArea = useAdminArea()
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -62,6 +64,7 @@ const { data, error, status, refresh } = useFetch<Loaded>(
   { server: false, key: `admin:form:${id.value}` },
 )
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
+watch(data, (loaded) => (adminArea.value = formAreaOf(loaded)), { immediate: true })
 
 useHead({
   title: () =>

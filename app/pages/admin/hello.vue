@@ -15,9 +15,6 @@ const address = (slug: string) => `/f/${slug}`
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.areas.back.home') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.areas.hello.title') }}</h1>
     <p>{{ t('admin.areas.hello.lead') }}</p>
 
