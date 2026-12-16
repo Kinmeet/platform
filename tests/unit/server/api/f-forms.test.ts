@@ -40,6 +40,10 @@ import { approve, requestPublish, saveDraft } from '../../../../server/forms/sto
 import { bodyLimitFor } from '../../../../shared/routes'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
+import { invitePerson } from '../../../../server/identity/people'
+import { grantRoleToPerson } from '../../../../server/identity/roles'
+import { identityStoreFromEnv } from '../../../../server/identity/store'
+import { startPersonSession } from '../../../../server/utils/auth/sessions'
 
 // The ADR-0011 forms' public and admin routes (#173), behind the real admin middleware.
 // Made-up test data and Cloudflare's documented dummy Turnstile values.
@@ -2174,5 +2178,137 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       .bind(rid)
       .first()
     expect(left).toEqual({ reviews: 0, rounds: 0 })
+  })
+
+  describe('one person signed in two ways (#340)', () => {
+    // Made-up standard-tier keys (ADR-0015), fresh for this run only, so platform sessions load.
+    const keys = {
+      DATA_KEY: `v1.${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`,
+      BLIND_INDEX_KEY: 'made-up blind index key for tests, 32 chars or more',
+    }
+    const as = (session: string) => ({ session, env: keys })
+    /** A Kinmeet mail session and a platform session for the same made-up person. */
+    async function twoWays(name: string, roles: P4Role[] = ['central_team']) {
+      const store = await identityStoreFromEnv({ DB: env.DB, ...keys })
+      if (!store) throw new Error('test keys refused')
+      const now = Math.floor(Date.now() / 1000)
+      const personId = await invitePerson(
+        store,
+        {
+          kind: 'managed',
+          callName: 'Test Organiser',
+          mailbox: `sample.${name}`,
+          domain: 'example.org',
+          oidcSub: `usr_test${name}`,
+        },
+        'test',
+      )
+      for (const role of roles) await grantRoleToPerson(store, personId, { role }, 'test', now - 60)
+      const { token } = await startPersonSession(env.DB, { personId, kind: 'managed', now })
+      return {
+        mail: await signedIn(env.DB, { roles, subject: `usr_test${name}` }),
+        person: token,
+        ids: [`mail:usr_test${name}`, `person:${personId}`],
+      }
+    }
+    const reviewRows = (rid: string) =>
+      env.DB.prepare(
+        `SELECT reviewer, status, vote FROM forms_reviews WHERE response_id = ? ORDER BY at, reviewer`,
+      )
+        .bind(rid)
+        .all()
+        .then((r) => r.results)
+
+    for (const [first, then] of [
+      ['mail', 'person'],
+      ['person', 'mail'],
+    ] as const)
+      it(`keeps a conflict declared by ${first} sign-in when they come back by ${then}`, async () => {
+        const { id, rid, at } = await received(voted())
+        const a = await reviewer(`twoopen${first}`)
+        await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+        const both = await twoWays(`two${first}`)
+        expect(await call('POST', `${at}/review/conflict`, as(both[first]))).toMatchObject({
+          status: 200,
+        })
+        for (const [method, path, body] of [
+          ['GET', at, undefined],
+          ['PUT', `${at}/review`, { vote: 'for' }],
+          ['POST', `${at}/review/conflict`, undefined],
+          ['POST', `${at}/move`, { transition: 'accept', reason: 'A made-up reason.' }],
+          ['POST', `${at}/event`, { event: 'replied' }],
+        ] as const)
+          expect(await call(method, path, { ...as(both[then]), body })).toMatchObject({
+            status: 403,
+            body: { data: { error: 'conflicted' } },
+          })
+        expect((await call('GET', '/api/admin/f/reviews', as(both[then]))).body.reviews).toEqual([])
+        // Still one conflict, under the id it was declared as, and no second review.
+        expect(await reviewRows(rid)).toEqual([
+          {
+            reviewer: both.ids[first === 'mail' ? 0 : 1],
+            status: 'conflicted',
+            vote: null,
+          },
+        ])
+        expect(
+          (await call('GET', `/api/admin/f/${id}/responses/${rid}`, { session: a })).body.review,
+        ).toMatchObject({ submitted: 0, conflicted: 1 })
+      })
+
+    it('keeps one review per person, whichever way they signed in', async () => {
+      const { id, rid, at } = await received(voted({ quorum: 2 }))
+      const a = await reviewer('twovotea')
+      await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+      const both = await twoWays('twovote')
+      expect(
+        (await call('PUT', `${at}/review`, { ...as(both.mail), body: { vote: 'for' } })).status,
+      ).toBe(200)
+      // Their review shows as theirs, and the queue has it done, under the other sign-in too.
+      expect((await call('GET', at, as(both.person))).body.review).toMatchObject({
+        mine: { vote: 'for' },
+        submitted: 1,
+      })
+      expect(
+        (await call('GET', '/api/admin/f/reviews', as(both.person))).body.reviews,
+      ).toMatchObject([{ formId: id, responseId: rid, done: true }])
+      // Changing it from the other sign-in changes the same review, not a second vote.
+      expect(
+        (await call('PUT', `${at}/review`, { ...as(both.person), body: { vote: 'against' } }))
+          .status,
+      ).toBe(200)
+      expect(await reviewRows(rid)).toEqual([
+        { reviewer: both.ids[0], status: 'submitted', vote: 'against' },
+      ])
+      expect((await call('GET', at, { session: a })).body.review).toMatchObject({ submitted: 1 })
+      // And a conflict declared now replaces that same review.
+      expect((await call('POST', `${at}/review/conflict`, as(both.person))).status).toBe(200)
+      expect(await reviewRows(rid)).toEqual([
+        { reviewer: both.ids[0], status: 'conflicted', vote: null },
+      ])
+    })
+
+    it('leaves a response out of an export, and refuses its deletion, under either sign-in', async () => {
+      const { id, rid, at } = await received(voted())
+      const a = await reviewer('twoexporta')
+      await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+      const both = await twoWays('twoexport', ['secretary'])
+      await env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
+         SELECT ?, id, response_id, ?, 'Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
+      )
+        .bind(crypto.randomUUID(), both.ids[1], rid)
+        .run()
+      expect(await reviewRows(rid)).toHaveLength(1)
+      for (const session of [both.mail, both.person]) {
+        expect(
+          (await call('GET', `/api/admin/f/${id}/responses/export`, as(session))).body,
+        ).toMatchObject({ responses: [] })
+        expect(await call('POST', `${at}/delete`, as(session))).toMatchObject({
+          status: 403,
+          body: { data: { error: 'conflicted' } },
+        })
+      }
+    })
   })
 })

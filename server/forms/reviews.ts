@@ -17,6 +17,7 @@ import { mayRead } from './responses'
 import {
   listForms,
   publishedVersions,
+  sameSignInIds,
   usableLiveVersion,
   type StoredForm,
   type StoredVersion,
@@ -161,19 +162,43 @@ export function unlinkSecretStatements(
   ]
 }
 
-/** Whether this person has declared a conflict of interest on a response, in any round. */
+/**
+ * Whether this person has declared a conflict of interest on a response, in any round, under any id
+ * they sign in as: one person can be `mail:<sub>` and `person:<id>` while sign-in moves to the
+ * platform (#280, #282), and switching must not get them past the refusal (#340).
+ */
 export async function isConflicted(
   db: D1Database,
   responseId: string,
   viewerId: string,
 ): Promise<boolean> {
+  const ids = await sameSignInIds(db, viewerId)
   const row = await db
     .prepare(
-      `SELECT 1 AS yes FROM forms_reviews WHERE response_id = ? AND reviewer = ? AND status = 'conflicted' LIMIT 1`,
+      `SELECT 1 AS yes FROM forms_reviews WHERE response_id = ? AND status = 'conflicted'
+       AND reviewer IN (SELECT value FROM json_each(?)) LIMIT 1`,
     )
-    .bind(responseId, viewerId)
+    .bind(responseId, JSON.stringify(ids))
     .first<{ yes: number }>()
   return row !== null
+}
+
+/**
+ * The reviewer id this person's review in a round is kept under: the one they already wrote it as,
+ * under any id they sign in as, or this session's. So a person has one review per round, whichever
+ * way they signed in (#340).
+ */
+async function reviewerIdIn(db: D1Database, roundId: string, viewerId: string): Promise<string> {
+  const ids = await sameSignInIds(db, viewerId)
+  if (ids.length === 1) return viewerId
+  const row = await db
+    .prepare(
+      `SELECT reviewer FROM forms_reviews WHERE round_id = ?
+       AND reviewer IN (SELECT value FROM json_each(?)) LIMIT 1`,
+    )
+    .bind(roundId, JSON.stringify(ids))
+    .first<{ reviewer: string }>()
+  return row?.reviewer ?? viewerId
 }
 
 /** A response's latest round: the open one, or the last to close. */
@@ -233,7 +258,9 @@ export async function roundView(
   const shown = (reviewer || decider) && (round.releasedAt !== null || !!review.open)
   const named = shown && (review.mode === 'scores' || (decider && !review.secret))
   const marks = done.map((r) => parseScores(r.scores))
-  const own = results.find((r) => r.reviewer === viewer.id)
+  // Their own review, under whichever id they wrote it as (#340).
+  const ids = await sameSignInIds(db, viewer.id)
+  const own = results.find((r) => ids.includes(r.reviewer))
   const quorum = review.mode === 'vote' ? (review.quorum ?? 1) : null
   return {
     stageKey: round.stage,
@@ -335,7 +362,7 @@ async function openFor(
   def: Definition,
   responseId: string,
   viewer: Viewer,
-): Promise<{ round: RoundRow; review: Review } | Exclude<ReviewResult, 'saved'>> {
+): Promise<{ round: RoundRow; review: Review; me: string } | Exclude<ReviewResult, 'saved'>> {
   const round = await latestRound(db, responseId)
   const review = round ? reviewAt(def, round.stage) : undefined
   if (!round || !review) return 'not_found'
@@ -343,7 +370,7 @@ async function openFor(
   if (round.closedAt !== null) return 'closed'
   if (round.releasedAt !== null) return 'released'
   if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
-  return { round, review }
+  return { round, review, me: await reviewerIdIn(db, round.id, viewer.id) }
 }
 
 /**
@@ -361,7 +388,7 @@ export async function saveReview(
 ): Promise<ReviewResult> {
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
-  const { round, review } = open
+  const { round, review, me } = open
   let vote: Vote | null = null
   let scores: string | null = null
   if (review.mode === 'vote') {
@@ -392,7 +419,7 @@ export async function saveReview(
         crypto.randomUUID(),
         round.id,
         responseId,
-        viewer.id,
+        me,
         viewer.name.slice(0, 200) || '-',
         vote,
         scores,
@@ -402,7 +429,7 @@ export async function saveReview(
       ),
     reviewAudit(db, 'review_form_response', viewer.id, responseId, now, {
       sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'submitted' AND at = ?`,
-      params: [round.id, viewer.id, now],
+      params: [round.id, me, now],
     }),
   ])
   return (written?.meta.changes ?? 0) === 1 ? 'saved' : 'closed'
@@ -421,7 +448,7 @@ export async function declareConflict(
 ): Promise<ReviewResult> {
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
-  const { round } = open
+  const { round, me } = open
   const [written] = await db.batch([
     db
       .prepare(
@@ -435,14 +462,14 @@ export async function declareConflict(
         crypto.randomUUID(),
         round.id,
         responseId,
-        viewer.id,
+        me,
         viewer.name.slice(0, 200) || '-',
         now,
         round.id,
       ),
     reviewAudit(db, 'declare_review_conflict', viewer.id, responseId, now, {
       sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'conflicted' AND at = ?`,
-      params: [round.id, viewer.id, now],
+      params: [round.id, me, now],
     }),
   ])
   return (written?.meta.changes ?? 0) === 1 ? 'saved' : 'closed'
@@ -527,18 +554,19 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
     .prepare(
       `SELECT n.id AS round_id, n.stage, n.opened_at, n.released_at, r.id AS response_id,
               r.received_at, r.form_id, r.version_id,
-              EXISTS (SELECT 1 FROM forms_reviews w WHERE w.round_id = n.id AND w.reviewer = ?1
+              EXISTS (SELECT 1 FROM forms_reviews w WHERE w.round_id = n.id AND w.reviewer IN (SELECT value FROM json_each(?1))
                       AND w.status = 'submitted') AS done
        FROM forms_review_rounds n JOIN forms_responses r ON r.id = n.response_id
        WHERE n.closed_at IS NULL
          AND r.version_id || ' ' || n.stage IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS (SELECT 1 FROM forms_reviews c WHERE c.response_id = r.id
-                         AND c.reviewer = ?1 AND c.status = 'conflicted')
+                         AND c.reviewer IN (SELECT value FROM json_each(?1)) AND c.status = 'conflicted')
          AND (n.released_at IS NULL OR EXISTS (SELECT 1 FROM forms_reviews w
-              WHERE w.round_id = n.id AND w.reviewer = ?1 AND w.status = 'submitted'))
+              WHERE w.round_id = n.id AND w.reviewer IN (SELECT value FROM json_each(?1)) AND w.status = 'submitted'))
        ORDER BY n.opened_at, n.id LIMIT ${QUEUE_MAX}`,
     )
-    .bind(viewer.id, JSON.stringify(places))
+    // Every id this person signs in as, so a review or conflict under the other counts (#340).
+    .bind(JSON.stringify(await sameSignInIds(db, viewer.id)), JSON.stringify(places))
     .all<{
       round_id: string
       stage: string
