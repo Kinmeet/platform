@@ -14,6 +14,7 @@ import promise from '../../../../../app/assets/css/promise.css?raw'
 import rolePage from '../../../../../app/assets/css/role-page.css?raw'
 import statement from '../../../../../app/assets/css/statement.css?raw'
 import nuxtUiTheme from '../../../../../app/assets/css/nuxt-ui-theme.css?raw'
+import tokens from '../../../../../app/assets/css/tokens.css?raw'
 
 const sheets: Record<string, string> = {
   'error-page.css': errorPage,
@@ -40,6 +41,14 @@ const padded = Object.entries(sheets).flatMap(([file, css]) =>
 )
 
 describe('--gutter-wide padding', () => {
+  // A merge once dropped the token itself, and every rule fell back to no padding at all.
+  it('is defined in the tokens, centring the page-width column', () => {
+    expect(tokens).toMatch(
+      /--gutter-wide:\s*max\(var\(--gutter\), calc\(\(100% - var\(--page-max\)\) \/ 2\)\);/,
+    )
+    expect(tokens).toMatch(/--page-max:\s*80rem;/)
+  })
+
   it('is used on the public pages', () => {
     expect(padded.length).toBeGreaterThan(5)
   })
