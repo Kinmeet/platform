@@ -322,7 +322,7 @@ test('the builder with its details closed, and its preview, pass the scan', asyn
 
 test('a response, and the check before deleting it, pass the scan', async ({ page }) => {
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await expect(page.getByText('Test Applicant')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -330,6 +330,48 @@ test('a response, and the check before deleting it, pass the scan', async ({ pag
   await page.getByRole('button', { name: 'Delete now' }).click()
   await expect(page.getByText("It can't be undone.")).toBeFocused()
   await expectNoAxeFailures(page)
+})
+
+test('the responses as a table and as a board pass the scan (#387)', async ({ page }) => {
+  await open(page, `${FORM}/responses`)
+  await expect(page.locator('.forms-tile').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: 'Board' }).click()
+  await expect(page).toHaveURL(/\?view=board$/)
+  await expect(page.locator('.forms-board__card').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('a card dragged to a stage it can move to moves it, with no policy violation (#403)', async ({
+  page,
+}) => {
+  // The move is answered here, so the seeded response stays where it is for the other tests.
+  let moved: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/move', (route) => {
+    moved = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.getByRole('button', { name: 'Board' }).click()
+  const card = page.locator('.forms-board__card').first()
+  await expect(card).toBeVisible()
+  const from = (await card.boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 })
+  // dnd-kit's style element is in place now; the afterEach check fails on a CSP violation.
+  const target = page.locator('.forms-board__column--takes').first()
+  await expect(target).toBeVisible()
+  const to = (await target.boundingBox())!
+  await page.mouse.move(to.x + to.width / 2, to.y + 40, { steps: 10 })
+  await page.mouse.up()
+  // A move that needs a reason opens the response asking for it; any other is sent at once.
+  await expect
+    .poll(
+      async () => moved !== null || (await page.locator('[role="dialog"] textarea').count()) > 0,
+    )
+    .toBe(true)
 })
 
 test('the publish panel, with a problem listed, passes the scan', async ({ page }) => {
@@ -362,7 +404,7 @@ test('the alert after someone else saved passes the scan', async ({ page }) => {
 test('the check before passing a response to safeguarding passes the scan', async ({ page }) => {
   // Opened and scanned, never confirmed: nothing is handed over.
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await page.getByRole('button', { name: 'Pass to safeguarding' }).click()
   await expect(page.getByRole('button', { name: 'Yes, pass it on' })).toBeVisible()
@@ -487,7 +529,7 @@ test('a vote to hand in, and the checks before a conflict or a release, pass the
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible()
   await expectNoAxeFailures(page)
 
@@ -575,7 +617,7 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
     true,
   )
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('cell', { name: /3\.5 out of 5/ })).toBeVisible()
   await expect(page.getByText('Weighted total: 8.5 out of 11')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -607,7 +649,7 @@ test('a secret vote asks for no comment', async ({ page }) => {
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByText(/A secret vote takes no comment/)).toBeVisible()
   await expect(page.getByLabel('Comment (optional)')).toHaveCount(0)
   await expectNoAxeFailures(page)
@@ -713,29 +755,118 @@ test('adding a person shows them on the list and their page, which pass the scan
   await expectNoAxeFailures(page)
 
   await page.getByRole('link', { name: 'Open their page' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Test Helper' })).toBeVisible()
-  await expect(page.getByText('Own email address', { exact: true })).toBeVisible()
+  // Their page opens in a slide-over above the list (the founder's option D).
+  const details = page.getByRole('dialog', { name: 'Test Helper' })
+  await expect(details).toBeVisible()
+  await expect(details.getByText('Own email address', { exact: true }).first()).toBeVisible()
   // Never the address itself.
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
   await expectNoAxeFailures(page)
 
   // After any action the button pressed may be gone, so focus moves to what was said (Robin,
   // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
-  await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
-  await page.getByRole('button', { name: 'Close this account' }).click()
-  // The passkey re-check opens on the page first (#377); closed without confirming, the
+  // Closing can't be undone, so it asks first, in a dialog of its own.
+  await details.getByRole('button', { name: 'Close the account' }).click()
+  const confirm = page.getByRole('dialog', { name: "Close Test Helper's account?" })
+  const closeButton = confirm.getByRole('button', { name: 'Close this account' })
+  await expect(closeButton).toBeDisabled()
+  await confirm.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
+  await closeButton.click()
+  await expect(confirm).toBeHidden()
+  // The passkey re-check opens on the page first (#377), above the slide-over: its button is
+  // clicked, which only works if nothing covers it (#401). Closed without confirming, the
   // refusal is said and focused as before.
   const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
   await expect(dialog).toBeVisible()
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Close without confirming' }).click()
   await expect(dialog).toBeHidden()
-  const notice = page.locator('[role="status"][tabindex="-1"]')
+  const notice = details.locator('[role="status"][tabindex="-1"]')
   await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
   await expect(notice).toBeFocused()
 
   await open(page, '/admin/people')
   await expect(page.getByRole('link', { name: 'Test Helper' }).first()).toBeVisible()
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+})
+
+// The list's filters and search live in the address, and a person opens over the list and
+// closes back to it as it was left (the founder's option D).
+test('the people list filters by status and search, and a person opens over it', async ({
+  page,
+}) => {
+  await open(page, '/admin/people')
+  const table = page.getByRole('table')
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toBeVisible()
+  // Managed accounts show their whole Kinmeet address.
+  await expect(table.getByText(/^test\.ash@/)).toBeVisible()
+
+  await page.getByRole('button', { name: /Suspended/ }).click()
+  await expect(page).toHaveURL(/status=suspended/)
+  await expect(page.getByRole('button', { name: /Suspended/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(table.getByRole('rowheader', { name: /Test Suspended/ })).toBeVisible()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
+  await expectNoAxeFailures(page)
+
+  // Typing straight after choosing a filter builds on that filter, even while its change to the
+  // address is still on its way.
+  await page.getByRole('button', { name: /Everyone/ }).click()
+  await page.getByRole('searchbox', { name: 'Search people' }).fill('birch')
+  await expect(page).toHaveURL((url) => url.search === '?q=birch')
+  await expect(table.getByRole('rowheader', { name: /Test Birch/ })).toBeVisible()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
+
+  const birch = table.getByRole('link', { name: 'Test Birch' })
+  await birch.click()
+  const details = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(details).toBeVisible()
+  // Focus moves into the slide-over, not onto the list's heading behind it.
+  await expect(details.locator(':focus')).toHaveCount(1)
+  await expect(page).toHaveURL(/\/admin\/people\/[^?]+\?q=birch/)
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/admin/people' && url.search === '?q=birch',
+  )
+  // Closing puts focus back on the person's row (#401).
+  await expect(birch).toBeFocused()
+
+  await page.getByRole('searchbox', { name: 'Search people' }).fill('nobody like this')
+  await expect(page.getByRole('heading', { name: 'Nobody matches' })).toBeVisible()
+  await page.getByRole('button', { name: 'Show everyone' }).click()
+  await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toBeVisible()
+})
+
+test('a person loaded directly opens over the filtered list, and closes back to it', async ({
+  page,
+}) => {
+  const response = await page.goto(
+    '/admin/people/00000000-0000-4000-8000-0000000d0102?status=active',
+    { waitUntil: 'networkidle' },
+  )
+  expect(response?.status()).toBe(200)
+  const details = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(details).toBeVisible()
+
+  // Giving a role without choosing one says so on the field, and Cancel hands focus back (#401).
+  const giveRole = details.getByRole('button', { name: 'Give a role' })
+  await giveRole.click()
+  await details.getByRole('button', { name: 'Give this role' }).click()
+  await expect(details.getByText('Choose a role from the list.')).toBeVisible()
+  await expect(details.getByRole('combobox')).toBeFocused()
+  await details.getByRole('button', { name: 'Cancel' }).click()
+  await expect(giveRole).toBeFocused()
+
+  await details.getByRole('button', { name: 'Close' }).first().click()
+  await expect(details).toBeHidden()
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/admin/people' && url.search === '?status=active',
+  )
+  await expect(page.getByRole('button', { name: /Active/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('table').getByRole('link', { name: 'Test Birch' })).toBeFocused()
 })
 
 test('adding a managed account asks for a passkey check first, on the page, and passes the scan', async ({
