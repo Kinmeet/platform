@@ -138,7 +138,7 @@ describe('another volunteer role’s check step', () => {
     wrapper.unmount()
   })
 
-  it('names exactly the readers P4 gives volunteer applications', () => {
+  it('names in its note exactly the readers P4 gives volunteer applications', () => {
     expect([...purposes.volunteer_application.readers].sort()).toEqual(
       ['chair', 'safeguarding_lead', 'secretary'].sort(),
     )

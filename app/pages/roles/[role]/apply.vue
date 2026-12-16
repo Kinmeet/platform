@@ -18,13 +18,16 @@ const sayHello = hasPage('/say-hello')
 // record" and any other volunteer's says "volunteer record". It follows the form's P3 purpose, not
 // the role's address, so any role whose form collects for a purpose says that purpose's words. Its
 // keeping time comes from P3.
-const whereWords = { trustee_application: 'body', volunteer_application: 'body_volunteer' } as const
+const whereWords = {
+  trustee_application: 'apply.where_it_goes.body',
+  volunteer_application: 'apply.where_it_goes.body_volunteer',
+} as const
 const goesTo =
   role.purpose && Object.hasOwn(whereWords, role.purpose)
     ? (role.purpose as keyof typeof whereWords)
     : null
 const whereItGoes = goesTo !== null
-const whereKey = goesTo ? `apply.where_it_goes.${whereWords[goesTo]}` : ''
+const whereKey = goesTo ? whereWords[goesTo] : ''
 const keptMonths = goesTo ? purposes[goesTo].retention.months : 0
 </script>
 

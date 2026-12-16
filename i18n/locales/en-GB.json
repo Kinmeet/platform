@@ -1898,7 +1898,7 @@
       "say_hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
       "trustee_application_label": "If you apply to be a founding trustee:",
       "trustee_application": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
-      "volunteer_application_label": "If you apply for another volunteer role:",
+      "volunteer_application_label": "If you apply for any other volunteer role:",
       "volunteer_application": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "form_label": "When you send a form:",
       "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
@@ -1947,7 +1947,7 @@
       "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
       "volunteer_application": "Volunteer applications that are not taken forward: {months} months after we tell you.",
-      "volunteer_record": "If you become a volunteer, your application becomes part of your volunteer record, which we explain to you at the time.",
+      "volunteer_record": "If we take you on as a volunteer, your application becomes part of your volunteer record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."
     },
     "rights": {
