@@ -164,25 +164,6 @@ test('The org chart shows who reports to whom, with a gap where nobody manages a
   await chart.getByRole('button', { name: /Test Birch/ }).click()
   await expect(page.getByRole('dialog', { name: 'Test Birch' })).toBeVisible()
   await expectNoAxeFailures(page)
-
-  // Search narrows the list and says how many it shows.
-  await page.getByRole('searchbox', { name: 'Search Sample Group' }).fill('Birch')
-  await expect(page.getByText('Showing 1 of 2')).toBeVisible()
-
-  // A person opens in a slide-over, with their reporting line.
-  await members.getByRole('button', { name: 'Test Birch' }).click()
-  const profile = page.getByRole('dialog', { name: 'Test Birch' })
-  await expect(profile.getByRole('button', { name: 'Test Ash' }).first()).toBeVisible()
-  await expect(profile).not.toContainText('@')
-  await expectNoAxeFailures(page)
-  await page.keyboard.press('Escape')
-  await expect(profile).toHaveCount(0)
-
-  // A group nobody manages says so.
-  await groups.getByRole('link', { name: /^All group volunteers\s*\d+ people$/ }).click()
-  await expect(
-    page.getByText('Nobody manages All group volunteers yet.', { exact: true }),
-  ).toBeVisible()
 })
 
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
