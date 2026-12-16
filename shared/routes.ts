@@ -1,4 +1,3 @@
-import { publishedRoles, type PublishedRole } from './forms/roles'
 import { privacyPage } from './pages/privacy'
 import { accessibilityPage } from './pages/accessibility'
 import { promisePage } from './pages/promise'
@@ -62,16 +61,26 @@ export const draftablePages: readonly DraftablePage[] = [
 
 /** What decides which pages are public. Tests pass their own to try a flag. */
 export interface PublishedContent {
-  roles: readonly PublishedRole[]
+  /** Open volunteer roles; see `exampleOpenRoles`. */
+  roles: readonly { slug: string }[]
   pages: readonly DraftablePage[]
 }
+
+/**
+ * Volunteer roles live in D1 and are opened in the admin (ADR-0020), so which role pages exist is
+ * not known here. Their pages are matched by pattern (`ROLE_PAGE`, `ROLE_APPLY_PAGE`), as stored
+ * forms are. The trustee role, which migration 0029 seeds as open with its stored form, stands
+ * for them in the route list, so the no-third-party, accessibility and header tests load a role
+ * page and an application.
+ */
+export const exampleOpenRoles: readonly { slug: string }[] = [{ slug: 'trustee' }]
 
 export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
   return [
     { path: '/', form: false },
     // The open roles list (#301).
     { path: '/roles', form: false },
-    // One page per published role (#13), so publishing a role adds its page here.
+    // One page per open role (#13); `exampleOpenRoles` stands for them all.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
     { path: '/sign-in', form: false, signIn: true },
@@ -100,7 +109,7 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
 }
 
 export const publicRoutes: readonly PublicRoute[] = buildPublicRoutes({
-  roles: publishedRoles(),
+  roles: exampleOpenRoles,
   pages: draftablePages,
 })
 
@@ -149,9 +158,11 @@ export const accessRoutes: readonly string[] = [
   '/admin/groups/00000000-0000-4000-8000-0000000f0301',
   // Registered apps for the platform's sign-in provider (#233).
   '/admin/apps',
-  // The volunteer directory and its groups page (#234).
+  // The volunteer directory (#234).
   '/admin/directory',
-  '/admin/directory/groups',
+  // Volunteer roles (ADR-0020). The trustee role's id comes from migration 0029.
+  '/admin/roles',
+  '/admin/roles/00000000-0000-4000-8000-0000000a0001',
 ]
 
 /**
@@ -164,17 +175,30 @@ export const STORED_FORM_PAGE = /^\/f\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
 export const storedFormExample = '/f/sample-form'
 
 /**
+ * A volunteer role's page and its application (ADR-0020). Which roles are open is in D1, so these
+ * are matched by pattern. Every application is a form page, so the spam check may load there; a
+ * role that isn't open answers 404 at both.
+ */
+export const ROLE_PAGE = /^\/roles\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])$/
+export const ROLE_APPLY_PAGE = /^\/roles\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])\/apply$/
+
+/**
  * Stored forms with an address of their own (ADR-0011 phase 4): `/f/<slug>` for one of these
- * redirects there, so each form is at one address. The slugs and ids come from migration 0011.
+ * redirects there, so each form is at one address. The slug and id come from migration 0011. A
+ * volunteer role's application moves to `/roles/<slug>/apply` too; the page asks the server which
+ * slugs are open roles (ADR-0020).
  */
 export const formHomes: Readonly<Record<string, string>> = {
   hello: '/say-hello',
-  ...Object.fromEntries(publishedRoles().map((role) => [role.slug, `/roles/${role.slug}/apply`])),
 }
 
 export function isFormRoute(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {
   const clean = path.split('?')[0]?.replace(/\/+$/, '') || '/'
-  return STORED_FORM_PAGE.test(clean) || routes.some((route) => route.form && route.path === clean)
+  return (
+    STORED_FORM_PAGE.test(clean) ||
+    ROLE_APPLY_PAGE.test(clean) ||
+    routes.some((route) => route.form && route.path === clean)
+  )
 }
 
 /**
@@ -234,6 +258,12 @@ export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limi
   },
   // Creating a form sends its settings.
   { method: 'POST', pattern: /^\/api\/admin\/f$/, limit: 8 * 1024 },
+  // Saving a volunteer role's words: the stored limit is 128 KB of JSON characters (ADR-0020).
+  {
+    method: 'PUT',
+    pattern: /^\/api\/admin\/roles\/[0-9a-f-]{36}$/,
+    limit: 3 * 128 * 1024 + 8 * 1024,
+  },
 ]
 
 /** Any other route: no body on GET and HEAD, and only a small one otherwise. */

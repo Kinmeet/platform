@@ -127,6 +127,23 @@ describe('the admin layout', () => {
     expect(menu.find('a[href="/admin/forms"]').exists()).toBe(false)
   })
 
+  it('lists volunteer roles under Website for someone who may edit them (ADR-0020)', async () => {
+    permissions = ['volunteer_roles.edit']
+    const wrapper = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Volunteer roles'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.text()).toContain('Website')
+    expect(menu.find('a[href="/admin/roles"]').text()).toContain('Volunteer roles')
+  })
+
+  it('shows the central team say hello, which needs only submissions.read (Theo, #397)', async () => {
+    permissions = ['submissions.read']
+    const wrapper = await mountLayout()
+    const menu = () => wrapper.get('nav[aria-label="Admin areas"]')
+    await vi.waitFor(() => expect(menu().find('a[href="/admin/hello"]').exists()).toBe(true))
+    expect(menu().find('a[href="/admin/applications"]').exists()).toBe(false)
+  })
+
   it('shows the safeguarding lead how many items wait unopened, in words as well', async () => {
     permissions = ['safeguarding.read']
     unopened = 3
@@ -152,7 +169,7 @@ describe('the admin layout', () => {
   })
 
   it('narrowed to icons, still names every area and the count (Robin, #372)', async () => {
-    permissions = ['forms.edit', 'safeguarding.read']
+    permissions = ['forms.edit', 'submissions.read', 'safeguarding.read']
     unopened = 3
     const wrapper = await mountLayout('/admin/hello')
     await vi.waitFor(() => expect(wrapper.text()).toContain('Applications'))
@@ -166,6 +183,7 @@ describe('the admin layout', () => {
       'Overview',
       'Say hello',
       'Applications',
+      'Reviews',
       'Safeguarding 3 not yet opened',
       'Passkey',
     ])

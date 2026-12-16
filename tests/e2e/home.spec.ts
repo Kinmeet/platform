@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { SOURCE_CODE_URL } from '../../shared/site-nav'
+import { seededDrafts, seededTrustee } from './seeded-roles'
 
 // The pre-launch home page (#12).
 test.describe('home page', () => {
@@ -9,16 +10,16 @@ test.describe('home page', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(en.home.hero.title)
   })
 
-  test('lists published roles only (Q3)', async ({ page }) => {
+  test('lists listed and open roles only (Q3, ADR-0020)', async ({ page }) => {
     await page.goto('/')
     const list = page
       .locator('#roles')
       .getByRole('listitem')
       .filter({ has: page.locator('h3') })
     await expect(list).toHaveCount(1)
-    await expect(list.getByRole('heading', { level: 3 })).toHaveText(en.roles.trustee.title)
-    for (const draft of ['treasurer', 'safeguarding-lead', 'artist-mark'] as const) {
-      await expect(page.getByText(en.roles[draft].title, { exact: true })).toHaveCount(0)
+    await expect(list.getByRole('heading', { level: 3 })).toHaveText(seededTrustee.text.title)
+    for (const draft of seededDrafts) {
+      await expect(page.getByText(draft.text.title, { exact: true })).toHaveCount(0)
     }
   })
 

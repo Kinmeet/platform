@@ -74,6 +74,16 @@ export const permissions = [
    * removing need a fresh passkey.
    */
   'apps.manage',
+  /**
+   * Adds volunteer roles and edits, orders and deletes draft ones (ADR-0020). Drafts show only in
+   * the admin. These are the roles we recruit for, not P4 roles.
+   */
+  'volunteer_roles.edit',
+  /**
+   * Any change to a listed or open volunteer role, and listing, opening or unlisting one: these
+   * change the public site, as publishing a form does, so they need a fresh passkey too.
+   */
+  'volunteer_roles.publish',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -89,6 +99,7 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'people.close',
   'roles.grant',
   'passkeys.reset',
+  'volunteer_roles.publish',
 ])
 
 /**
@@ -174,6 +185,9 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'groups.manage',
     'passkeys.reset',
     'directory.read',
+    // The secretary keeps the public site's wording, as it publishes forms (ADR-0020).
+    'volunteer_roles.edit',
+    'volunteer_roles.publish',
   ],
   treasurer: ['directory.read'],
   // A reader of trustee applications (P4, purposes.ts), so it may read responses.

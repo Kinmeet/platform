@@ -19,7 +19,6 @@ import {
   withdraw,
   workingVersion,
 } from '../../../../server/forms/store'
-import { roles } from '../../../../shared/forms/roles'
 import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
 import { addMonths } from '../../../../server/utils/retention'
 import type { Definition } from '../../../../shared/forms/engine'
@@ -107,11 +106,12 @@ describe('creating forms', () => {
       ok: false,
       error: 'slug_invalid',
     })
-    // Every role's slug is kept for its application, open or not (Theo, #194).
-    for (const role of roles)
-      expect(
-        await createForm(env.DB, { slug: role.slug, settings: plainSettings }, EDITOR),
-      ).toEqual({ ok: false, error: 'slug_invalid' })
+    // A volunteer role's slug is no longer reserved here (ADR-0020): a form made with it is the
+    // role's application. The trustee's is already made, by migration 0011.
+    expect(await createForm(env.DB, { slug: 'trustee', settings: plainSettings }, EDITOR)).toEqual({
+      ok: false,
+      error: 'slug_taken',
+    })
     expect(await createForm(env.DB, { slug: 'Bad Slug', settings: plainSettings }, EDITOR)).toEqual(
       { ok: false, error: 'slug_invalid' },
     )

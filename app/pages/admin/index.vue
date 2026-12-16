@@ -23,6 +23,8 @@ const peopleReader = computed(() => can('people.read'))
 const lead = computed(() => can('safeguarding.read'))
 const directory = computed(() => can('directory.read'))
 const managesApps = computed(() => can('apps.manage'))
+// The volunteer roles the site lists (ADR-0020), in the menu under "Website".
+const volunteerRoles = computed(() => can('volunteer_roles.edit'))
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
 // view is its own ticket (#325).
@@ -38,6 +40,7 @@ const nothing = computed(
     !reviews.value &&
     !peopleReader.value &&
     !managesApps.value &&
+    !volunteerRoles.value &&
     !directory.value,
 )
 

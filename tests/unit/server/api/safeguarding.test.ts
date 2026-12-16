@@ -5,7 +5,9 @@ import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import publicPost from '../../../../server/api/f/[slug].post'
 import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/safeguarding.post'
 import listHandler from '../../../../server/api/admin/safeguarding/index.get'
-import itemHandler from '../../../../server/api/admin/safeguarding/[id].get'
+import itemHandler from '../../../../server/api/admin/safeguarding/[id]/index.get'
+import statusHandler from '../../../../server/api/admin/safeguarding/[id]/status.post'
+import notesHandler from '../../../../server/api/admin/safeguarding/[id]/notes.post'
 import meHandler from '../../../../server/api/admin/me.get'
 import { storeFromEnv, type HandedOverItem } from '../../../../server/safeguarding/store'
 import { unopenedFor } from '../../../../server/safeguarding/view'
@@ -54,6 +56,8 @@ function app() {
     ['post', '/api/admin/f/:id/responses/:rid/safeguarding', handOverHandler],
     ['get', '/api/admin/safeguarding', listHandler],
     ['get', '/api/admin/safeguarding/:id', itemHandler],
+    ['post', '/api/admin/safeguarding/:id/status', statusHandler],
+    ['post', '/api/admin/safeguarding/:id/notes', notesHandler],
     ['get', '/api/admin/me', meHandler],
   ]
   for (const [method, path, handler] of routes)
@@ -162,9 +166,13 @@ describe('the safeguarding lead’s list', () => {
     expect(reply.status).toBe(200)
     expect(reply.headers.get('Cache-Control')).toBe('no-store')
     expect(listedOnly(reply.body, [older.id, newer.id])).toEqual([
-      { id: newer.id, handedOverAt: RECEIVED + 20, opened: false },
-      { id: older.id, handedOverAt: RECEIVED + 10, opened: false },
+      { id: newer.id, handedOverAt: RECEIVED + 20, opened: false, status: 'new', lastNoteAt: null },
+      { id: older.id, handedOverAt: RECEIVED + 10, opened: false, status: 'new', lastNoteAt: null },
     ])
+    // The board's numbers come with it: counts only.
+    expect(Object.keys(reply.body.numbers as object).sort()).toEqual(
+      ['closed', 'from', 'open', 'passedOn', 'to'].sort(),
+    )
     expect(JSON.stringify(reply.body)).not.toContain(DISCLOSURE)
   })
 
@@ -224,13 +232,19 @@ describe('opening one item', () => {
     const reply = await call('GET', `/api/admin/safeguarding/${item.id}`, { session })
     expect(reply.status).toBe(200)
     expect(reply.headers.get('Cache-Control')).toBe('no-store')
-    expect(reply.body).toEqual({ ok: true, item })
+    expect(reply.body).toEqual({ ok: true, item: { ...item, status: 'new', notes: [] } })
     expect(await openings(item.id)).toEqual([
       { actor: TEST_ACTOR, action: 'open_safeguarding_item', target_table: 'safeguarding_items' },
     ])
     const listed = await call('GET', '/api/admin/safeguarding', { session })
     expect(listedOnly(listed.body, [item.id])).toEqual([
-      { id: item.id, handedOverAt: item.handedOverAt, opened: true },
+      {
+        id: item.id,
+        handedOverAt: item.handedOverAt,
+        opened: true,
+        status: 'new',
+        lastNoteAt: null,
+      },
     ])
   })
 
@@ -303,6 +317,107 @@ describe('opening one item', () => {
     expect((await call('GET', '/api/admin/me', { session })).body.safeguardingUnopened).toBe(
       countBefore,
     )
+  })
+})
+
+async function audited(id: string, action: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT actor FROM audit_log WHERE action = ? AND target_id = ?`,
+  )
+    .bind(action, id)
+    .all()
+  return results
+}
+
+describe("the lead's casework (design D)", () => {
+  const NOTE = 'Made-up note: replied by email.'
+
+  it('lets the lead set where an item is up to, audited, and shows it in the list', async () => {
+    const item = await handedOver()
+    const session = await lead()
+    const reply = await call('POST', `/api/admin/safeguarding/${item.id}/status`, {
+      session,
+      body: { status: 'handling' },
+    })
+    expect(reply).toMatchObject({ status: 200, body: { ok: true, status: 'handling' } })
+    expect(reply.headers.get('Cache-Control')).toBe('no-store')
+    expect(await audited(item.id, 'set_safeguarding_status')).toEqual([{ actor: TEST_ACTOR }])
+    const listed = await call('GET', '/api/admin/safeguarding', { session })
+    expect(listedOnly(listed.body, [item.id])).toMatchObject([{ status: 'handling' }])
+  })
+
+  it('adds a sealed note, returns it with the item, and never logs its words', async () => {
+    const item = await handedOver()
+    const session = await lead()
+    const added = await call('POST', `/api/admin/safeguarding/${item.id}/notes`, {
+      session,
+      body: { text: `  ${NOTE}  ` },
+    })
+    expect(added).toMatchObject({ status: 200, body: { ok: true, note: { text: NOTE } } })
+    expect(await audited(item.id, 'add_safeguarding_note')).toEqual([{ actor: TEST_ACTOR }])
+    const opened = await call('GET', `/api/admin/safeguarding/${item.id}`, { session })
+    expect((opened.body.item as { notes: { text: string }[] }).notes.map((n) => n.text)).toEqual([
+      NOTE,
+    ])
+    expect(logs.join('\n')).not.toContain('Made-up note')
+  })
+
+  it('refuses a stage or a note that is not well formed', async () => {
+    const item = await handedOver()
+    const session = await lead()
+    for (const body of [{ status: 'done' }, {}, { status: 'closed', extra: 1 }])
+      expect(
+        (await call('POST', `/api/admin/safeguarding/${item.id}/status`, { session, body })).status,
+      ).toBe(400)
+    for (const body of [{ text: '   ' }, { text: 'x'.repeat(4001) }, {}, { text: 1 }])
+      expect(
+        (await call('POST', `/api/admin/safeguarding/${item.id}/notes`, { session, body })).status,
+      ).toBe(400)
+    expect(await audited(item.id, 'add_safeguarding_note')).toEqual([])
+    expect(await audited(item.id, 'set_safeguarding_status')).toEqual([])
+  })
+
+  it('refuses everyone but the lead, a stale passkey and another site, changing nothing', async () => {
+    const item = await handedOver()
+    const sessions = [
+      ...(await Promise.all(everyoneElse.map((roles) => signedIn(env.DB, { roles })))),
+      await lead({ fresh: false }),
+    ]
+    for (const session of sessions) {
+      for (const [path, body] of [
+        ['status', { status: 'closed' }],
+        ['notes', { text: NOTE }],
+      ] as const)
+        expect(
+          (await call('POST', `/api/admin/safeguarding/${item.id}/${path}`, { session, body }))
+            .status,
+        ).toBe(403)
+    }
+    const crossSite = await call('POST', `/api/admin/safeguarding/${item.id}/notes`, {
+      session: await lead(),
+      body: { text: NOTE },
+      headers: { 'Sec-Fetch-Site': 'cross-site' },
+    })
+    expect(crossSite.status).toBe(403)
+    expect(await audited(item.id, 'add_safeguarding_note')).toEqual([])
+    expect(await audited(item.id, 'set_safeguarding_status')).toEqual([])
+  })
+
+  it('answers 404 for an item that is not there', async () => {
+    const id = crypto.randomUUID()
+    const session = await lead()
+    expect(
+      (
+        await call('POST', `/api/admin/safeguarding/${id}/status`, {
+          session,
+          body: { status: 'closed' },
+        })
+      ).status,
+    ).toBe(404)
+    expect(
+      (await call('POST', `/api/admin/safeguarding/${id}/notes`, { session, body: { text: NOTE } }))
+        .status,
+    ).toBe(404)
   })
 })
 

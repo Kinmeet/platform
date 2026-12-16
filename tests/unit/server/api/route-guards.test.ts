@@ -68,6 +68,9 @@ const PUBLIC_ROUTES = [
   // Public forms (#173): Turnstile, rate limits and the origin checks in server/forms/submit.ts.
   'server/api/f/[slug].get.ts',
   'server/api/f/[slug].post.ts',
+  // Volunteer roles (ADR-0020): read only, and only the listed and open roles' words.
+  'server/api/roles/index.get.ts',
+  'server/api/roles/[slug].get.ts',
 ]
 
 /**
