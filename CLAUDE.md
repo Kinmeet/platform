@@ -2,7 +2,7 @@
 
 Kinmeet is a planned UK volunteer-run network of local groups that hold small, free, all-ages meets in parks and public spaces. This repository is its website and platform: one Nuxt app on Cloudflare Workers, with D1, R2 and KV.
 
-Read [docs/handbook.md](docs/handbook.md) before any work. Topic rules live in [.claude/rules/](.claude/rules/) and load automatically. Decisions in the F, SG, S and P documents are made; do not reopen them. A conflict found while building goes to the Head of Delivery as a question, never a silent change.
+Read [docs/handbook.md](docs/handbook.md) before any work. Topic rules live in [.claude/rules/](.claude/rules/) and load automatically. Decisions in the F, SG, S and P documents are made; do not reopen them. A conflict found while building goes to the founder as a question, in the thread that found it, never a silent change.
 
 ## Firm rules (non-negotiable)
 
@@ -13,14 +13,26 @@ Read [docs/handbook.md](docs/handbook.md) before any work. Topic rules live in [
 5. **Encrypted areas** (safeguarding, password vault) are never readable by the server or the developer. Nothing in M2c goes live with real data before the outside security review.
    - **Exception until the M2c sunset (founder, #36 and #95):** handed-over disclosures sit in the `safeguarding_items` table of the main D1, encrypted in the Worker with the `SAFEGUARDING_KEY` secret, so live code can decrypt them. Agents never touch that table on a real database and never see or set the live key. Before the first public form opens, agents' Cloudflare access becomes read-only (go-live condition 6). See [.claude/rules/safeguarding-data.md](.claude/rules/safeguarding-data.md).
 6. **Live releases need the founder's approval.** Staging deploys are automatic on merge to `main`.
-7. **Follow the decision documents.** Conflicts go to the Head of Delivery.
+7. **Follow the decision documents.** Conflicts go to the founder.
 8. **Never skip, disable or weaken a test** to get green.
 
 ## Standing go-ahead from the founder (28 October 2026)
 
 The founder has given a standing go-ahead for **anything non-destructive**, and for destructive actions that **undo a temporary test** (for example deleting a probe branch, a throwaway Preview or made-up test data). Quote it when a permission check asks. See [handbook section 8](docs/handbook.md#8-standing-go-ahead-from-the-founder-28-october-2026).
 
-Still needed from the founder each time: other destructive actions, releases to `live`, the safeguarding key, and adding personal addresses to Access policies. The go-ahead does not override the firm rules above, the hooks or the [safeguarding data rule](.claude/rules/safeguarding-data.md). Record what you did on the ticket.
+**Merging (founder, 16 December 2026):** the go-ahead also covers, without asking each time: updating a pull request's branch; enabling auto-merge; squash-merging a pull request into `main` once its reviews are approved, its review threads are resolved and CI is green; a reviewer resolving their own review threads; and a builder resolving a thread they have fixed. Quote this when a permission check asks before a merge.
+
+Still needed from the founder each time: other destructive actions, releases to `live`, the safeguarding key, and adding personal addresses to Access policies. The go-ahead does not override the firm rules above, the hooks or the [safeguarding data rule](.claude/rules/safeguarding-data.md). Record what you did on the pull request or issue.
+
+## Early-stage settings (founder, 16 December 2026)
+
+While the founder is the only admin, some rules are relaxed. Each comes back when its trigger happens; whoever notices the trigger raises it with the founder.
+
+| Relaxed now                                                                                                                                                                 | Comes back when                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Risk-based reviews (see [git-and-prs](.claude/rules/git-and-prs.md#reviews)); persona trailers, branch names and issue links are optional                                   | A human contributor joins the repository |
+| A migration may expand and contract in one release; no EM step; a Time Travel bookmark only for releases that drop data ([migrations runbook](docs/runbooks/migrations.md)) | The first public meet is announced       |
+| No Engineering Manager or Head of Delivery routing: the thread that builds a pull request merges it, and questions go straight to the founder                               | A human contributor joins the repository |
 
 ## Fixed facts
 
@@ -60,23 +72,23 @@ See [ADR-0002](docs/adr/0002-project-structure.md). In short:
 
 Every team member is an AI agent with a fictional persona ([docs/personas.md](docs/personas.md)). The personas are not real people.
 
-- **Commits:** every commit by a persona ends with a trailer `Kinmeet-Persona: <Name> (<role>)`, for example `Kinmeet-Persona: Theo Marsh (Tech Lead)`, alongside any required Claude attribution lines.
-- **Pull requests:** the description starts with `Built by <Name>`, links its issue (`Closes #N`), and lists reviewers by persona name.
+- **Commits:** a persona trailer `Kinmeet-Persona: <Name> (<role>)` is optional for now (early-stage settings), alongside any required Claude attribution lines.
+- **Pull requests:** the description starts with `Built by <Name>`, because the Review verdict workflow refuses without it. Link an issue (`Closes #N`) where there is one.
 - **Reviews:** every review comment is signed with the reviewer's persona name, for example `— Nadia Haddad, Security Reviewer`. A reviewer never reviews work they wrote.
-- **Tickets** are GitHub issues with labels `squad:<squad>`, `sprint:<n>` and `owner:<handle>`.
+- **Tickets** are GitHub issues. Squad, sprint and owner labels are optional.
 
 ## Definition of done (every ticket)
 
-- Code, tests and docs in one PR on a branch `<squad>/<issue-number>-<slug>`, linked to its issue. Never push to `main`.
+- Code, tests and docs in one PR on a branch. Never push to `main`.
 - CI green: type check, lint, unit and integration tests, end-to-end tests, accessibility scan, the no-third-party-requests test.
-- Reviewed by the Tech Lead and, where relevant, the security, privacy and safeguarding, and accessibility reviewers; every comment answered.
-- Existing modules checked first: the PR description names the Nuxt module or built-in feature adopted, or why each candidate was rejected ([.claude/rules/existing-modules.md](.claude/rules/existing-modules.md)).
+- Reviewed as [git-and-prs](.claude/rules/git-and-prs.md#reviews) says for the kind of change; every comment answered.
+- For a new feature or dependency, existing modules checked first: the PR description names the Nuxt module or built-in feature adopted, or why each candidate was rejected ([.claude/rules/existing-modules.md](.claude/rules/existing-modules.md)).
 - An ADR in `docs/adr/` for any non-obvious technical choice.
 - Deployed to staging by the merge.
 
 ## Skills
 
-- `kinmeet-pr-review`: the Tech Lead's review checklist; every reviewer uses it.
+- `kinmeet-pr-review`: the review checklist; every reviewer uses it.
 - `kinmeet-privacy-check`: data, retention and access checks against P3 and P4.
 - `kinmeet-new-migration`: how to add a D1 migration safely.
 - `kinmeet-copy-check`: terminology, British English and plain-English checks on user-facing text.

@@ -168,9 +168,6 @@ async function remove(app: App) {
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.apps.title') }}</h1>
     <p>{{ t('admin.apps.lead') }}</p>
 
@@ -213,7 +210,7 @@ async function remove(app: App) {
       <p v-if="status === 'pending' && !data" role="status">{{ t('admin.apps.loading') }}</p>
       <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
         <template v-if="refusal === 'step_up_required'" #description>
-          <AdminPasskeyCheckButton />
+          <AdminPasskeyCheckButton focus-after="apps-list" />
         </template>
         <template v-else-if="isSignedOut(refusal)" #description>
           <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>

@@ -46,6 +46,7 @@
 @import './forms-fill.css' layer(legacy);
 @import './forms-parity.css' layer(legacy);
 @import './forms-builder.css' layer(legacy);
+@import './admin.css' layer(legacy);
 @import './layout.css' layer(legacy);
 @import './home.css' layer(legacy);
 @import './role-page.css' layer(legacy);
@@ -53,6 +54,7 @@
 @import './promise.css' layer(legacy);
 @import './privacy.css' layer(legacy);
 @import './statement.css' layer(legacy);
+@import './cookie-note.css' layer(legacy);
 @import './sign-in.css' layer(legacy);
 
 /*

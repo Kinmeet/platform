@@ -1,4 +1,5 @@
 import { defineEventHandler } from 'h3'
+import { freshWindowFor } from '../../../../../../../shared/auth/permissions'
 import { getGroup, removeMember, rolesConferredBy } from '../../../../../../identity/groups'
 import { nowSeconds } from '../../../../../../identity/store'
 import { isFresh, requirePermission } from '../../../../../../utils/auth/actor'
@@ -29,7 +30,11 @@ export default defineEventHandler(async (event) => {
   if (conferred.length > 0) {
     await refuseSelf(store, actor, personId)
     requireHoldsRoles(actor, conferred)
-    if (actor.permissions.has('roles.grant') && !isFresh(actor)) stepUpRequired()
+    if (
+      actor.permissions.has('roles.grant') &&
+      !isFresh(actor, undefined, freshWindowFor('roles.grant'))
+    )
+      stepUpRequired()
   }
   const removed = await identityCall(() =>
     removeMember(
@@ -38,7 +43,9 @@ export default defineEventHandler(async (event) => {
       personId,
       actor.id,
       {
-        roleGrant: actor.permissions.has('roles.grant') && isFresh(actor),
+        roleGrant:
+          actor.permissions.has('roles.grant') &&
+          isFresh(actor, undefined, freshWindowFor('roles.grant')),
       },
       now,
       [auditEntry(store, actor, 'remove_group_member', `${id}/${personId}`, now)],

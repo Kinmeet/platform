@@ -388,23 +388,54 @@ export function needsSecondApproval(
   previous: { definition: Definition; settings: FormSettings } | null,
   next: { definition: Definition; settings: FormSettings },
 ): boolean {
+  return secondApprovalReasons(previous, next).length > 0
+}
+
+/** Why a version needs a second approver; shown to someone approving their own (sole approver). */
+export type SecondApprovalReason =
+  | 'special_category'
+  | 'sensitive_term'
+  | 'new_form'
+  | 'purpose_or_audience'
+  | 'readers'
+  | 'languages'
+  | 'unchecked_language_text'
+  | 'questions'
+  | 'logic'
+
+/** Every reason `needsSecondApproval` would give, in this order, or none. */
+export function secondApprovalReasons(
+  previous: { definition: Definition; settings: FormSettings } | null,
+  next: { definition: Definition; settings: FormSettings },
+): SecondApprovalReason[] {
+  const reasons: SecondApprovalReason[] = []
   if (
     questionsOf(next.definition).some(({ question }) =>
       SENSITIVE_CLASSES.includes(question.dataClass),
     )
   )
-    return true
-  if (allText(next.definition).some((text) => hasSensitiveTerm(text))) return true
-  if (previous === null) return true
+    reasons.push('special_category')
+  if (allText(next.definition).some((text) => hasSensitiveTerm(text)))
+    reasons.push('sensitive_term')
+  if (previous === null) return [...reasons, 'new_form']
   const [a, b] = [previous.settings, next.settings]
-  if (a.purpose !== b.purpose || a.audience !== b.audience) return true
-  if ([...a.readers].sort().join() !== [...b.readers].sort().join()) return true
-  if ([...(a.audienceRoles ?? [])].sort().join() !== [...(b.audienceRoles ?? [])].sort().join())
-    return true
+  if (
+    a.purpose !== b.purpose ||
+    a.audience !== b.audience ||
+    [...(a.audienceRoles ?? [])].sort().join() !== [...(b.audienceRoles ?? [])].sort().join()
+  )
+    reasons.push('purpose_or_audience')
+  if ([...a.readers].sort().join() !== [...b.readers].sort().join()) reasons.push('readers')
   const offered = new Set(a.locales ?? [])
-  if ((b.locales ?? []).some((locale) => !offered.has(locale))) return true
-  if (uncheckedAskingText(previous.definition) !== uncheckedAskingText(next.definition)) return true
+  if ((b.locales ?? []).some((locale) => !offered.has(locale))) reasons.push('languages')
+  if (uncheckedAskingText(previous.definition) !== uncheckedAskingText(next.definition))
+    reasons.push('unchecked_language_text')
   const before = shape(previous.definition)
-  for (const [id, now] of shape(next.definition)) if (before.get(id) !== now) return true
-  return logicOf(previous.definition) !== logicOf(next.definition)
+  for (const [id, now] of shape(next.definition))
+    if (before.get(id) !== now) {
+      reasons.push('questions')
+      break
+    }
+  if (logicOf(previous.definition) !== logicOf(next.definition)) reasons.push('logic')
+  return reasons
 }

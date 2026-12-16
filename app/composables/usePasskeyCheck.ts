@@ -22,28 +22,79 @@ let returnTo: HTMLElement | null = null
 /** True from the answer until the modal has finished closing and given focus back. */
 let closing = false
 
+/** True when focus is nowhere, or still in the closing dialog: either way about to be lost. */
+function focusLost(): boolean {
+  const active = document.activeElement
+  return !active || active === document.body || active.closest('[role="dialog"]') !== null
+}
+
+/** True while a button or link can't take focus because the page has it busy. */
+function busy(element: HTMLElement): boolean {
+  return element.matches(':disabled') || element.getAttribute('aria-disabled') === 'true'
+}
+
+/** Focuses `element`, only where focus would otherwise be lost: a page's own choice wins. */
+function focusIfLost(element: HTMLElement) {
+  if (focusLost()) focusOn(element)
+}
+
+/** Focuses `element`, letting it take focus from script first if it can't already. */
+function focusOn(element: HTMLElement) {
+  if (!element.isConnected) return
+  if (element.tabIndex < 0 && !element.hasAttribute('tabindex')) element.tabIndex = -1
+  element.focus()
+}
+
+/** Somewhere sensible on the page when what had focus has gone: its main heading. */
+export function passkeyCheckFallback(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('main h1') ?? document.querySelector('main')
+}
+
 /**
- * Called by the modal once it has closed: gives focus back to what had it when the question was
- * asked, unless the page has already moved focus somewhere on purpose (WCAG 2.4.3). The modal
+ * Called by the modal once it has closed: gives focus back to what had it when the action
+ * started, unless the page has already moved focus somewhere on purpose (WCAG 2.4.3). The modal
  * is opened from script, not from a trigger, so the dialog has nothing of its own to go back to.
+ * The pressed button is often still busy (disabled) while its action finishes, so focus waits
+ * for it to come back, for up to 10 seconds. If it has gone, focus goes to the page's heading.
  */
 export function passkeyCheckClosed() {
   closing = false
   const back = returnTo
   returnTo = null
-  // Still in the closing dialog, or nowhere: either way it is about to be lost.
-  const active = document.activeElement
-  const lost = !active || active === document.body || active.closest('[role="dialog"]') !== null
-  if (lost && back?.isConnected) back.focus()
+  if (!focusLost()) return
+  if (!back?.isConnected) {
+    const fallback = passkeyCheckFallback()
+    if (fallback) focusIfLost(fallback)
+    return
+  }
+  if (!busy(back)) return focusIfLost(back)
+  const watching = new MutationObserver(() => {
+    if (!back.isConnected) {
+      watching.disconnect()
+      const fallback = passkeyCheckFallback()
+      if (fallback) focusIfLost(fallback)
+    } else if (!busy(back)) {
+      watching.disconnect()
+      focusIfLost(back)
+    }
+  })
+  watching.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ['disabled', 'aria-disabled'],
+  })
+  setTimeout(() => watching.disconnect(), 10_000)
 }
 
 /**
  * For a page whose control has gone once confirmed: focus goes to `element` instead, once the
- * modal has finished closing (or straight away if it already has).
+ * modal has finished closing (or straight away if it already has, replacing the heading it
+ * fell back to).
  */
 export function givePasskeyCheckFocusTo(element: HTMLElement) {
   if (closing) returnTo = element
-  else element.focus()
+  else focusOn(element)
 }
 
 /** The modal says it is on the page; the returned function says it has gone. */
@@ -61,15 +112,18 @@ export const passkeyCheckOpen = computed(() => asking.value !== null)
 /**
  * Opens the modal and waits for the answer: true once the person has confirmed with their
  * passkey, false if they closed it or there is no modal on the page. A second ask while one
- * is open waits for the same answer.
+ * is open waits for the same answer. `from` is what had focus when the action started, to give
+ * focus back to once the modal closes; it defaults to what has focus now.
  */
-export function askForPasskey(): Promise<boolean> {
+export function askForPasskey(from?: Element | null): Promise<boolean> {
   // With no modal to ask in, the page says the refusal as before, with its own way on.
   if (!import.meta.client || modals.value === 0) return Promise.resolve(false)
   const waiting = asking.value
   if (!waiting) {
     closing = false
-    const active = document.activeElement
+    // What had focus when the action started: by now its button may be disabled, which has
+    // already sent focus to the body.
+    const active = from ?? document.activeElement
     returnTo = active instanceof HTMLElement && active !== document.body ? active : null
   }
   return new Promise((resolve) => {
@@ -104,10 +158,12 @@ export function needsPasskeyCheck(error: unknown): boolean {
  * runs exactly as before.
  */
 export async function withPasskeyCheck<T>(run: () => Promise<T>): Promise<T> {
+  // Noted before the page disables the pressed button, which would send focus to the body.
+  const from = import.meta.client ? document.activeElement : null
   try {
     return await run()
   } catch (error) {
-    if (!needsPasskeyCheck(error) || !(await askForPasskey())) throw error
+    if (!needsPasskeyCheck(error) || !(await askForPasskey(from))) throw error
     return await run()
   }
 }

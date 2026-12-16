@@ -45,6 +45,7 @@ registerEndpoint('/api/admin/made-up-action', {
 registerEndpoint('/api/admin/safeguarding', {
   method: 'GET',
   handler: defineEventHandler((event) => {
+    if (confirmed) return { ok: true, items: [] }
     setResponseStatus(event, 403)
     return { ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' }
   }),
@@ -69,19 +70,27 @@ registerEndpoint('/api/auth/passkey/step-up/finish', {
 const PageWithAction = defineComponent({
   setup() {
     const said = ref('')
+    const busy = ref(false)
     async function act() {
+      // Disabled while it runs, as the real pages do, which sends focus to the body.
+      busy.value = true
       try {
-        await withPasskeyCheck(() =>
-          $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 }),
-        )
+        await withPasskeyCheck(() => {
+          // A browser moves focus off a button once it is disabled; happy-dom doesn't, so do
+          // it here, as the request starts.
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          return $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 })
+        })
         said.value = 'Done.'
       } catch (error) {
         said.value = `Refused: ${refusalOf(error)}`
+      } finally {
+        busy.value = false
       }
     }
     return () => [
       h('h1', 'Sample admin page'),
-      h('button', { id: 'act', onClick: act }, 'Do the made-up thing'),
+      h('button', { id: 'act', disabled: busy.value, onClick: act }, 'Do the made-up thing'),
       h('button', { id: 'leave', onClick: () => navigateTo('/admin/people') }, 'Leave'),
       h('p', { id: 'said' }, said.value),
     ]
@@ -184,6 +193,8 @@ describe('the passkey re-check modal', () => {
       `/api/auth/sign-in?confirm=1&next=${encodeURIComponent('/admin/people/new')}`,
     )
     expect(link.textContent).toContain('Confirm with Kinmeet mail')
+    // Focus moves to the new way on, not left on the button that went.
+    await vi.waitFor(() => expect(document.activeElement).toBe(link))
   })
 
   it('has no automatically detectable WCAG 2.2 AA failures when open, apart from contrast', async () => {
@@ -221,6 +232,19 @@ describe('the passkey re-check modal', () => {
     dialog()!
       .querySelector<HTMLButtonElement>('button[aria-label="Close without confirming"]')!
       .click()
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(act))
+  })
+
+  it('gives focus back to the pressed button once its action has finished after confirming', async () => {
+    await mountLayout()
+    const act = document.getElementById('act') as HTMLButtonElement
+    act.focus()
+    act.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    expect(act.disabled).toBe(true)
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(said()).toBe('Done.'))
     await vi.waitFor(() => expect(dialog()).toBeNull())
     await vi.waitFor(() => expect(document.activeElement).toBe(act))
   })
@@ -272,6 +296,12 @@ describe('the passkey re-check modal', () => {
     await vi.waitFor(() => buttonIn(document.body, "Confirm it's you"))
     buttonIn(document.body, "Confirm it's you").click()
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    // Once confirmed, the list loads in place of the refusal, and focus goes to its heading.
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    const heading = () => document.getElementById('safeguarding-list')
+    await vi.waitFor(() => expect(heading()).not.toBeNull())
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading()))
   })
 
   it('refuses as before when no modal is mounted', async () => {

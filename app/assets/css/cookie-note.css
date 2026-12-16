@@ -1,0 +1,70 @@
+/* The light-hearted cookie note (#366). On phones, and whenever the page is
+   zoomed in, it sits in the page just above the footer, so it never covers
+   what someone is reading or has focused (WCAG 1.4.10, 2.4.11) and doesn't
+   push the page down when it appears. On wide, tall screens it floats in the
+   bottom corner. There, its measured height (--cookie-note-space, set by
+   CookieNote.vue) keeps focused controls scrolled clear of it, and gives the
+   footer room at the end so its last links aren't left underneath. Only the
+   icon is tilted: the text stays level so it's easy to read. */
+.cookie-note {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  margin: var(--space-6) var(--gutter);
+  padding: var(--space-4) var(--space-5);
+  border: var(--border);
+  border-radius: var(--radius-patch);
+  background: var(--colour-cream);
+  box-shadow: var(--shadow-patch);
+  color: var(--colour-text);
+}
+
+.cookie-note__icon {
+  width: 2rem;
+  height: 2rem;
+  color: var(--colour-sunwarm);
+  transform: rotate(-12deg);
+}
+
+.cookie-note__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cookie-note__text p {
+  margin: 0;
+}
+
+.cookie-note__title {
+  color: var(--colour-heading);
+  font: var(--weight-display) var(--text-body-large) / 1.2 var(--font-display);
+}
+
+.cookie-note .button {
+  grid-column: 2;
+  justify-self: end;
+}
+
+@media (min-width: 60rem) and (min-height: 40rem) {
+  .cookie-note {
+    position: fixed;
+    z-index: 40;
+    right: var(--space-5);
+    bottom: var(--space-5);
+    max-width: 26rem;
+    margin: 0;
+  }
+
+  /* Tab scrolls each focused control above the note, not under it. The
+     fallback is used only until the note has been measured. */
+  html:has(.cookie-note) {
+    scroll-padding-bottom: calc(var(--cookie-note-space, 20rem) + var(--space-4));
+  }
+
+  /* Room at the end, in the footer's own colour, so its links can scroll clear of the note. */
+  .site:has(.cookie-note) .site-footer {
+    padding-bottom: calc(var(--cookie-note-space, 20rem) + var(--space-4));
+  }
+}
