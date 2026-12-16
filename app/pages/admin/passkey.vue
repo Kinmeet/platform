@@ -26,7 +26,7 @@ async function enrol() {
     done.value = true
   } catch (error) {
     // Only ever our own path, never another site (no open redirect).
-    if (error instanceof PasskeyFailure && error.confirm && /^\/(?!\/)/.test(error.confirm)) {
+    if (error instanceof PasskeyFailure && error.confirm && /^\/(?![/\\])/.test(error.confirm)) {
       // The button stays busy and keeps no focus while the page leaves.
       leaving = true
       await navigateTo(`${error.confirm}&next=${encodeURIComponent('/admin/passkey')}`, {
