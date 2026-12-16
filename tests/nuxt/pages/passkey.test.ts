@@ -104,8 +104,12 @@ describe('the sign-in page', () => {
   it('offers a passkey first and Kinmeet mail until the switch-over', async () => {
     const page = await mount(SignIn, '/sign-in?next=/admin/forms')
     expect(page.text()).toContain('Sign in with your passkey')
-    const form = page.get('form[action="/api/auth/sign-in"]')
-    expect(form.get('input[name="next"]').attributes('value')).toBe('/admin/forms')
+    // A link, not a form: form-action 'self' blocks a form whose redirect
+    // leaves this origin, and this one redirects to Kinmeet mail (#360).
+    expect(page.find('form[action^="/api/auth/sign-in"]').exists()).toBe(false)
+    expect(page.get('a[href^="/api/auth/sign-in"]').attributes('href')).toBe(
+      '/api/auth/sign-in?next=%2Fadmin%2Fforms',
+    )
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
