@@ -11,9 +11,10 @@
 --
 -- 2. Registering an app, replacing its secret and removing it are audited, against
 --    `oidc_clients` with the client's row id. Each is a change to who can be signed in where.
---    SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as in 0012: create the new
---    table, copy every entry unchanged, drop, rename, then recreate its indexes and append-only
---    triggers. Every old action name stays valid, so every existing entry is kept as it was.
+--    SQLite cannot change a CHECK in place, so `audit_log` is rebuilt from 0013's definition
+--    (the latest), as 0013 did: create the new table, copy every entry unchanged, drop, rename,
+--    then recreate its indexes and append-only triggers. Every old action name stays valid, so
+--    every existing entry is kept as it was.
 
 ALTER TABLE oidc_clients ADD COLUMN allowed_roles TEXT NOT NULL DEFAULT '[]' CHECK (
   json_valid(allowed_roles) AND json_type(allowed_roles) = 'array' AND length(allowed_roles) <= 1024
@@ -47,6 +48,10 @@ CREATE TABLE audit_log_new (
       'move_form_response',
       'delete_form_response',
       'export_form_responses',
+      'review_form_response',
+      'declare_review_conflict',
+      'release_form_reviews',
+      'withdraw_form_version',
       'register_oidc_client',
       'rotate_oidc_client_secret',
       'remove_oidc_client'
@@ -69,12 +74,20 @@ CREATE TABLE audit_log_new (
         'request_second_approval',
         'approve_form_version',
         'view_form_responses',
-        'export_form_responses'
+        'export_form_responses',
+        'withdraw_form_version'
       )
       AND target_table = 'forms_forms'
     )
     OR (
-      action IN ('view_form_response', 'move_form_response', 'delete_form_response')
+      action IN (
+        'view_form_response',
+        'move_form_response',
+        'delete_form_response',
+        'review_form_response',
+        'declare_review_conflict',
+        'release_form_reviews'
+      )
       AND target_table = 'forms_responses'
     )
     OR (

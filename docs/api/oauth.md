@@ -6,15 +6,15 @@ The platform is an OpenID Connect provider for Kinmeet's own apps, such as Kinme
 
 The issuer is the environment's own site origin (`SITE_ORIGIN`, checked against the request), for example `https://kinmeet.org.uk` on live and `https://preview.kinmeet.org.uk` on staging. A request to any other host answers `503`.
 
-| Path                                | Method          | What it does                                                                                                                   | Caching and CORS                   |
-| ----------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| `/.well-known/openid-configuration` | GET             | Discovery                                                                                                                      | `public, max-age=300`; any origin  |
-| `/oauth/jwks`                       | GET             | Public ES256 keys (`application/jwk-set+json`). Makes the first key on first use                                               | `public, max-age=300`; any origin  |
-| `/oauth/authorize`                  | GET             | Code flow with PKCE (S256) only. Always answers with a redirect                                                                | `no-store`                         |
-| `/oauth/token`                      | POST, OPTIONS   | `authorization_code` and `refresh_token` grants. Form body only. `client_secret_basic`, `client_secret_post`, or none (public) | `no-store`; any origin, no cookies |
-| `/oauth/userinfo`                   | GET, POST, OPT. | Who the bearer token is for, with roles read now                                                                               | `no-store`; any origin, no cookies |
-| `/oauth/revoke`                     | POST, OPTIONS   | Ends a refresh token's whole family (RFC 7009). Unknown tokens answer `200` too                                                | `no-store`; any origin, no cookies |
-| `/oauth/blocked`                    | page            | Where a sign-in that can't go ahead stops. Never redirects to the app                                                          | not indexed                        |
+| Path                                | Method          | What it does                                                                                                                                           | Caching and CORS                   |
+| ----------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `/.well-known/openid-configuration` | GET             | Discovery                                                                                                                                              | `public, max-age=300`; any origin  |
+| `/oauth/jwks`                       | GET             | Public ES256 keys (`application/jwk-set+json`). Makes the first key on first use                                                                       | `public, max-age=300`; any origin  |
+| `/oauth/authorize`                  | GET             | Code flow with PKCE (S256) only. Always answers with a redirect                                                                                        | `no-store`                         |
+| `/oauth/token`                      | POST, OPTIONS   | `authorization_code` and `refresh_token` grants. Form body only. `client_secret_basic`, `client_secret_post`, or none (public)                         | `no-store`; any origin, no cookies |
+| `/oauth/userinfo`                   | GET, POST, OPT. | Who the bearer token is for, with roles read now                                                                                                       | `no-store`; any origin, no cookies |
+| `/oauth/revoke`                     | POST, OPTIONS   | Ends a refresh token's whole family (RFC 7009), only for the client it was issued to. Unknown or other clients' tokens answer `200` and change nothing | `no-store`; any origin, no cookies |
+| `/oauth/blocked`                    | page            | Where a sign-in that can't go ahead stops. Never redirects to the app                                                                                  | not indexed                        |
 
 None of these is under the admin guard, so its same-origin rule doesn't apply. The token, revocation and UserInfo endpoints read no cookie; they answer `Access-Control-Allow-Origin: *`, which never lets a browser send credentials. The strict security headers stay on every answer.
 
@@ -33,7 +33,7 @@ A client may name P4 roles and groups (migration 0021). Someone may use it if it
 
 ## Registered apps in the admin
 
-`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Registering an app and replacing its secret also need a passkey check in the last five minutes. Each of registering, replacing a secret and removing is written to the audit log against `oidc_clients` with the client's row id.
+`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Registering an app, replacing its secret and removing it also need a passkey check in the last five minutes. Each is written to the audit log against `oidc_clients` with the client's row id, in the same D1 batch as the change, so a refused entry undoes the change.
 
 | Route                             | What it does                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------ |

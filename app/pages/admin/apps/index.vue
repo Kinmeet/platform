@@ -2,7 +2,7 @@
 // Apps that sign people in through the platform (#233, ADR-0016). Needs the
 // `apps.manage` permission, checked on the server on every call. Registering
 // an app and replacing its secret also need a passkey check in the last five
-// minutes. A secret is shown once, straight after it is made, and only kept
+// minutes, as does removing one. A secret is shown once, straight after it is made, and only kept
 // in this page's memory until the person leaves.
 import { p4Roles, type P4Role } from '#shared/privacy/roles'
 
@@ -59,6 +59,18 @@ const said = ref<{ text: string; problem: boolean; stepUp: boolean } | null>(nul
 const shown = ref<{ clientId: string; secret: string | null } | null>(null)
 const busy = ref<string | null>(null)
 const removing = ref<string | null>(null)
+// Ids from the row id, so each app's buttons name the app (aria-describedby) and the remove check
+// can take focus when it opens and give it back when cancelled (Robin, #182).
+const uid = useId()
+const appId = (app: App, part: string) => `${uid}-${app.id}-${part}`
+async function askRemove(app: App) {
+  removing.value = app.id
+  await focusFirst(appId(app, 'remove-check'))
+}
+async function cancelRemove(app: App) {
+  removing.value = null
+  await focusFirst(appId(app, 'remove'))
+}
 const announcement = useTemplateRef<HTMLElement>('announcement')
 
 async function tell(text: string, { problem = false, stepUp = false } = {}) {
@@ -213,7 +225,7 @@ async function remove(app: App) {
       <p v-else-if="apps.length === 0">{{ t('admin.apps.none') }}</p>
       <ul v-else class="space-y-6">
         <li v-for="app in apps" :key="app.id">
-          <h3>{{ visibleText(app.name) }}</h3>
+          <h3 :id="appId(app, 'name')">{{ visibleText(app.name) }}</h3>
           <dl class="forms-publish__facts">
             <dt>{{ t('admin.apps.client_id') }}</dt>
             <dd>
@@ -257,28 +269,44 @@ async function remove(app: App) {
               :loading="busy === app.id"
               :disabled="busy !== null"
               :label="t('admin.apps.rotate')"
+              :aria-describedby="appId(app, 'name')"
               @click="rotate(app)"
             />
             <UButton
               v-if="removing !== app.id"
+              :id="appId(app, 'remove')"
               variant="outline"
               color="error"
               :disabled="busy !== null"
               :label="t('admin.apps.remove')"
-              @click="removing = app.id"
+              :aria-describedby="appId(app, 'name')"
+              @click="askRemove(app)"
             />
           </p>
-          <div v-if="removing === app.id" class="space-y-2">
-            <p>{{ t('admin.apps.remove_warning') }}</p>
+          <div
+            v-if="removing === app.id"
+            role="group"
+            :aria-labelledby="appId(app, 'remove-check')"
+            class="space-y-2"
+          >
+            <p :id="appId(app, 'remove-check')" tabindex="-1">
+              {{ t('admin.apps.remove_warning') }}
+            </p>
             <p class="flex flex-wrap gap-2">
               <UButton
                 color="error"
                 :loading="busy === app.id"
                 :disabled="busy !== null"
                 :label="t('admin.apps.remove_confirm')"
+                :aria-describedby="appId(app, 'name')"
                 @click="remove(app)"
               />
-              <UButton variant="outline" :label="t('admin.apps.cancel')" @click="removing = null" />
+              <UButton
+                variant="outline"
+                :label="t('admin.apps.cancel')"
+                :aria-describedby="appId(app, 'name')"
+                @click="cancelRemove(app)"
+              />
             </p>
           </div>
         </li>

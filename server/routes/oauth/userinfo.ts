@@ -1,7 +1,13 @@
 import { defineEventHandler, getRequestHeader, setResponseHeader } from 'h3'
 import { userInfo, verifyAccessToken } from '../../identity/provider/service'
 import { nowSeconds } from '../../identity/store'
-import { oauthJson, preflight, providerContext, providerUnavailable } from '../../utils/oauth/http'
+import {
+  authScheme,
+  oauthJson,
+  preflight,
+  providerContext,
+  providerUnavailable,
+} from '../../utils/oauth/http'
 
 /**
  * UserInfo (#233, ADR-0016): who an access token belongs to, with their
@@ -22,10 +28,10 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'WWW-Authenticate', `Bearer error="${error}"`)
     return oauthJson(event, { error }, 401)
   }
-  const header = getRequestHeader(event, 'Authorization')
-  if (!header?.startsWith('Bearer ')) return unauthorised('invalid_request')
+  const token = authScheme(getRequestHeader(event, 'Authorization'), 'bearer')
+  if (!token) return unauthorised('invalid_request')
   const now = nowSeconds()
-  const claims = await verifyAccessToken(ctx.store, ctx.issuer, header.slice(7).trim(), now)
+  const claims = await verifyAccessToken(ctx.store, ctx.issuer, token, now)
   if (!claims) return unauthorised('invalid_token')
   const info = await userInfo(ctx.store, claims, now)
   if (!info) return unauthorised('invalid_token')

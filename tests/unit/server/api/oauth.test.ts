@@ -16,9 +16,14 @@ import rotateApp from '../../../../server/api/admin/apps/[id]/rotate.post'
 import removeApp from '../../../../server/api/admin/apps/[id]/remove.post'
 import { createGroup, setMember } from '../../../../server/identity/groups'
 import { invitePerson, recordSignIn, suspendPerson } from '../../../../server/identity/people'
-import { findClient, registerClient } from '../../../../server/identity/provider/clients'
+import {
+  findClient,
+  registerClient,
+  removeClient,
+  rotateClientSecret,
+} from '../../../../server/identity/provider/clients'
 import { verifyJwt } from '../../../../server/identity/provider/jwt'
-import { grantRoleToPerson } from '../../../../server/identity/roles'
+import { endRole, grantRoleToPerson } from '../../../../server/identity/roles'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
 import { pkceChallenge, sha256Hex } from '../../../../server/utils/auth/crypto'
 import { safeNext } from '../../../../server/utils/auth/flow'
@@ -497,6 +502,106 @@ describe('refusals at the token endpoint', () => {
     expect(info.headers.get('WWW-Authenticate')).toBe('Bearer error="invalid_token"')
   })
 
+  it('stops UserInfo once the person no longer holds a role the app is for', async () => {
+    const { id, token } = await signedInPerson('test.organiser', ['central_team', 'secretary'])
+    const { clientId, clientSecret } = await client({ allowedRoles: ['secretary'] })
+    const code = (await codeFor(clientId, token)).get('code')!
+    const tokens = (await (
+      await call(
+        '/oauth/token',
+        form(
+          {
+            grant_type: 'authorization_code',
+            code,
+            code_verifier: VERIFIER,
+            redirect_uri: REDIRECT,
+          },
+          basic(clientId, clientSecret!),
+        ),
+      )
+    ).json()) as Record<string, string>
+    const bearer = { headers: { Authorization: `Bearer ${tokens.access_token}` } }
+    expect((await call('/oauth/userinfo', bearer)).status).toBe(200)
+    const assignment = await env.DB.prepare(
+      `SELECT id FROM role_assignments WHERE person_id = ? AND role = 'secretary'`,
+    )
+      .bind(id)
+      .first<{ id: string }>()
+    await endRole(store, assignment!.id, ACTOR)
+    const after = await call('/oauth/userinfo', bearer)
+    expect(after.status).toBe(401)
+    expect(after.headers.get('WWW-Authenticate')).toBe('Bearer error="invalid_token"')
+  })
+
+  it("lets a client revoke only its own tokens, and ignores another client's", async () => {
+    const { token } = await signedInPerson()
+    const first = await client()
+    const second = await client()
+    const firstAuth = basic(first.clientId, first.clientSecret!)
+    const code = (await codeFor(first.clientId, token)).get('code')!
+    const tokens = (await (
+      await call(
+        '/oauth/token',
+        form(
+          {
+            grant_type: 'authorization_code',
+            code,
+            code_verifier: VERIFIER,
+            redirect_uri: REDIRECT,
+          },
+          firstAuth,
+        ),
+      )
+    ).json()) as Record<string, string>
+    const revoked = await call(
+      '/oauth/revoke',
+      form({ token: tokens.refresh_token! }, basic(second.clientId, second.clientSecret!)),
+    )
+    // The same answer as for any unknown token, so it tells the other client nothing.
+    expect(revoked.status).toBe(200)
+    const refresh = await call(
+      '/oauth/token',
+      form({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token! }, firstAuth),
+    )
+    expect(refresh.status).toBe(200)
+  })
+
+  it('refuses a client_id in the form that differs from the Authorization header', async () => {
+    const first = await client()
+    const second = await client()
+    const response = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'refresh_token', refresh_token: 'kmrt_test', client_id: second.clientId },
+        basic(first.clientId, first.clientSecret!),
+      ),
+    )
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({
+      error: 'invalid_request',
+      error_description: 'client_id does not match the Authorization header',
+    })
+  })
+
+  it('reads the Basic and Bearer schemes in any case (RFC 7235)', async () => {
+    const { token } = await signedInPerson()
+    const { clientId, clientSecret } = await client()
+    const code = (await codeFor(clientId, token)).get('code')!
+    const exchanged = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'authorization_code', code, code_verifier: VERIFIER, redirect_uri: REDIRECT },
+        basic(clientId, clientSecret!).replace('Basic', 'basic'),
+      ),
+    )
+    expect(exchanged.status).toBe(200)
+    const tokens = (await exchanged.json()) as Record<string, string>
+    const info = await call('/oauth/userinfo', {
+      headers: { Authorization: `BEARER ${tokens.access_token}` },
+    })
+    expect(info.status).toBe(200)
+  })
+
   it('refuses UserInfo without a bearer token, or with a token that is not ours', async () => {
     const missing = await call('/oauth/userinfo')
     expect(missing.status).toBe(401)
@@ -659,6 +764,18 @@ describe('registered apps in the admin', () => {
     const refused = await post('/api/admin/apps', cookie, newApp)
     expect(refused.status).toBe(403)
     expect(await env.DB.prepare('SELECT count(*) AS n FROM oidc_clients').first('n')).toBe(0)
+
+    // Re-keying and removing someone else's app are refused too, with a fresh passkey,
+    // and leave the app, its secret and the audit log as they were.
+    const { id, clientId } = await client()
+    const before = await findClient(store, clientId)
+    expect((await post(`/api/admin/apps/${id}/rotate`, cookie)).status).toBe(403)
+    expect((await post(`/api/admin/apps/${id}/remove`, cookie)).status).toBe(403)
+    expect(await findClient(store, clientId)).toEqual(before)
+    const audited = await env.DB.prepare('SELECT count(*) AS n FROM audit_log WHERE target_id = ?')
+      .bind(id)
+      .first('n')
+    expect(audited).toBe(0)
   })
 
   it('refuses a signed-out visitor and a POST from another site', async () => {
@@ -673,15 +790,46 @@ describe('registered apps in the admin', () => {
     expect(cross.status).toBe(403)
   })
 
-  it('needs a fresh passkey to register or re-key, but not to list or remove', async () => {
+  it('needs a fresh passkey to register, re-key or remove, but not to list', async () => {
     const cookie = await admin(['chair'], false)
     const refused = await post('/api/admin/apps', cookie, newApp)
     expect(refused.status).toBe(403)
     expect(await refused.json()).toMatchObject({ data: { error: 'step_up_required' } })
-    const { id } = await client()
-    expect((await post(`/api/admin/apps/${id}/rotate`, cookie)).status).toBe(403)
+    const { id, clientId } = await client()
+    for (const action of ['rotate', 'remove']) {
+      const stale = await post(`/api/admin/apps/${id}/${action}`, cookie)
+      expect(stale.status).toBe(403)
+      expect(await stale.json()).toMatchObject({ data: { error: 'step_up_required' } })
+    }
+    expect(await findClient(store, clientId)).not.toBeNull()
     expect((await call('/api/admin/apps', { cookie })).status).toBe(200)
-    expect((await post(`/api/admin/apps/${id}/remove`, cookie)).status).toBe(200)
+  })
+
+  it('undoes the change when its audit entry is refused', async () => {
+    // An action the audit log does not allow stands in for a refused entry.
+    const refusedEntry = () => [
+      env.DB.prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES ('test-entry', 1, 'person:test', 'not_an_action', 'oidc_clients', 'x', 2)`,
+      ),
+    ]
+    await expect(
+      registerClient(
+        store,
+        { name: 'Sample App', redirectUris: [REDIRECT], confidential: true },
+        ACTOR,
+        now(),
+        refusedEntry,
+      ),
+    ).rejects.toThrow()
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM oidc_clients').first('n')).toBe(0)
+
+    const { id, clientId } = await client()
+    const before = await findClient(store, clientId)
+    await expect(rotateClientSecret(store, id, now(), refusedEntry)).rejects.toThrow()
+    expect(await findClient(store, clientId)).toEqual(before)
+    await expect(removeClient(store, id, refusedEntry)).rejects.toThrow()
+    expect(await findClient(store, clientId)).toEqual(before)
   })
 
   it('registers, shows the secret once, re-keys and removes, each one audited', async () => {

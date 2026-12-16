@@ -27,15 +27,20 @@ export default defineEventHandler(async (event) => {
     setResponseStatus(event, 422)
     return { ok: false, error: 'invalid' }
   }
-  const { store, db } = await appsStore(event)
+  const { store } = await appsStore(event)
   const now = nowSeconds()
   let registered
   try {
-    registered = await registerClient(store, parsed.data, actor.id, now)
+    registered = await registerClient(
+      store,
+      parsed.data,
+      actor.id,
+      now,
+      auditApp(store, 'register_oidc_client', actor.id, now),
+    )
   } catch (error) {
     refusal(error)
   }
-  await auditApp(db, 'register_oidc_client', registered.id, actor.id, now)
   setResponseStatus(event, 201)
   return {
     ok: true,

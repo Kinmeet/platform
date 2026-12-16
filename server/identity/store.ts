@@ -26,6 +26,15 @@ export function identityDb(d1: D1Database): IdentityDb {
 }
 
 /**
+ * The D1 binding under a store's Drizzle client, for a change that must be
+ * written in one D1 batch with a statement Drizzle doesn't describe, such as
+ * an audit entry (`audit_log` is not described for Drizzle yet, ADR-0017).
+ */
+export function rawD1(store: Pick<IdentityStore, 'db'>): D1Database {
+  return (store.db as unknown as { $client: D1Database }).$client
+}
+
+/**
  * The store from a Worker's bindings, or `null` when a key is not set up, so
  * the caller answers 503 rather than storing anything in the clear.
  */

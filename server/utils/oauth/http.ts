@@ -92,10 +92,21 @@ export async function readForm(event: H3Event): Promise<URLSearchParams | null> 
   return new URLSearchParams(text)
 }
 
+/**
+ * The credentials after an `Authorization` scheme, or `null` for another
+ * scheme. The scheme is matched without regard to case (RFC 7235 section 2.1).
+ */
+export function authScheme(header: string | undefined, scheme: 'basic' | 'bearer'): string | null {
+  const match = /^([A-Za-z]+) +(\S.*)$/.exec(header?.trim() ?? '')
+  if (!match || match[1]!.toLowerCase() !== scheme) return null
+  return match[2]!.trim()
+}
+
 function decodeBasic(header: string | undefined): { clientId: string; secret: string } | null {
-  if (!header?.startsWith('Basic ')) return null
+  const credentials = authScheme(header, 'basic')
+  if (credentials === null) return null
   try {
-    const decoded = atob(header.slice(6).trim())
+    const decoded = atob(credentials)
     const colon = decoded.indexOf(':')
     if (colon < 0) return null
     // RFC 6749 section 2.3.1: both parts are form-encoded before Basic encoding.

@@ -19,13 +19,14 @@
  *   calls this), not the fork's "primary admin".
  */
 import { asc, eq, inArray } from 'drizzle-orm'
+import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import type { P4Role } from '../../../shared/privacy/roles'
 import { groups } from '../../db/schema/identity'
 import { oidcClients, type OidcClient } from '../../db/schema/oidc'
 import { base64url, sha256Hex } from '../../utils/auth/crypto'
 import { effectiveGroupIds } from '../groups'
 import { activeGrants, isP4Role } from '../roles'
-import { IdentityError, nowSeconds, type IdentityStore } from '../store'
+import { IdentityError, nowSeconds, rawD1, type IdentityStore } from '../store'
 import { timingSafeEqual } from './jwt'
 
 export const MAX_REDIRECT_URIS = 10
@@ -158,6 +159,31 @@ export async function mayUseClient(
   return false
 }
 
+/**
+ * Statements to run in the same D1 batch as a change to a client, such as
+ * its audit entry, so both are written or neither is (D1 runs a batch as one
+ * transaction). Given the client's row id.
+ */
+export type Alongside = (rowId: string) => D1PreparedStatement[]
+
+const nothingAlongside: Alongside = () => []
+
+/**
+ * Runs a change and the statements alongside it as one D1 batch. The change
+ * is built by Drizzle and handed to D1 as its SQL and bound parameters, the
+ * same statement Drizzle would run.
+ */
+async function inOneBatch(
+  store: IdentityStore,
+  change: { toSQL(): { sql: string; params: unknown[] } },
+  rowId: string,
+  alongside: Alongside,
+): Promise<void> {
+  const d1 = rawD1(store)
+  const { sql, params } = change.toSQL()
+  await d1.batch([d1.prepare(sql).bind(...params), ...alongside(rowId)])
+}
+
 export interface NewClient {
   name: string
   redirectUris: readonly string[]
@@ -182,6 +208,7 @@ export async function registerClient(
   input: NewClient,
   actorId: string,
   now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
 ): Promise<RegisteredClient> {
   const name = checkName(input.name)
   const uris = checkRedirectUris(input.redirectUris)
@@ -190,7 +217,7 @@ export async function registerClient(
   const id = crypto.randomUUID()
   const clientId = `kmc_${random(16)}`
   const secret = input.confidential ? `kmcs_${random(32)}` : null
-  await store.db.insert(oidcClients).values({
+  const insert = store.db.insert(oidcClients).values({
     id,
     clientId,
     name,
@@ -204,6 +231,7 @@ export async function registerClient(
     createdAt: now,
     updatedAt: now,
   })
+  await inOneBatch(store, insert, id, alongside)
   return { id, clientId, clientSecret: secret }
 }
 
@@ -216,6 +244,7 @@ export async function rotateClientSecret(
   store: IdentityStore,
   id: string,
   now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
 ): Promise<string> {
   const [row] = await store.db
     .select({ hash: oidcClients.clientSecretHash })
@@ -225,7 +254,7 @@ export async function rotateClientSecret(
   if (!row) throw new IdentityError('client_not_found')
   if (!row.hash) throw new IdentityError('client_is_public')
   const secret = `kmcs_${random(32)}`
-  await store.db
+  const update = store.db
     .update(oidcClients)
     .set({
       clientSecretHash: await sha256Hex(secret),
@@ -233,6 +262,7 @@ export async function rotateClientSecret(
       updatedAt: now,
     })
     .where(eq(oidcClients.id, id))
+  await inOneBatch(store, update, id, alongside)
   return secret
 }
 
@@ -240,12 +270,18 @@ export async function rotateClientSecret(
  * Removes a client. Its codes and refresh tokens go with it (ON DELETE
  * CASCADE), so everyone signed in to it is signed out at their next refresh.
  */
-export async function removeClient(store: IdentityStore, id: string): Promise<void> {
-  const done = await store.db
-    .delete(oidcClients)
+export async function removeClient(
+  store: IdentityStore,
+  id: string,
+  alongside: Alongside = nothingAlongside,
+): Promise<void> {
+  const [row] = await store.db
+    .select({ id: oidcClients.id })
+    .from(oidcClients)
     .where(eq(oidcClients.id, id))
-    .returning({ id: oidcClients.id })
-  if (done.length === 0) throw new IdentityError('client_not_found')
+    .limit(1)
+  if (!row) throw new IdentityError('client_not_found')
+  await inOneBatch(store, store.db.delete(oidcClients).where(eq(oidcClients.id, id)), id, alongside)
 }
 
 /** Every registered client, by name. No secrets: only their first characters. */

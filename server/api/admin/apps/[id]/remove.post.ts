@@ -6,18 +6,18 @@ import { appsStore, auditApp, refusal } from '../../../../utils/admin/apps'
 
 /**
  * Removes an app (#233). Its codes and refresh tokens go with it, so nobody
- * stays signed in to it past their current 15-minute token. Needs
- * `apps.manage`. The audit entry keeps the removed row's id.
+ * stays signed in to it past their current 15-minute token. It can't be
+ * undone, so it needs `apps.manage` and a fresh passkey. The removal and its
+ * audit entry are written together or not at all.
  */
 export default defineEventHandler(async (event) => {
-  const actor = requirePermission(event, 'apps.manage')
+  const actor = requirePermission(event, 'apps.manage', { fresh: true })
   const id = getRouterParam(event, 'id') ?? ''
-  const { store, db } = await appsStore(event)
+  const { store } = await appsStore(event)
   try {
-    await removeClient(store, id)
+    await removeClient(store, id, auditApp(store, 'remove_oidc_client', actor.id, nowSeconds()))
   } catch (error) {
     refusal(error)
   }
-  await auditApp(db, 'remove_oidc_client', id, actor.id, nowSeconds())
   return { ok: true }
 })
