@@ -307,7 +307,7 @@
 }
 
 /*
- * The people list (#230, the founder's option D): count tiles that are also the status filter, a
+ * The people list (#392, the founder's option D): count tiles that are also the status filter, a
  * table whose open row is tinted, and a person or a new person in a slide-over above it. The
  * slide-over is moved to the end of the page, outside .admin-shell, so its rules aren't scoped.
  */
@@ -546,4 +546,10 @@
     color: var(--colour-text-muted);
     font-size: var(--text-small);
   }
+}
+
+/* A row's cells sit on their middle line, so the form's two lines and the age's two lines match. */
+.admin-shell .admin-reviews__table th,
+.admin-shell .admin-reviews__table td {
+  vertical-align: middle;
 }
