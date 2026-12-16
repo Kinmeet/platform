@@ -1,7 +1,7 @@
 /**
  * Email sign-in links for own-email helpers (ADR-0016 "Signing in", #232).
  *
- * Migration `0020_email_sign_in_links.sql` creates this table; this file
+ * Migration `0025_email_sign_in_links.sql` creates this table; this file
  * describes it for Drizzle (ADR-0017), and a test checks the two match.
  * Only the SHA-256 of a link's token is kept. A link works for 15 minutes and
  * once (using it deletes the row); an unused row is kept for an hour, as the

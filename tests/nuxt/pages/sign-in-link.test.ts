@@ -99,7 +99,8 @@ describe('the page an email link lands on', () => {
     expect(page.get('[role="alert"]').text()).toContain('needs the whole link')
     expect(page.find('#sign-in-link-button').exists()).toBe(false)
     expect(page.get('a[href="/sign-in"]').text()).toBe('Ask for a new link')
-    await expectFocusOn(page, '#sign-in-link-announcement')
+    // On opening, focus is left alone so the skip link stays first (the alert region speaks).
+    expect(document.activeElement).not.toBe(page.get('#sign-in-link-announcement').element)
     expect(signInCalls).toEqual([])
   })
 })

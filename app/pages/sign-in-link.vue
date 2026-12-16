@@ -20,15 +20,14 @@ function tokenFrom(hash: string): string | null {
   return value && /^[A-Za-z0-9_-]{32,100}$/.test(value) ? value : null
 }
 
-onMounted(async () => {
+onMounted(() => {
   token.value = tokenFrom(window.location.hash)
   if (window.location.hash) {
     history.replaceState(history.state, '', window.location.pathname + window.location.search)
   }
-  if (!token.value) {
-    failure.value = 'link_missing'
-    await focusFirst('sign-in-link-announcement')
-  }
+  // Announced by the alert region. Focus stays where the page starts, so the
+  // skip link is still the first thing to focus (site shell).
+  if (!token.value) failure.value = 'link_missing'
 })
 
 async function signIn() {
