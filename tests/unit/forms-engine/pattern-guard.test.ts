@@ -126,7 +126,9 @@ describe('the regex rule in a form', () => {
     // A hand-written definition: publishing would refuse it, and the engine still never runs it.
     const def = form(q('text.short', '(a+)+$'))
     const started = Date.now()
-    const result = evaluate(def, { a: `${'a'.repeat(SHORT - 1)}!` }, { today: '2026-12-15' })
+    // Short enough that, if the guard were ever bypassed, this takes seconds and fails rather than
+    // hanging the run; guarded, it takes microseconds.
+    const result = evaluate(def, { a: `${'a'.repeat(28)}!` }, { today: '2026-12-15' })
     expect(result.issues).toEqual({})
     expect(Date.now() - started).toBeLessThan(1000)
   })
@@ -142,6 +144,9 @@ describe('the regex rule in a form', () => {
       ['text.short', '^[A-Z]+-\\d+$'],
       ['text.long', '^\\d+$'],
       ['text.long', '\\bmeet\\b'],
+      // At the budget's edge on each ceiling, so a regression in the cost model shows up here.
+      ['text.short', '^a{0,9}a{0,9}a{0,9}a{0,9}b'],
+      ['text.long', '^a{0,9}a{0,9}a{0,9}a{0,9}b'],
     ] as const) {
       expect(patternFault(source, TEXT_MAX[type])).toBeNull()
       const def = form(q(type, source))
