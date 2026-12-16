@@ -857,4 +857,12 @@ test('on the groups page, focus follows the keyboard to the group, the rename an
   await expectNoAxeFailures(page)
   await page.keyboard.press('Enter')
   await expect(actions).toBeFocused()
+
+  // Back to the list: focus goes to the group's row there.
+  await page.getByRole('link', { name: 'All groups and teams' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/groups')
+  await expect(
+    list.getByRole('link', { name: /Sample Group.*In All group volunteers/ }),
+  ).toBeFocused()
 })

@@ -55,13 +55,35 @@ function insideText(group: GroupOverview) {
 }
 
 const creating = ref(false)
+
+// Back to the list (the phone's link, or the browser's Back) removes the open group and whatever
+// had focus in it. Focus goes to that group's row, or to the list's heading (Robin, #409).
+const split = useTemplateRef<HTMLElement>('split')
+watch(
+  () => props.selectedId,
+  async (now, before) => {
+    if (now || !before) return
+    await nextTick()
+    const active = document.activeElement
+    if (active && active !== document.body && split.value?.contains(active)) return
+    const row = split.value?.querySelector<HTMLElement>(`[data-group="${before}"]`)
+    if (row && row.offsetParent !== null) row.focus()
+    else split.value?.querySelector<HTMLElement>('#groups-list-title')?.focus()
+  },
+)
+
+// How many are shown, said only once the search or filter has changed, not on first load.
+const announce = ref(false)
+watch([query, filter], () => {
+  announce.value = true
+})
 </script>
 
 <template>
-  <div class="groups-split" :class="{ 'groups-split--open': props.selectedId }">
+  <div ref="split" class="groups-split" :class="{ 'groups-split--open': props.selectedId }">
     <nav class="groups-list" :aria-label="t('admin.groups.title')">
       <div class="groups-list__head">
-        <h1>{{ t('admin.groups.title') }}</h1>
+        <h1 id="groups-list-title" tabindex="-1">{{ t('admin.groups.title') }}</h1>
         <UButton
           v-if="canManage"
           icon="i-lucide-plus"
@@ -97,7 +119,7 @@ const creating = ref(false)
 
       <!-- Says how many are shown as the search or filter changes (Robin, #409). -->
       <p class="sr-only" role="status">
-        {{ data ? t('admin.groups.shown_count', { count: shownCount }) : '' }}
+        {{ data && announce ? t('admin.groups.shown_count', { count: shownCount }) : '' }}
       </p>
       <p v-if="status === 'pending' && !data" role="status" class="groups-list__note">
         {{ t('admin.groups.loading') }}
@@ -115,6 +137,7 @@ const creating = ref(false)
           <li v-for="group in section.rows" :key="group.id">
             <NuxtLink
               :to="`/admin/groups/${group.id}`"
+              :data-group="group.id"
               class="groups-row"
               :aria-current="group.id === props.selectedId ? 'page' : undefined"
             >

@@ -307,6 +307,9 @@ async function bulk(kind: 'manager' | 'member' | 'remove') {
 const adding = ref(route.query.new === '1')
 const addRole = ref<'member' | 'manager'>(route.query.new === '1' ? 'manager' : 'member')
 const find = ref('')
+// How many match, said only when the search changes, so it doesn't talk over the notice after
+// someone is added (Robin, #409).
+const matchText = ref('')
 // The people list is fetched (and audited) only when someone opens the add box.
 const { data: everyone, execute: loadEveryone } = useFetch<{
   people: { id: string; callName: string; status: string }[]
@@ -332,6 +335,10 @@ const candidates = computed(() => {
     .sort((a, b) => a.callName.localeCompare(b.callName, 'en-GB'))
     .slice(0, 8)
 })
+watch(find, async () => {
+  await nextTick()
+  matchText.value = t('admin.groups.can_add_count', { count: candidates.value.length })
+})
 function add(person: { id: string; callName: string }) {
   const role = addRole.value
   return change(
@@ -354,12 +361,25 @@ const roleChoices = computed(() =>
 // where the page's own heading takes focus as usual.
 const created = useState<string | null>('admin:groups:created-refusal', () => null)
 let focusWhenLoaded = !useNuxtApp().isHydrating
+// A group that can't be opened: its refusal takes focus instead.
+watch(refusal, async (code) => {
+  if (!code || !focusWhenLoaded) return
+  focusWhenLoaded = false
+  await focusOn('[data-refusal]')
+})
 watch(
   [() => props.id, () => data.value?.group.id],
   async ([id, loaded]) => {
     if (!focusWhenLoaded || id !== loaded) return
     focusWhenLoaded = false
+    // A refusal carried over from making it comes first; then Find someone, if the box shows.
+    if (said.value && !said.value.ok) {
+      await nextTick()
+      notice.value?.focus()
+      return
+    }
     await focusOn(adding.value ? '#groups-find' : '#groups-title')
+    if (!root.value?.contains(document.activeElement)) await focusOn('#groups-title')
   },
   { immediate: true },
 )
@@ -377,7 +397,7 @@ takeCreatedRefusal()
     <p v-if="status === 'pending' && !data" role="status" class="groups-detail__pad">
       {{ t('admin.groups.loading_one') }}
     </p>
-    <div v-else-if="refusal" role="alert" class="groups-detail__pad">
+    <div v-else-if="refusal" role="alert" class="groups-detail__pad" tabindex="-1" data-refusal>
       <AdminPeopleRefusal :code="refusal" />
     </div>
     <template v-else-if="data && group">
@@ -633,7 +653,7 @@ takeCreatedRefusal()
             </div>
           </div>
           <p class="sr-only" role="status">
-            {{ everyone ? t('admin.groups.can_add_count', { count: candidates.length }) : '' }}
+            {{ matchText }}
           </p>
           <ul
             v-if="candidates.length"
