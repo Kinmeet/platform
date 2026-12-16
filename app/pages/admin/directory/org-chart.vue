@@ -3,7 +3,7 @@
 // reports to whom, worked out from who manages each group (shared/directory). The same data and
 // permission as the directory, so nothing new is read, sent or stored: community names and roles
 // only (firm rule 3, P3). A person opens in the directory's slide-over.
-import { orgChart } from '#shared/directory/org-chart'
+import { chartKey, orgChart } from '#shared/directory/org-chart'
 import { ORG_CHART } from '~/composables/useOrgChart'
 
 definePageMeta({ layout: 'admin' })
@@ -135,6 +135,7 @@ provide(ORG_CHART, {
         </UFormField>
         <USwitch
           v-model="showSafeguarding"
+          :aria-describedby="showSafeguarding ? 'safeguarding-note' : undefined"
           :label="t('admin.org_chart.safeguarding')"
           size="lg"
           class="org-chart__switch"
@@ -149,7 +150,7 @@ provide(ORG_CHART, {
           }}
         </template>
       </p>
-      <p v-if="showSafeguarding" class="directory-note">
+      <p v-if="showSafeguarding" id="safeguarding-note" class="directory-note">
         {{ t('admin.org_chart.safeguarding_note') }}
       </p>
 
@@ -158,28 +159,11 @@ provide(ORG_CHART, {
         <p class="m-0 text-muted">{{ t('admin.org_chart.board_lead') }}</p>
         <ul v-if="board.length > 0" class="org-board__people">
           <li v-for="person in board" :key="person.id">
-            <button
-              type="button"
-              :class="[
-                'org-person',
-                'org-person--small',
-                {
-                  'org-person--match': matched.has(person.id),
-                  'org-person--dim': searching && !onLine.has(person.id),
-                  'org-person--safeguarding': safeguarding.has(person.id),
-                },
-              ]"
-              @click="personId = person.id"
-            >
-              <span class="org-person__name">{{ visibleText(person.callName) }}</span>
-              <span class="org-person__role">{{ person.roles.map(roleTitle).join(', ') }}</span>
-              <span v-if="safeguarding.has(person.id)" class="org-person__flag">{{
-                t('admin.org_chart.safeguarding_badge')
-              }}</span>
-              <span v-if="matched.has(person.id)" class="sr-only">{{
-                t('admin.org_chart.match')
-              }}</span>
-            </button>
+            <AdminOrgChartPerson
+              :id="person.id"
+              :role="person.roles.map(roleTitle).join(', ')"
+              small
+            />
           </li>
         </ul>
         <p v-else class="m-0">{{ t('admin.org_chart.board_none') }}</p>
@@ -187,15 +171,10 @@ provide(ORG_CHART, {
 
       <section class="org-tree-scroll" aria-labelledby="chart-heading">
         <h2 id="chart-heading" class="sr-only">{{ t('admin.org_chart.chart_label') }}</h2>
-        <ul class="org-tree org-branch">
-          <AdminOrgChartItem
-            v-for="item in chart"
-            :key="
-              item.kind === 'person' ? item.id : item.kind === 'vacancy' ? item.groupId : 'stack'
-            "
-            :item="item"
-          />
+        <ul v-if="chart.length > 0" class="org-tree org-branch">
+          <AdminOrgChartItem v-for="item in chart" :key="chartKey(item)" :item="item" />
         </ul>
+        <p v-else class="m-0">{{ t('admin.org_chart.board_only') }}</p>
       </section>
     </div>
 

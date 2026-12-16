@@ -1578,14 +1578,15 @@
       "chart_label": "Reporting lines",
       "search_label": "Find someone",
       "search_placeholder": "Name or role",
-      "safeguarding": "Show who takes safeguarding concerns",
+      "safeguarding": "Show safeguarding roles",
       "safeguarding_note": "Safeguarding concerns go straight to the safeguarding lead, whatever the reporting line. Group safeguarding contacts pass them on.",
       "safeguarding_badge": "Safeguarding",
       "found": "{count} person matches. Their reporting line is highlighted. | {count} people match. Their reporting lines are highlighted.",
       "no_match": "Nobody matches that. Check the spelling.",
       "match": "(matches your search)",
       "vacancy": "Nobody manages {group} yet.",
-      "vacancy_note": "Its volunteers report to {name} for now."
+      "vacancy_note": "Its volunteers report to {name} for now.",
+      "board_only": "Everyone listed is on the board, and nobody reports to them yet."
     }
   },
   "error_page": {

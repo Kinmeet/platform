@@ -154,7 +154,7 @@ test('The org chart shows who reports to whom, with a gap where nobody manages a
 
   await page.getByRole('searchbox', { name: 'Find someone' }).fill('Birch')
   await expect(page.getByText('1 person matches.')).toBeVisible()
-  await page.getByRole('switch', { name: 'Show who takes safeguarding concerns' }).click()
+  await page.getByRole('switch', { name: 'Show safeguarding roles' }).click()
   await expect(
     page.getByText('Safeguarding concerns go straight to the safeguarding lead'),
   ).toBeVisible()

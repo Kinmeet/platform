@@ -14,6 +14,13 @@ export type ChartItem =
   | { kind: 'vacancy'; groupId: string; managerId: string; children: ChartItem[] }
   | { kind: 'stack'; ids: string[] }
 
+/** A stable key for a chart item among its siblings. */
+export function chartKey(item: ChartItem): string {
+  if (item.kind === 'person') return item.id
+  if (item.kind === 'vacancy') return `vacancy:${item.groupId}`
+  return `stack:${item.ids[0] ?? ''}`
+}
+
 /**
  * @param peopleIds everyone, in the order to show them
  * @param hidden people shown elsewhere (the board) and left out of the tree unless someone
@@ -27,15 +34,32 @@ export function orgChart(
   const primary = (id: string) => lines.reportsTo.get(id)?.[0]
   const kidsOf = (id: string) =>
     (lines.reportsFrom.get(id) ?? []).filter((kid) => primary(kid)?.managerId === id)
-  const shown = (id: string) => !hidden.has(id) || kidsOf(id).length > 0
+  /**
+   * Whether someone belongs in the tree: anyone not shown elsewhere, and a board member only when
+   * someone who is in the tree reports to them (not when their only reports are on the board too).
+   */
+  const shownMemo = new Map<string, boolean>()
+  function shown(id: string, visiting: ReadonlySet<string> = new Set()): boolean {
+    if (!hidden.has(id)) return true
+    const known = shownMemo.get(id)
+    if (known !== undefined) return known
+    if (visiting.has(id)) return false
+    const inner = new Set(visiting).add(id)
+    const result = kidsOf(id).some((kid) => shown(kid, inner))
+    if (visiting.size === 0) shownMemo.set(id, result)
+    return result
+  }
+  /** Everyone already drawn, so nobody is drawn twice. */
+  const placed = new Set<string>()
 
   /** The people under one manager, or under one of their vacancies, as chart items. */
   function branch(ids: string[], path: ReadonlySet<string>): ChartItem[] {
     const items: ChartItem[] = []
     const stack: string[] = []
     for (const id of ids) {
-      if (path.has(id) || !shown(id)) continue
-      const below = kidsOf(id).filter((kid) => !path.has(kid) && shown(kid))
+      if (path.has(id) || placed.has(id) || !shown(id)) continue
+      placed.add(id)
+      const below = kidsOf(id).filter((kid) => !path.has(kid) && !placed.has(kid) && shown(kid))
       if (below.length === 0) stack.push(id)
       else items.push(node(id, path))
     }
@@ -62,5 +86,13 @@ export function orgChart(
   }
 
   const roots = peopleIds.filter((id) => (lines.reportsTo.get(id) ?? []).length === 0)
-  return branch(roots, new Set())
+  const chart = branch(roots, new Set())
+  // People whose reporting lines loop (two managers who each manage a group inside the other's)
+  // have no way up to the top, so walking down from it never reaches them. Start a new tree at
+  // the first of them, in the order given, until everyone is drawn.
+  for (const id of peopleIds) {
+    if (placed.has(id) || !shown(id)) continue
+    chart.push(...branch([id], new Set()))
+  }
+  return chart
 }

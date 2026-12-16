@@ -745,7 +745,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-width: 9rem;
+  /* Shrinks on a narrow screen, so deep nesting never makes the page scroll sideways (Robin). */
+  min-width: min(9rem, 100%);
   max-width: 12rem;
   margin: 0 auto;
   padding: var(--space-2);
@@ -778,6 +779,8 @@
 @media (min-width: 64rem) {
   .org-tree-scroll {
     max-width: 100%;
+    /* Room for the top box's focus ring inside the scroll area. */
+    padding-top: var(--space-2);
     padding-bottom: var(--space-4);
     overflow-x: auto;
   }

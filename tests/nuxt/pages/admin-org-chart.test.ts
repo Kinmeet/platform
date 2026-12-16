@@ -113,6 +113,8 @@ describe('the org chart', () => {
       expect.arrayContaining(['Test Cedar', 'Test Ash', 'Test Birch']),
     )
     expect(names(page, '.org-person--dim')).toEqual(['Test Dell'])
+    // The board marks the line the same way as the tree (Robin, #410).
+    expect(names(page, '.org-board .org-person--line')).toEqual(['Test Cedar'])
   })
 
   it('says so when nobody matches', async () => {

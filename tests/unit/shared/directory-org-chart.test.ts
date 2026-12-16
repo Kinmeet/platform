@@ -99,4 +99,46 @@ describe('the org chart', () => {
   it('is empty with nobody in it', () => {
     expect(orgChart([], reportingLines([], []))).toEqual([])
   })
+
+  it('still shows people whose reporting lines loop, each once (Theo, #410)', () => {
+    // A manages g1, which sits inside g2; B manages g2 and g3, which sits inside g4; A manages g4.
+    const looped = [
+      group('g1', ['a'], ['g2']),
+      group('g2', ['b']),
+      group('g3', ['b'], ['g4']),
+      group('g4', ['a']),
+    ]
+    const team = [
+      person('a', [
+        ['g1', 'manager'],
+        ['g4', 'manager'],
+      ]),
+      person('b', [
+        ['g2', 'manager'],
+        ['g3', 'manager'],
+      ]),
+      person('member', [['g1', 'member']]),
+    ]
+    const teamIds = team.map((p) => p.id)
+    const loopLines = reportingLines(team, looped)
+    expect(teamIds.every((id) => (loopLines.reportsTo.get(id) ?? []).length > 0)).toBe(true)
+    const placed = JSON.stringify(orgChart(teamIds, loopLines)).match(/"(a|b|member)"/g) ?? []
+    expect(placed.sort()).toEqual(['"a"', '"b"', '"member"'])
+  })
+
+  it('leaves out a board member whose only reports are on the board too (Theo, #410)', () => {
+    const board = [group('board', ['chair']), group('sample', ['organiser'])]
+    const team = [
+      person('chair', [['board', 'manager']]),
+      person('trustee-one', [['board', 'member']]),
+      person('trustee-two', [['board', 'member']]),
+      person('organiser', [['sample', 'manager']]),
+    ]
+    const chart = orgChart(
+      team.map((p) => p.id),
+      reportingLines(team, board),
+      new Set(['chair', 'trustee-one', 'trustee-two']),
+    )
+    expect(chart).toEqual([{ kind: 'stack', ids: ['organiser'] }])
+  })
 })
