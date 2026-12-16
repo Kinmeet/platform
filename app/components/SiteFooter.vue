@@ -27,6 +27,11 @@ const links = liveLinks(footerNav)
             <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
           </template>
         </i18n-t>
+        <!-- The way in for volunteers who help run Kinmeet (#398); signing in lands on the admin
+             screens. -->
+        <p class="small">
+          <NuxtLink to="/sign-in">{{ t('site.footer.volunteer_sign_in') }}</NuxtLink>
+        </p>
       </div>
       <nav
         v-if="links.length > 0"
