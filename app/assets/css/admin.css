@@ -550,6 +550,63 @@
   }
 }
 
+/* Safeguarding casework (design D). The gate before the passkey check is the band in its
+   waiting colours; items are numbered in the display face, like the design. */
+.admin-band--gate {
+  border: var(--border);
+  background: var(--colour-sunwarm-light);
+  box-shadow: var(--shadow-button);
+}
+.sg-number {
+  color: var(--colour-heading);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: var(--weight-display);
+  white-space: nowrap;
+}
+/* What someone wrote is read, not scanned: body size, a reading measure, room between lines. */
+.sg-text {
+  max-width: 62ch;
+  font-size: var(--text-body-large);
+  line-height: 1.55;
+}
+.sg-answers dt {
+  margin-top: var(--space-3);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+}
+.sg-answers dd {
+  margin: var(--space-1) 0 0;
+}
+.sg-source {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--colour-rule);
+}
+.sg-source summary {
+  cursor: pointer;
+  font-weight: var(--weight-bold);
+}
+.sg-hidden {
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-note);
+  background: var(--colour-sand);
+  text-align: center;
+}
+.sg-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sg-notes li {
+  padding: var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--colour-sand);
+}
+
 /* A row's cells sit on their middle line, so the form's two lines and the age's two lines match. */
 .admin-shell .admin-reviews__table th,
 .admin-shell .admin-reviews__table td {

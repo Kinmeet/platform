@@ -858,19 +858,30 @@ test.describe('the admin areas', () => {
     await expect(page.locator('h1')).toHaveText('Say hello messages')
   })
 
-  test('say hello shows the say hello form, and its screens come back to it', async ({ page }) => {
+  test('say hello shows who is waiting, and the form screen comes back to it', async ({ page }) => {
     await open(page, '/admin/hello')
-    await expect(page.getByRole('heading', { name: 'The say hello form at /f/hello' })).toHaveCount(
-      1,
-    )
-    const read = page.getByRole('link', { name: 'Read the messages from /f/hello' })
-    await expect(read).toHaveAttribute('href', /^\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
-    await read.click()
-    await expect(page).toHaveURL(/\/responses$/)
-    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
-    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+    const glance = page.getByRole('region', { name: 'At a glance' })
+    // seed-hello.ts: three waiting, the oldest nine days; three replied and kept, two deleted.
+    await expect(glance).toContainText('Waiting for a reply3')
+    await expect(glance).toContainText('The oldest has waited 9 days, past the week we promise.')
+    await expect(glance).toContainText('Replied5')
+    await expect(glance).toContainText('3 are still kept.')
+    const rows = page.locator('main table tbody tr')
+    await expect(rows).toHaveCount(3)
+    // Waiting oldest first, as they should be answered.
+    await expect(rows.first()).toContainText('Sample Otter')
+    await expect(rows.first()).toContainText('Waiting 9 days')
+    await expect(page.locator('main table')).not.toContainText('example.org')
 
-    await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
+    await page.getByRole('link', { name: /^Replied/ }).click()
+    await expect(page).toHaveURL(/show=replied/)
+    await expect(rows.first()).toContainText('Sample Wren')
+    await expect(page.getByRole('link', { name: /^Replied/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+
+    await page.getByRole('link', { name: 'Change the form' }).click()
     await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
     // The builder's way back is the admin bar's trail.
     await page
@@ -878,6 +889,33 @@ test.describe('the admin areas', () => {
       .getByRole('link', { name: 'Say hello' })
       .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+  })
+
+  test('a say hello message opens as a conversation, and closing it goes back to its row', async ({
+    page,
+  }) => {
+    await open(page, '/admin/hello')
+    const opener = page.getByRole('button', { name: 'Open the conversation with Test Kestrel' })
+    await opener.click()
+    const dialog = page.getByRole('dialog', { name: 'Test Kestrel' })
+    await expect(dialog).toBeVisible()
+    await expect(page).toHaveURL(/message=/)
+    await expect(dialog).toContainText('test.kestrel@example.org')
+    await expect(dialog).toContainText('Do they need to stay the whole time?')
+    await expect(dialog.getByRole('button', { name: 'Mark as replied' })).toBeVisible()
+    await expectNoAxeFailures(page)
+
+    // A check before passing it on, which says what happens, and can be backed out of.
+    await dialog.getByRole('button', { name: 'Pass to safeguarding' }).click()
+    await expect(dialog).toContainText('Only the lead and deputy will be able to read it')
+    await expect(dialog.getByRole('button', { name: 'Yes, pass it on' })).toBeFocused()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog.getByRole('button', { name: 'Pass to safeguarding' })).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(opener).toBeFocused()
+    await expect(page).not.toHaveURL(/message=/)
   })
 
   test('applications lists the application forms only, and their screens come back to it', async ({
@@ -986,4 +1024,29 @@ test('a draft page whose copy is not written stays a 404 even to a signed-in adm
   expect(promisePage.published).toBe(false)
   const response = await page.goto(promisePage.path)
   expect(response?.status()).toBe(404)
+})
+
+// Someone already signed in who opens the sign-in page goes straight on, to where `next` asks
+// if it is an admin page, otherwise to the admin's front page.
+test('the sign-in page sends someone already signed in on to the admin', async ({ page }) => {
+  const visits = [
+    ['/sign-in', '/admin'],
+    ['/sign-in?next=%2Fadmin%2Fpeople', '/admin/people'],
+    ['/sign-in?next=https%3A%2F%2Fexample.org%2F', '/admin'],
+  ] as const
+  for (const [path, to] of visits) {
+    const response = await page.request.get(path, { maxRedirects: 0 })
+    expect(response.status(), path).toBe(303)
+    expect(response.headers().location, path).toBe(to)
+    // The redirect belongs to this session: it carries the P5 headers and is never cached.
+    expect(response.headers()['cache-control'], path).toContain('no-store')
+    expect(response.headers()['content-security-policy'], path).toContain("default-src 'self'")
+  }
+  // A problem to explain still shows the page, so the person can read it.
+  const problem = await page.request.get('/sign-in?problem=expired', { maxRedirects: 0 })
+  expect(problem.status()).toBe(200)
+  // So does a registered app asking them to sign in again or to switch account.
+  const authorise = encodeURIComponent('/oauth/authorize?client_id=sample-app&scope=openid')
+  const again = await page.request.get(`/sign-in?next=${authorise}`, { maxRedirects: 0 })
+  expect(again.status()).toBe(200)
 })

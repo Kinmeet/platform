@@ -11,8 +11,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** The encrypted store's table. */
-export const SAFEGUARDING_TABLE = /safeguarding_items/i
+/**
+ * The encrypted store's tables: the items, and the lead's casework beside them (design D): sealed
+ * notes and where each item is up to.
+ */
+export const SAFEGUARDING_TABLE = /safeguarding_(?:items|notes|status)/i
 
 /** The store's key secrets, current and previous. */
 export const SAFEGUARDING_KEY = /safeguarding_key/i
@@ -117,7 +120,8 @@ export function unknownD1Paths(text, allowedIds) {
  * or a Worker the hook cannot see, is refused.
  */
 export function cloudflareCallReason(text) {
-  if (SAFEGUARDING_TABLE.test(text)) return 'it touches the safeguarding_items table'
+  if (SAFEGUARDING_TABLE.test(text))
+    return 'it touches a safeguarding table (items, notes or status)'
   if (SAFEGUARDING_KEY.test(text)) {
     const scripts = [...text.matchAll(/\/workers\/scripts\//gi)].length
     if (LIVE_WORKER.test(text) || scripts === 0 || unknownScriptPaths(text).length > 0)
@@ -127,7 +131,7 @@ export function cloudflareCallReason(text) {
 }
 
 export const SAFEGUARDING_MESSAGE =
-  'Agents never query, change or export the safeguarding_items table on a real database, never see a ' +
+  'Agents never query, change or export the safeguarding tables (items, notes, status) on a real database, never see a ' +
   'safeguarding key, and never read, set or rotate the live key. Only the acting safeguarding lead reads ' +
   'records, through the audited safeguarding view. See .claude/rules/safeguarding-data.md, and ask your ' +
   'EM if you think you need access.'
