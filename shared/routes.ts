@@ -73,6 +73,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     // Setting up a passkey from an enrolment link, and the passkey re-check (#232). Not indexed.
     { path: '/passkey/enrol', form: false },
     { path: '/passkey/confirm', form: false },
+    // A sign-in to a registered app that can't go ahead (#233). Not indexed.
+    { path: '/oauth/blocked', form: false },
     // Where an email sign-in link lands (#232); it uses the link only when the button is pressed. Not indexed.
     { path: '/sign-in-link', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
@@ -125,6 +127,8 @@ export const accessRoutes: readonly string[] = [
   // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
   '/admin/passkey',
   '/admin/safeguarding',
+  // Registered apps for the platform's sign-in provider (#233).
+  '/admin/apps',
   // The volunteer directory and its groups page (#234).
   '/admin/directory',
   '/admin/directory/groups',
@@ -179,6 +183,11 @@ export const bodyLimits: Readonly<Record<string, number>> = {
   // Enrolling carries the new public key and its attestation: REGISTRATION_BODY_CAP.
   '/api/auth/passkey/enrol/finish': 16 * 1024,
   '/api/auth/passkey/switch-over/finish': 16 * 1024,
+  // The provider's form bodies (#233): OAUTH_FORM_CAP in server/utils/oauth/http.ts.
+  '/oauth/token': 4 * 1024,
+  '/oauth/revoke': 4 * 1024,
+  // Registering an app: up to ten redirect URLs and its allow-lists.
+  '/api/admin/apps': 16 * 1024,
 }
 
 /** Routes with an id in the path, which `bodyLimits` can't name one by one. */
