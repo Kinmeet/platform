@@ -31,7 +31,7 @@
   /* Notice backgrounds (Nuxt UI alerts, app.config.ts): pale tints that keep bark text,
      the role colour's icon and outline well above 4.5:1. */
   --colour-error-tint: #fbe3d8;
-  --colour-sunwarm-tint: #fbecd2;
+  --colour-warning-tint: #fbecd2;
   /* A deep amber for warning outlines, icons and text: sunwarm itself is too light. */
   --colour-warning-base: #7a4a05;
 
