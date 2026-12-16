@@ -3,8 +3,8 @@
 // the page and nothing else to read, so the way in is the first thing anyone sees. The pages
 // draw the panel with `SignInShell`. Under it sit the link to the source code (AGPL section 13,
 // as on every page) and, once published, the two statements a person may want before signing
-// in (how we handle data, accessibility). The wordmark in the panel is the way home. These
-// pages are never indexed.
+// in (how we handle data, accessibility), after a link back to the website. The wordmark in the
+// panel goes home too. These pages are never indexed.
 import { SOURCE_CODE_URL, footerNav, linkHref, liveLinks } from '#shared/site-nav'
 
 const { t } = useI18n()

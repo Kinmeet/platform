@@ -151,6 +151,13 @@ test('the sidebar keeps its names when narrowed, and moving page puts focus on i
   // Narrowed to icons, every link still has its name (Robin, #372).
   const people = menu.getByRole('link', { name: 'People', exact: true })
   await expect(people).toBeVisible()
+  // The way back to the public site keeps its name too, read out and in a tooltip (#398).
+  const site = page
+    .getByRole('complementary')
+    .getByRole('link', { name: 'Go to the Kinmeet website', exact: true })
+  await expect(site).toHaveAttribute('href', '/')
+  await site.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Go to the Kinmeet website')
   await expectNoAxeFailures(page)
   // Following a sidebar link reads out the new page: focus moves to its heading.
   await people.click()
