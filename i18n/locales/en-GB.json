@@ -1660,6 +1660,7 @@
       "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
     },
     "tryAgain": "Try again",
+    "or": "or",
     "passkey": {
       "button": "Sign in with your passkey",
       "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
@@ -1744,6 +1745,10 @@
       "other_account": "Sign in with a different account",
       "home": "Go to the Kinmeet home page"
     }
+  },
+  "signInShell": {
+    "sticker": "For volunteers",
+    "footerLabel": "About this site"
   },
   "signInLink": {
     "title": "Sign in with your link",

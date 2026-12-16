@@ -150,6 +150,21 @@ describe('applying the nonce to a rendered page', () => {
     expect(html.bodyAttrs[0]).toBe('')
   })
 
+  it('removes the empty style attributes Nuxt UI icons render in the page content', () => {
+    // An icon from Nuxt Icon renders `style=""` on its <svg>; under style-src 'self' even an
+    // empty style attribute is a violation (the sign-in pages' icons, found by the e2e scan).
+    const html = page()
+    html.body = [
+      '<button><svg class="iconify" style="" width="1em"></svg>Go</button>' +
+        '<p>style=&quot;&quot; in text</p><span style="color:red"></span>',
+    ]
+    applyNonce(html, 'n')
+    expect(html.body[0]).toBe(
+      '<button><svg class="iconify" width="1em"></svg>Go</button>' +
+        '<p>style=&quot;&quot; in text</p><span style="color:red"></span>',
+    )
+  })
+
   it('never stamps a script that reached the rendered page content', () => {
     const html = page()
     applyNonce(html, 'n')

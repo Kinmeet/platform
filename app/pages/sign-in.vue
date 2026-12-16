@@ -30,6 +30,12 @@ const mailSignInHref = computed(() =>
     : '/api/auth/sign-in',
 )
 
+/** The "or" between the ways to sign in: a 2px rule in the site's rule colour. */
+const separatorUi = {
+  border: 'border-t-2 border-(--colour-rule)',
+  label: 'text-(length:--text-small) font-bold text-(--colour-text-muted)',
+}
+
 const busy = ref(false)
 const failure = ref<string | null>(null)
 const recoveredNext = ref<string | null>(null)
@@ -53,65 +59,85 @@ async function signIn() {
   }
 }
 
-useHead({
-  title: () => t('signIn.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'sign-in' })
+
+useHead({ title: () => t('signIn.title') })
 </script>
 
 <template>
-  <div class="statement-page">
-    <h1>{{ t('signIn.title') }}</h1>
-    <template v-if="mailProblem">
-      <p>{{ t('signIn.lead') }}</p>
-      <p role="status">{{ t(`signIn.problem.${mailProblem}`) }}</p>
-    </template>
-    <p v-else>{{ t('signIn.intro') }}</p>
+  <SignInShell :title="t('signIn.title')" :intro="t('signIn.intro')">
+    <div v-if="mailProblem" role="status">
+      <UAlert
+        color="error"
+        variant="subtle"
+        icon="i-lucide-circle-alert"
+        :title="t('signIn.lead')"
+        :description="t(`signIn.problem.${mailProblem}`)"
+      />
+    </div>
 
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
         variant="subtle"
+        icon="i-lucide-circle-alert"
         :title="t(`passkey.problem.${failure}`)"
       />
       <UAlert
         v-if="recoveredNext"
-        color="warning"
+        color="error"
         variant="subtle"
+        icon="i-lucide-shield-alert"
         :title="t('signIn.passkey.recovered')"
       />
     </div>
 
-    <p v-if="recoveredNext">
-      <UButton
-        id="passkey-next"
-        :to="recoveredNext"
-        external
-        :label="t('signIn.passkey.continue')"
-      />
-    </p>
+    <UButton
+      v-if="recoveredNext"
+      id="passkey-next"
+      :to="recoveredNext"
+      external
+      block
+      size="lg"
+      :label="t('signIn.passkey.continue')"
+    />
     <template v-else>
-      <p>
+      <div class="sign-in-method">
         <UButton
           id="passkey-button"
+          block
+          size="lg"
+          icon="i-lucide-key-round"
           :loading="busy"
           :label="t('signIn.passkey.button')"
           @click="signIn"
         />
-      </p>
-      <p>{{ t('signIn.passkey.noPasskey') }}</p>
+        <p class="small muted">{{ t('signIn.passkey.noPasskey') }}</p>
+      </div>
+
+      <USeparator :label="t('signIn.or')" :ui="separatorUi" />
 
       <SignInEmailLink />
 
-      <h2>{{ t('signIn.mail.heading') }}</h2>
-      <p>{{ t('signIn.mail.intro') }}</p>
-      <!-- A link, not a form: the server answers with a redirect to Kinmeet
-           mail, and the CSP's form-action 'self' blocks a form whose
-           redirect leaves this origin, so a form button here did nothing. -->
-      <a :href="mailSignInHref" class="button button--secondary">
-        {{ mailProblem ? t('signIn.tryAgain') : t('signIn.mail.button') }}
-      </a>
+      <USeparator :label="t('signIn.or')" :ui="separatorUi" />
+
+      <section class="sign-in-method" aria-labelledby="mail-heading">
+        <h2 id="mail-heading">{{ t('signIn.mail.heading') }}</h2>
+        <p class="small muted">{{ t('signIn.mail.intro') }}</p>
+        <!-- A link, not a form: the server answers with a redirect to Kinmeet
+             mail, and the CSP's form-action 'self' blocks a form whose
+             redirect leaves this origin, so a form button here did nothing. -->
+        <UButton
+          :to="mailSignInHref"
+          external
+          block
+          size="lg"
+          variant="outline"
+          icon="i-lucide-mail"
+          :label="mailProblem ? t('signIn.tryAgain') : t('signIn.mail.button')"
+        />
+      </section>
     </template>
-  </div>
+  </SignInShell>
 </template>

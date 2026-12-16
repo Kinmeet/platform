@@ -20,21 +20,29 @@ const otherAccount = computed(() => {
   return `/sign-in?${new URLSearchParams({ next: retry })}`
 })
 
-useHead({
-  title: () => t('oauth.blocked.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'sign-in' })
+
+useHead({ title: () => t('oauth.blocked.title') })
 </script>
 
 <template>
-  <div class="statement-page">
-    <h1>{{ t('oauth.blocked.title') }}</h1>
-    <p>{{ t(`oauth.blocked.reasons.${reason}`) }}</p>
-    <p v-if="otherAccount">
-      <UButton :to="otherAccount" external :label="t('oauth.blocked.other_account')" />
-    </p>
+  <SignInShell :title="t('oauth.blocked.title')">
+    <UAlert
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      :title="t(`oauth.blocked.reasons.${reason}`)"
+    />
+    <UButton
+      v-if="otherAccount"
+      :to="otherAccount"
+      external
+      block
+      size="lg"
+      :label="t('oauth.blocked.other_account')"
+    />
     <p>
       <NuxtLink to="/">{{ t('oauth.blocked.home') }}</NuxtLink>
     </p>
-  </div>
+  </SignInShell>
 </template>
