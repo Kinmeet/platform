@@ -8,15 +8,17 @@
 // - `robots.botDetection` isn't `false` in the resolved Nuxt config;
 // - any file under .output/public or .output/server names botd or
 //   fingerprintjs. (`botDetection`, the option's own name, is not a match.)
+//   In a source map, the encoded `mappings` field can spell "BotD" by
+//   chance (#377), so it is left out; see build-output-scan.ts.
 //
 // Run after any build:
 //   bun run build && bun run check:build-output
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadNuxtConfig } from 'nuxt/kit'
+import { forbiddenIn } from './build-output-scan'
 
 const OUTPUT_DIRS = ['.output/public', '.output/server']
-const FORBIDDEN = /\bbotd\b|fingerprintjs/i
 
 const problems: string[] = []
 
@@ -42,8 +44,8 @@ for (const dir of OUTPUT_DIRS) {
     } catch {
       continue // a directory
     }
-    const match = FORBIDDEN.exec(text)
-    if (match) problems.push(`${path} contains "${match[0]}"`)
+    const match = forbiddenIn(path, text)
+    if (match) problems.push(`${path} contains "${match}"`)
   }
 }
 
