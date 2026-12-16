@@ -198,7 +198,8 @@
 
 /* Lists drawn as menus or tiles carry no bullets (there is no preflight reset, #209). */
 .admin-shell [data-slot='list'],
-.admin-shell [data-slot='childList'],
+.admin-sidebar [data-slot='list'],
+.admin-sidebar [data-slot='childList'],
 .admin-shell .admin-tiles {
   margin: 0;
   padding: 0;
@@ -206,10 +207,12 @@
 }
 
 /* Menu and trail links are known as links by where they are: no underline until hovered. */
-.admin-shell [data-slot='link'] {
+.admin-shell [data-slot='link'],
+.admin-sidebar [data-slot='link'] {
   text-decoration: none;
 }
-.admin-shell [data-slot='link']:hover {
+.admin-shell [data-slot='link']:hover,
+.admin-sidebar [data-slot='link']:hover {
   text-decoration: underline;
 }
 

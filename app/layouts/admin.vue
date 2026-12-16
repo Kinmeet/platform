@@ -202,7 +202,9 @@ watch(
       :title="t('admin.shell.sidebar_label')"
       :ui="{
         content: 'max-w-72 bg-(--colour-sand)',
-        header: 'sr-only',
+        // The menu's own top row has the way home; the close button sits at its end.
+        header: 'absolute end-2 top-3 z-10 border-0 p-0 sm:p-0 min-h-0',
+        title: 'sr-only',
         body: 'p-0 sm:p-0 flex flex-col',
       }"
     >
