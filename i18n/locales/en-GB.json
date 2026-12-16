@@ -311,9 +311,9 @@
       "redone": "Redone.",
       "reload": "Reload the form",
       "problem_count": "{count} problem | {count} problems",
-      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it on the Publish tab to change it.",
-      "read_only": "You can read this form but not change it. The Preview tab shows it as people will see it.",
-      "read_only_approve": "You can read this form but not change it. The Preview tab shows it as people will see it. When a version is waiting for a second approver, you can approve it on the Publish tab.",
+      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it from Publish to change it.",
+      "read_only": "You can read this form but not change it. The preview shows it as people will see it.",
+      "read_only_approve": "You can read this form but not change it. The preview shows it as people will see it. When a version is waiting for a second approver, you can approve it from Publish.",
       "status": {
         "draft": "Not published",
         "open": "Open",
@@ -332,8 +332,6 @@
         "build": "Build",
         "settings": "Settings",
         "translations": "Languages",
-        "preview": "Preview",
-        "publish": "Publish",
         "stages": "Stages"
       },
       "list": {
@@ -425,7 +423,6 @@
         "form": "The form's own words",
         "text_block": "A block of text",
         "empty_text": "Empty text",
-        "add_what": "Add a question or text…",
         "add_to": "Add to {name}",
         "add": "Add",
         "add_page": "Add a page",
@@ -439,7 +436,13 @@
         "remove": "Remove {name}",
         "ending_added": "Ending added. Its details are open.",
         "group": "A repeating group",
-        "add_question": "Add a question to the group…"
+        "add_question": "Add a question to the group…",
+        "required": "Required",
+        "page_n": "Page {n}",
+        "page_title": "Title of page {n}",
+        "page_details": "Open the details of {name}",
+        "routes": "Leads on by its answers: {count} route | Leads on by its answers: {count} routes",
+        "empty_page": "Nothing on this page yet."
       },
       "details": {
         "form": "The form's own words",
@@ -471,7 +474,8 @@
         "text_block": "Text",
         "text": "Text",
         "text_help": "Shown as plain text, never as a link or formatting.",
-        "nothing": "Choose something in the outline to change it."
+        "nothing": "Choose something in the outline to change it.",
+        "close": "Close the details"
       },
       "settings": {
         "heading": "Settings",
@@ -561,7 +565,8 @@
         "open": "Open the form",
         "close": "Close the form",
         "now_open": "The form is open and taking answers.",
-        "now_closed": "The form is closed. Nobody can send answers until it opens again."
+        "now_closed": "The form is closed. Nobody can send answers until it opens again.",
+        "lead": "The checks, the live version, and whether the form takes answers."
       },
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -886,7 +891,16 @@
           "approve": "Accept",
           "decline": "Decline"
         }
-      }
+      },
+      "state_live": "{state} · version {n} live",
+      "view": {
+        "label": "Edit or preview",
+        "edit": "Edit",
+        "preview": "Preview"
+      },
+      "to_fix": "{count} to fix | {count} to fix",
+      "banner": "{count} thing to fix before you can publish. | {count} things to fix before you can publish.",
+      "show_me": "Show me"
     },
     "responses": {
       "events": {
@@ -1639,38 +1653,69 @@
     "directory_help": "See who else volunteers, by community name, with their roles and groups.",
     "directory": {
       "title": "Directory",
-      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
-      "groups_link": "Groups and teams",
-      "people_link": "People",
+      "lead": "Who volunteers, by the name they go by in the community, with their roles, their groups and who they report to. You never see anyone's contact details here.",
       "loading": "Loading…",
       "try_again": "Try again",
       "none": "Nobody is listed yet.",
+      "groups_label": "Groups",
+      "everyone": "Everyone",
+      "everyone_lead": "Everyone whose volunteer account is in use: {count} person. Accounts that are suspended, closed or not yet set up aren't listed. | Everyone whose volunteer account is in use: {count} people. Accounts that are suspended, closed or not yet set up aren't listed.",
+      "nav_count": "{count} person | {count} people",
+      "kinds": {
+        "local_group": "Local group",
+        "team": "Team"
+      },
+      "sits_inside": "Sits inside {groups}.",
+      "managed_by": "Managed by {people}.",
+      "nobody_manages": "Nobody manages it yet.",
+      "group_count": "{count} person, counting everyone in the groups inside it. | {count} people, counting everyone in the groups inside it.",
+      "group_count_plain": "{count} person. | {count} people.",
+      "subgroups": "Groups inside it:",
+      "search_everyone": "Search everyone",
+      "search_group": "Search {group}",
+      "search_placeholder": "Name or role",
+      "role": "Role",
+      "any_role": "Any role",
+      "show_as": "Show as",
+      "table": "Table",
+      "cards": "Cards",
+      "showing": "Showing {shown} of {count}",
+      "managers_heading": "Managed by",
+      "members_heading": "Members",
+      "people_heading": "People",
+      "no_manager": "Nobody manages {group} yet. Its volunteers report to {fallback} for now.",
+      "no_manager_top": "Nobody manages {group} yet.",
+      "no_manager_match": "Nobody who manages it matches.",
+      "no_members": "No members yet.",
+      "no_match": "Nobody here matches that",
+      "no_match_group": "They may be in another group. Try searching everyone.",
+      "no_match_everyone": "Check the spelling, or clear the role filter.",
+      "search_everyone_instead": "Search everyone instead",
+      "clear_filters": "Clear the search and role",
       "name": "Name",
       "roles": "Roles",
-      "groups": "Groups",
-      "no_roles": "No roles",
-      "no_groups": "No groups",
+      "reports_to": "Reports to",
+      "reports_to_card": "Reports to {people}",
+      "top": "Nobody above them",
+      "no_roles": "No roles yet",
       "scoped_role": "{role} for {group}",
-      "manages": "{group} (manager)",
+      "profile": {
+        "description": "Their roles, groups and reporting line. Contact details are never shown.",
+        "roles": "Roles",
+        "line": "Reporting line",
+        "line_top": "Nobody is above {name} in a reporting line.",
+        "reports_from": "Reporting to {name}",
+        "groups": "Groups",
+        "manages": "Manages",
+        "where": "{kind}, inside {groups}",
+        "change_note": "Reporting lines come from who manages each group. To change them, change a group's managers in Groups and teams.",
+        "safeguarding_note": "Safeguarding concerns also go straight to the safeguarding lead, whatever the reporting line."
+      },
       "refusals": {
         "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
         "forbidden": "Your roles don't include the directory.",
         "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
         "failed": "Something went wrong. Try again."
-      },
-      "group_page": {
-        "title": "Groups and teams",
-        "lead": "Local groups and teams, with who manages each and who is in it. Everyone in a group inside another also counts as being in that one.",
-        "none": "No groups have been set up yet.",
-        "local_group": "Local group",
-        "team": "Team",
-        "roles": "Roles that come with being in it",
-        "managers": "Managed by",
-        "members": "Members",
-        "no_managers": "Nobody manages this group yet.",
-        "no_members": "No members yet.",
-        "inside": "Sits inside",
-        "subgroups": "Groups inside it"
       }
     }
   },

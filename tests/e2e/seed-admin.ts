@@ -27,7 +27,7 @@ const VERSION = '00000000-0000-4000-8000-0000000f0002'
 const RESPONSE = '00000000-0000-4000-8000-0000000f0101'
 const RECEIVED = now - 60 * 60
 const DRAFT_VERSION = '00000000-0000-4000-8000-0000000f0006'
-// Longer than the purpose allows, so the Publish tab lists a problem.
+// Longer than the purpose allows, so the publish panel lists a problem.
 const draftSettings = { ...trusteeApplicationSettings, retentionMonths: 120 }
 
 const answers: [string, string, unknown][] = [
