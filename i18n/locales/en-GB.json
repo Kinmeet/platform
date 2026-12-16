@@ -301,9 +301,9 @@
       "redone": "Redone.",
       "reload": "Reload the form",
       "problem_count": "{count} problem | {count} problems",
-      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it on the Publish tab to change it.",
-      "read_only": "You can read this form but not change it. The Preview tab shows it as people will see it.",
-      "read_only_approve": "You can read this form but not change it. The Preview tab shows it as people will see it. When a version is waiting for a second approver, you can approve it on the Publish tab.",
+      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it from Publish to change it.",
+      "read_only": "You can read this form but not change it. The preview shows it as people will see it.",
+      "read_only_approve": "You can read this form but not change it. The preview shows it as people will see it. When a version is waiting for a second approver, you can approve it from Publish.",
       "status": {
         "draft": "Not published",
         "open": "Open",
@@ -322,8 +322,6 @@
         "build": "Build",
         "settings": "Settings",
         "translations": "Languages",
-        "preview": "Preview",
-        "publish": "Publish",
         "stages": "Stages"
       },
       "list": {
@@ -429,7 +427,13 @@
         "remove": "Remove {name}",
         "ending_added": "Ending added. Its details are open.",
         "group": "A repeating group",
-        "add_question": "Add a question to the group…"
+        "add_question": "Add a question to the group…",
+        "required": "Required",
+        "page_n": "Page {n}",
+        "page_title": "Title of page {n}",
+        "page_details": "Open the details of {name}",
+        "routes": "Leads on by its answers: {count} route | Leads on by its answers: {count} routes",
+        "empty_page": "Nothing on this page yet."
       },
       "details": {
         "form": "The form's own words",
@@ -461,7 +465,8 @@
         "text_block": "Text",
         "text": "Text",
         "text_help": "Shown as plain text, never as a link or formatting.",
-        "nothing": "Choose something in the outline to change it."
+        "nothing": "Choose something in the outline to change it.",
+        "close": "Close the details"
       },
       "settings": {
         "heading": "Settings",
@@ -552,7 +557,8 @@
         "close": "Close the form",
         "now_open": "The form is open and taking answers.",
         "now_closed": "The form is closed. Nobody can send answers until it opens again.",
-        "confirm": "Confirm it's you with your passkey, then try again"
+        "confirm": "Confirm it's you with your passkey, then try again",
+        "lead": "The checks, the live version, and whether the form takes answers."
       },
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -877,7 +883,16 @@
           "approve": "Accept",
           "decline": "Decline"
         }
-      }
+      },
+      "state_live": "{state} · version {n} live",
+      "view": {
+        "label": "Edit or preview",
+        "edit": "Edit",
+        "preview": "Preview"
+      },
+      "to_fix": "{count} to fix | {count} to fix",
+      "banner": "{count} thing to fix before you can publish. | {count} things to fix before you can publish.",
+      "show_me": "Show me"
     },
     "responses": {
       "events": {

@@ -1,29 +1,42 @@
 <script setup lang="ts">
-// One row of the outline: the button that opens a page, item or calculation in the details panel,
-// with how many errors it has, and the buttons that move it up or down or take it away. The outline
-// decides what each does; this only draws the row and says which was pressed. Ids are made from
-// the outline's own prefix, so the outline can move focus to them after a change.
+// One row of the outline: the button that opens an item or calculation in the details panel, with
+// an icon for what it is, its name on one line, and under it its type, whether it is required,
+// its logic in words and how many errors it has. The buttons that move it up or down or take it
+// away show on the chosen row only, so the outline stays quiet. The outline decides what each
+// does; this only draws the row and says which was pressed. Ids are made from the outline's own
+// prefix, so the outline can move focus to them after a change.
 const props = withDefaults(
   defineProps<{
     /** The outline's id prefix; with `itemId`, the ids of the pick, up and down buttons. */
     prefix: string
-    /** The page, item or calculation this row stands for. */
+    /** The item or calculation this row stands for. */
     itemId: string
     name: string
-    /** What it is, such as its question type. A page shows its name alone. */
+    /** What it is, such as its question type. */
     type?: string
+    /** Its icon, from formsTypeIcon. */
+    icon?: string
+    /** Whether an answer is required, shown beside its type. */
+    required?: boolean
+    /** When it is shown, in words, for an item with logic. */
+    logic?: string
     /** How many errors it has, shown as a badge when there are any. */
     count?: number
     current?: boolean
-    /** A page's row: its pick button is styled as a page heading. */
-    page?: boolean
     /** The move and remove buttons are shown only while the form can be changed. */
     tools?: boolean
     canUp?: boolean
     canDown?: boolean
     canRemove?: boolean
   }>(),
-  { type: undefined, count: 0, tools: true, canRemove: true },
+  {
+    type: undefined,
+    icon: undefined,
+    logic: undefined,
+    count: 0,
+    tools: true,
+    canRemove: true,
+  },
 )
 const emit = defineEmits<{ pick: []; up: []; down: []; remove: [] }>()
 const { t } = useI18n()
@@ -36,30 +49,44 @@ const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n 
     :id="idOf('pick')"
     type="button"
     class="forms-outline__pick"
-    :class="{ 'forms-outline__pick--page': page }"
+    :data-pick="itemId"
     :aria-current="current ? 'true' : undefined"
     @click="emit('pick')"
   >
-    <!-- The space keeps the name apart from the badge in the button's name, whatever the CSS. -->
-    <template v-if="page">{{ name }}{{ ' ' }}</template>
-    <template v-else>
-      <span class="forms-outline__name">{{ name }}</span>
-      <span v-if="type !== undefined" class="forms-outline__type">{{ type }}</span>
-    </template>
-    <UBadge
-      v-if="count"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-circle-alert"
-      :label="problemLabel(count)"
-    />
+    <span v-if="icon" class="forms-outline__icon" aria-hidden="true">
+      <UIcon :name="icon" />
+    </span>
+    <span class="forms-outline__words">
+      <!-- The spaces keep the parts apart in the button's name, whatever the CSS. -->
+      <span class="forms-outline__name">{{ name }}</span>{{ ' ' }}
+      <span v-if="type !== undefined || logic || count" class="forms-outline__meta">
+        <span v-if="type !== undefined" class="forms-outline__type">{{ type }}</span>
+        <span v-if="required">{{ ' · ' }}{{ t('forms.builder.outline.required') }}</span>
+        {{ ' ' }}
+        <span v-if="logic" class="forms-outline__logic">
+          <UIcon name="i-lucide-git-branch" aria-hidden="true" /><span
+            class="forms-outline__logic-text"
+            >{{ logic }}</span
+          >
+        </span>
+        {{ ' ' }}
+        <UBadge
+          v-if="count"
+          color="error"
+          variant="subtle"
+          size="sm"
+          icon="i-lucide-circle-alert"
+          :label="problemLabel(count)"
+        />
+      </span>
+    </span>
   </button>
-  <span v-if="tools" class="forms-outline__tools">
+  <span v-if="tools && current" class="forms-outline__tools">
     <UButton
       :id="idOf('up')"
       icon="i-lucide-arrow-up"
       variant="ghost"
-      size="xs"
+      size="sm"
       :disabled="!canUp"
       :aria-label="t('forms.builder.outline.move_up', { name })"
       @click="emit('up')"
@@ -68,7 +95,7 @@ const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n 
       :id="idOf('down')"
       icon="i-lucide-arrow-down"
       variant="ghost"
-      size="xs"
+      size="sm"
       :disabled="!canDown"
       :aria-label="t('forms.builder.outline.move_down', { name })"
       @click="emit('down')"
@@ -76,7 +103,7 @@ const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n 
     <UButton
       icon="i-lucide-trash-2"
       variant="ghost"
-      size="xs"
+      size="sm"
       color="error"
       :disabled="!canRemove"
       :aria-label="t('forms.builder.outline.remove', { name })"

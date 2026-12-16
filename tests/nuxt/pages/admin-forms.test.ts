@@ -1,4 +1,4 @@
-import { flushPromises } from '@vue/test-utils'
+import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -231,14 +231,28 @@ async function mount(page: typeof FormsList | typeof FormBuilder, route: string)
   return wrapper
 }
 const button = (wrapper: Wrapper, text: string) => {
-  const found = wrapper
-    .findAll('button')
-    .find(
-      (b: { text: () => string; attributes: (name: string) => string | undefined }) =>
-        b.text() === text || b.attributes('aria-label') === text,
-    )
+  const named = (b: { text: () => string; attributes: (name: string) => string | undefined }) =>
+    b.text() === text || b.attributes('aria-label') === text
+  // The publish slide-over is teleported to the body, so its buttons are looked for there too.
+  const found =
+    wrapper.findAll('button').find(named) ??
+    [...document.body.querySelectorAll('button')].map((b) => new DOMWrapper(b)).find(named)
   if (!found) throw new Error(`no button "${text}"`)
   return found
+}
+/** The publish panel, which opens in a slide-over teleported to the body. */
+const publishPanel = () => new DOMWrapper(document.body).find('.forms-publish')
+/** Chooses an outline row by its name, which shows its move and remove buttons. */
+const pickRow = async (wrapper: Wrapper, name: string) => {
+  const pick = wrapper
+    .findAll('.forms-outline__pick')
+    .find(
+      (b: { find: (s: string) => { text: () => string } }) =>
+        b.find('.forms-outline__name').text() === name,
+    )
+  if (!pick) throw new Error(`no row "${name}"`)
+  await pick.trigger('click')
+  await flushPromises()
 }
 
 describe('forms list', () => {
@@ -309,7 +323,7 @@ describe('reviewing without editing (#165)', () => {
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${REVIEW_ID}`)
     expect(wrapper.text()).toContain('You can read this form but not change it.')
-    expect(wrapper.text()).toContain('you can approve it on the Publish tab')
+    expect(wrapper.text()).toContain('you can approve it from Publish')
     expect(wrapper.find('.forms-builder__saving').exists()).toBe(false)
     // It opens on the Preview, where every question can be reached and read (Robin, #254).
     const preview = wrapper.find('#forms-preview-heading')
@@ -322,7 +336,7 @@ describe('reviewing without editing (#165)', () => {
     expect(document.activeElement).toBe(field.element)
     await button(wrapper, 'Publish').trigger('click')
     await flushPromises()
-    const publish = wrapper.find('.forms-publish')
+    const publish = publishPanel()
     expect(publish.text()).not.toContain('Withdraw it to make changes')
     expect(publish.text()).not.toContain('Close the form')
     await button(wrapper, 'Approve and publish').trigger('click')
@@ -433,9 +447,19 @@ describe('form builder', () => {
   })
 
   it('leads back to the area its purpose belongs to, not the forms list (#321)', async () => {
-    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
-    const back = wrapper.findAll('a').find((a) => a.text() === 'Back to say hello messages')
-    expect(back?.attributes('href')).toBe('/admin/hello')
+    // The way back is the admin bar's trail, so the builder is checked inside the real layout.
+    const wrapper = await mountSuspended(AdminLayout, {
+      route: `/admin/forms/${FORM_ID}`,
+      attachTo: document.body,
+      slots: { default: () => h(FormBuilder) },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('header a').some((a) => a.attributes('href') === '/admin/hello')).toBe(
+        true,
+      ),
+    )
     expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/admin/forms')).toBe(false)
   })
 
@@ -702,13 +726,17 @@ describe('form builder', () => {
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // A row's move and remove buttons show once it is chosen.
+    expect(wrapper.find('.forms-outline__items .forms-outline__tools').exists()).toBe(false)
     // The first is read by the second, so it can't go, and the outline shows why.
+    await pickRow(wrapper, 'Are you 18 or over?')
     await button(wrapper, 'Remove Are you 18 or over?').trigger('click')
     expect(wrapper.find('.forms-outline').text()).toContain(
       "Are you 18 or over? can't be removed because the form's logic refers to it.",
     )
     expect(saves).toHaveLength(0)
-    // Removing the second leaves focus on the row now in its place.
+    // Removing the second leaves focus on the row now in its place, which is now chosen.
+    await pickRow(wrapper, 'A made-up follow-up')
     await button(wrapper, 'Remove A made-up follow-up').trigger('click')
     await flushPromises()
     // The element itself is checked, because the body holds the same text (Kit, #182).
@@ -737,6 +765,7 @@ describe('form builder', () => {
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'A first made-up question')
     await button(wrapper, 'Move A first made-up question down').trigger('click')
     await flushPromises()
     // Now last on the only page, its down arrow is off, so focus is on its up arrow.
@@ -840,11 +869,9 @@ describe('form builder', () => {
     await flushPromises()
     await button(wrapper, 'Publish this version').trigger('click')
     await vi.waitFor(() =>
-      expect(wrapper.find('.forms-publish').text()).toContain(
-        "Publishing needs you to confirm it's you.",
-      ),
+      expect(publishPanel().text()).toContain("Publishing needs you to confirm it's you."),
     )
-    const link = wrapper.find('.forms-publish a[href^="/api/auth/sign-in"]')
+    const link = publishPanel().find('a[href^="/api/auth/sign-in"]')
     expect(link.attributes('href')).toBe(
       `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
     )
@@ -1064,6 +1091,7 @@ describe('form builder', () => {
       ],
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'First made-up')
     // Moving the first to the end of the group: its down arrow is off, so focus is on its up.
     await button(wrapper, 'Move First made-up down').trigger('click')
     await flushPromises()
@@ -1089,6 +1117,7 @@ describe('form builder', () => {
       },
     ]
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'Made-up total')
     await button(wrapper, 'Remove Made-up total').trigger('click')
     expect(wrapper.find('.forms-outline').text()).toContain(
       "Made-up total can't be removed because the form's logic refers to it.",
@@ -1111,6 +1140,7 @@ describe('form builder', () => {
       { id: 'c-two', key: 'two', label: 'Made-up extra', type: 'number', expression: { value: 2 } },
     ]
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'Made-up extra')
     // Now first, its up arrow is off, so focus is on its down arrow.
     await button(wrapper, 'Move Made-up extra up').trigger('click')
     await flushPromises()
@@ -1142,8 +1172,13 @@ describe('form builder', () => {
   it('moves and removes a page from its row, and hides the row tools while locked (#215)', async () => {
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     const outline = () => wrapper.find('.forms-outline')
-    // The page's name stays a word apart from anything after it in the button (Robin, #344).
-    expect(outline().find('.forms-outline__pick--page').element.textContent).toMatch(/^Page 1 /)
+    // The page's details button is named by the page, and its title is typed in place.
+    expect(outline().find('.forms-outline__pick--page').attributes('aria-label')).toBe(
+      'Open the details of Page 1',
+    )
+    expect(outline().find('.forms-outline__page-title input').attributes('aria-label')).toBe(
+      'Title of page 1',
+    )
     // The only page can't be removed.
     expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeDefined()
     await button(wrapper, 'Add a page').trigger('click')

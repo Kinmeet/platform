@@ -8,20 +8,25 @@
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
 import type { SecondApprovalReason } from '#shared/forms/policy'
 
-const props = defineProps<{
-  form: {
-    id: string
-    slug: string
-    status: 'draft' | 'open' | 'closed'
-    liveVersion: number | null
-  }
-  can: { edit: boolean; publish: boolean; approve: boolean }
-  working: { state: 'draft' | 'pending'; editRevision: number } | null
-  approval?: { reasons: SecondApprovalReason[]; alone: boolean } | null
-  problems: readonly AnyProblem[]
-  publishable: boolean
-  publicPage: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    form: {
+      id: string
+      slug: string
+      status: 'draft' | 'open' | 'closed'
+      liveVersion: number | null
+    }
+    can: { edit: boolean; publish: boolean; approve: boolean }
+    working: { state: 'draft' | 'pending'; editRevision: number } | null
+    approval?: { reasons: SecondApprovalReason[]; alone: boolean } | null
+    problems: readonly AnyProblem[]
+    publishable: boolean
+    publicPage: boolean
+    /** Whether it draws its own heading; a slide-over around it gives its title instead. */
+    headed?: boolean
+  }>(),
+  { approval: null, headed: true },
+)
 const emit = defineEmits<{ changed: [said: string] }>()
 const draft = inject(FORM_DRAFT)!
 const { t, te } = useI18n()
@@ -132,8 +137,8 @@ const setStatus = (status: 'open' | 'closed') =>
 </script>
 
 <template>
-  <section class="forms-publish" aria-labelledby="forms-publish-heading">
-    <h2 id="forms-publish-heading">{{ t('forms.builder.publish.heading') }}</h2>
+  <section class="forms-publish" :aria-labelledby="headed ? 'forms-publish-heading' : undefined">
+    <h2 v-if="headed" id="forms-publish-heading">{{ t('forms.builder.publish.heading') }}</h2>
     <dl class="forms-publish__facts">
       <dt>{{ t('forms.builder.publish.live') }}</dt>
       <dd>
