@@ -115,6 +115,8 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   await dialog.getByRole('link', { name: 'Directory' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
   await expect(dialog).toBeHidden()
+  // Focus goes to the new page's heading, not back to the menu button (Robin, #372).
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   // The page scrolls inside the dashboard's panel, so that is what must not scroll sideways
   // (Kit, #372); a wide table scrolls in its own box instead.
   const panel = page.locator('[data-slot="body"]:has(> main#main)')
