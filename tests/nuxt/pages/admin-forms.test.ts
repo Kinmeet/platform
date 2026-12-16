@@ -814,6 +814,35 @@ describe('form builder', () => {
     expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
   })
 
+  it('takes focus to the first thing to fix from the banner (Robin, #404)', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: '',
+      dataClass: 'personal',
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Show me').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('forms-details-heading')
+    expect(document.activeElement?.textContent?.trim()).toBe('Question: Short answer')
+  })
+
+  it('moves focus to the new row after adding to a page (Robin, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const addTo = wrapper.findAll('.forms-outline__add-button')[0]!
+    await addTo.trigger('click')
+    expect(addTo.attributes('aria-expanded')).toBe('true')
+    await button(wrapper, 'Short answer').trigger('click')
+    await flushPromises()
+    expect(addTo.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement?.id).toMatch(/-pick-/)
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('true')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
+  })
+
   it('offers only the sensitivity classes a question of its type may have (FE-02)', async () => {
     start.pages[0]!.items.push(
       {

@@ -251,16 +251,25 @@ async function closeDetails() {
 const firstError = computed(() => problems.value.find((p) => p.level === 'error'))
 async function showFirstError() {
   if (!firstError.value) return
-  const target = problemTarget(firstError.value.at)
+  const at = firstError.value.at
+  const target = problemTarget(at)
   view.value = 'edit'
-  if (target === 'settings') {
-    tab.value = 'settings'
-    return
+  // Settings and stages have tabs of their own; everything else opens in the details.
+  const where = /^(?:stage|move):/.test(at) ? 'stages' : target === 'settings' ? 'settings' : null
+  if (where) tab.value = where
+  else {
+    tab.value = 'build'
+    selected.value = target
   }
-  tab.value = 'build'
-  selected.value = target
   await nextTick()
-  document.querySelector<HTMLElement>('#forms-details-heading')?.focus()
+  focusHeading(where ? `forms-${where}-heading` : 'forms-details-heading')
+}
+/** Moves focus to a heading, so a keyboard or screen reader user lands where the problem is. */
+function focusHeading(id: string) {
+  const heading = document.getElementById(id)
+  if (!heading) return
+  heading.setAttribute('tabindex', '-1')
+  heading.focus()
 }
 const problemText = (problem: AnyProblem) => t(problemKey(problem), problem.params ?? {})
 const tabs = computed(() => [
@@ -364,7 +373,11 @@ function onKey(event: KeyboardEvent) {
               @click="redo"
             />
           </template>
-          <UFieldGroup :aria-label="t('forms.builder.view.label')" class="forms-builder__view">
+          <UFieldGroup
+            role="group"
+            :aria-label="t('forms.builder.view.label')"
+            class="forms-builder__view"
+          >
             <UButton
               variant="outline"
               color="neutral"

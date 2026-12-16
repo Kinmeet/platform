@@ -41,9 +41,10 @@ const props = defineProps<{
 const selected = defineModel<string>('selected', { required: true })
 const draft = inject(FORM_DRAFT)!
 const { t } = useI18n()
-// The page's title, typed in place: the display face, with a dashed line until it is focused.
+// The page's title, typed in place: the display face, with a dashed line until it is focused. The
+// line is the muted text colour, so the field shows at more than 3:1 (WCAG 1.4.11).
 const PAGE_TITLE =
-  'px-1 py-1 rounded-none border-0 border-b-2 border-dashed border-(--colour-rule) focus:border-solid focus:border-(--colour-wilder-green) font-(family-name:--font-display) font-(--weight-display) text-lg text-(--colour-heading)'
+  'px-1 py-1 rounded-none border-0 border-b-2 border-dashed border-(--colour-text-muted) focus:border-solid focus:border-(--colour-wilder-green) font-(family-name:--font-display) font-(--weight-display) text-lg text-(--colour-heading)'
 
 const def = computed(() => draft.definition.value)
 const announcement = ref('')
@@ -122,6 +123,8 @@ function add(into: string) {
   selected.value = item.id
   adding.value = { ...adding.value, [into]: undefined }
   announcement.value = t('forms.builder.outline.added')
+  // The button pressed may be about to hide, so focus goes to the new row, whose tools follow.
+  void focusFirst(idOf('pick', item.id))
 }
 /** Moves a question within its repeating group or pair; a pair keeps its two in either order. */
 function shiftInner(parent: Group | Row, question: Question, by: number) {
