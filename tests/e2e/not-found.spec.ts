@@ -96,8 +96,11 @@ test('every internal link on the pre-launch pages goes somewhere that exists', a
     // No redirects: every link must point straight at a real page. A page
     // behind sign-in (accessRoutes) is real too; locally it refuses with 503,
     // as access-routes.spec.ts checks, so that is its answer here.
+    // The Kinmeet mail sign-in link on /sign-in starts a sign-in: where it is
+    // set up it redirects to Kinmeet mail, and locally it refuses with 503.
     const response = await request.get(path, { maxRedirects: 0 })
-    expect.soft(response.status(), where).toBe(accessRoutes.includes(path) ? 503 : 200)
+    const refusedLocally = accessRoutes.includes(path) || path === '/api/auth/sign-in'
+    expect.soft(response.status(), where).toBe(refusedLocally ? 503 : 200)
     if (hash) {
       await page.goto(path)
       await expect.soft(page.locator(`[id="${hash}"]`), where).toHaveCount(1)
