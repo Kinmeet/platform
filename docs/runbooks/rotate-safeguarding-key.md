@@ -33,6 +33,7 @@ Keep every key value off the screen and out of shell history: never `echo` it, n
 5. **Check it worked** (below).
 6. **Re-encrypt the old records under the new key, and finish any hand-over left part-way.** The database already allows exactly this change (a record's key version may only go up, and its id may never change). The task that does it is not built yet: ask the Tech Lead for it as a reviewed pull request, with the Security Reviewer, before you need it. The task must:
    - keep every record's id as it is (the database refuses a change anyway);
+   - re-encrypt the lead's notes in `safeguarding_notes` too. Each note is sealed to its table and to `<item id>:<note id>`, so it must be opened and sealed again with the same table and binding; only its key version may change;
    - call `finishInterruptedHandovers` (`server/safeguarding/handover.ts`) while both keys are set. Item ids are worked out from the key, so a hand-over that stored its copy but failed before removing the response, or before blanking a reviewer's comment, can only find that copy while the previous key is there. It finishes both kinds. It also needs `DATA_KEY`'s keyring, because reviewers' comments are sealed (ADR-0015) and an item's id is worked out from the comment's words. If the previous key goes first, a retry stores a second copy of the same concern, which can never be removed.
 
    Until the task has run, leave `SAFEGUARDING_KEY_PREVIOUS` set, or the old records cannot be opened and part-way hand-overs cannot be finished.
