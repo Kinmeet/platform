@@ -2,21 +2,19 @@
  * Fixed rules about roles that both groups.ts and roles.ts need (ADR-0016).
  * Kept apart so neither module has to import the other for them.
  */
-import type { P4Role } from '../../shared/privacy/roles'
+import { groupScopedRoles, managedOnly, p4Roles, type P4Role } from '../../shared/privacy/roles'
 import { IdentityError } from './store'
 
 /** Roles that act in one local group only, so a grant must name the group. */
-export const groupScopedRoles: ReadonlySet<P4Role> = new Set<P4Role>([
-  'organiser',
-  'group_safeguarding_contact',
-])
+export { groupScopedRoles }
 
 /**
- * Roles an own-email account may hold. Every other role is sensitive or
- * frequent and needs a managed account (plan 5.4). Empty until the
- * `helper` role exists (#231), so own-email accounts hold nothing yet.
+ * Roles an own-email account may hold: only `helper`. Every other role is
+ * sensitive or frequent and needs a managed account (plan 5.4).
  */
-export const ownEmailRoles: ReadonlySet<P4Role> = new Set<P4Role>([])
+export const ownEmailRoles: ReadonlySet<P4Role> = new Set<P4Role>(
+  p4Roles.filter((role) => !managedOnly(role)),
+)
 
 /**
  * Roles that need two people to grant or end, however they move: directly,
