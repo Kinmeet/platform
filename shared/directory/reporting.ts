@@ -40,6 +40,11 @@ export interface ReportingLines {
   reportsFrom: Map<string, string[]>
   /** The line from a person up to the top, the person first. Follows the first manager each time. */
   lineUp(personId: string): string[]
+  /**
+   * Who looks after a group's members while nobody manages it: the managers of the nearest group
+   * above it that has any. Empty at the top.
+   */
+  managersAbove(groupId: string): string[]
 }
 
 export function reportingLines(
@@ -120,5 +125,10 @@ export function reportingLines(
     return line
   }
 
-  return { reportsTo, reportsFrom, lineUp }
+  function managersAbove(groupId: string): string[] {
+    const parents = groupById.get(groupId)?.parents.map((parent) => parent.id) ?? []
+    return nearestManagers(parents, '')
+  }
+
+  return { reportsTo, reportsFrom, lineUp, managersAbove }
 }

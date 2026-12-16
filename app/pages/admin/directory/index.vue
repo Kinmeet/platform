@@ -113,7 +113,9 @@ const roleItems = computed(() => {
   const held = new Set(people.value.flatMap((person) => person.roles.map((r) => r.role)))
   return [
     { label: t('admin.directory.any_role'), value: ANY },
-    ...[...held].map((key) => ({ label: roleTitle({ role: key, group: null }), value: key })),
+    ...[...held]
+      .map((key) => ({ label: roleTitle({ role: key, group: null }), value: key }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'en-GB')),
   ]
 })
 
@@ -124,13 +126,15 @@ function reportsToText(person: DirectoryPerson) {
     .map((found) => visibleText(found.callName))
   return above.length > 0 ? above.join(', ') : t('admin.directory.top')
 }
-/** Who looks after a group nobody manages: the nearest managers above it. */
+/** Who looks after a group nobody manages: the managers of the nearest group above it. */
 const fallback = computed(() => {
   if (!selected.value || managers.value.length > 0) return ''
-  const someone = everyoneHere.value[0]
-  const line = someone ? lines.value.reportsTo.get(someone.id)?.[0] : undefined
-  const above = line ? personById.value.get(line.managerId) : undefined
-  return above ? visibleText(above.callName) : ''
+  return lines.value
+    .managersAbove(selected.value.id)
+    .map((id) => personById.value.get(id))
+    .filter((found) => found !== undefined)
+    .map((found) => visibleText(found.callName))
+    .join(', ')
 })
 const subtitle = computed(() => {
   const group = selected.value
@@ -195,7 +199,7 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
         <ul>
           <li>
             <NuxtLink
-              :to="{ query: {} }"
+              :to="{ query: { view: queryText('view') || undefined } }"
               class="directory__nav-link"
               :aria-current="!selected ? 'page' : undefined"
             >
@@ -208,7 +212,7 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
           </li>
           <li v-for="row in nav" :key="row.id">
             <NuxtLink
-              :to="{ query: { group: row.slug } }"
+              :to="{ query: { group: row.slug, view: queryText('view') || undefined } }"
               :class="['directory__nav-link', `directory__nav-link--${Math.min(row.depth, 3)}`]"
               :aria-current="selected?.id === row.id ? 'page' : undefined"
             >
@@ -237,11 +241,11 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
           </div>
           <p class="m-0 text-muted">{{ subtitle }}</p>
           <div v-if="selected && selected.subgroups.length > 0" class="directory-chips mt-1">
-            <span class="text-muted">{{ t('admin.directory.subgroups') }}:</span>
+            <span class="text-muted">{{ t('admin.directory.subgroups') }}</span>
             <NuxtLink
               v-for="child in selected.subgroups"
               :key="child.id"
-              :to="{ query: { group: child.slug } }"
+              :to="{ query: { group: child.slug, view: queryText('view') || undefined } }"
               class="directory-chip directory-chip--link"
             >
               {{ visibleText(child.name) }}
@@ -337,7 +341,10 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
                   : t('admin.directory.no_manager_top', { group: visibleText(selected.name) })
               }}
             </p>
-            <ul v-else-if="managersShown.length > 0" class="directory-cards">
+            <p v-else-if="managersShown.length === 0" class="directory-note directory-note--empty">
+              {{ t('admin.directory.no_manager_match') }}
+            </p>
+            <ul v-else class="directory-cards">
               <li v-for="person in managersShown" :key="person.id">
                 <button
                   type="button"
@@ -378,7 +385,7 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
               {{ t('admin.directory.no_members') }}
             </p>
             <div v-else-if="view === 'table'" class="admin-table-scroll">
-              <table class="forms-table directory-table">
+              <table class="forms-table directory-table" aria-labelledby="members-heading">
                 <thead>
                   <tr>
                     <th scope="col">{{ t('admin.directory.name') }}</th>
