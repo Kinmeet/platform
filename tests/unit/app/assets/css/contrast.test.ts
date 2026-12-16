@@ -124,6 +124,41 @@ const fixedPairings: { what: string; text: string; background: string; minimum: 
     minimum: TEXT,
   },
   { what: 'success alert text', text: 'wilder-green', background: 'cream', minimum: TEXT },
+  // Notices (Nuxt UI alerts, #368): bark words on each tint, and the outline and icon colour.
+  { what: 'error notice words', text: 'bark', background: 'error-tint', minimum: TEXT },
+  {
+    what: 'error notice outline and icon',
+    text: 'error-base',
+    background: 'error-tint',
+    minimum: OUTLINE,
+  },
+  { what: 'warning notice words', text: 'bark', background: 'sunwarm-tint', minimum: TEXT },
+  {
+    what: 'warning notice outline and icon',
+    text: 'warning-base',
+    background: 'sunwarm-tint',
+    minimum: OUTLINE,
+  },
+  { what: 'success notice words', text: 'bark', background: 'selected', minimum: TEXT },
+  {
+    what: 'success notice outline and icon',
+    text: 'wilder-green',
+    background: 'selected',
+    minimum: OUTLINE,
+  },
+  { what: 'neutral notice words', text: 'bark', background: 'sand', minimum: TEXT },
+  {
+    what: 'Nuxt UI warning text on cream',
+    text: 'warning-base',
+    background: 'cream',
+    minimum: TEXT,
+  },
+  {
+    what: 'Nuxt UI warning text on white',
+    text: 'warning-base',
+    background: 'elevated',
+    minimum: TEXT,
+  },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be

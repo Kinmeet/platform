@@ -117,6 +117,54 @@ export default defineAppConfig({
       ],
     },
 
+    // Notices (#368): drawn as the site's patches rather than Nuxt UI's faint tinted boxes. A
+    // 3px outline in the notice's colour, a pale tint of it behind, 16px corners (the `.note`
+    // radius), bark words with a bold title, and the icon in the notice's colour. The words stay
+    // bark whatever the colour, so they always read at well over 4.5:1; the colour is carried
+    // by the outline, the tint and the icon, never by the words alone.
+    alert: {
+      slots: {
+        root: 'rounded-(--radius-note) border-3 p-4 gap-3 text-(--colour-text)',
+        title: 'text-(length:--text-body) font-bold leading-snug',
+        description: 'text-(length:--text-small) leading-snug opacity-100',
+        icon: 'size-6',
+      },
+      compoundVariants: [
+        {
+          color: 'error',
+          variant: ['subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-error-tint) border-(--colour-error-base) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-error-base)',
+          },
+        },
+        {
+          color: 'warning',
+          variant: ['subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-sunwarm-tint) border-(--colour-warning-base) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-warning-base)',
+          },
+        },
+        {
+          color: ['success', 'primary'],
+          variant: ['subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-selected) border-(--colour-wilder-green) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-wilder-green)',
+          },
+        },
+        {
+          color: ['info', 'neutral', 'secondary'],
+          variant: ['subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-sand) border-(--colour-outline) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-text)',
+          },
+        },
+      ],
+    },
+
     // The "or" between ways to do one thing, such as signing in (#364): a 2px rule in the site's
     // rule colour, with the word in small bold muted text.
     separator: {
