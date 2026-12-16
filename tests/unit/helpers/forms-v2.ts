@@ -63,3 +63,36 @@ export const trusteeAnswers = () => ({
   respondent: 'Sample.Fox@example.org',
   why: 'A made-up reason for a test.',
 })
+
+/**
+ * A made-up platform person holding `trustee`, so someone other than the people acting in a
+ * test can give a form's second approval. Without one, the only approver may approve their own
+ * version (the founder, 16 December 2026), so tests of the second-person rule add one first.
+ * Writes the rows directly with dummy sealed values; nothing here opens them.
+ */
+export async function addOtherApprover(
+  db: D1Database,
+  role: 'trustee' = 'trustee',
+  now = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const personId = `prs_${crypto.randomUUID().replaceAll('-', '')}`
+  const bidx = [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO people (id, kind, oidc_sub, call_name_sealed, login_email_sealed,
+           login_email_bidx, mailbox_local, status, created_at, created_by, delete_after)
+         VALUES (?, 'managed', NULL, 'e1.v1.made-up', 'e1.v1.made-up', ?, ?, 'active', ?, 'test', ?)`,
+      )
+      .bind(personId, bidx, `sample.${personId.slice(4, 14)}`, now, now + 400 * 24 * 60 * 60),
+    db
+      .prepare(
+        `INSERT INTO role_assignments (id, person_id, role, starts_at, granted_by)
+         VALUES (?, ?, ?, ?, 'test')`,
+      )
+      .bind(`ra_${crypto.randomUUID().replaceAll('-', '')}`, personId, role, now - 60),
+  ])
+  return personId
+}
