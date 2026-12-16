@@ -170,6 +170,7 @@ describe('applications', () => {
     const select = wrapper.findComponent({ name: 'USelect' })
     expect((select.props('items') as { value: string }[]).map((item) => item.value)).toEqual([
       'trustee_application',
+      'volunteer_application',
     ])
     select.vm.$emit('update:modelValue', 'trustee_application')
     await wrapper.find('input[autocomplete="off"]').setValue('sample-round-three')

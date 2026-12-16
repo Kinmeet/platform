@@ -55,6 +55,27 @@ describe('seeded purposes', () => {
     expect(deleteAfterEvent(rule, at('2027-02-01T10:00:00Z'))).toBe(at('2027-08-01T10:00:00Z'))
   })
 
+  // Every other volunteer role's application follows the trustee rule (the founder, 16 December
+  // 2026), so a change to its months or its backstop fails here (Ezra, #415).
+  it('keeps volunteer applications until 6 months after the round closes by default', () => {
+    const rule = retentionRule(purposes.volunteer_application)
+    const received = at('2026-11-01T09:00:00Z')
+    const roundCloses = at('2027-01-31T23:59:59Z')
+    expect(deleteAfterReceipt(rule, received, roundCloses)).toBe(at('2027-07-31T23:59:59Z'))
+  })
+
+  it('counts a volunteer application from receipt if the round has already closed', () => {
+    const rule = retentionRule(purposes.volunteer_application)
+    const received = at('2027-02-10T09:00:00Z')
+    const roundCloses = at('2027-01-31T23:59:59Z')
+    expect(deleteAfterReceipt(rule, received, roundCloses)).toBe(at('2027-08-10T09:00:00Z'))
+  })
+
+  it('keeps volunteer applications 6 months after the outcome is told', () => {
+    const rule = retentionRule(purposes.volunteer_application)
+    expect(deleteAfterEvent(rule, at('2027-02-01T10:00:00Z'))).toBe(at('2027-08-01T10:00:00Z'))
+  })
+
   it('lets a form shorten the period but never lengthen it', () => {
     expect(retentionRule(purposes.say_hello, 3).months).toBe(3)
     expect(retentionRule(purposes.say_hello, 24).months).toBe(12)

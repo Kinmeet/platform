@@ -80,6 +80,20 @@ export const purposes = {
     freeText: true,
     readers: ['secretary', 'safeguarding_lead', 'chair'],
   },
+  // P3 "Volunteer applications, stage 1": an application for any other volunteer role (an
+  // artist, a pilot group lead). The founder asked on 16 December 2026 for every purpose the
+  // roles need, with the same rules as a trustee application: legitimate interests, 6 months
+  // after the outcome is told with the round-close backstop, read by the same three roles.
+  // Someone taken on moves to the volunteer record, kept under its own P3 row.
+  volunteer_application: {
+    p3Row: 'Volunteer applications, stage 1',
+    lawfulBasis: 'legitimate_interests',
+    kind: 'application',
+    retention: { base: 'outcome_told', months: 6, backstop: 'round_close' },
+    fieldTypes: ['short_text', 'long_text', 'single_choice', 'confirm'],
+    freeText: true,
+    readers: ['secretary', 'safeguarding_lead', 'chair'],
+  },
 } as const satisfies Record<string, Purpose>
 
 export type PurposeId = keyof typeof purposes
