@@ -4,8 +4,10 @@ import { defineEventHandler, setResponseStatus } from 'h3'
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
-import AdminLayout from '../../../app/layouts/admin.vue'
-import { withPasskeyCheck } from '../../../app/composables/usePasskeyCheck'
+import App from '../../../app/app.vue'
+import PasskeyCheck from '../../../app/components/admin/PasskeyCheck.vue'
+import PasskeyCheckButton from '../../../app/components/admin/PasskeyCheckButton.vue'
+import { askForPasskey, withPasskeyCheck } from '../../../app/composables/usePasskeyCheck'
 import { refusalOf } from '../../../app/composables/useFormDraft'
 
 // The passkey re-check as a modal on the page that needs it (#377), against mocked routes and a
@@ -20,8 +22,9 @@ vi.mock('@simplewebauthn/browser', () => ({
   },
 }))
 
-/** How the made-up action answers: refused until the passkey is confirmed. */
+/** How the made-up action answers: refused until the passkey is confirmed (or always). */
 let confirmed = false
+let alwaysRefuse = false
 let actions = 0
 let stepUpStart: { status: number; body: Record<string, unknown> }
 let finishes = 0
@@ -34,7 +37,15 @@ registerEndpoint('/api/admin/made-up-action', {
   method: 'POST',
   handler: defineEventHandler((event) => {
     actions += 1
-    if (confirmed) return { ok: true }
+    if (confirmed && !alwaysRefuse) return { ok: true }
+    setResponseStatus(event, 403)
+    return { ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' }
+  }),
+})
+registerEndpoint('/api/admin/safeguarding', {
+  method: 'GET',
+  handler: defineEventHandler((event) => {
+    if (confirmed) return { ok: true, items: [] }
     setResponseStatus(event, 403)
     return { ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' }
   }),
@@ -59,19 +70,28 @@ registerEndpoint('/api/auth/passkey/step-up/finish', {
 const PageWithAction = defineComponent({
   setup() {
     const said = ref('')
+    const busy = ref(false)
     async function act() {
+      // Disabled while it runs, as the real pages do, which sends focus to the body.
+      busy.value = true
       try {
-        await withPasskeyCheck(() =>
-          $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 }),
-        )
+        await withPasskeyCheck(() => {
+          // A browser moves focus off a button once it is disabled; happy-dom doesn't, so do
+          // it here, as the request starts.
+          ;(document.activeElement as HTMLElement | null)?.blur()
+          return $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 })
+        })
         said.value = 'Done.'
       } catch (error) {
         said.value = `Refused: ${refusalOf(error)}`
+      } finally {
+        busy.value = false
       }
     }
     return () => [
       h('h1', 'Sample admin page'),
-      h('button', { id: 'act', onClick: act }, 'Do the made-up thing'),
+      h('button', { id: 'act', disabled: busy.value, onClick: act }, 'Do the made-up thing'),
+      h('button', { id: 'leave', onClick: () => navigateTo('/admin/people') }, 'Leave'),
       h('p', { id: 'said' }, said.value),
     ]
   },
@@ -80,6 +100,7 @@ const PageWithAction = defineComponent({
 let unmount: (() => void) | null = null
 beforeEach(() => {
   confirmed = false
+  alwaysRefuse = false
   actions = 0
   finishes = 0
   browser.refuse = null
@@ -90,11 +111,12 @@ afterEach(() => {
   unmount = null
 })
 
-async function mountLayout() {
-  const wrapper = await mountSuspended(AdminLayout, {
+/** The modal as app.vue mounts it, beside a page. */
+async function mountLayout(page: ReturnType<typeof defineComponent> = PageWithAction) {
+  const Host = defineComponent({ render: () => h('div', [h(page), h(PasskeyCheck)]) })
+  const wrapper = await mountSuspended(Host, {
     route: '/admin/people/new',
     attachTo: document.body,
-    slots: { default: () => h(PageWithAction) },
   })
   unmount = () => wrapper.unmount()
   await flushPromises()
@@ -150,6 +172,10 @@ describe('the passkey re-check modal', () => {
         'That was cancelled.',
       ),
     )
+    // Focus is not lost while the button was busy: it is back on the way on.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(buttonIn(dialog()!, 'Confirm with your passkey')),
+    )
     browser.refuse = null
     buttonIn(dialog()!, 'Confirm with your passkey').click()
     await vi.waitFor(() => expect(said()).toBe('Done.'))
@@ -167,6 +193,8 @@ describe('the passkey re-check modal', () => {
       `/api/auth/sign-in?confirm=1&next=${encodeURIComponent('/admin/people/new')}`,
     )
     expect(link.textContent).toContain('Confirm with Kinmeet mail')
+    // Focus moves to the new way on, not left on the button that went.
+    await vi.waitFor(() => expect(document.activeElement).toBe(link))
   })
 
   it('has no automatically detectable WCAG 2.2 AA failures when open, apart from contrast', async () => {
@@ -181,7 +209,102 @@ describe('the passkey re-check modal', () => {
     expect(results.violations.map((v) => v.id)).toEqual([])
   })
 
-  it('refuses as before on a page with no modal, such as outside the admin layout', async () => {
+  it('tries the action at most once more: a second refusal is said, not asked again', async () => {
+    alwaysRefuse = true
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(said()).toBe('Refused: step_up_required'))
+    expect(actions).toBe(2)
+    expect(finishes).toBe(1)
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await flushPromises()
+    expect(dialog()).toBeNull()
+  })
+
+  it('gives focus back to what had it once closed', async () => {
+    await mountLayout()
+    const act = document.getElementById('act')!
+    act.focus()
+    act.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    dialog()!
+      .querySelector<HTMLButtonElement>('button[aria-label="Close without confirming"]')!
+      .click()
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(act))
+  })
+
+  it('gives focus back to the pressed button once its action has finished after confirming', async () => {
+    await mountLayout()
+    const act = document.getElementById('act') as HTMLButtonElement
+    act.focus()
+    act.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    expect(act.disabled).toBe(true)
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(said()).toBe('Done.'))
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(act))
+  })
+
+  it('answers no when the person moves to another page, so nothing happens there', async () => {
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    document.getElementById('leave')!.click()
+    await vi.waitFor(() => expect(said()).toBe('Refused: step_up_required'))
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    expect(actions).toBe(1)
+    expect(finishes).toBe(0)
+  })
+
+  it('gives every ask made while it is open the same answer', async () => {
+    await mountLayout()
+    const first = askForPasskey()
+    const second = askForPasskey()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await expect(first).resolves.toBe(true)
+    await expect(second).resolves.toBe(true)
+    expect(finishes).toBe(1)
+  })
+
+  it("opens from a refusal's button, then says it's confirmed and moves focus there", async () => {
+    const PageWithButton = defineComponent({ render: () => h(PasskeyCheckButton) })
+    await mountLayout(PageWithButton)
+    const open = buttonIn(document.body, "Confirm it's you")
+    open.focus()
+    open.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    const status = () => document.body.querySelector<HTMLElement>('p[role="status"]')
+    await vi.waitFor(() => expect(status()?.textContent).toContain("Thanks, that's confirmed."))
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(status()))
+  })
+
+  it('is on every page through app.vue, even one without the admin layout', async () => {
+    // The safeguarding page has no admin layout (Theo).
+    const wrapper = await mountSuspended(App, {
+      route: '/admin/safeguarding',
+      attachTo: document.body,
+    })
+    unmount = () => wrapper.unmount()
+    await flushPromises()
+    await vi.waitFor(() => buttonIn(document.body, "Confirm it's you"))
+    buttonIn(document.body, "Confirm it's you").click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    // Once confirmed, the list loads in place of the refusal, and focus goes to its heading.
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    const heading = () => document.getElementById('safeguarding-list')
+    await vi.waitFor(() => expect(heading()).not.toBeNull())
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading()))
+  })
+
+  it('refuses as before when no modal is mounted', async () => {
     const run = vi.fn(() => $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 }))
     await expect(withPasskeyCheck(run)).rejects.toMatchObject({ statusCode: 403 })
     expect(run).toHaveBeenCalledTimes(1)

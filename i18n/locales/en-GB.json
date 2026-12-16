@@ -1121,18 +1121,39 @@
     },
     "overview": {
       "title": "Overview",
-      "lead": "What needs you today, and the way into each area.",
+      "lead": "What needs you today.",
       "needs_you": "Needs you",
-      "everything_else": "Everything else",
       "loading": "Loading the number",
       "unknown": "Couldn't load the number",
       "open_area": "Open {area}",
       "tiles": {
         "hello": "Messages kept",
         "applications": "Waiting for a decision",
-        "reviews": "Waiting for your review",
-        "safeguarding": "Not yet opened"
-      }
+        "reviews": "Waiting for your vote or marks"
+      },
+      "names": {
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "hello": "Say hello"
+      },
+      "oldest_today": "Oldest arrived today",
+      "oldest_days": "Oldest waiting {count} day | Oldest waiting {count} days",
+      "caught_up": "All caught up",
+      "hello_deleted": "Deleted automatically after the set time",
+      "safeguarding_waiting": "1 safeguarding item hasn't been opened | {count} safeguarding items haven't been opened",
+      "safeguarding_none": "Nothing new in safeguarding",
+      "safeguarding_who": "Only the safeguarding lead and deputy see this.",
+      "open_safeguarding": "Open safeguarding",
+      "quick_actions": "Quick actions",
+      "actions": {
+        "add_person": "Add a person",
+        "create_group": "Create a group",
+        "open_role": "Open applications for a role",
+        "find_volunteer": "Find a volunteer",
+        "passkey": "Set up a passkey"
+      },
+      "rest_in_menu": "Every other area is in the menu.",
+      "safeguarding_unknown": "Couldn't check safeguarding for items not yet opened"
     },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
@@ -1858,11 +1879,11 @@
     },
     "check": {
       "title": "Confirm it's you",
-      "intro": "This needs you to confirm with the passkey you signed in with. You'll stay on this page.",
+      "intro": "This needs a quick check that it's you. You'll stay on this page.",
       "close": "Close without confirming",
       "through_mail": "You signed in through Kinmeet mail, so confirm it's you there. You'll come back to this page.",
       "mail_button": "Confirm with Kinmeet mail",
-      "try_again_button": "Confirm it's you",
+      "open_button": "Confirm it's you",
       "confirmed": "Thanks, that's confirmed. You can try again now."
     }
   },

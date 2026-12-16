@@ -126,7 +126,7 @@ describe('the safeguarding lead’s view', () => {
     listRefusal = { status: 403, error: 'step_up_required' }
     const page = await mount()
     expect(page.text()).toContain('Confirm it')
-    // The re-check opens here, in the admin layout's modal, rather than a link away.
+    // The re-check opens here, in the passkey modal (mounted in app.vue), rather than a link away.
     expect(page.find('a[href^="/api/auth/sign-in"]').exists()).toBe(false)
     expect(page.findAll('button').some((b) => b.text() === "Confirm it's you")).toBe(true)
   })

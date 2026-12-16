@@ -12,6 +12,8 @@ const uiLocale = useUiLocale()
         <NuxtLayout>
           <NuxtPage />
         </NuxtLayout>
+        <!-- The passkey re-check (#377): here, so every admin page has it, whatever its layout. -->
+        <AdminPasskeyCheck />
       </UApp>
     </Body>
   </Html>

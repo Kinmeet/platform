@@ -133,7 +133,7 @@ async function removed(name: string) {
       </div>
       <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
         <template v-if="refusal === 'step_up_required'" #description>
-          <AdminPasskeyCheckButton />
+          <AdminPasskeyCheckButton focus-after="apps-list" />
         </template>
         <template v-else-if="isSignedOut(refusal)" #description>
           <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>

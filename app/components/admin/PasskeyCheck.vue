@@ -3,9 +3,11 @@
 // `askForPasskey` (usePasskeyCheck.ts) when an action needs it; the page stays where it was.
 // Confirming closes it and lets the action try again. A Kinmeet mail session can't confirm with
 // a passkey (the step-up routes refuse it), so the modal offers the way through Kinmeet mail
-// instead, which comes back to this page.
+// instead, which comes back to this page. Mounted once in app.vue, so every page has it; its
+// look is the `modal` entry in app.config.ts.
 import { PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
 import {
+  passkeyCheckClosed,
   passkeyCheckOpen,
   registerPasskeyCheck,
   settlePasskeyCheck,
@@ -17,6 +19,7 @@ const route = useRoute()
 const busy = ref(false)
 const failure = ref<string | null>(null)
 const mailLink = computed(() => passkeyConfirmLink(route.fullPath))
+const way = useTemplateRef<{ $el: HTMLElement }>('way')
 
 let unregister: (() => void) | undefined
 onMounted(() => (unregister = registerPasskeyCheck()))
@@ -27,12 +30,27 @@ watch(passkeyCheckOpen, (open) => {
   if (open) failure.value = null
 })
 
+// A new page means a new context: the question was about the page left behind, so it is
+// answered no there, rather than confirming an action the person can no longer see (Nadia).
+watch(
+  () => route.fullPath,
+  () => {
+    if (passkeyCheckOpen.value) settlePasskeyCheck(false)
+  },
+)
+
 const open = computed({
   get: () => passkeyCheckOpen.value,
   set: (value: boolean) => {
     if (!value && !busy.value) settlePasskeyCheck(false)
   },
 })
+
+// Focus goes back where it was once the dialog has closed (usePasskeyCheck.ts).
+function returnFocus(event: Event) {
+  event.preventDefault()
+  passkeyCheckClosed()
+}
 
 async function confirm() {
   if (busy.value) return
@@ -47,6 +65,10 @@ async function confirm() {
     failure.value =
       code === 'not_a_passkey_session' || te(`passkey.problem.${code}`) ? code : 'failed'
     busy.value = false
+    // The button was disabled while it loaded, or swapped for another way on, so focus would
+    // otherwise be lost: it goes to the way on now shown (as the layout does for sign-out).
+    await nextTick()
+    way.value?.$el.focus()
   }
 }
 </script>
@@ -57,14 +79,7 @@ async function confirm() {
     :title="t('passkey.check.title')"
     :description="t('passkey.check.intro')"
     :dismissible="!busy"
-    :ui="{
-      content:
-        'max-w-md rounded-(--radius-patch) border-3 border-(--colour-outline) bg-(--colour-elevated) shadow-(--shadow-hero) ring-0 divide-y-0',
-      header: 'pb-0',
-      title: 'font-(family-name:--font-display) text-(length:--text-card) leading-tight',
-      description: 'text-(length:--text-body) text-(--colour-text)',
-      body: 'pt-4',
-    }"
+    :content="{ onCloseAutoFocus: returnFocus }"
   >
     <!-- Its own close button, so it can say what closing means. -->
     <template #close="{ ui }">
@@ -80,7 +95,7 @@ async function confirm() {
     </template>
     <template #body>
       <div class="grid gap-(--space-4)">
-        <div role="alert" aria-live="assertive">
+        <div role="alert">
           <UAlert
             v-if="failure === 'not_a_passkey_session'"
             color="info"
@@ -98,6 +113,7 @@ async function confirm() {
         </div>
         <UButton
           v-if="failure === 'not_a_passkey_session'"
+          ref="way"
           :to="mailLink"
           external
           block
@@ -107,6 +123,7 @@ async function confirm() {
         />
         <UButton
           v-else-if="failure === 'signed_out'"
+          ref="way"
           :to="signInAgainLink(route.fullPath)"
           external
           block
@@ -115,6 +132,7 @@ async function confirm() {
         />
         <UButton
           v-else
+          ref="way"
           block
           size="lg"
           icon="i-lucide-key-round"

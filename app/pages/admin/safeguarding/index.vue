@@ -109,7 +109,7 @@ async function show(summary: Summary) {
       :title="refusalText(refusal)"
     >
       <template v-if="refusal === 'step_up_required'" #description>
-        <AdminPasskeyCheckButton />
+        <AdminPasskeyCheckButton focus-after="safeguarding-list" />
       </template>
       <template v-else-if="refusal !== 'forbidden'" #actions>
         <UButton :label="t('admin.safeguarding.try_again')" variant="outline" @click="refresh()" />
