@@ -75,14 +75,17 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 
 ## Directory
 
-`/admin/directory` lists colleagues, and `/admin/directory/groups` lists local groups and teams (#234, plan 08.3, identity 2d).
+`/admin/directory` lists colleagues and the local groups and teams they are in, on one page (#234, plan 08.3, identity 2d; design D, chosen by the founder on 16 December 2026).
 
 - Needs `directory.read`, which only the network-wide P4 roles hold: central team, secretary, treasurer, safeguarding lead and deputy, trustee and chair. The developer doesn't (plan 5.6: no personal data), nor do helpers (P4 says they can't read other people's data), nor organisers and group safeguarding contacts: they act in their own group only (plan 5.4, ADR-0016), and the directory covers the whole network (Ezra, #334). A view limited to their own group is a later ticket. It needs no passkey check.
 - Every read is audited first: one `view_directory` entry against `people`, with the reader's opaque id and no target row, written before anything is read (migration 0022). If it can't be written, nothing is shown. A refused or unavailable read writes no entry.
 - People are listed by community name only, with their roles (their own and those that come with a team they are in, nested groups included, by the same rules as `activeGrants`) and the groups they were added to. Only `active` accounts appear: invited, suspended and closed accounts are left out. No sign-in address, mailbox, legal name, photo, phone number or location is ever read or sent; the sign-in address column is not even selected.
-- The groups page shows each group's managers, members, the roles its members hold through it, the groups inside it and the groups it sits inside.
+- The groups sit down the side, each under the group it sits inside, with how many people are in it. Picking one shows the group it sits inside, who manages it ("Managed by") above its members, and the groups inside it. "Everyone" lists every person.
+- Search (by community name or role), a role filter, and a table or cards view narrow the list. The group, search, role, view and open profile are kept in the address, so a link opens the same view.
+- A person opens in a slide-over with their roles, their reporting line, who reports to them and their groups. Details open in a slide-over across the dashboard (the founder's rule).
+- Reporting lines are worked out in the browser from data the route already sends (`shared/directory/reporting.ts`), with nothing new stored: a member reports to their group's managers; if their group has none, to the managers of the nearest group above it that has any; a manager reports to the nearest managers above their group; anyone else is at the top. A group nobody manages says who its volunteers report to for now. Organisers and group safeguarding contacts are reminded that safeguarding concerns also go straight to the safeguarding lead.
 - Route: `GET /api/admin/directory` (`{ ok: true, people: [{ id, callName, roles, groups }], groups: [{ id, slug, name, kind, roles, managers, members, subgroups, parents }] }`), read in a fixed handful of queries however many people there are. Without the data key or blind index key it answers `503 unavailable`. Every reply is `Cache-Control: no-store`.
-- There is no org chart yet: whether one is wanted goes to the founder (#234).
+- The org chart, built from the same reporting lines, follows in its own pull request (the founder, 16 December 2026).
 
 ## Draft pages
 
