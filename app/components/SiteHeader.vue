@@ -10,6 +10,8 @@ const links = liveLinks(mainNav)
  * header shows where the person is.
  */
 function isCurrent(path: string): boolean {
+  // The home page is everything's parent, so it only counts as current on itself.
+  if (path === '/') return route.path === '/'
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 
