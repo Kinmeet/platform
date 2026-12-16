@@ -122,42 +122,123 @@
   fill: var(--colour-sand);
 }
 
+/* The footer (the founder's redesign, option C). Phone first: the main links are full-width rows
+   between thin rules, each with a chevron, and the smaller links sit in two columns under them. */
 .site-footer {
+  /* A rule in the text's colour, softened, between the rows and above the smaller links. */
+  --footer-rule: 1px solid color-mix(in srgb, var(--colour-cream) 35%, transparent);
+
+  padding: 32px var(--gutter-wide) 40px;
+}
+
+.site-footer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__top {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: 32px var(--gutter-wide) 40px;
 }
 
 .site-footer__about {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  max-width: 27.5rem;
+  gap: var(--space-2);
+  max-width: 34rem;
 }
 
 .site-footer__about p {
   margin: 0;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
 }
 
 .site-footer .wordmark {
   font-size: 1.5rem;
 }
 
-.site-footer__nav {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
+.site-footer__nav ul {
+  border-top: var(--footer-rule);
+}
+
+.site-footer__nav li {
+  border-bottom: var(--footer-rule);
 }
 
 .site-footer__nav a {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  min-height: var(--target-min);
-  font-weight: var(--weight-bold);
+  gap: var(--space-2);
+  min-height: 52px;
+  font: var(--weight-display) 1.125rem / 1.2 var(--font-display);
+  text-decoration: none;
+}
+
+.site-footer__nav a:hover,
+.site-footer__nav a:focus-visible {
+  text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
+}
+
+.site-footer__chevron {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-left: auto;
+}
+
+.site-footer__bottom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  font-size: var(--text-small);
+}
+
+.site-footer__policies ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-4);
+}
+
+.site-footer__policies a,
+.site-footer__source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  text-underline-offset: 4px;
+}
+
+.site-footer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* Volunteer sign-in: a small outlined pill, so it reads as a way in, not as small print. */
+.site-footer__sign-in {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: var(--border-thin);
+  border-color: var(--colour-cream);
+  border-radius: var(--radius-pill);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.site-footer__sign-in:hover {
+  background: var(--colour-cream);
+  color: var(--colour-wilder-green);
 }
 
 @media (min-width: 48rem) {
@@ -175,11 +256,58 @@
     font-size: 1.0625rem;
   }
 
+  /* On a wide screen: the wordmark and the main links share a row, then a rule and one row of
+     the smaller links, the source code and the volunteer way in. */
   .site-footer {
+    padding-block: 40px 48px;
+  }
+
+  .site-footer__top {
     flex-direction: row;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: var(--space-7);
-    padding-block: 48px;
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  .site-footer__nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 var(--space-5);
+    border-top: 0;
+  }
+
+  .site-footer__nav li {
+    border-bottom: 0;
+  }
+
+  .site-footer__nav a {
+    min-height: var(--target-min);
+    font: var(--weight-bold) var(--text-body) / 1.2 var(--font-body);
+  }
+
+  .site-footer__chevron {
+    display: none;
+  }
+
+  .site-footer__bottom {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5);
+    margin-top: var(--space-5);
+    padding-top: var(--space-3);
+    border-top: var(--footer-rule);
+  }
+
+  .site-footer__policies ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-5);
+  }
+
+  .site-footer__actions {
+    flex-wrap: nowrap;
+    margin-left: auto;
   }
 }

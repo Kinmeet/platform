@@ -167,6 +167,7 @@ useHead({
             {{ t(entry.key, { months: entry.months }) }}
           </li>
           <li>{{ t('privacy.keep.trustee_record') }}</li>
+          <li>{{ t('privacy.keep.volunteer_record') }}</li>
           <li v-if="draft('keep_email_log')" class="privacy-draft">
             {{ draft('keep_email_log') }}
           </li>
