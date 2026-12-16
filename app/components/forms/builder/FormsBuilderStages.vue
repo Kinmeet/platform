@@ -152,6 +152,16 @@ function removeStage(index: number) {
     `${uid}-add-stage`,
   )
 }
+function setReview(key: string, review: Stage['review'], field?: string) {
+  editStage(
+    key,
+    (s) => {
+      if (review) s.review = review
+      else delete s.review
+    },
+    field ? `review:${field}` : undefined,
+  )
+}
 function setStatus(key: string, value: string) {
   editStage(
     key,
@@ -312,9 +322,12 @@ const moveLegend = (m: Transition, n: number) =>
                 @update:model-value="setStatus(stage.key, String($event))"
               />
             </UFormField>
-            <p v-if="stage.review" class="forms-settings__note">
-              {{ t('forms.builder.stages.has_review') }}
-            </p>
+            <FormsBuilderReview
+              v-if="stage.kind === 'in_review' || stage.review"
+              :stage="stage"
+              :locked="locked"
+              @change="(review, field) => setReview(stage.key, review, field)"
+            />
             <div v-if="!locked" class="forms-outline__tools">
               <UButton
                 :id="idOf('up', stage.key)"

@@ -34,8 +34,13 @@ import {
   endRole,
   grantRoleToPerson,
   grantRoleToTeam,
+  managedOnly,
   unscopedRoles,
 } from '../../../../server/identity/roles'
+import { groupScopedRoles } from '../../../../server/identity/rules'
+import { actorFromSession, personActor } from '../../../../server/utils/auth/actor'
+import { mayInGroup } from '../../../../shared/auth/permissions'
+import { p4Roles } from '../../../../shared/privacy/roles'
 import {
   IdentityError,
   identityDb,
@@ -357,6 +362,112 @@ describe('roles', () => {
     expect(await code(setMember(store, team, other, 'member', ACTOR, GRANT, NOW))).toBe(
       'role_not_for_own_email',
     )
+  })
+
+  // plan 5.4, #231: an own-email account holds `helper` and nothing else.
+  it.each(p4Roles)(
+    'grants %s to an own-email account only if it is the helper role',
+    async (role) => {
+      const leeds = await createGroup(
+        store,
+        { kind: 'local_group', slug: 'leeds', name: 'Sample Leeds' },
+        ACTOR,
+        NOW,
+      )
+      const helper = await ownEmail('helper@example.com')
+      const staff = await managed('sample.volunteer', 'Sample Volunteer')
+      const input = {
+        role,
+        scopeGroupId: groupScopedRoles.has(role) ? leeds : null,
+        confirmedBy: CONFIRMER,
+      }
+      expect(await code(grantRoleToPerson(store, helper, input, ACTOR, NOW))).toBe(
+        managedOnly(role) ? 'role_not_for_own_email' : 'no_error',
+      )
+      expect((await activeGrants(store, helper, NOW)).map((grant) => grant.role)).toEqual(
+        managedOnly(role) ? [] : [role],
+      )
+      // A managed account may hold every role.
+      expect(await code(grantRoleToPerson(store, staff, input, ACTOR, NOW))).toBe('no_error')
+    },
+  )
+
+  it('always gives a helper one local group, directly or through a team', async () => {
+    const leeds = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'leeds', name: 'Sample Leeds' },
+      ACTOR,
+      NOW,
+    )
+    const helpers = await createGroup(
+      store,
+      { kind: 'team', slug: 'leeds-helpers', name: 'Sample Leeds helpers' },
+      ACTOR,
+      NOW,
+    )
+    const helper = await ownEmail('helper@example.com')
+    expect(await code(grantRoleToPerson(store, helper, { role: 'helper' }, ACTOR, NOW))).toBe(
+      'role_needs_scope',
+    )
+    expect(await code(grantRoleToTeam(store, helpers, { role: 'helper' }, ACTOR, NOW))).toBe(
+      'role_needs_scope',
+    )
+    // A team that carries only the helper role takes own-email members, as a role grant.
+    await grantRoleToTeam(store, helpers, { role: 'helper', scopeGroupId: leeds }, ACTOR, NOW)
+    expect(await code(setMember(store, helpers, helper, 'member', ACTOR, MANAGER, NOW))).toBe(
+      'membership_is_role_grant',
+    )
+    await setMember(store, helpers, helper, 'member', ACTOR, GRANT, NOW)
+    expect(await activeGrants(store, helper, NOW)).toEqual([{ role: 'helper', groupId: leeds }])
+  })
+
+  it('builds a platform actor whose group roles act in their own group only', async () => {
+    const leeds = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'leeds', name: 'Sample Leeds' },
+      ACTOR,
+      NOW,
+    )
+    const york = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'york', name: 'Sample York' },
+      ACTOR,
+      NOW,
+    )
+    const helper = await ownEmail('helper@example.com')
+    await grantRoleToPerson(store, helper, { role: 'helper', scopeGroupId: leeds }, ACTOR, NOW)
+    const session = {
+      idHash: 'test-session-hash',
+      subject: `person:${helper}`,
+      personId: helper,
+      address: '',
+      name: '',
+      roles: [],
+      amr: ['email'],
+      authTime: NOW,
+      reassertedAt: null,
+    }
+    const actor = await personActor(store, session, NOW)
+    if (!actor) throw new Error('expected an actor')
+    expect(actor.grants).toEqual([{ role: 'helper', groupId: leeds }])
+    expect(actor.roles).toEqual([])
+    expect([...actor.permissions]).toEqual(['training.read_own'])
+    expect(mayInGroup(actor, 'meets.read_upcoming', leeds)).toBe(true)
+    expect(mayInGroup(actor, 'meets.read_upcoming', york)).toBe(false)
+    expect(mayInGroup(actor, 'submissions.read', leeds)).toBe(false)
+
+    // Kinmeet mail can't say which group a role is for, so its group roles give nothing.
+    const mail = actorFromSession({
+      ...session,
+      subject: 'mail:test-organiser',
+      personId: null,
+      roles: ['organiser', 'helper', 'central_team'],
+    })
+    expect([...mail.permissions].sort()).toEqual(
+      ['safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+    )
+    expect(mail.inGroup.size).toBe(0)
+    expect(mayInGroup(mail, 'meets.read_upcoming', leeds)).toBe(false)
   })
 
   it('treats joining a team that carries roles as a role grant, which a manager cannot make', async () => {
