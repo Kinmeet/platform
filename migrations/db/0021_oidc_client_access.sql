@@ -11,10 +11,14 @@
 --
 -- 2. Registering an app, replacing its secret and removing it are audited, against
 --    `oidc_clients` with the client's row id. Each is a change to who can be signed in where.
---    SQLite cannot change a CHECK in place, so `audit_log` is rebuilt from 0013's definition
---    (the latest), as 0013 did: create the new table, copy every entry unchanged, drop, rename,
---    then recreate its indexes and append-only triggers. Every old action name stays valid, so
---    every existing entry is kept as it was.
+--    SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as 0013 did: create the
+--    new table, copy every entry unchanged, drop, rename, then recreate its indexes and
+--    append-only triggers. Every old action name stays valid, so every existing entry is kept.
+--
+--    Other open PRs rebuild `audit_log` too (the people admin, #342, and the directory, #334
+--    in 0022), and Wrangler applies whichever migration has not run yet, in any merge order.
+--    So the CHECK here is the union of every action those PRs add, with the same table rules
+--    as 0022: whichever of 0021 and 0022 runs last, no action is dropped.
 
 ALTER TABLE oidc_clients ADD COLUMN allowed_roles TEXT NOT NULL DEFAULT '[]' CHECK (
   json_valid(allowed_roles) AND json_type(allowed_roles) = 'array' AND length(allowed_roles) <= 1024
@@ -54,7 +58,21 @@ CREATE TABLE audit_log_new (
       'withdraw_form_version',
       'register_oidc_client',
       'rotate_oidc_client_secret',
-      'remove_oidc_client'
+      'remove_oidc_client',
+      'view_people',
+      'view_person',
+      'invite_person',
+      'suspend_person',
+      'reinstate_person',
+      'close_person',
+      'issue_enrolment_link',
+      'grant_role',
+      'end_role',
+      'create_group',
+      'view_group',
+      'set_group_member',
+      'remove_group_member',
+      'view_directory'
     )
   ),
   target_table TEXT NOT NULL CHECK (
@@ -98,10 +116,31 @@ CREATE TABLE audit_log_new (
       action IN ('register_oidc_client', 'rotate_oidc_client_secret', 'remove_oidc_client')
       AND target_table = 'oidc_clients'
     )
+    OR (
+      action IN (
+        'view_people',
+        'view_person',
+        'invite_person',
+        'suspend_person',
+        'reinstate_person',
+        'close_person',
+        'issue_enrolment_link',
+        'view_directory'
+      )
+      AND target_table = 'people'
+    )
+    OR (action IN ('grant_role', 'end_role') AND target_table = 'role_assignments')
+    OR (action IN ('create_group', 'view_group') AND target_table = 'groups')
+    OR (
+      action IN ('set_group_member', 'remove_group_member') AND target_table = 'group_members'
+    )
   ),
   target_id TEXT,
   delete_after INTEGER NOT NULL CHECK (delete_after > at),
-  CHECK ((action IN ('view_hello_messages', 'view_applications')) = (target_id IS NULL))
+  CHECK (
+    (action IN ('view_hello_messages', 'view_applications', 'view_people', 'view_directory'))
+    = (target_id IS NULL)
+  )
 ) STRICT;
 
 INSERT INTO audit_log_new (id, at, actor, action, target_table, target_id, delete_after)

@@ -32,6 +32,23 @@ const actions: [action: string, table: string, listView?: boolean][] = [
   ['register_oidc_client', 'oidc_clients'],
   ['rotate_oidc_client_secret', 'oidc_clients'],
   ['remove_oidc_client', 'oidc_clients'],
+  // The people admin (#342) and the directory (#334), which rebuild audit_log in their own
+  // migrations: 0021 carries their actions too, so the order the migrations run in can't
+  // drop any of them.
+  ['view_people', 'people', true],
+  ['view_person', 'people'],
+  ['invite_person', 'people'],
+  ['suspend_person', 'people'],
+  ['reinstate_person', 'people'],
+  ['close_person', 'people'],
+  ['issue_enrolment_link', 'people'],
+  ['view_directory', 'people', true],
+  ['grant_role', 'role_assignments'],
+  ['end_role', 'role_assignments'],
+  ['create_group', 'groups'],
+  ['view_group', 'groups'],
+  ['set_group_member', 'group_members'],
+  ['remove_group_member', 'group_members'],
 ]
 
 function insert(action: string, table: string, targetId: string | null) {
@@ -50,8 +67,10 @@ describe('audit_log after migration 0021', () => {
     })
   }
 
-  it('still refuses an unknown action, and an app action against another table', async () => {
+  it('still refuses an unknown action, an action against another table, and a list view naming a row', async () => {
     await expect(insert('not_an_action', 'oidc_clients', 'x').run()).rejects.toThrow(/CHECK/)
     await expect(insert('register_oidc_client', 'forms_forms', 'x').run()).rejects.toThrow(/CHECK/)
+    await expect(insert('grant_role', 'people', 'x').run()).rejects.toThrow(/CHECK/)
+    await expect(insert('view_directory', 'people', 'x').run()).rejects.toThrow(/CHECK/)
   })
 })
