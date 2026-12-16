@@ -6,7 +6,11 @@ Each route checks a permission from the person's P4 roles (#174). Routes marked 
 
 Every reply is JSON with `ok`. A refusal carries `error`. Bodies over the route's limit are refused at the Worker entry and again by the route (`bodyLimitPatterns` in `shared/routes.ts`).
 
-The ADR-0010 routes (`/api/admin/forms`, `/api/admin/submissions`, `/api/admin/hello`, `/api/admin/applications`, `/api/admin/messages`) were removed in phase 4 (#194).
+The ADR-0010 routes (`/api/admin/forms`, `/api/admin/submissions`, `/api/admin/hello`, `/api/admin/applications`, `/api/admin/messages`) were removed in phase 4 (#194). A new `/api/admin/hello`, below, came back in #397 for the say hello inbox.
+
+## Say hello inbox
+
+`GET /api/admin/hello` needs `submissions.read`, not `forms.edit`, so the central team can use it. It lists the say hello forms (by live or draft purpose) whose live version names the person among its readers, and picks the one asked for in `form`, else the first open one, else the first. `show` is `waiting` (the default, oldest first), `replied` (latest reply first) or `all` (newest first). Before reading any message it writes `view_say_hello` against the form. It answers `{ ok, forms: [{ id, slug, status, liveVersion }], form, overview, setup, can }`: `overview` holds the waiting and kept counts, the all-time `repliedTotal` (`forms_forms.replied_count`), the oldest waiting message's time, the next deletion and whether it is within 30 days, and up to 200 `messages` (`id`, `callName`, a one-line `preview` of up to 120 characters, `receivedAt`, `repliedAt`, `deleteAfter`) with `more` when there are others. Only the call name and message answers are opened. A message the person declared a conflict on is left out. `setup` is an unpublished say hello form's id, only for someone with `forms.edit`. `can` says which actions to offer (`reply`, `delete`, `handOver`, `changeForm`, `openClose`); each action's own route checks again. Refusals: `401` signed out, `403` without `submissions.read`, `503 unavailable` without the data keys.
 
 ## Building a form
 
