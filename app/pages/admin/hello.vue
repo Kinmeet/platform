@@ -335,7 +335,16 @@ async function toggle() {
             </table>
           </div>
           <p v-if="overview.more" class="hello-note">
-            {{ t('admin.areas.hello.more', { count: overview.messages.length }) }}
+            {{
+              t(
+                overview.show === 'waiting'
+                  ? 'admin.areas.hello.more'
+                  : 'admin.areas.hello.more_older',
+                {
+                  count: overview.messages.length,
+                },
+              )
+            }}
           </p>
           <p class="hello-note">{{ t('admin.areas.hello.retention_note') }}</p>
         </div>

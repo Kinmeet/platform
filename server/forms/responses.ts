@@ -122,7 +122,7 @@ export async function recordEvent(
        WHERE id = ? AND outcome_told_at IS NULL AND decided_at IS NOT NULL`
     : `UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?`
   // A first reply adds one to the form's all-time count, which outlives the response (migration
-  // 0029). It runs before the reply is recorded, so it sees `replied_at` still empty only once.
+  // 0030). It runs before the reply is recorded, so it sees `replied_at` still empty only once.
   const counted = told
     ? []
     : [

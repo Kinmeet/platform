@@ -35,7 +35,7 @@ export interface HelloOverview {
   waiting: number
   /** Kept messages, replied or not. */
   kept: number
-  /** Every message ever replied to, counting those deleted since (migration 0029). */
+  /** Every message ever replied to, counting those deleted since (migration 0030). */
   repliedTotal: number
   /** When the oldest waiting message arrived, or `null` when nobody is waiting. */
   oldestWaiting: number | null
@@ -52,7 +52,7 @@ const showOf = (value: unknown): HelloShow =>
 
 /**
  * The say hello overview for one form. Messages past their deletion date are left out, as the
- * response list leaves them out (SRV-10, #226). Opening it is audited as `view_say_hello` (migration 0029),
+ * response list leaves them out (SRV-10, #226). Opening it is audited as `view_say_hello` (migration 0030),
  * naming the form and never a row, before anything is read. Only the two answers the list shows
  * are opened; the address is not.
  */

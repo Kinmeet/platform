@@ -21,7 +21,10 @@ interface Reservation {
   /** A migration that depends on this one, so cannot land first. */
   requiredBy?: number
 }
-const reserved: Record<number, Reservation> = {}
+const reserved: Record<number, Reservation> = {
+  // Volunteer roles in the admin, open since before #397 took 0030 (Theo, #397).
+  29: { file: '0029_volunteer_roles.sql', pr: 383, until: '2027-01-15' },
+}
 
 // Numbers given up before they reached `main`, so no database ever recorded them. Never reuse one.
 const retired: Record<number, string> = {

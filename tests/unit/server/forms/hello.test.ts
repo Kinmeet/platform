@@ -211,7 +211,7 @@ describe('helloOverview', () => {
   })
 })
 
-describe('the all-time replied count (migration 0029)', () => {
+describe('the all-time replied count (migration 0030)', () => {
   const repliedCount = async (formId: string) =>
     (await env.DB.prepare(`SELECT replied_count AS n FROM forms_forms WHERE id = ?`)
       .bind(formId)
