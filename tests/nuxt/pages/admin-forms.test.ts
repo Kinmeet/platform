@@ -900,10 +900,13 @@ describe('form builder', () => {
     await vi.waitFor(() =>
       expect(publishPanel().text()).toContain("Publishing needs you to confirm it's you."),
     )
-    const link = publishPanel().find('a[href^="/api/auth/sign-in"]')
-    expect(link.attributes('href')).toBe(
-      `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
-    )
+    // The re-check opens on this page (#377), so the publish panel keeps the person's place.
+    expect(publishPanel().find('a[href^="/api/auth/sign-in"]').exists()).toBe(false)
+    expect(
+      publishPanel()
+        .findAll('button')
+        .some((b) => b.text() === "Confirm it's you"),
+    ).toBe(true)
   })
 
   it('shows a question only when an earlier answer fits, and says so in words', async () => {

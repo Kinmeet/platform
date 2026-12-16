@@ -55,9 +55,6 @@ watch(
 )
 const signedOut = ref(false)
 const signInLink = computed(() => signInAgainLink(`/admin/forms/${props.form.id}`))
-const confirmLink = computed(
-  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${props.form.id}`)}`,
-)
 const errors = computed(() => props.problems.filter((p) => p.level === 'error'))
 const warnings = computed(() => props.problems.filter((p) => p.level === 'warning'))
 
@@ -81,9 +78,11 @@ async function act(
       said.value = { tone: 'error', text: t(`forms.builder.save.${state}`) }
       return
     }
-    const result = await $fetch<Record<string, unknown>>(
-      `/api/admin/f/${encodeURIComponent(props.form.id)}/${path}`,
-      { method: 'POST', body: body() },
+    const result = await withPasskeyCheck(() =>
+      $fetch<Record<string, unknown>>(`/api/admin/f/${encodeURIComponent(props.form.id)}/${path}`, {
+        method: 'POST',
+        body: body(),
+      }),
     )
     // The page reloads the form, so it says what happened above the tabs.
     emit('changed', done(result))
@@ -160,7 +159,7 @@ const setStatus = (status: 'open' | 'closed') =>
     <div role="status" aria-live="polite">
       <UAlert v-if="said" :color="said.tone" variant="subtle" :title="said.text">
         <template v-if="stepUp" #description>
-          <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
         <template v-else-if="signedOut" #description>
           <a :href="signInLink">{{ t('admin.sign_in_again') }}</a>
