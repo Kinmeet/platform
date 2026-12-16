@@ -30,7 +30,8 @@ interface MockApp {
 
 let apps: MockApp[]
 let listRefusal: { status: number; error: string } | null
-let writeRefusal: { status: number; error: string } | null
+// `only` refuses just that write, to test a save that half lands.
+let writeRefusal: { status: number; error: string; only?: string } | null
 let writes: { path: string; body: unknown }[]
 let wrappers: { unmount: () => void }[] = []
 
@@ -101,7 +102,7 @@ for (const part of ['redirects', 'access', 'switch', 'rotate', 'remove']) {
     defineEventHandler(async (event) => {
       const body: unknown = part === 'rotate' || part === 'remove' ? null : await readBody(event)
       writes.push({ path: part, body })
-      if (writeRefusal) {
+      if (writeRefusal && (!writeRefusal.only || writeRefusal.only === part)) {
         setResponseStatus(event, writeRefusal.status)
         return { ok: false, error: writeRefusal.error }
       }
@@ -221,6 +222,28 @@ describe('the apps page', () => {
     button(panel()!, 'Save changes').click()
     await vi.waitFor(() => expect(writes.map((w) => w.path)).toEqual(['access']))
     expect(writes[0]!.body).toEqual({ allowedRoles: [], allowedGroups: [GROUP] })
+  })
+
+  it('shows a half-finished save as it is on the server', async () => {
+    writeRefusal = { status: 400, error: 'invalid_request', only: 'access' }
+    const page = await mount()
+    await openApp(page)
+    await showTab('Redirect URIs')
+    await type(panel()!.querySelector<HTMLInputElement>('input[type="url"]')!, OTHER)
+    button(panel()!, 'Add').click()
+    await flushPromises()
+    await showTab('Access')
+    checkbox('Sample Group').click()
+    await flushPromises()
+    button(panel()!, 'Save changes').click()
+    await vi.waitFor(() => expect(writes.map((w) => w.path)).toEqual(['redirects', 'access']))
+    // The redirect URIs were saved, so only the access edit is still unsaved, and Undo keeps them.
+    await flushPromises()
+    button(panel()!, 'Undo').click()
+    await flushPromises()
+    await showTab('Redirect URIs')
+    expect(panel()!.textContent).toContain(OTHER)
+    expect(panel()!.textContent).not.toContain('Unsaved changes')
   })
 
   it('switches an app off straight away', async () => {

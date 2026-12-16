@@ -326,7 +326,5 @@ function onMenuCloseAutoFocus(event: Event) {
         </footer>
       </template>
     </UDashboardPanel>
-    <!-- The passkey re-check, opened by an action that needs it (#377). -->
-    <AdminPasskeyCheck />
   </UDashboardGroup>
 </template>

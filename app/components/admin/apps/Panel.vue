@@ -207,7 +207,7 @@ async function loadChanges() {
 
 const whenFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
-  month: 'short',
+  month: 'long',
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
@@ -243,6 +243,9 @@ function removeUri(uri: string) {
 }
 
 async function save() {
+  // Two writes. If the first lands and the second is refused, the page still has to learn about
+  // the first, so the saved part stops showing as unsaved and Undo can't bring the old list back.
+  let saved = false
   await act('save', async () => {
     if (redirectsDirty.value) {
       await withPasskeyCheck(() =>
@@ -252,6 +255,7 @@ async function save() {
           body: { redirectUris: redirects.value },
         }),
       )
+      saved = true
     }
     if (accessDirty.value) {
       await withPasskeyCheck(() =>
@@ -261,11 +265,14 @@ async function save() {
           body: { allowedRoles: roles.value, allowedGroups: groupIds.value },
         }),
       )
+      saved = true
     }
-    emit('changed')
-    void loadChanges()
     return t('admin.apps.saved')
   })
+  if (saved) {
+    emit('changed')
+    void loadChanges()
+  }
   await focusActiveTab()
 }
 
