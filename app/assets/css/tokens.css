@@ -28,6 +28,8 @@
   --colour-error-deep: #7a2608;
   --colour-cream-muted: #e0d9c8;
   --colour-error-light: #ffd1bd;
+  /* A warning's words and edges: a deep amber, since sunwarm itself is too light for text. */
+  --colour-warning-deep: #7d4e00;
 
   /* What each colour is for */
   --colour-error: var(--colour-error-base);
@@ -76,6 +78,13 @@
   --gutter: clamp(1rem, -0.31rem + 5.39vw, 4rem);
   --measure: 44ch;
   --page-max: 80rem;
+  /*
+   * The side margin of a full-width band on the public pages: the gutter, or more on a wide
+   * screen, so the content stays within --page-max and centred while the band's background still
+   * runs edge to edge. The percentage is of the band's own containing block, since it is only used
+   * in padding and margin.
+   */
+  --gutter-wide: max(var(--gutter), calc((100% - var(--page-max)) / 2));
 
   /* Shape */
   --border: 3px solid var(--colour-outline);

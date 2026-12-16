@@ -51,7 +51,7 @@ const keptMonths = purposes.trustee_application.retention.months
       </NuxtLink>
       <template v-if="sayHello">
         <p>{{ t('apply.sent.questions') }}</p>
-        <NuxtLink to="/say-hello" class="forms-link-button self-start">
+        <NuxtLink to="/say-hello" class="forms-link-button forms-link-button--flush self-start">
           {{ t('apply.sent.say_hello') }}
         </NuxtLink>
       </template>

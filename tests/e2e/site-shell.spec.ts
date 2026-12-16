@@ -91,3 +91,33 @@ test('the footer links to both font licences', async ({ page, request }) => {
     expect(await response.text()).toContain('SIL OPEN FONT LICENSE')
   }
 })
+
+test('the header shows which section the page is in', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  // On the list itself, Roles is the current page, for screen readers as well as by eye.
+  await page.goto('/roles')
+  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page')
+  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveClass(/is-current/)
+  // A role's page sits under Roles, so the header still marks it.
+  await page.goto('/roles/trustee')
+  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveClass(/is-current/)
+  await expect(nav.getByRole('link', { name: 'Say hello' })).not.toHaveClass(/is-current/)
+  await page.goto('/')
+  await expect(nav.locator('.is-current')).toHaveCount(0)
+})
+
+// On a wide screen the content stays centred and no wider than --page-max (80rem), while the
+// header and footer bands still run edge to edge.
+test('keeps the content within the page width on a wide screen', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  for (const path of ['/', '/roles/trustee', '/say-hello']) {
+    await page.goto(path)
+    const header = await page.getByRole('banner').boundingBox()
+    expect(header?.width, path).toBe(1920)
+    const wordmark = await page.getByRole('banner').getByRole('link').first().boundingBox()
+    const heading = await page.getByRole('heading', { level: 1 }).boundingBox()
+    // (1920 - 1280) / 2 = 320: the wordmark and the page heading share that left edge.
+    expect(Math.round(wordmark!.x), path).toBe(320)
+    expect(Math.round(heading!.x), path).toBe(320)
+  }
+})
