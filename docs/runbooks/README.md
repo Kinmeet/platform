@@ -26,6 +26,7 @@ Owner: the Docs Writer, with the Tech Lead. The list follows P7 and plan [18.3](
 | [`rotate-data-key.md`](rotate-data-key.md)                 | Rotate the standard-tier `DATA_KEY` (ADR-0015), and what a `BLIND_INDEX_KEY` rotation involves                                                            | Drafted; blocked at step 6 (#348)         |
 | [`reseed-previews.md`](reseed-previews.md)                 | Empty the shared Preview database, which the deletion job never reaches                                                                                   | Written (#115)                            |
 | [`pr-reviews.md`](pr-reviews.md)                           | Record a reviewer's verdict on a pull request as the reviewer bot                                                                                         | Written (needs `REVIEWER_TOKEN`)          |
+| [`retire-mailbox.md`](retire-mailbox.md)                   | Close a person's account before their Kinmeet mailbox is retired or reused                                                                                | Written (#416)                            |
 
 ## Template
 

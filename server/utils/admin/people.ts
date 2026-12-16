@@ -14,7 +14,7 @@
  *   yourself is refused.
  */
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, gt, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { H3Event } from 'h3'
 import { createError, getRequestURL, getRouterParam, readBody } from 'h3'
@@ -25,6 +25,7 @@ import {
   groupMembers,
   groupSubgroups,
   groups,
+  people,
   roleAssignments,
   type Person,
 } from '../../db/schema/identity'
@@ -60,6 +61,7 @@ export type PeopleAuditAction =
   | 'rename_group'
   | 'nest_group'
   | 'unnest_group'
+  | 'link_mail_account'
 
 const tableFor: Record<PeopleAuditAction, string> = {
   view_people: 'people',
@@ -78,6 +80,7 @@ const tableFor: Record<PeopleAuditAction, string> = {
   rename_group: 'groups',
   nest_group: 'group_subgroups',
   unnest_group: 'group_subgroups',
+  link_mail_account: 'people',
 }
 
 function refuse(statusCode: number, error: string, extra: Record<string, unknown> = {}): never {
@@ -137,6 +140,34 @@ export function auditEntry(
     targetId,
     deleteAfter: auditLogDeleteAfter(now),
   })
+}
+
+/**
+ * The `link_mail_account` entry, written only if the person is now linked to
+ * this mail account. Run it after the link in the same batch: when the link
+ * matched no row (someone else linked it first), no entry is written.
+ */
+export function linkAuditEntry(
+  store: IdentityStore,
+  actor: Pick<Actor, 'id'>,
+  personId: string,
+  sub: string,
+  now: number = nowSeconds(),
+) {
+  return store.db.insert(auditLog).select(
+    store.db
+      .select({
+        id: sql<string>`${crypto.randomUUID()}`.as('id'),
+        at: sql<number>`${now}`.as('at'),
+        actor: sql<string>`${actor.id}`.as('actor'),
+        action: sql<string>`${'link_mail_account'}`.as('action'),
+        targetTable: sql<string>`${tableFor.link_mail_account}`.as('target_table'),
+        targetId: sql<string>`${personId}`.as('target_id'),
+        deleteAfter: sql<number>`${auditLogDeleteAfter(now)}`.as('delete_after'),
+      })
+      .from(people)
+      .where(and(eq(people.id, personId), eq(people.oidcSub, sub))),
+  )
 }
 
 /** Writes one audit entry on its own, for a read: it is written before anything is read. */

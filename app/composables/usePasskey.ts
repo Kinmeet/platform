@@ -19,6 +19,8 @@ export class PasskeyFailure extends Error {
   constructor(
     readonly code: string,
     readonly confirm: string | null = null,
+    /** Where to add an account, for someone allowed to, when theirs isn't here yet. */
+    readonly addPeople: string | null = null,
   ) {
     super(code)
   }
@@ -28,8 +30,12 @@ function failureOf(error: unknown): PasskeyFailure {
   if (error instanceof PasskeyFailure) return error
   const server = refusalOf(error)
   if (server) {
-    const data = (error as { data?: { confirm?: unknown } }).data
-    return new PasskeyFailure(server, typeof data?.confirm === 'string' ? data.confirm : null)
+    const data = (error as { data?: { confirm?: unknown; add_people?: unknown } }).data
+    return new PasskeyFailure(
+      server,
+      typeof data?.confirm === 'string' ? data.confirm : null,
+      typeof data?.add_people === 'string' ? data.add_people : null,
+    )
   }
   const name = (error as { name?: unknown })?.name
   const code = (error as { code?: unknown })?.code

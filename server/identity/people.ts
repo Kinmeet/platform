@@ -15,7 +15,7 @@
  * through the blind index.
  */
 import type { BatchItem } from 'drizzle-orm/batch'
-import { and, eq, isNotNull, ne } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm'
 import { blindIndex, normaliseAddress } from '../crypto/blind-index'
 import { open, seal } from '../crypto/envelope'
 import { people, type Person, type PersonKind } from '../db/schema/identity'
@@ -203,6 +203,20 @@ export async function findPersonByOidcSub(
 ): Promise<Person | null> {
   const rows = await store.db.select().from(people).where(eq(people.oidcSub, sub)).limit(1)
   return rows[0] ?? null
+}
+
+/**
+ * Links a managed account to the Kinmeet mail account that signed in with its
+ * address, at the switch-over (ADR-0016). Only an account that isn't linked
+ * yet; the column is unique, so one mail account never links two people.
+ * Returns the statement, to run in one batch with its audit entry.
+ */
+export function linkMailAccountStatement(store: IdentityStore, id: string, sub: string) {
+  return store.db
+    .update(people)
+    .set({ oidcSub: sub })
+    .where(and(eq(people.id, id), eq(people.kind, 'managed'), isNull(people.oidcSub)))
+    .returning({ id: people.id })
 }
 
 export async function getPerson(store: IdentityStore, id: string): Promise<Person | null> {
