@@ -1,23 +1,68 @@
-/* The light-hearted cookie note (#366). On phones, and whenever the page is
-   zoomed in, it sits in the page just above the footer, so it never covers
-   what someone is reading or has focused (WCAG 1.4.10, 2.4.11) and doesn't
-   push the page down when it appears. On wide, tall screens it floats in the
-   bottom corner. There, its measured height (--cookie-note-space, set by
-   CookieNote.vue) keeps focused controls scrolled clear of it, and gives the
-   footer room at the end so its last links aren't left underneath. Only the
-   icon is tilted: the text stays level so it's easy to read. */
+/* The light-hearted cookie note (#366), as a small button that grows into the
+   note. It sits in the page between the content and the footer and sticks to
+   the bottom of the window while the page scrolls, so it rides in the bottom
+   corner and then comes to rest just above the footer at the end. The footer
+   never makes room for it, so the footer stays its own size. Its measured
+   height (--cookie-note-space, set by CookieNote.vue) keeps focused controls
+   scrolled clear of it (WCAG 2.4.11). Only the icon is tilted: the text stays
+   level so it's easy to read. The grow and shrink animation runs from
+   CookieNote.vue, and not at all when motion is reduced. */
 .cookie-note {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--space-3) var(--space-4);
-  align-items: start;
+  position: sticky;
+  z-index: 40;
+  bottom: var(--space-4);
+  align-self: flex-end;
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--gutter));
   margin: var(--space-6) var(--gutter);
-  padding: var(--space-4) var(--space-5);
   border: var(--border);
-  border-radius: var(--radius-patch);
+  border-radius: 999px;
   background: var(--colour-cream);
   box-shadow: var(--shadow-patch);
   color: var(--colour-text);
+}
+
+.cookie-note.is-open {
+  width: 26rem;
+  border-radius: var(--radius-patch);
+}
+
+/* Only while it grows or shrinks, so focus rings are never cut off otherwise. */
+.cookie-note.is-morphing {
+  overflow: clip;
+}
+
+.cookie-note__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 46px;
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--colour-heading);
+  font: var(--weight-display) var(--text-body) / 1.2 var(--font-display);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cookie-note__toggle:hover {
+  color: var(--colour-link-hover);
+}
+
+.cookie-note__toggle .cookie-note__icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.cookie-note__panel {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  border-radius: inherit;
 }
 
 .cookie-note__icon {
@@ -42,29 +87,29 @@
   font: var(--weight-display) var(--text-body-large) / 1.2 var(--font-display);
 }
 
-.cookie-note .button {
-  grid-column: 2;
+.cookie-note__hide {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--colour-text);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.cookie-note__hide:hover {
+  background: var(--colour-sand);
+}
+
+.cookie-note__panel .button {
+  grid-column: 2 / 4;
   justify-self: end;
 }
 
-@media (min-width: 60rem) and (min-height: 40rem) {
-  .cookie-note {
-    position: fixed;
-    z-index: 40;
-    right: var(--space-5);
-    bottom: var(--space-5);
-    max-width: 26rem;
-    margin: 0;
-  }
-
-  /* Tab scrolls each focused control above the note, not under it. The
-     fallback is used only until the note has been measured. */
-  html:has(.cookie-note) {
-    scroll-padding-bottom: calc(var(--cookie-note-space, 20rem) + var(--space-4));
-  }
-
-  /* Room at the end, in the footer's own colour, so its links can scroll clear of the note. */
-  .site:has(.cookie-note) .site-footer {
-    padding-bottom: calc(var(--cookie-note-space, 20rem) + var(--space-4));
-  }
+html:has(.cookie-note) {
+  scroll-padding-bottom: calc(var(--cookie-note-space, 4rem) + var(--space-4));
 }
