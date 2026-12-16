@@ -31,6 +31,8 @@ This creates the next numbered file (for example `0003_add_hello_messages.sql`) 
 - Add indexes for the columns the deletion job and common queries filter on.
 - Changing a column in SQLite means create-new, copy, drop, rename. Do it in one migration and keep the data.
 - Destructive steps (dropping a table or column with data) need a note in the PR and the EM's agreement.
+- A new audit action is a row, never a rebuild of `audit_log`: `INSERT INTO audit_actions (action, target_table, needs_target) VALUES (...)` ([ADR-0019](../../../docs/adr/0019-audit-actions-as-rows.md)).
+- A new table must be added to `tests/unit/server/utils/db/retention-schema.test.ts`, which says how each table's personal data leaves (plan 15.1).
 - No seed data with anything that looks like a real person.
 - Name every `CHECK` that isn't a single-column enum (`CONSTRAINT <table>_<rule> CHECK (...)`), so the Drizzle schema can name it too.
 - Migration numbers are taken in order across open PRs. If another open PR already holds the next number, take the one after it and say so in the PR, so the merged sequence has no clash.

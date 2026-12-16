@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 // Migration 0021 rebuilds `audit_log` to add the registered-app actions (#233). Each rebuild
 // must carry every action an earlier one allowed, or that action's audit entries are refused
 // from then on (as 0013's review actions would have been). After every migration, one entry of
-// each action, against its own table, is accepted, and an unknown action is still refused.
+// each action, against its own table, is accepted, and an unknown action is still refused: since
+// 0024 by the `audit_actions` trigger rather than the CHECK.
 const AT = 1_800_000_000
 const actions: [action: string, table: string, listView?: boolean][] = [
   ['mark_replied', 'forms_responses'],
@@ -68,9 +69,15 @@ describe('audit_log after migration 0021', () => {
   }
 
   it('still refuses an unknown action, an action against another table, and a list view naming a row', async () => {
-    await expect(insert('not_an_action', 'oidc_clients', 'x').run()).rejects.toThrow(/CHECK/)
-    await expect(insert('register_oidc_client', 'forms_forms', 'x').run()).rejects.toThrow(/CHECK/)
-    await expect(insert('grant_role', 'people', 'x').run()).rejects.toThrow(/CHECK/)
-    await expect(insert('view_directory', 'people', 'x').run()).rejects.toThrow(/CHECK/)
+    await expect(insert('not_an_action', 'oidc_clients', 'x').run()).rejects.toThrow(
+      /audit_action_unknown/,
+    )
+    await expect(insert('register_oidc_client', 'forms_forms', 'x').run()).rejects.toThrow(
+      /audit_action_unknown/,
+    )
+    await expect(insert('grant_role', 'people', 'x').run()).rejects.toThrow(/audit_action_unknown/)
+    await expect(insert('view_directory', 'people', 'x').run()).rejects.toThrow(
+      /audit_action_unknown/,
+    )
   })
 })

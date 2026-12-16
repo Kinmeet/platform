@@ -97,6 +97,7 @@ describe('forms_reviews (migration 0013)', () => {
       )
         .bind(crypto.randomUUID(), r.response)
         .run(),
-    ).rejects.toThrow(/CHECK/)
+      // The rules moved from a CHECK to the audit_actions table in 0024 (#228).
+    ).rejects.toThrow(/audit_action_unknown/)
   })
 })
