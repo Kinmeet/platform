@@ -974,6 +974,67 @@ describe('admin routes', () => {
     expect(kept?.delete_after).toBe(addMonths(kept!.received_at, 6))
   })
 
+  it('refuses a window save that another one beat, and changes nothing (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const now = Math.floor(Date.now() / 1000)
+    const first = now + 30 * 86_400
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: first, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: true })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const audits = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+        )
+          .bind(id)
+          .first<{ n: number }>()
+      )?.n
+    const before = await audits()
+    // Another save moves the close to `other` between this save's read and its batch.
+    const other = now + 60 * 86_400
+    const racing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare(`UPDATE forms_forms SET closes_at = ? WHERE id = ?`)
+              .bind(other, id)
+              .run()
+            await target
+              .prepare(`UPDATE forms_responses SET delete_after = ? WHERE form_id = ?`)
+              .bind(addMonths(other, 6), id)
+              .run()
+            return target.batch(statements)
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    expect(
+      await setWindow(
+        racing,
+        id,
+        { opensAt: null, closesAt: now + 10 * 86_400, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+    expect(await findForm(env.DB, id)).toMatchObject({ closesAt: other })
+    const kept = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+      .bind(id)
+      .first<{ delete_after: number }>()
+    expect(kept?.delete_after).toBe(addMonths(other, 6))
+    expect(await audits()).toBe(before)
+  })
+
   it('re-dates nothing when a close loses a race to another (#225)', async () => {
     const { id, slug } = await openForm(env.DB)
     const now = Math.floor(Date.now() / 1000)

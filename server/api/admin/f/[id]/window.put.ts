@@ -15,6 +15,10 @@ export default defineEventHandler(async (event) => {
       ? (body as Record<string, unknown>)
       : {}
   const result = await setWindow(useDb(event), getRouterParam(event, 'id') ?? '', input, actor.id)
-  if (!result.ok) setResponseStatus(event, result.error === 'not_found' ? 404 : 422)
+  if (!result.ok)
+    setResponseStatus(
+      event,
+      result.error === 'not_found' ? 404 : result.error === 'changed' ? 409 : 422,
+    )
   return result
 })

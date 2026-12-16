@@ -707,7 +707,7 @@ export const WINDOW_LIMIT_SECONDS = 2 * 366 * 24 * 60 * 60
 export const RESPONSE_CAP_MAX = 100_000
 
 export type WindowError =
-  'not_found' | 'invalid' | 'closes_before_opens' | 'closes_in_past' | 'cap_below_count'
+  'not_found' | 'invalid' | 'closes_before_opens' | 'closes_in_past' | 'cap_below_count' | 'changed'
 
 const whenOrNull = (value: unknown, now: number): number | null | undefined => {
   if (value === null) return null
@@ -722,7 +722,8 @@ const whenOrNull = (value: unknown, now: number): number | null | undefined => {
  * table's own CHECKs stand behind them. The closing time is also the backstop the retention rule
  * counts from (`deleteAfterFor`, D-12), so it must be in the future: to close a form now, close it.
  * A cap below the number of responses the form has received is refused. Writes `set_form_window`
- * once for each accepted call, even one that repeats the values already set. While the round is
+ * once for each accepted call, even one that repeats the values already set. A save that another
+ * changed the closing time under is refused as `changed`, so the caller reads the form again. While the round is
  * running, responses dated from the old closing time are re-dated from the new one.
  */
 export async function setWindow(
@@ -759,12 +760,14 @@ export async function setWindow(
   const roundRunning = form.status === 'open' && (form.closesAt === null || form.closesAt > now)
   const [changed] = await db.batch([
     // The count guard keeps a response that arrived since the read from breaking the cap's CHECK.
+    // The closing-time guard refuses a save that another one beat, so the dates always follow the
+    // closing time that stands (Theo, #225).
     db
       .prepare(
         `UPDATE forms_forms SET opens_at = ?, closes_at = ?, response_cap = ?
-         WHERE id = ? AND (? IS NULL OR response_count <= ?)`,
+         WHERE id = ? AND (? IS NULL OR response_count <= ?) AND closes_at IS ?`,
       )
-      .bind(opensAt, closesAt, cap, formId, cap, cap),
+      .bind(opensAt, closesAt, cap, formId, cap, cap, form.closesAt),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -783,5 +786,10 @@ export async function setWindow(
         )
       : []),
   ])
-  return (changed?.meta.changes ?? 0) === 1 ? { ok: true } : { ok: false, error: 'cap_below_count' }
+  if ((changed?.meta.changes ?? 0) === 1) return { ok: true }
+  const after = await findForm(db, formId)
+  return {
+    ok: false,
+    error: after && after.closesAt !== form.closesAt ? 'changed' : 'cap_below_count',
+  }
 }
