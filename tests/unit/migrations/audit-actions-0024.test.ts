@@ -139,7 +139,7 @@ describe('audit actions as rows (0024)', () => {
     await migrate(true)
     for (const [action, table, needsTarget] of allowedBy0023)
       await entry(action, table, needsTarget ? 'made-up-target' : null)
-    // Only up to 0024 itself: later migrations add their own actions.
+    // Only up to 0024 itself: later migrations add their own actions (0026: set_form_window).
     await migrate(false, '0024')
     const { results } = await db()
       .prepare(`SELECT action, target_table, needs_target FROM audit_actions`)

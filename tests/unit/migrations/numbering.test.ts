@@ -21,10 +21,7 @@ interface Reservation {
   /** A migration that depends on this one, so cannot land first. */
   requiredBy?: number
 }
-const reserved: Record<number, Reservation> = {
-  // A form's opening and closing times and its cap (SRV-06), stacked on #352.
-  26: { file: '0026_form_window_audit.sql', pr: 355, until: '2027-01-31' },
-}
+const reserved: Record<number, Reservation> = {}
 
 // Numbers given up before they reached `main`, so no database ever recorded them. Never reuse one.
 const retired: Record<number, string> = {

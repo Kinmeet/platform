@@ -11,6 +11,7 @@ import draftHandler from '../../../../server/api/admin/f/[id]/draft.put'
 import publishHandler from '../../../../server/api/admin/f/[id]/publish.post'
 import approveHandler from '../../../../server/api/admin/f/[id]/approve.post'
 import statusHandler from '../../../../server/api/admin/f/[id]/status.post'
+import windowHandler from '../../../../server/api/admin/f/[id]/window.put'
 import responsesHandler from '../../../../server/api/admin/f/[id]/responses/index.get'
 import responseHandler from '../../../../server/api/admin/f/[id]/responses/[rid].get'
 import moveHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/move.post'
@@ -35,13 +36,23 @@ import { permissionsFor, type Permission } from '../../../../shared/auth/permiss
 import { findPurpose } from '../../../../shared/privacy/purposes'
 import { p4Roles, type P4Role } from '../../../../shared/privacy/roles'
 import { makeTestKey } from '../safeguarding/test-key'
+import type { D1PreparedStatement } from '@cloudflare/workers-types'
 import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import type { Definition } from '../../../../shared/forms/engine'
 import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../../../shared/forms/seeds/trustee-application'
-import { approve, requestPublish, saveDraft } from '../../../../server/forms/store'
+import {
+  approve,
+  findForm,
+  requestPublish,
+  saveDraft,
+  setStatus,
+  setWindow,
+} from '../../../../server/forms/store'
+import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
+import { addMonths } from '../../../../server/utils/retention'
 import { bodyLimitFor } from '../../../../shared/routes'
 import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
@@ -92,6 +103,7 @@ function app() {
     ['post', '/api/admin/f/:id/publish', publishHandler],
     ['post', '/api/admin/f/:id/approve', approveHandler],
     ['post', '/api/admin/f/:id/status', statusHandler],
+    ['put', '/api/admin/f/:id/window', windowHandler],
     ['post', '/api/admin/f/:id/withdraw', withdrawHandler],
     ['get', '/api/admin/f/:id/responses', responsesHandler],
     ['get', '/api/admin/f/:id/responses/export', exportHandler],
@@ -733,6 +745,7 @@ describe('admin routes', () => {
         ['POST', `/api/admin/f/${id}/approve`, { revision: 1 }],
         ['POST', `/api/admin/f/${id}/status`, { status: 'closed' }],
         ['POST', `/api/admin/f/${id}/withdraw`, undefined],
+        ['PUT', `/api/admin/f/${id}/window`, { opensAt: null, closesAt: null, responseCap: 1 }],
       ]
       for (const [method, path, body] of routes)
         expect(await call(method, path, { session, body }), `${method} ${path}`).toMatchObject({
@@ -742,6 +755,646 @@ describe('admin routes', () => {
       expect((await findOpen(id)).status).toBe('open')
     },
   )
+
+  it('sets when a form opens and closes and its cap, checks each, and audits the change (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testwindow' })
+    const put = (body: unknown) =>
+      call('PUT', `/api/admin/f/${id}/window`, { session: secretary, body })
+    const now = Math.floor(Date.now() / 1000)
+    const day = 24 * 60 * 60
+    const window = { opensAt: now - day, closesAt: now + 30 * day, responseCap: 2 }
+
+    expect(await put(window)).toMatchObject({ status: 200, body: { ok: true } })
+    expect(await findForm(env.DB, id)).toMatchObject({
+      opensAt: window.opensAt,
+      closesAt: window.closesAt,
+      responseCap: 2,
+    })
+    const audited = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+    )
+      .bind(id)
+      .first<{ n: number }>()
+    expect(audited?.n).toBe(1)
+
+    // The public form follows the window and the cap.
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect(await call('POST', `/api/f/${slug}`, { body: envelope() })).toMatchObject({
+      body: { ok: false, error: 'full' },
+    })
+
+    for (const [body, error] of [
+      [{ ...window, responseCap: 1 }, 'cap_below_count'],
+      [{ ...window, closesAt: now - 60 }, 'closes_in_past'],
+      [{ ...window, opensAt: now + 40 * day }, 'closes_before_opens'],
+      [{ ...window, responseCap: 0 }, 'invalid'],
+      [{ ...window, responseCap: 2.5 }, 'invalid'],
+      [{ ...window, opensAt: '2027-01-01' }, 'invalid'],
+      [{ ...window, closesAt: now + 5 * 366 * day }, 'invalid'],
+      [{ opensAt: null, closesAt: null }, 'invalid'],
+      [[1, 2, 3], 'invalid'],
+    ] as const)
+      expect(await put(body), JSON.stringify(body)).toMatchObject({
+        status: 422,
+        body: { ok: false, error },
+      })
+    // Nothing refused changed the form or wrote to the log.
+    expect(await findForm(env.DB, id)).toMatchObject({ responseCap: 2 })
+    const after = await env.DB.prepare(
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+    )
+      .bind(id)
+      .first<{ n: number }>()
+    expect(after?.n).toBe(1)
+
+    expect(await put({ opensAt: now + day, closesAt: null, responseCap: null })).toMatchObject({
+      status: 200,
+    })
+    expect(await call('GET', `/api/f/${slug}`)).toMatchObject({ body: { ok: false } })
+    expect(
+      await call('PUT', `/api/admin/f/made-up-form/window`, {
+        session: secretary,
+        body: { opensAt: null, closesAt: null, responseCap: null },
+      }),
+    ).toMatchObject({ status: 404 })
+  })
+
+  it('re-dates kept applications when the round’s close moves or the form closes early (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const secretary = await signedIn(env.DB, { roles: ['secretary'], subject: 'usr_testredate' })
+    const put = (closesAt: number | null) =>
+      call('PUT', `/api/admin/f/${id}/window`, {
+        session: secretary,
+        body: { opensAt: null, closesAt, responseCap: null },
+      })
+    const day = 24 * 60 * 60
+    // The last day of a month at a set time, so the date must clamp as addMonths does: 31 August
+    // plus 6 months is 29 February 2028.
+    const longWindow = Date.UTC(2027, 7, 31, 13, 45) / 1000
+    expect(await put(longWindow)).toMatchObject({ status: 200 })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const [waiting, told] = await responseIds(id)
+    // One outcome already told: its date counts from that, and nothing here moves it.
+    await env.DB.prepare(
+      `UPDATE forms_responses SET decided_at = received_at, outcome_told_at = received_at,
+           delete_after = 3000000000
+       WHERE id = ?`,
+    )
+      .bind(told)
+      .run()
+    const row = () =>
+      env.DB.prepare(`SELECT received_at, delete_after FROM forms_responses WHERE id = ?`)
+        .bind(waiting)
+        .first<{ received_at: number; delete_after: number }>()
+    const toldDate = async () =>
+      (
+        await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+          .bind(told)
+          .first<{ delete_after: number }>()
+      )?.delete_after
+    expect((await row())?.delete_after).toBe(addMonths(longWindow, 6))
+
+    // A window corrected to a shorter one brings the date forward.
+    const shorter = Date.UTC(2027, 11, 31, 9, 30) / 1000
+    expect(await put(shorter)).toMatchObject({ status: 200 })
+    expect((await row())?.delete_after).toBe(addMonths(shorter, 6))
+    expect(addMonths(shorter, 6)).toBe(Date.UTC(2028, 5, 30, 9, 30) / 1000)
+
+    // No closing time: counted from receipt.
+    expect(await put(null)).toMatchObject({ status: 200 })
+    const received = (await row())!.received_at
+    expect((await row())?.delete_after).toBe(addMonths(received, 6))
+
+    // Closing the form early ends the round now. Opening it again never moves a date later, since
+    // the closing time may by then be the next round's (Ezra, #225).
+    const later = Math.floor(Date.now() / 1000) + 30 * day
+    expect(await put(later)).toMatchObject({ status: 200 })
+    const before = Math.floor(Date.now() / 1000)
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/status`, {
+          session: secretary,
+          body: { status: 'closed' },
+        })
+      ).status,
+    ).toBe(200)
+    const after = Math.floor(Date.now() / 1000)
+    const closedDate = (await row())!.delete_after
+    expect(closedDate).toBeGreaterThanOrEqual(addMonths(Math.max(received, before), 6))
+    expect(closedDate).toBeLessThanOrEqual(addMonths(after, 6))
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/status`, {
+          session: secretary,
+          body: { status: 'open' },
+        })
+      ).status,
+    ).toBe(200)
+    expect((await row())?.delete_after).toBe(closedDate)
+    expect(await toldDate()).toBe(3000000000)
+  })
+
+  it('leaves a closed form’s dates alone on a later window change or a second close (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const day = 24 * 60 * 60
+    const t0 = Math.floor(Date.now() / 1000) + day
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: t0 + 60 * day, responseCap: null },
+        EDITOR,
+        t0 - day,
+      ),
+    ).toEqual({ ok: true })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const [waiting] = await responseIds(id)
+    const date = async () =>
+      (
+        await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+          .bind(waiting)
+          .first<{ delete_after: number }>()
+      )?.delete_after
+    // Closed early at t0: the round ended then.
+    expect(await setStatus(env.DB, id, 'closed', EDITOR, t0)).toBe('ok')
+    expect(await date()).toBe(addMonths(t0, 6))
+    // The same window saved again, the next round's dates set, the closing time cleared, and a
+    // second close: none of them moves the round's close.
+    const same = { opensAt: null, closesAt: t0 + 60 * day, responseCap: null }
+    expect(await setWindow(env.DB, id, same, EDITOR, t0 + 40 * day)).toEqual({ ok: true })
+    expect(await date()).toBe(addMonths(t0, 6))
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: t0 + 90 * day, closesAt: t0 + 120 * day, responseCap: null },
+        EDITOR,
+        t0 + 45 * day,
+      ),
+    ).toEqual({ ok: true })
+    expect(await date()).toBe(addMonths(t0, 6))
+    expect(await setStatus(env.DB, id, 'closed', EDITOR, t0 + 50 * day)).toBe('ok')
+    expect(await date()).toBe(addMonths(t0, 6))
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: null, responseCap: null },
+        EDITOR,
+        t0 + 30 * day,
+      ),
+    ).toEqual({ ok: true })
+    expect(await date()).toBe(addMonths(t0, 6))
+    // Opening it again with no closing time may only bring the date earlier: to receipt.
+    expect(await setStatus(env.DB, id, 'open', EDITOR, t0 + 55 * day)).toBe('ok')
+    const received = (await env.DB.prepare(`SELECT received_at FROM forms_responses WHERE id = ?`)
+      .bind(waiting)
+      .first<{ received_at: number }>())!.received_at
+    expect(await date()).toBe(addMonths(received, 6))
+  })
+
+  it('keeps a finished round’s dates when the form is set up for the next round (#225)', async () => {
+    const day = 24 * 60 * 60
+    const t0 = Math.floor(Date.now() / 1000) + day
+    const roundOne = async () => {
+      const { id, slug } = await openForm(env.DB)
+      expect(
+        await setWindow(
+          env.DB,
+          id,
+          { opensAt: null, closesAt: t0 + 10 * day, responseCap: null },
+          EDITOR,
+          t0 - day,
+        ),
+      ).toEqual({ ok: true })
+      siteverify.action = slug
+      expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+      const [waiting] = await responseIds(id)
+      const date = async () =>
+        (
+          await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+            .bind(waiting)
+            .first<{ delete_after: number }>()
+        )?.delete_after
+      return { id, date }
+    }
+    const nextRound = { opensAt: t0 + 60 * day, closesAt: t0 + 90 * day, responseCap: null }
+    const moved = { opensAt: null, closesAt: t0 + 120 * day, responseCap: null }
+
+    // A: the round ends at its closing time, with the form still marked open.
+    const a = await roundOne()
+    expect(await a.date()).toBe(addMonths(t0 + 10 * day, 6))
+    expect(await setWindow(env.DB, a.id, nextRound, EDITOR, t0 + 30 * day)).toEqual({ ok: true })
+    expect(await a.date()).toBe(addMonths(t0 + 10 * day, 6))
+    // Moving the next round's close while it runs leaves the last round's response alone too.
+    expect(await setWindow(env.DB, a.id, moved, EDITOR, t0 + 65 * day)).toEqual({ ok: true })
+    expect(await a.date()).toBe(addMonths(t0 + 10 * day, 6))
+
+    // B: closed early, the next round's dates set, then opened for it.
+    const b = await roundOne()
+    expect(await setStatus(env.DB, b.id, 'closed', EDITOR, t0)).toBe('ok')
+    expect(await b.date()).toBe(addMonths(t0, 6))
+    expect(await setWindow(env.DB, b.id, nextRound, EDITOR, t0 + 30 * day)).toEqual({ ok: true })
+    expect(await setStatus(env.DB, b.id, 'open', EDITOR, t0 + 60 * day)).toBe('ok')
+    expect(await b.date()).toBe(addMonths(t0, 6))
+    expect(await setWindow(env.DB, b.id, moved, EDITOR, t0 + 65 * day)).toEqual({ ok: true })
+    expect(await b.date()).toBe(addMonths(t0, 6))
+  })
+
+  it('keeps a finished round’s receipt dates when the next round gets a closing time (#225)', async () => {
+    const day = 24 * 60 * 60
+    const t0 = Math.floor(Date.now() / 1000) + day
+    const nextClose = { opensAt: null, closesAt: t0 + 90 * day, responseCap: null }
+    const roundOne = async (closesAt: number | null) => {
+      const { id, slug } = await openForm(env.DB)
+      const window = { opensAt: null, closesAt, responseCap: null }
+      expect(await setWindow(env.DB, id, window, EDITOR, t0 - day)).toEqual({ ok: true })
+      siteverify.action = slug
+      expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+      const row = () =>
+        env.DB.prepare(`SELECT received_at, delete_after FROM forms_responses WHERE form_id = ?`)
+          .bind(id)
+          .first<{ received_at: number; delete_after: number }>()
+      return { id, row }
+    }
+
+    // S1: no closing time, closed, opened again, then the new round is given a closing time.
+    const s1 = await roundOne(null)
+    const received = (await s1.row())!.received_at
+    expect(await setStatus(env.DB, s1.id, 'closed', EDITOR, t0 + 10 * day)).toBe('ok')
+    expect((await s1.row())?.delete_after).toBe(addMonths(received, 6))
+    expect(await setStatus(env.DB, s1.id, 'open', EDITOR, t0 + 60 * day)).toBe('ok')
+    expect(await setWindow(env.DB, s1.id, nextClose, EDITOR, t0 + 65 * day)).toEqual({ ok: true })
+    expect((await s1.row())?.delete_after).toBe(addMonths(received, 6))
+
+    // S1b: closed early, the closing time cleared, opened again (which brings the date earlier, to
+    // receipt), then the new round is given a closing time.
+    const s1b = await roundOne(t0 + 10 * day)
+    expect(await setStatus(env.DB, s1b.id, 'closed', EDITOR, t0)).toBe('ok')
+    expect((await s1b.row())?.delete_after).toBe(addMonths(t0, 6))
+    const cleared = { opensAt: null, closesAt: null, responseCap: null }
+    expect(await setWindow(env.DB, s1b.id, cleared, EDITOR, t0 + 30 * day)).toEqual({ ok: true })
+    expect(await setStatus(env.DB, s1b.id, 'open', EDITOR, t0 + 60 * day)).toBe('ok')
+    const receivedB = (await s1b.row())!.received_at
+    expect((await s1b.row())?.delete_after).toBe(addMonths(receivedB, 6))
+    expect(await setWindow(env.DB, s1b.id, nextClose, EDITOR, t0 + 65 * day)).toEqual({ ok: true })
+    expect((await s1b.row())?.delete_after).toBe(addMonths(receivedB, 6))
+
+    // The round now running still moves with its closing time: a response it receives is dated
+    // from that close, and follows it when the close moves.
+    await env.DB.prepare(`UPDATE forms_forms SET round_started_at = ? WHERE id = ?`)
+      .bind(receivedB - 1, s1b.id)
+      .run()
+    await env.DB.prepare(`UPDATE forms_responses SET delete_after = ? WHERE form_id = ?`)
+      .bind(addMonths(t0 + 90 * day, 6), s1b.id)
+      .run()
+    const later = { opensAt: null, closesAt: t0 + 100 * day, responseCap: null }
+    expect(await setWindow(env.DB, s1b.id, later, EDITOR, t0 + 70 * day)).toEqual({ ok: true })
+    expect((await s1b.row())?.delete_after).toBe(addMonths(t0 + 100 * day, 6))
+  })
+
+  it('refuses a cap that a response arriving meanwhile has passed, and changes nothing (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const audits = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+        )
+          .bind(id)
+          .first<{ n: number }>()
+      )?.n
+    // A response is kept between setWindow's read (count 1, so a cap of 1 passes) and its batch.
+    const racing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare(`UPDATE forms_forms SET response_count = response_count + 1 WHERE id = ?`)
+              .bind(id)
+              .run()
+            return target.batch(statements)
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const now = Math.floor(Date.now() / 1000)
+    expect(
+      await setWindow(
+        racing,
+        id,
+        { opensAt: null, closesAt: now + 86_400, responseCap: 1 },
+        EDITOR,
+      ),
+    ).toEqual({ ok: false, error: 'cap_below_count' })
+    expect(await findForm(env.DB, id)).toMatchObject({
+      closesAt: null,
+      responseCap: null,
+      responseCount: 2,
+    })
+    expect(await audits()).toBe(0)
+    // The window did not change, so the kept response is not re-dated to the refused closing time.
+    const kept = await env.DB.prepare(
+      `SELECT received_at, delete_after FROM forms_responses WHERE form_id = ?`,
+    )
+      .bind(id)
+      .first<{ received_at: number; delete_after: number }>()
+    expect(kept?.delete_after).toBe(addMonths(kept!.received_at, 6))
+  })
+
+  it('keeps a finished round’s dates when month-end clamping makes two closes look alike (#225)', async () => {
+    const hour = 60 * 60
+    const day = 24 * hour
+    const august30 = Date.UTC(2027, 7, 30, 12) / 1000
+    const august31 = Date.UTC(2027, 7, 31, 12) / 1000
+    // Both give 29 February 2028 at 12:00, six months on.
+    expect(addMonths(august30, 6)).toBe(addMonths(august31, 6))
+    const roundOne = async (closesAt: number, receivedAt: number) => {
+      const { id, slug } = await openForm(env.DB)
+      const window = { opensAt: null, closesAt, responseCap: null }
+      expect(await setWindow(env.DB, id, window, EDITOR, receivedAt - day)).toEqual({ ok: true })
+      siteverify.action = slug
+      expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+      // As if it arrived at `receivedAt`, dated as receipt would have dated it then.
+      await env.DB.prepare(
+        `UPDATE forms_responses SET received_at = ?, delete_after = ? WHERE form_id = ?`,
+      )
+        .bind(receivedAt, addMonths(Math.max(receivedAt, closesAt), 6), id)
+        .run()
+      const date = async () =>
+        (
+          await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+            .bind(id)
+            .first<{ delete_after: number }>()
+        )?.delete_after
+      return { id, date }
+    }
+
+    // CLAMP2: the round ends at 30 August; the next round closes 31 August and is then extended.
+    const two = await roundOne(august30, august30 - day)
+    const ended = addMonths(august30, 6)
+    expect(await two.date()).toBe(ended)
+    const next = { opensAt: null, closesAt: august31, responseCap: null }
+    expect(await setWindow(env.DB, two.id, next, EDITOR, august30 + hour)).toEqual({ ok: true })
+    const extended = { opensAt: null, closesAt: august31 + 60 * day, responseCap: null }
+    expect(await setWindow(env.DB, two.id, extended, EDITOR, august30 + 2 * hour)).toEqual({
+      ok: true,
+    })
+    expect(await two.date()).toBe(ended)
+
+    // CLAMP1: a response on 30 August, dated from its round's close of 31 August (the same date as
+    // its receipt would give); the closing time is cleared, then a new one is set.
+    const one = await roundOne(august31, august30)
+    expect(await one.date()).toBe(addMonths(august31, 6))
+    const cleared = { opensAt: null, closesAt: null, responseCap: null }
+    expect(await setWindow(env.DB, one.id, cleared, EDITOR, august31 + day)).toEqual({ ok: true })
+    const later = { opensAt: null, closesAt: august31 + 100 * day, responseCap: null }
+    expect(await setWindow(env.DB, one.id, later, EDITOR, august31 + 2 * day)).toEqual({ ok: true })
+    expect(await one.date()).toBe(addMonths(august31, 6))
+  })
+
+  it('re-dates the first round, with no start recorded, and keeps a start when opened again (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const now = Math.floor(Date.now() / 1000)
+    const first = now + 30 * 86_400
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: first, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: true })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const date = async () =>
+      (
+        await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+          .bind(id)
+          .first<{ delete_after: number }>()
+      )?.delete_after
+    // Opening a form that is already open starts no new round: the response still follows its close.
+    expect(await setStatus(env.DB, id, 'open', EDITOR, now + 3600)).toBe('ok')
+    const second = now + 40 * 86_400
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: second, responseCap: null },
+        EDITOR,
+        now + 7200,
+      ),
+    ).toEqual({ ok: true })
+    expect(await date()).toBe(addMonths(second, 6))
+    // A form with no start recorded (as every form before 0026) is in its first round.
+    await env.DB.prepare(`UPDATE forms_forms SET round_started_at = NULL WHERE id = ?`)
+      .bind(id)
+      .run()
+    const third = now + 50 * 86_400
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: third, responseCap: null },
+        EDITOR,
+        now + 7200,
+      ),
+    ).toEqual({ ok: true })
+    expect(await date()).toBe(addMonths(third, 6))
+  })
+
+  it('gives a running round with no closing time one, and re-dates its responses (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const row = await env.DB.prepare(
+      `SELECT received_at, delete_after FROM forms_responses WHERE form_id = ?`,
+    )
+      .bind(id)
+      .first<{ received_at: number; delete_after: number }>()
+    expect(row?.delete_after).toBe(addMonths(row!.received_at, 6))
+    const now = Math.floor(Date.now() / 1000)
+    const closesAt = now + 30 * 86_400
+    expect(
+      await setWindow(env.DB, id, { opensAt: null, closesAt, responseCap: null }, EDITOR, now),
+    ).toEqual({ ok: true })
+    const after = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+      .bind(id)
+      .first<{ delete_after: number }>()
+    expect(after?.delete_after).toBe(addMonths(closesAt, 6))
+  })
+
+  it('refuses a window save that another one beat, and changes nothing (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const now = Math.floor(Date.now() / 1000)
+    const first = now + 30 * 86_400
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: first, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: true })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    const audits = async () =>
+      (
+        await env.DB.prepare(
+          `SELECT count(*) AS n FROM audit_log WHERE action = 'set_form_window' AND target_id = ?`,
+        )
+          .bind(id)
+          .first<{ n: number }>()
+      )?.n
+    const before = await audits()
+    // Another save moves the close to `other` between this save's read and its batch.
+    const other = now + 60 * 86_400
+    const racing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare(`UPDATE forms_forms SET closes_at = ? WHERE id = ?`)
+              .bind(other, id)
+              .run()
+            await target
+              .prepare(`UPDATE forms_responses SET delete_after = ? WHERE form_id = ?`)
+              .bind(addMonths(other, 6), id)
+              .run()
+            return target.batch(statements)
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    expect(
+      await setWindow(
+        racing,
+        id,
+        { opensAt: null, closesAt: now + 10 * 86_400, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: false, error: 'changed' })
+    expect(await findForm(env.DB, id)).toMatchObject({ closesAt: other })
+    const kept = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+      .bind(id)
+      .first<{ delete_after: number }>()
+    expect(kept?.delete_after).toBe(addMonths(other, 6))
+    expect(await audits()).toBe(before)
+  })
+
+  it('re-dates nothing when a close loses a race to another (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    const now = Math.floor(Date.now() / 1000)
+    const closesAt = now + 30 * 86_400
+    expect(
+      await setWindow(env.DB, id, { opensAt: null, closesAt, responseCap: null }, EDITOR, now),
+    ).toEqual({ ok: true })
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    // Another close lands between setStatus's read (still open) and its batch.
+    const racing = new Proxy(env.DB, {
+      get(target, key) {
+        if (key === 'batch')
+          return async (statements: D1PreparedStatement[]) => {
+            await target
+              .prepare(`UPDATE forms_forms SET status = 'closed' WHERE id = ?`)
+              .bind(id)
+              .run()
+            return target.batch(statements)
+          }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    expect(await setStatus(racing, id, 'closed', EDITOR, now + 86_400)).toBe('ok')
+    const kept = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+      .bind(id)
+      .first<{ delete_after: number }>()
+    expect(kept?.delete_after).toBe(addMonths(closesAt, 6))
+  })
+
+  it('leaves dates alone on a form whose purpose does not count from the round’s close (#225)', async () => {
+    const { id, slug } = await openForm(env.DB, {
+      definition: sayHello,
+      settings: sayHelloSettings,
+    })
+    siteverify.action = slug
+    const answers = {
+      call_name: 'Sample Fox',
+      respondent: 'Sample.Fox@example.org',
+      message: 'A made-up message for a test.',
+    }
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope(1, answers) })).status).toBe(201)
+    const known = Math.floor(Date.now() / 1000) + 400 * 86_400
+    await env.DB.prepare(`UPDATE forms_responses SET delete_after = ? WHERE form_id = ?`)
+      .bind(known, id)
+      .run()
+    const date = async () =>
+      (
+        await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+          .bind(id)
+          .first<{ delete_after: number }>()
+      )?.delete_after
+    const now = Math.floor(Date.now() / 1000)
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: now + 30 * 86_400, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: true })
+    expect(await date()).toBe(known)
+    expect(await setStatus(env.DB, id, 'closed', EDITOR, now)).toBe('ok')
+    expect(await date()).toBe(known)
+    expect(await setStatus(env.DB, id, 'open', EDITOR, now)).toBe('ok')
+    expect(await date()).toBe(known)
+  })
+
+  it('leaves a response already past its date for the deletion job (#225)', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    // Its date passes a minute after it arrives; the window is set an hour later.
+    await env.DB.prepare(
+      `UPDATE forms_responses SET delete_after = received_at + 60 WHERE form_id = ?`,
+    )
+      .bind(id)
+      .run()
+    const { received_at: received } = (await env.DB.prepare(
+      `SELECT received_at FROM forms_responses WHERE form_id = ?`,
+    )
+      .bind(id)
+      .first<{ received_at: number }>())!
+    const now = received + 3600
+    const past = received + 60
+    expect(
+      await setWindow(
+        env.DB,
+        id,
+        { opensAt: null, closesAt: now + 30 * 86_400, responseCap: null },
+        EDITOR,
+        now,
+      ),
+    ).toEqual({ ok: true })
+    const kept = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE form_id = ?`)
+      .bind(id)
+      .first<{ delete_after: number }>()
+    expect(kept?.delete_after).toBe(past)
+  })
 
   it('refuses a role without the permission', async () => {
     const volunteer = await signedIn(env.DB, { roles: ['treasurer'] })
@@ -820,6 +1473,7 @@ describe('admin routes for each P4 role (#165)', () => {
     ['POST', `/api/admin/f/${FORM}/approve`, ['forms.approve_second']],
     ['POST', `/api/admin/f/${FORM}/status`, ['forms.publish']],
     ['POST', `/api/admin/f/${FORM}/withdraw`, ['forms.edit']],
+    ['PUT', `/api/admin/f/${FORM}/window`, ['forms.publish']],
     ['GET', `/api/admin/f/${FORM}/responses`, ['submissions.read']],
     ['GET', `/api/admin/f/${FORM}/responses/export`, ['submissions.read']],
     ['GET', `/api/admin/f/${FORM}/responses/${RESPONSE}`, ['submissions.read']],
