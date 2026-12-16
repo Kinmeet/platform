@@ -2,7 +2,7 @@
  * A handed-over item's content (#93), laid out for the lead to read. Items handed over from a
  * form hold `{ form, version, address, answers: [{ question, answer }] }`
  * (`handoverContent` in server/forms/responses.ts), with any reviewers' comments as
- * `review_comments`; a reviewer comment passed on by itself holds `{ form, response,
+ * `review_comments` and any say hello emails as `mail` (#411); a reviewer comment passed on by itself holds `{ form, response,
  * review_comment }` (`reviewCommentContent`, #196). Items from the ADR-0010 lists hold the
  * submission's own fields. Anything else is shown as the text it is, so nothing in an item is
  * ever hidden from the lead. Every value comes back as plain text, to be shown as text only.
@@ -15,6 +15,8 @@ export interface SafeguardingContent {
   rows: { label: string; text: string }[]
   /** Reviewers' comments about the response, with who wrote them and at which stage. */
   comments: ReviewComment[]
+  /** Emails about the response, oldest first: our replies (`out`) and theirs (`in`). */
+  mail: MailEntry[]
   /** The content as stored, when it couldn't be read as any of the above. */
   raw: string | null
 }
@@ -23,6 +25,13 @@ export interface ReviewComment {
   reviewer: string
   stage: string
   comment: string
+}
+
+export interface MailEntry {
+  direction: 'out' | 'in'
+  /** When it was sent, in seconds; null when the item doesn't say. */
+  at: number | null
+  text: string
 }
 
 function asText(value: unknown): string {
@@ -37,7 +46,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export function safeguardingContent(content: string): SafeguardingContent {
-  const empty = { form: null, version: null, address: null, rows: [], comments: [], raw: null }
+  const empty = {
+    form: null,
+    version: null,
+    address: null,
+    rows: [],
+    comments: [],
+    mail: [],
+    raw: null,
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(content)
@@ -53,6 +70,14 @@ export function safeguardingContent(content: string): SafeguardingContent {
           comment: asText(entry.comment),
         }
       : { reviewer: '', stage: '', comment: asText(entry) }
+  const mailOf = (entry: unknown): MailEntry =>
+    isRecord(entry)
+      ? {
+          direction: entry.direction === 'in' ? 'in' : 'out',
+          at: typeof entry.at === 'number' ? entry.at : null,
+          text: asText(entry.text),
+        }
+      : { direction: 'out', at: null, text: asText(entry) }
   if (isRecord(parsed.review_comment) && !('answers' in parsed)) {
     return {
       ...empty,
@@ -71,6 +96,7 @@ export function safeguardingContent(content: string): SafeguardingContent {
           : { label: '', text: asText(entry) },
       ),
       comments: Array.isArray(parsed.review_comments) ? parsed.review_comments.map(commentOf) : [],
+      mail: Array.isArray(parsed.mail) ? parsed.mail.map(mailOf) : [],
       raw: null,
     }
   }
