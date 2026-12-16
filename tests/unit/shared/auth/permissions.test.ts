@@ -28,11 +28,30 @@ describe('role permissions', () => {
     expect(readers).toEqual(['safeguarding_lead'])
   })
 
+  it('let only the chair manage the apps people sign in to (#233)', () => {
+    const managers = p4Roles.filter((role) => rolePermissions[role].includes('apps.manage'))
+    expect(managers).toEqual(['chair'])
+  })
+
   it('give the developer no personal data', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })
 
-  it('need a fresh passkey for publishing, second approval, export, delete and safeguarding', () => {
+  it('let only network-wide roles see the directory (#234)', () => {
+    const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
+    // Not the developer (plan 5.6), not helpers, who read no one else's data (plan 5.4, #231),
+    // and not the group roles, which act in their own group only (ADR-0016; Ezra, #334).
+    const excluded: readonly string[] = [
+      'developer',
+      'helper',
+      'organiser',
+      'group_safeguarding_contact',
+    ]
+    expect(readers).toEqual(p4Roles.filter((role) => !excluded.includes(role)))
+    expect(freshPermissions.has('directory.read')).toBe(false)
+  })
+
+  it('need a fresh passkey for publishing, second approval, export, delete, safeguarding and the sensitive people actions', () => {
     expect([...freshPermissions].sort()).toEqual(
       [
         'forms.approve_second',
@@ -40,15 +59,47 @@ describe('role permissions', () => {
         'safeguarding.read',
         'submissions.delete',
         'submissions.export',
+        // ADR-0016 "Who may do what" (#230).
+        'people.suspend',
+        'people.close',
+        'roles.grant',
+        'passkeys.reset',
       ].sort(),
     )
+  })
+
+  it('give the people admin permissions only to the roles ADR-0016 names (#230)', () => {
+    const holders = (permission: (typeof permissions)[number]) =>
+      p4Roles.filter((role) => rolePermissions[role].includes(permission))
+    expect(holders('people.invite')).toEqual(['secretary', 'trustee'])
+    expect(holders('people.suspend')).toEqual(['safeguarding_lead'])
+    expect(holders('people.close')).toEqual(['secretary', 'trustee'])
+    expect(holders('roles.grant')).toEqual(['secretary', 'trustee'])
+    expect(holders('groups.manage')).toEqual(['central_team', 'secretary'])
+    expect(holders('passkeys.reset')).toEqual(['secretary', 'trustee'])
+    // Reading the list goes no wider than the roles that act on people or groups.
+    expect(holders('people.read')).toEqual([
+      'central_team',
+      'secretary',
+      'safeguarding_lead',
+      'trustee',
+    ])
   })
 
   it('add up across roles, and ignore roles the platform does not know', () => {
     const roles = knownRoles(['chair', 'owner', 42, 'central_team'])
     expect(roles).toEqual(['central_team', 'chair'])
     expect([...permissionsFor(roles)].sort()).toEqual(
-      ['audit.read', 'safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+      [
+        'apps.manage',
+        'audit.read',
+        'directory.read',
+        'groups.manage',
+        'people.read',
+        'safeguarding.hand_over',
+        'submissions.move',
+        'submissions.read',
+      ].sort(),
     )
     expect(knownRoles('secretary')).toEqual([])
   })

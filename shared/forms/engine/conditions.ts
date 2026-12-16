@@ -1,7 +1,7 @@
 // Conditions: small trees of all, any and none over comparisons. A comparison with an
 // empty answer is false, except "is empty" and "is not". Text ignores case and surrounding spaces;
 // everything else is strict about type, so a number is never compared with text.
-import type { Answers, Comparison, Condition, Context, Entry, Operand } from './types'
+import type { Answers, Comparison, Condition, Context, Entry, Literal, Operand } from './types'
 import type { Index } from './values'
 import { daysBetween, fold, isEmpty, kindOfQuestion } from './values'
 
@@ -18,6 +18,10 @@ export interface Scope {
 interface Resolved {
   value: unknown
   text: boolean
+}
+
+function own(record: Context['facts'], name: string): Literal | undefined {
+  return record && Object.hasOwn(record, name) ? (record[name] ?? undefined) : undefined
 }
 
 export function resolve(operand: Operand, scope: Scope): Resolved {
@@ -40,6 +44,11 @@ export function resolve(operand: Operand, scope: Scope): Resolved {
     return { value: undefined, text: false }
   }
   if ('calculation' in operand) return { value: scope.calculated(operand.calculation), text: false }
+  // A fact or attribute the server did not resolve is empty, so a comparison with it is false.
+  // Only the record's own keys count, so a name such as `constructor` is never read off Object.
+  if ('fact' in operand) return { value: own(scope.context.facts, operand.fact), text: false }
+  if ('attribute' in operand)
+    return { value: own(scope.context.attributes, operand.attribute), text: false }
   if ('today' in operand) return { value: scope.context.today, text: false }
   if ('option' in operand) return { value: operand.option, text: false }
   return { value: operand.value, text: typeof operand.value === 'string' }

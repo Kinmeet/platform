@@ -92,6 +92,16 @@ const cases: [string, Question, Value, string, string?][] = [
   ['nothing', q('text.short'), undefined, 'Not answered'],
   ['an empty answer', q('text.short'), '', 'Not answered'],
   ['an empty list', q('choice.multiple', { options }), [], 'Not answered'],
+  [
+    'files, by their names, one per line',
+    q('file'),
+    [
+      { id: 'file-1', name: 'sample-one.pdf', size: 1000, type: 'application/pdf' },
+      { id: 'file-2', name: 'sample-two.png', size: 2000, type: 'image/png' },
+    ],
+    'sample-one.pdf\nsample-two.png',
+  ],
+  ['a file answer that is not a list of files', q('file'), 'sample.pdf', 'Not answered'],
 ]
 
 describe('answerWords', () => {

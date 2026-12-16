@@ -13,6 +13,7 @@
  * - A `recovery` link revokes all the person's passkeys when it is used.
  *   The route that finishes it also ends their sessions.
  */
+import type { BatchItem } from 'drizzle-orm/batch'
 import { and, eq, gt } from 'drizzle-orm'
 import { people } from '../../db/schema/identity'
 import { enrolmentLinks, type EnrolmentKind } from '../../db/schema/passkeys'
@@ -27,6 +28,7 @@ export const ENROLMENT_SECONDS = 24 * 60 * 60
 export async function issueEnrolmentLink(
   store: IdentityStore,
   input: { personId: string; kind: EnrolmentKind; issuedBy: string; now: number },
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<{ token: string; expiresAt: number }> {
   const [person] = await store.db.select().from(people).where(eq(people.id, input.personId))
   if (!person) throw new IdentityError('person_not_found')
@@ -46,6 +48,7 @@ export async function issueEnrolmentLink(
       createdAt: input.now,
       expiresAt,
     }),
+    ...also,
   ])
   return { token, expiresAt }
 }
