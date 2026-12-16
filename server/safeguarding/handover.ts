@@ -170,15 +170,15 @@ export async function finishInterruptedHandovers(
   for (;;) {
     const { results } = await main
       .prepare(
-        `SELECT id, at, comment FROM forms_reviews
+        `SELECT id, comment FROM forms_reviews
          WHERE comment IS NOT NULL AND id > ? ORDER BY id LIMIT 100`,
       )
       .bind(after)
-      .all<{ id: string; at: number; comment: string }>()
-    for (const { id, at, comment } of results) {
-      for (const candidate of await store.idsFor(`forms_reviews:${id}:${at}:${comment}`)) {
+      .all<{ id: string; comment: string }>()
+    for (const { id, comment } of results) {
+      for (const candidate of await store.idsFor(commentSource(id, comment))) {
         const copy = await store.readBack(candidate)
-        if (!copy?.handedOverBy) continue
+        if (!copy?.handedOverBy || commentIn(copy.content) !== comment) continue
         if (await blankHandedOver(main, id, comment, candidate, copy.handedOverBy.id, now))
           finished++
         break
@@ -220,11 +220,14 @@ export async function handOverResponseFromEvent(
  * check it, then write the audit entry and blank the comment here in one batch. The review keeps
  * its vote or marks, so the result still counts it.
  *
- * The item's id is an HMAC of the review, the time of the comment and its words (#117), so a retry
- * of the same hand-over finds the copy it already made, while a new comment written on the same
- * review after one has been passed on becomes an item of its own (Ezra, #196). The words are only
- * hashed under the key, never stored in clear. A hand-over that stops after the copy leaves the
- * comment here, visible and retryable.
+ * The item's id is an HMAC of the review and the comment's words (`commentSource`, #117), so a retry
+ * of the same hand-over finds the copy it already made, while a different comment written on the
+ * same review after one has been passed on becomes an item of its own (Ezra, #196). The time is
+ * left out on purpose: saving the review again moves `at` on while keeping the comment, and the
+ * retry, or the rotation task, must still find the copy (Nadia, #343). The same words written again
+ * after they were passed on find the item that already holds them, so the lead gets them once. The
+ * words are only hashed under the key, never stored in clear. A hand-over that stops after the copy
+ * leaves the comment here, visible and retryable.
  */
 export async function handOverReviewComment(
   main: D1Database,
@@ -239,9 +242,7 @@ export async function handOverReviewComment(
     .bind(item.id, item.comment)
     .first()
   if (!there) return 'not_found'
-  const candidates = await store.idsFor(
-    `forms_reviews:${item.id}:${item.receivedAt}:${item.comment}`,
-  )
+  const candidates = await store.idsFor(commentSource(item.id, item.comment))
   let itemId = candidates[0]!
   let copy = null
   for (const candidate of candidates) {
@@ -251,7 +252,12 @@ export async function handOverReviewComment(
       break
     }
   }
-  if (!copy) {
+  if (copy) {
+    // Made by an earlier try, perhaps before the review was saved again: its time and the
+    // reviewer's name may differ, but it must hold these very words.
+    if (copy.sourceForm !== 'form' || commentIn(copy.content) !== item.comment)
+      throw new Error('handover_copy_mismatch')
+  } else {
     await store.insert({
       id: itemId,
       sourceForm: 'form',
@@ -261,18 +267,32 @@ export async function handOverReviewComment(
       handedOverBy: { id: actor.id, name: actor.name },
     })
     copy = await store.readBack(itemId)
-  }
-  if (
-    copy === null ||
-    copy.sourceForm !== 'form' ||
-    copy.content !== item.content ||
-    copy.receivedAt !== item.receivedAt
-  ) {
-    throw new Error('handover_copy_mismatch')
+    if (
+      copy === null ||
+      copy.sourceForm !== 'form' ||
+      copy.content !== item.content ||
+      copy.receivedAt !== item.receivedAt
+    ) {
+      throw new Error('handover_copy_mismatch')
+    }
   }
   return (await blankHandedOver(main, item.id, item.comment, itemId, actor.id, now))
     ? 'handed_over'
     : 'not_found'
+}
+
+/** What a comment's item id is worked out from: the review and the words, never the time. */
+const commentSource = (reviewId: string, comment: string) => `forms_reviews:${reviewId}:${comment}`
+
+/** The words inside a comment item's content (`reviewCommentContent`), or null. */
+function commentIn(content: string): string | null {
+  try {
+    const comment = (JSON.parse(content) as { review_comment?: { comment?: unknown } })
+      .review_comment?.comment
+    return typeof comment === 'string' ? comment : null
+  } catch {
+    return null
+  }
 }
 
 /**
