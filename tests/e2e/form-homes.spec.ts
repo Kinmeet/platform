@@ -273,7 +273,7 @@ test.describe('the trustee application', () => {
     await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
   })
 
-  test('loads the spam check on its last page, and not before (Nadia, #81)', async ({ page }) => {
+  test('loads the spam check on its check step, and not before (Nadia, #81)', async ({ page }) => {
     // A fresh page with its own stand-in, so its count starts here.
     const fresh = await page.context().newPage()
     const turnstile = await useTurnstileStandIn(fresh)
