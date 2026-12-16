@@ -28,6 +28,7 @@ const { isDragSource } = useDraggable({
       ref="card"
       type="button"
       class="forms-board__card"
+      :data-response="card.id"
       :class="{ 'forms-board__card--dragging': isDragSource }"
       :aria-current="current ? 'true' : undefined"
       aria-describedby="forms-board-help"

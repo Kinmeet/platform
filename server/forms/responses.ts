@@ -374,14 +374,14 @@ export async function listResponses(
       .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
     db
       .prepare(
-        // The number counts every response kept, at any stage, up to and including this one.
-        `SELECT r.id, r.stage, r.received_at, r.version_id, r.locale, r.delete_after,
-           (SELECT count(*) FROM forms_responses o
-             WHERE o.form_id = ?1 AND o.delete_after > ?4
-               AND (o.received_at < r.received_at
-                 OR (o.received_at = r.received_at AND o.id <= r.id))) AS number
-         FROM forms_responses r
-         WHERE ${kept} AND (?2 IS NULL OR NOT ${newerThan})
+        // The number is the place among every response kept, at any stage, oldest first: one
+        // window over the form's kept rows, then the filter and the page (Theo, #403).
+        `SELECT id, stage, received_at, version_id, locale, delete_after, number FROM (
+           SELECT id, stage, received_at, version_id, locale, delete_after,
+             row_number() OVER (ORDER BY received_at, id) AS number
+           FROM forms_responses WHERE form_id = ?1 AND delete_after > ?4
+         )
+         WHERE (?6 IS NULL OR stage = ?6) AND (?2 IS NULL OR NOT ${newerThan})
          ORDER BY received_at DESC, id DESC LIMIT ?5`,
       )
       .bind(formId, at, id, now, limit + 1, stage),

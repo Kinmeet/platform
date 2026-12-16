@@ -192,6 +192,10 @@ describe('the admin layout', () => {
       .findAll('[aria-current="page"]')
       .map((a) => a.attributes('href'))
     expect(current).toEqual(['/admin/applications'])
+    // A change to the query alone, such as a page's view or filter, stays in the area (#403).
+    await useRouter().push('/admin/forms/sample-form?view=board')
+    await flushPromises()
+    expect(area.value).toBe('applications')
     await useRouter().push('/admin/passkey')
     await flushPromises()
     expect(area.value).toBeNull()

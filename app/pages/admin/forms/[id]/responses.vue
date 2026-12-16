@@ -31,6 +31,7 @@ import type { BoardColumn } from '~/components/forms/FormsResponsesBoard.vue'
 interface Summary {
   id: string
   stage: string
+  versionId: string
   receivedAt: number
   locale: string
   number: number
@@ -55,7 +56,7 @@ interface Can {
 interface Loaded {
   ok: true
   form: { id: string; slug: string }
-  live: { definition: Definition; settings: FormSettings } | null
+  live: { id: string; definition: Definition; settings: FormSettings } | null
   working: { definition: Definition; settings: FormSettings } | null
 }
 
@@ -175,7 +176,16 @@ const day = (seconds: number) => dayOnly.format(new Date(seconds * 1000))
 // Stage names come from the version each response was sent on; the list uses the newest.
 const stageName = (def: Definition | undefined, key: string) =>
   (def && stageOf(def, key)?.name) || (key === RECEIVED ? t('forms.responses.stage_received') : key)
-const stages = computed(() => (listDefinition.value ? workflowOf(listDefinition.value).stages : []))
+// Every stage of the newest version, then any stage responses still sit at that it no longer
+// has (a response kept from before the stages changed), so none is left without a tile or column.
+const stages = computed<{ key: string; kind: StageKind }[]>(() => {
+  const known = listDefinition.value ? workflowOf(listDefinition.value).stages : []
+  const keys = new Set(known.map((s) => s.key))
+  const left = Object.keys(list.value?.stages ?? {})
+    .filter((key) => !keys.has(key))
+    .map((key) => ({ key, kind: 'closed' as StageKind }))
+  return [...known.map((s) => ({ key: s.key, kind: s.kind })), ...left]
+})
 const kindOf = (key: string): StageKind =>
   (listDefinition.value && stageOf(listDefinition.value, key)?.kind) || 'closed'
 
@@ -217,12 +227,8 @@ const targets = (from: string) => [
   ...new Set(allowedFrom(listDefinition.value, from).map((m) => m.to)),
 ]
 
-// ---- the order the reader steps through with Newer and Older ----
-const ordered = computed<Summary[]>(() =>
-  view.value === 'board'
-    ? columns.value.flatMap((c) => c.cards as Summary[])
-    : (list.value?.responses ?? []),
-)
+// ---- the order the reader steps through with Newer and Older: by time, in either view ----
+const ordered = computed<Summary[]>(() => list.value?.responses ?? [])
 
 const open = ref<{
   response: Detail
@@ -264,7 +270,13 @@ function resetReader() {
   reasonError.value = ''
 }
 
+// Each show() takes a ticket; closing the reader or a later show() makes an earlier answer stale,
+// so a slow answer can't reopen a closed reader or replace a newer response (Theo, #403).
+let ticket = 0
+/** The response shown last, so focus can go back to its row or card when the reader closes. */
+let lastShown: string | null = null
 async function show(summary: Summary, { focus = true, keepSaid = false } = {}) {
+  const mine = ++ticket
   opening.value = summary.id
   if (!keepSaid) said.value = null
   resetReader()
@@ -280,6 +292,8 @@ async function show(summary: Summary, { focus = true, keepSaid = false } = {}) {
       review?: RoundView | null
     }>(`${base.value}/responses/${encodeURIComponent(summary.id)}`)
     if (!got.version) throw new Error('no version')
+    if (mine !== ticket) return
+    lastShown = summary.id
     open.value = {
       response: got.response,
       summary,
@@ -294,12 +308,14 @@ async function show(summary: Summary, { focus = true, keepSaid = false } = {}) {
       heading.value?.focus()
     }
   } catch (failure) {
-    said.value = { tone: 'error', text: refusalText(refusalOf(failure) ?? 'failed') }
+    if (mine === ticket)
+      said.value = { tone: 'error', text: refusalText(refusalOf(failure) ?? 'failed') }
   } finally {
-    opening.value = null
+    if (mine === ticket) opening.value = null
   }
 }
 function close() {
+  ticket++
   open.value = null
   resetReader()
   setQuery({ response: null })
@@ -362,6 +378,27 @@ const recordable = computed(() =>
 function record(name: 'replied' | 'outcome_told') {
   void act('event', { event: name }, t(`forms.responses.events.${name}_done`), false)
 }
+// When the reader closes, focus goes back to the row or card of the response shown last, or to
+// the list's heading if that response has gone (Robin, #403).
+function closedFocus(event: Event) {
+  event.preventDefault()
+  const back = lastShown
+    ? document.querySelector<HTMLElement>(`[data-response="${CSS.escape(lastShown)}"]`)
+    : null
+  if (back) back.focus()
+  else void focusFirst('responses-list')
+}
+// What a stage tile did, for screen readers: the table under it changes without a page load.
+const shownText = computed(() =>
+  list.value
+    ? stageFilter.value
+      ? t('forms.responses.table.shown_at', {
+          stage: stageName(listDefinition.value, stageFilter.value),
+          count: list.value.total,
+        })
+      : t('forms.responses.table.shown_every', { count: list.value.total })
+    : '',
+)
 const historyText = (m: Detail['moves'][number]) =>
   m.transition.startsWith('@')
     ? t(`forms.responses.events.${m.transition.slice(1)}_history`, { when: at(m.at) })
@@ -404,8 +441,10 @@ async function act(
       close()
       await focusFirst('responses-list')
     } else if (open.value?.response.id === responseId) {
-      const summary = list.value?.responses.find((r) => r.id === responseId)
-      if (summary) await show(summary, { focus: false })
+      // Read it again even when it has left the stage the table shows, and put focus on its
+      // heading, as the button pressed is drawn again (Robin, Theo, #403).
+      const summary = list.value?.responses.find((r) => r.id === responseId) ?? open.value.summary
+      await show(summary)
     }
     said.value = { tone: 'success', text: done }
   } catch (failure) {
@@ -464,17 +503,24 @@ async function dropped(responseId: string, stage: string) {
   if (!summary || !def) return
   const transition = allowedFrom(def, summary.stage).find((m) => m.to === stage)
   if (!transition) return
-  if (isDecision(def, transition) || transition.needsReason) {
-    await show(summary, { focus: false })
-    if (open.value?.response.id === responseId) {
-      const own = allowedFrom(open.value.definition, open.value.response.stage).find(
-        (m) => m.key === transition.key,
-      )
-      if (own) await move(own)
-    }
+  // Sent on the newest version and needing no reason: move it now.
+  const sameVersion = summary.versionId === form.value?.live?.id
+  if (sameVersion && !isDecision(def, transition) && !transition.needsReason) {
+    send(transition, responseId, def)
     return
   }
-  send(transition, responseId, def)
+  // Otherwise open it and use its own version's move to that stage, asking for a reason where
+  // that move needs one, or say it can't go there (Theo, #403).
+  await show(summary, { focus: false })
+  if (open.value?.response.id !== responseId) return
+  const own = allowedFrom(open.value.definition, open.value.response.stage).find(
+    (m) => m.to === stage,
+  )
+  if (own) await move(own)
+  else {
+    said.value = { tone: 'error', text: t('forms.responses.board.cannot') }
+    heading.value?.focus()
+  }
 }
 
 // The export: the server records it before it reads anything, and the file is made here and
@@ -641,6 +687,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           </button>
         </div>
 
+        <p class="sr-only" role="status">{{ shownText }}</p>
         <div class="admin-table-scroll">
           <table class="forms-table forms-responses__table">
             <caption>
@@ -693,6 +740,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
                     :aria-current="open?.response.id === summary.id ? 'true' : undefined"
                     :label="t('forms.responses.read')"
                     :aria-label="t('forms.responses.read_label', { n: summary.number })"
+                    :data-response="summary.id"
                     @click="show(summary)"
                   />
                 </td>
@@ -759,7 +807,10 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
 
     <USlideover
       v-model:open="readerOpen"
-      :content="{ onOpenAutoFocus: (e: Event) => e.preventDefault() }"
+      :content="{
+        onOpenAutoFocus: (e: Event) => e.preventDefault(),
+        onCloseAutoFocus: closedFocus,
+      }"
       :title="open ? t('forms.responses.number_long', { n: open.summary.number }) : ''"
       :description="
         open
@@ -789,7 +840,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
       <template #body>
         <div v-if="open" class="forms-responses__detail">
           <nav
-            v-if="ordered.length > 1"
+            v-if="ordered.length > 1 && place >= 0"
             class="forms-reader__steps"
             :aria-label="t('forms.responses.steps.label')"
           >
@@ -916,7 +967,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           </template>
         </div>
       </template>
-      <template v-if="open && (moves.length || recordable || said)" #footer>
+      <template v-if="open" #footer>
         <div class="forms-reader__next">
           <div role="status" aria-live="polite">
             <UAlert v-if="said" :color="said.tone" variant="subtle" :title="said.text">

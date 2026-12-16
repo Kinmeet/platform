@@ -95,6 +95,8 @@ type Page = { ids: string[]; total: number; newer: number; next: string | null }
 let pages: Record<string, Page> | null
 let cursors: string[]
 let stageAsked: (string | null)[]
+/** The version the listed responses were sent on; the live one is version-1. */
+let listVersion: string
 let wrappers: { unmount: () => void }[] = []
 /** A secretary may do everything here. */
 const ALL = { move: true, decide: true, export: true, delete: true, handOver: true }
@@ -118,6 +120,7 @@ beforeEach(() => {
   pages = null
   cursors = []
   stageAsked = []
+  listVersion = 'version-1'
   can = { ...ALL }
 })
 afterEach(() => {
@@ -156,6 +159,7 @@ registerEndpoint(`${base}/responses`, {
         id,
         stage,
         receivedAt: 1_798_000_000 - n,
+        versionId: listVersion,
         locale: 'en-GB',
         number: page.total - page.newer - n,
         deleteAfter: 1_830_000_000,
@@ -366,6 +370,8 @@ describe('a form’s responses', () => {
     await openFirst(wrapper)
     await button('Start checking').trigger('click')
     await vi.waitFor(() => expect(page().text()).toContain('Moved to Checking.'))
+    // The button pressed is drawn again, so focus goes to the response's heading (Robin, #403).
+    expect(document.activeElement?.id).toBe('response-heading')
     expect(posts).toEqual([{ path: 'move', id: RESPONSE_ID, body: { transition: 'check' } }])
   })
 
@@ -516,6 +522,51 @@ describe('a form’s responses', () => {
     await expectNoAxeViolations(dialog())
   })
 
+  it('reads a response again after a move takes it out of the stage the table shows (Theo, #403)', async () => {
+    const wrapper = await mount('?stage=new')
+    await openFirst(wrapper)
+    await button('Start checking').trigger('click')
+    await vi.waitFor(() => expect(page().text()).toContain('Moved to Checking.'))
+    await vi.waitFor(() => expect(rows(wrapper)).toHaveLength(0))
+    expect(page().find('[role="dialog"] .forms-stage').text()).toBe('Checking')
+    // Its old stage's moves are gone: from Checking this made-up form has none.
+    expect(
+      page()
+        .findAll('button')
+        .map((b) => b.text()),
+    ).not.toContain('Start checking')
+    expect(page().text()).not.toContain('0 of')
+  })
+
+  it('gives a stage the newest version no longer has a tile of its own (Theo, #403)', async () => {
+    stage = 'old_stage'
+    const wrapper = await mount()
+    expect(wrapper.findAll('.forms-tile').map((t) => t.text())).toEqual(
+      expect.arrayContaining([expect.stringContaining('old_stage')]),
+    )
+  })
+
+  it('puts focus back on the response’s Read button when the reader closes (Robin, #403)', async () => {
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    await page().find('[role="dialog"] [data-slot="close"]').trigger('click')
+    await vi.waitFor(() => expect(reader().exists()).toBe(false))
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(wrapper.find('.forms-responses__read button').element),
+    )
+  })
+
+  it('says how many responses a stage tile shows, for screen readers (Robin, #403)', async () => {
+    const wrapper = await mount()
+    const status = () => wrapper.find('p.sr-only[role="status"]').text()
+    expect(status()).toBe('Responses at every stage: 1.')
+    await wrapper
+      .findAll('.forms-tile')
+      .find((b) => b.text().includes('New'))!
+      .trigger('click')
+    await vi.waitFor(() => expect(status()).toBe('Responses at New: 1.'))
+  })
+
   it('opens the response the review queue links to', async () => {
     await mount(`?response=${RESPONSE_ID}`)
     await vi.waitFor(() => expect(reader().exists()).toBe(true))
@@ -564,6 +615,22 @@ describe('the board (#387)', () => {
     await button('Decline with this reason').trigger('click')
     await vi.waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]!.body).toEqual({ transition: 'decline', reason: 'Made-up reason' })
+  })
+
+  it('opens a response sent on an older version before moving it (Theo, #403)', async () => {
+    listVersion = 'version-0'
+    const wrapper = await mount('?view=board')
+    wrapper.findComponent(FormsResponsesBoard).vm.$emit('drop', RESPONSE_ID, 'checking')
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    expect(reader().exists()).toBe(true)
+    expect(posts[0]).toEqual({ path: 'move', id: RESPONSE_ID, body: { transition: 'check' } })
+  })
+
+  it('marks no card as a toggle button or with an English drag description (Robin, #403)', async () => {
+    const wrapper = await mount('?view=board')
+    const card = wrapper.find('.forms-board__card')
+    expect(card.attributes('aria-pressed')).toBeUndefined()
+    expect(card.attributes('aria-roledescription')).toBeUndefined()
   })
 
   it('offers only the stages the reader may move to', async () => {

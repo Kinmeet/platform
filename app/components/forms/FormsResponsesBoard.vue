@@ -4,7 +4,7 @@
 // and the page decides what a drop does. Opening a card is the other way to the same moves, by
 // keyboard too, so nothing here needs a pointer.
 import { DragDropProvider } from '@dnd-kit/vue'
-import { StyleInjector } from '@dnd-kit/dom'
+import { Accessibility, Feedback, StyleInjector } from '@dnd-kit/dom'
 import type { DragDropProviderProps, DragEndEvent, DragStartEvent } from '@dnd-kit/vue'
 
 export interface BoardCard {
@@ -37,12 +37,23 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 
-// dnd-kit adds one small style sheet while dragging; the page's nonce lets the policy allow it.
+// dnd-kit adds one small style sheet while dragging; the page's nonce lets the policy allow it
+// (ADR-0020). Its accessibility plugin is left out: it would mark every card as a toggle button
+// and announce raw ids in English, and the cards are plain buttons whose drag has a keyboard
+// alternative (Robin, #403). Under reduced motion, a dropped card doesn't animate into place.
 const nonce = import.meta.client
   ? ((document.querySelector('script[nonce]') as HTMLScriptElement | null)?.nonce ?? '')
   : ''
+const still = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 type Plugins = Exclude<NonNullable<DragDropProviderProps['plugins']>, (...args: never[]) => unknown>
-const plugins = (defaults: Plugins): Plugins => [...defaults, StyleInjector.configure({ nonce })]
+const plugins = (defaults: Plugins): Plugins => [
+  ...defaults
+    .filter((plugin) => plugin !== Accessibility)
+    .map((plugin) =>
+      still && plugin === Feedback ? Feedback.configure({ dropAnimation: null }) : plugin,
+    ),
+  StyleInjector.configure({ nonce }),
+]
 
 const dragging = ref<BoardCard | null>(null)
 const open = computed(() =>

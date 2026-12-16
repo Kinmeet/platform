@@ -277,7 +277,6 @@
   font: inherit;
   text-align: start;
   cursor: grab;
-  touch-action: none;
 }
 .forms-board__card:hover {
   border-color: var(--colour-outline);

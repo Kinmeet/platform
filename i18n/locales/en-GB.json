@@ -1029,7 +1029,7 @@
         }
       },
       "page_title": "Responses: {name}",
-      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log.",
+      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted.",
       "views": {
         "label": "Show responses as",
         "table": "Table",
@@ -1053,7 +1053,9 @@
         "answer": "Response",
         "received": "Received",
         "deleted": "Deleted on",
-        "open": "Open"
+        "open": "Open",
+        "shown_at": "Responses at {stage}: {count}.",
+        "shown_every": "Responses at every stage: {count}."
       },
       "number": "No. {n}",
       "number_long": "Response {n}",
@@ -1073,7 +1075,8 @@
       "board": {
         "help": "Drag a card to a stage it can move to, or open it to move it on. Stages it can't move to fade while you drag.",
         "count": "Responses at this stage: {n}",
-        "empty": "None at this stage."
+        "empty": "None at this stage.",
+        "cannot": "This response can't move to that stage. Its next steps are at the foot of the response."
       }
     }
   },
