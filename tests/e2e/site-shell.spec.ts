@@ -70,6 +70,21 @@ for (const route of publicRoutes) {
   })
 }
 
+// The redesigned footer (option C): the main links in their own nav, with the chevron left out of
+// each link's name.
+test('the footer keeps its main links in a named nav', async ({ page }) => {
+  await page.goto('/')
+  const nav = page.getByRole('contentinfo').getByRole('navigation', { name: 'Footer' })
+  await expect(nav.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute(
+    'href',
+    '/roles',
+  )
+  await expect(nav.getByRole('link', { name: 'Say hello', exact: true })).toHaveAttribute(
+    'href',
+    '/say-hello',
+  )
+})
+
 test('the footer has a way in for volunteers (#398)', async ({ page }) => {
   await page.goto('/')
   await expect(
@@ -79,24 +94,18 @@ test('the footer has a way in for volunteers (#398)', async ({ page }) => {
 
 test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
   await page.goto('/')
-  const link = page
-    .getByRole('contentinfo')
-    .getByRole('link', { name: "the website's source code" })
+  const link = page.getByRole('contentinfo').getByRole('link', { name: 'Source code', exact: true })
   await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
 })
 
-test('the footer links to both font licences', async ({ page, request }) => {
-  await page.goto('/')
-  const footer = page.getByRole('contentinfo')
-  for (const [name, path] of [
-    ['Fredoka', '/fonts/Fredoka-OFL.txt'],
-    ['Atkinson Hyperlegible Next', '/fonts/AtkinsonHyperlegibleNext-OFL.txt'],
-  ] as const) {
-    const link = footer.getByRole('link', { name, exact: true })
-    await expect(link).toHaveAttribute('href', path)
+// OFL condition 2 is met by serving each font's licence next to it (ADR-0007). The footer no longer
+// links to them (the founder's footer redesign), so this checks the Worker still serves them;
+// tests/unit/public/fonts/licences.test.ts checks the files match the packages.
+test('the font licences are served next to the fonts (ADR-0007)', async ({ request }) => {
+  for (const path of ['/fonts/Fredoka-OFL.txt', '/fonts/AtkinsonHyperlegibleNext-OFL.txt']) {
     const response = await request.get(path)
-    expect(response.status()).toBe(200)
-    expect(await response.text()).toContain('SIL OPEN FONT LICENSE')
+    expect(response.status(), path).toBe(200)
+    expect(await response.text(), path).toContain('SIL OPEN FONT LICENSE')
   }
 })
 

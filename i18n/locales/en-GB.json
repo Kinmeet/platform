@@ -6,6 +6,7 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "policies_label": "Notices and statements",
       "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
@@ -24,11 +25,9 @@
     },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
-      "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
-      "fonts_fredoka": "Fredoka",
-      "fonts_atkinson": "Atkinson Hyperlegible Next",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
       "source_link": "the website's source code",
+      "source_code": "Source code",
       "volunteer_sign_in": "Volunteer sign-in"
     }
   },
@@ -236,7 +235,8 @@
       },
       "purposes": {
         "say_hello": "Say hello messages",
-        "trustee_application": "Founding trustee applications"
+        "trustee_application": "Founding trustee applications",
+        "volunteer_application": "Volunteer applications"
       },
       "roles": {
         "organiser": "Organiser",
@@ -1049,6 +1049,7 @@
     "where_it_goes": {
       "heading": "Where this goes",
       "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
+      "body_volunteer": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not taken on, we delete it {months} months after we tell you. If you are, it becomes part of your volunteer record. The privacy notice has the details.",
       "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
     }
   },
@@ -1266,10 +1267,8 @@
         "helper": "Helper"
       },
       "role_in_group": "{role} in {group}",
-      "managed_address": "{mailbox}{'@'}",
       "manager": "manager",
       "try_again": "Try again",
-      "back": "Back to people",
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
@@ -1310,20 +1309,23 @@
         "title": "Add a person",
         "lead": "They start as invited, and become active the first time they sign in. Add their roles on their page afterwards.",
         "kind": "Kind of account",
-        "kind_help": "Anyone with frequent or sensitive access needs a Kinmeet address and a passkey. Helpers can use their own email address.",
         "managed": "A Kinmeet address, signing in with a passkey",
         "own_email": "Their own email address, as a helper",
         "name_help": "The name they go by in the community, never their legal name.",
         "mailbox": "Kinmeet address",
-        "mailbox_help": "The part before the {'@'}, such as sam for sam{'@'}{domain}.",
         "address": "Their email address",
         "address_help": "The address they gave when they applied. It is used only for signing in.",
         "submit": "Add this person",
         "adding": "Adding…",
         "added": "{name} has been added.",
         "own_email_next": "They can sign in with their email address once email sign-in is ready.",
-        "open": "Open their page",
-        "another": "Add another person"
+        "open": "Open their page to give roles",
+        "another": "Add another person",
+        "managed_help": "For anyone with frequent or sensitive access, such as organisers and trustees.",
+        "own_email_help": "For people who help at their group's meets now and then.",
+        "mailbox_preview": "The part before the {'@'}. They'll sign in as {address}.",
+        "name_example": "name",
+        "cancel": "Cancel"
       },
       "link": {
         "heading": "Their passkey link",
@@ -1356,9 +1358,6 @@
         "grant": "Give this role",
         "granted": "The role has been given.",
         "choose": "Choose…",
-        "link_heading": "Passkey link",
-        "link_lead_first": "They need a link to set up their first passkey. A new link replaces any earlier one.",
-        "link_lead_recovery": "If they have lost their passkey, give them a new link. When they use it, every passkey they had stops working.",
         "make_link": "Make a new passkey link",
         "making": "Making the link…",
         "account_heading": "Suspend or close",
@@ -1374,9 +1373,34 @@
         "working": "Working…",
         "approval": "Board approval",
         "approval_help": "Organiser, group safeguarding contact and board roles (secretary, treasurer, trustee and chair) need the board's approval. Enter where it was agreed, such as Board meeting 12 January 2027, item 4. Never a person's name.",
-        "approved": "Approved: {ref}"
+        "approved": "Approved: {ref}",
+        "no_roles_yet": "No roles yet. They can sign in, but can't see or do anything until they have one.",
+        "groups_heading": "Groups and teams",
+        "no_groups_yet": "Not in any group or team. Add them from the group's page.",
+        "manager_badge": "Manager",
+        "passkey_note": "You'll confirm it's you with your passkey.",
+        "cancel": "Cancel",
+        "close_short": "Close the account when someone leaves. This can't be undone.",
+        "close_open": "Close the account",
+        "close_title": "Close {name}'s account?",
+        "keep": "Keep the account"
       },
-      "caption": "Everyone with an account, with their kind of account, status, roles and groups"
+      "caption": "Everyone with an account, with how they sign in, status, roles, groups and when they last signed in",
+      "filter_label": "Show",
+      "filters": {
+        "all": "Everyone",
+        "active": "Active",
+        "invited": "Waiting to sign in",
+        "suspended": "Suspended",
+        "closed": "Closed"
+      },
+      "search_label": "Search people",
+      "search_placeholder": "Name, address, role or group",
+      "showing": "Showing {count} person | Showing {count} people",
+      "last_sign_in": "Last signed in",
+      "none_match": "Nobody matches",
+      "none_match_lead": "Try another name or address, or show everyone.",
+      "show_everyone": "Show everyone"
     },
     "groups": {
       "title": "Groups and teams",
@@ -2021,6 +2045,8 @@
       "say_hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
       "trustee_application_label": "If you apply to be a founding trustee:",
       "trustee_application": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "volunteer_application_label": "If you apply for any other volunteer role:",
+      "volunteer_application": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "form_label": "When you send a form:",
       "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
     },
@@ -2046,6 +2072,11 @@
         "why": "To choose Kinmeet's first trustees",
         "basis": "Our legitimate interest in setting up the charity safely"
       },
+      "volunteer_application": {
+        "what": "Volunteer applications",
+        "why": "To choose the volunteers who help run Kinmeet",
+        "basis": "Our legitimate interest in running Kinmeet safely"
+      },
       "turnstile": {
         "what": "Turnstile check",
         "why": "To stop spam and abuse of our forms",
@@ -2062,6 +2093,8 @@
       "say_hello": "Say hello messages: {months} months after our last reply.",
       "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
+      "volunteer_application": "Volunteer applications that are not taken forward: {months} months after we tell you.",
+      "volunteer_record": "If we take you on as a volunteer, your application becomes part of your volunteer record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."
     },
     "rights": {
