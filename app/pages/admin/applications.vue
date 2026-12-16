@@ -16,9 +16,6 @@ const { forms, error, refusal, loading, refresh } = useAreaForms('applications')
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.areas.back.home') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.areas.applications.title') }}</h1>
     <p>{{ t('admin.areas.applications.lead') }}</p>
 
@@ -40,47 +37,51 @@ const { forms, error, refusal, loading, refresh } = useAreaForms('applications')
         </template>
       </UAlert>
       <p v-else-if="forms.length === 0">{{ t('admin.areas.applications.none') }}</p>
-      <table v-else class="forms-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ t('admin.areas.applications.role') }}</th>
-            <th scope="col">{{ t('admin.areas.state') }}</th>
-            <th scope="col">{{ t('admin.areas.applications.waiting') }}</th>
-            <th scope="col">{{ t('admin.areas.applications.kept') }}</th>
-            <th scope="col">{{ t('admin.areas.applications.links') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="form in forms" :key="form.id">
-            <th :id="`role-${form.id}`" scope="row">
-              {{ t(`forms.builder.purposes.${form.purpose}`) }}
-              <span class="admin-area__address">/f/{{ form.slug }}</span>
-            </th>
-            <td>
-              {{ t(`forms.builder.status.${form.status}`) }}
-              <template v-if="form.liveVersion !== null">
-                ({{ t('forms.builder.version', { n: form.liveVersion }) }})
-              </template>
-            </td>
-            <td>{{ form.waiting }}</td>
-            <td>{{ form.kept }}</td>
-            <td>
-              <span class="admin-area__actions">
-                <!-- Each link is described by its row's role, so it makes sense on its own. -->
-                <NuxtLink
-                  :to="`/admin/forms/${form.id}/responses`"
-                  :aria-describedby="`role-${form.id}`"
-                >
-                  {{ t('admin.areas.applications.read') }}
-                </NuxtLink>
-                <NuxtLink :to="`/admin/forms/${form.id}`" :aria-describedby="`role-${form.id}`">
-                  {{ t('admin.areas.applications.change') }}
-                </NuxtLink>
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="admin-table-scroll">
+        <table class="forms-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ t('admin.areas.applications.role') }}</th>
+              <th scope="col">{{ t('admin.areas.state') }}</th>
+              <th scope="col" class="admin-number">
+                {{ t('admin.areas.applications.waiting') }}
+              </th>
+              <th scope="col" class="admin-number">{{ t('admin.areas.applications.kept') }}</th>
+              <th scope="col">{{ t('admin.areas.applications.links') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="form in forms" :key="form.id">
+              <th :id="`role-${form.id}`" scope="row">
+                {{ t(`forms.builder.purposes.${form.purpose}`) }}
+                <span class="admin-area__address">/f/{{ form.slug }}</span>
+              </th>
+              <td>
+                {{ t(`forms.builder.status.${form.status}`) }}
+                <template v-if="form.liveVersion !== null">
+                  ({{ t('forms.builder.version', { n: form.liveVersion }) }})
+                </template>
+              </td>
+              <td class="admin-number">{{ form.waiting }}</td>
+              <td class="admin-number">{{ form.kept }}</td>
+              <td>
+                <span class="admin-area__actions">
+                  <!-- Each link is described by its row's role, so it makes sense on its own. -->
+                  <NuxtLink
+                    :to="`/admin/forms/${form.id}/responses`"
+                    :aria-describedby="`role-${form.id}`"
+                  >
+                    {{ t('admin.areas.applications.read') }}
+                  </NuxtLink>
+                  <NuxtLink :to="`/admin/forms/${form.id}`" :aria-describedby="`role-${form.id}`">
+                    {{ t('admin.areas.applications.change') }}
+                  </NuxtLink>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section aria-labelledby="applications-new">

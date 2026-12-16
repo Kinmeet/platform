@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The notice at the top of a draft page that a signed-in admin is reading (useDraftPreview).
-// Warning alerts use bark text (app/assets/css/nuxt-ui-theme.css), which passes on cream.
+// Its colours come from the site's notice style (app.config.ts, #368).
 const { t } = useI18n()
 </script>
 
