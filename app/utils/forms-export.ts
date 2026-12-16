@@ -10,6 +10,7 @@ import {
   type Entry,
   type Question,
 } from '#shared/forms/engine'
+import { ukToday } from '#shared/dates'
 import { formsAnswerText } from './forms-answers'
 import { formsQuestionName } from './forms-logic'
 import { visibleText } from './visible-text'
@@ -138,6 +139,5 @@ const BOM = String.fromCharCode(0xfeff)
 
 /** The file's name: the form's slug and today's date in the UK. */
 export function formsExportName(slug: string, now = new Date()): string {
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now)
-  return `${slug}-responses-${day}.csv`
+  return `${slug}-responses-${ukToday(now)}.csv`
 }

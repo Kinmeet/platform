@@ -14,6 +14,7 @@ import {
   type Evaluation,
   type Locale,
 } from '../../shared/forms/engine'
+import { ukToday } from '../../shared/dates'
 import { hasFreeText } from '../../shared/forms/policy'
 import { findPurpose } from '../../shared/privacy/purposes'
 import type { P4Role } from '../../shared/privacy/roles'
@@ -49,11 +50,6 @@ import type { StoredForm, StoredVersion } from './store'
  * and its retention. The engine decides what is kept; nothing the browser sent is stored without
  * going through `evaluate` first.
  */
-
-/** Today in UK time, as the engine reads dates. The engine never reads a clock itself. */
-export function ukToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now)
-}
 
 /** Whether a form is taking responses at this moment. */
 export function isOpen(form: StoredForm, now = nowSeconds()): boolean {

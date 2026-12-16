@@ -48,6 +48,7 @@ describe('the deletion task', () => {
       oidc_refresh_tokens: 0,
       webauthn_ceremonies: 0,
       enrolment_links: 0,
+      email_sign_in_links: 0,
     })
     expect(logs.mock.calls).toEqual([
       [
@@ -63,6 +64,7 @@ describe('the deletion task', () => {
             oidc_refresh_tokens: 0,
             webauthn_ceremonies: 0,
             enrolment_links: 0,
+            email_sign_in_links: 0,
           },
         }),
       ],

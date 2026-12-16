@@ -58,7 +58,7 @@ export interface TurnstileWidget {
 
 export interface TurnstileWidgetOptions {
   sitekey: string
-  /** `hello` or `apply`; the server checks it matches the form. */
+  /** The form's slug; the server checks it matches the form the answers are sent to. */
   action: string
   language: string
   /** Width available to the widget, in CSS pixels. */

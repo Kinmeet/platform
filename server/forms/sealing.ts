@@ -109,24 +109,36 @@ export interface ResealCounts {
   failed: number
 }
 
-/** Runs one row's re-sealing; a value that will not open is counted and left, never guessed at. */
+/**
+ * Runs one row's re-sealing. A value that will not open is counted and left, never guessed at. Any
+ * other error, such as a failed write, stops the run, so it is reported as `reseal_failed` and not
+ * mistaken for a bad value (Nadia, #269).
+ */
 async function each<T>(rows: T[], counts: ResealCounts, work: (row: T) => Promise<number>) {
   let done = 0
   for (const row of rows) {
     try {
       done += await work(row)
-    } catch {
+    } catch (failure) {
+      if (!isUnopenable(failure)) throw failure
       counts.failed += 1
     }
   }
   return done
 }
 
+/** The envelope module's errors for a value it cannot open with the keys it has. */
+const UNOPENABLE = new Set(['envelope_open_failed', 'envelope_not_sealed', 'envelope_key_unknown'])
+const isUnopenable = (failure: unknown) =>
+  failure instanceof Error && UNOPENABLE.has(failure.message)
+
 /**
  * Seals what migration 0016 left in clear, and what an older key sealed during a rotation, with
  * the current key. Each row is written only if it still holds what was read, so a change made
  * meanwhile is never overwritten. A value that will not open is left as it is and counted in
- * `failed`, so one bad row never stops the rest. Runs from the daily job; returns counts only.
+ * `failed`, so one bad row never stops the rest; each kind is picked in a random order, so rows
+ * that never open can't fill every batch and hold the others back (Nadia, #269). Runs from the
+ * daily job; returns counts only.
  */
 export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   const { db, keys } = sdb
@@ -136,7 +148,7 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
 
   const answers = await db
     .prepare(
-      `SELECT response_id, field_id, value FROM forms_answers WHERE value NOT GLOB ? LIMIT ?`,
+      `SELECT response_id, field_id, value FROM forms_answers WHERE value NOT GLOB ? ORDER BY random() LIMIT ?`,
     )
     .bind(current, RESEAL_BATCH)
     .all<{ response_id: string; field_id: string; value: string }>()
@@ -156,7 +168,7 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
     .prepare(
       `SELECT id, address, address_ciphertext FROM forms_responses
        WHERE address IS NOT NULL OR (address_ciphertext IS NOT NULL AND address_ciphertext NOT GLOB ?)
-       LIMIT ?`,
+       ORDER BY random() LIMIT ?`,
     )
     .bind(current, RESEAL_BATCH)
     .all<{ id: string; address: string | null; address_ciphertext: string | null }>()
@@ -182,7 +194,7 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
 
   const reasons = await db
     .prepare(
-      `SELECT id, reason FROM forms_moves WHERE reason IS NOT NULL AND reason NOT GLOB ? LIMIT ?`,
+      `SELECT id, reason FROM forms_moves WHERE reason IS NOT NULL AND reason NOT GLOB ? ORDER BY random() LIMIT ?`,
     )
     .bind(current, RESEAL_BATCH)
     .all<{ id: string; reason: string }>()
@@ -199,7 +211,8 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   const reviews = await db
     .prepare(
       `SELECT id, round_id, reviewer, reviewer_name, comment FROM forms_reviews
-       WHERE reviewer_name NOT GLOB ? OR (comment IS NOT NULL AND comment NOT GLOB ?) LIMIT ?`,
+       WHERE reviewer_name NOT GLOB ? OR (comment IS NOT NULL AND comment NOT GLOB ?)
+       ORDER BY random() LIMIT ?`,
     )
     .bind(current, current, RESEAL_BATCH)
     .all<{

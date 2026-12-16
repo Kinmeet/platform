@@ -22,9 +22,25 @@ export interface Flow {
   startedAt: number
 }
 
-/** Only admin pages are somewhere to come back to; anything else goes to /admin. */
+/** The longest `next` kept: room for a sign-in request from a registered app. */
+export const MAX_NEXT_LENGTH = 2048
+
+/**
+ * A sign-in request from a registered app (#233), to come back to after
+ * signing in. Only the provider's own authorisation endpoint, with a query
+ * as `URLSearchParams` writes one, so nothing here can point elsewhere; the
+ * endpoint checks every parameter again.
+ */
+const AUTHORIZE_NEXT = /^\/oauth\/authorize\?[A-Za-z0-9\-._~*%&=+]+$/
+
+/**
+ * Only admin pages, and the provider's authorisation endpoint, are
+ * somewhere to come back to; anything else goes to /admin.
+ */
 export function safeNext(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 512) return '/admin'
+  if (typeof value !== 'string' || value.length > MAX_NEXT_LENGTH) return '/admin'
+  if (AUTHORIZE_NEXT.test(value)) return value
+  if (value.length > 512) return '/admin'
   if (!/^\/admin(\/[A-Za-z0-9\-._~/]*)?$/.test(value) || value.includes('//')) return '/admin'
   return value
 }

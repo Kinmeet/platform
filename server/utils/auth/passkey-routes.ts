@@ -39,6 +39,7 @@ import { withinRateLimit, type RateLimiter } from '../forms/rate-limit'
 import { originAllowed } from '../forms/site-origin'
 import { lookUpActor } from '../admin/guard'
 import { authConfig, authEnv, type AuthEnv } from './config'
+import { MAX_NEXT_LENGTH } from './flow'
 
 /** The page that re-checks a platform passkey (`CONFIRM_PATH` sends platform sessions here). */
 export const PASSKEY_CONFIRM_PAGE = '/passkey/confirm'
@@ -172,7 +173,7 @@ export const enrolmentToken = z
   .regex(/^[A-Za-z0-9_-]+$/)
 
 /** Where to go next; checked again by `safeNext`. */
-export const nextPath = z.string().max(512).optional()
+export const nextPath = z.string().max(MAX_NEXT_LENGTH).optional()
 
 /** Logs a code only: never the request, its body, headers or anything about the person. */
 export function logPasskeyCode(code: string) {

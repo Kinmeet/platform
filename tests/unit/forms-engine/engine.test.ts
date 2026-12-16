@@ -63,7 +63,7 @@ describe('reading a definition', () => {
       parseDefinition(form([{ ...q('a', 'text.short'), script: 'alert(1)' } as never])).ok,
     ).toBe(false)
   })
-  it('refuses the features taken out of the engine (ADR-0011 amendment)', () => {
+  it('refuses the features still taken out of the engine (ADR-0011 amendments)', () => {
     const parses = (def: unknown) => parseDefinition(def).ok
     const base = form([q('a', 'text.short')])
     // Each fixture parses without the removed part, so a refusal below is for that part alone.
@@ -76,49 +76,60 @@ describe('reading a definition', () => {
     ).toBe(true)
     expect(parses({ ...base, marking: { show: 'score' } })).toBe(false)
     expect(parses(form([{ ...q('a', 'yesno'), answer: { correct: true } } as never]))).toBe(false)
-    for (const type of ['record', 'file']) expect(parses(form([q('a', type as never)]))).toBe(false)
+    expect(parses(form([q('a', 'record' as never)]))).toBe(false)
     for (const field of [
       { source: 'people.person' },
       { peopleInvolved: true },
       { openSearch: true },
     ])
       expect(parses(form([{ ...q('a', 'text.short'), ...field } as never]))).toBe(false)
-    for (const rule of [
-      { rule: 'regex', value: '^a$' },
-      { rule: 'fileTypes', value: ['.pdf'] },
-      { rule: 'maxFileSize', value: 1 },
-      { rule: 'maxFiles', value: 1 },
-    ])
-      expect(parses(form([q('a', 'text.short', { validation: [rule as never] })]))).toBe(false)
-    for (const left of [{ fact: 'x' }, { attribute: 'x' }, { marking: 'score' }])
-      expect(
-        parses(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } as never })])),
-      ).toBe(false)
-    const actions = {
+    expect(
+      parses(
+        form([
+          q('a', 'text.short', {
+            visibleWhen: { left: { marking: 'score' }, op: 'answered' } as never,
+          }),
+        ]),
+      ),
+    ).toBe(false)
+    const workflow = (move: Record<string, unknown>) => ({
       ...base,
       workflow: {
         stages: [
           { key: 'new', name: 'New', kind: 'pending' },
           { key: 'done', name: 'Done', kind: 'closed' },
         ],
-        transitions: [
-          {
-            key: 'm',
-            from: 'new',
-            to: 'done',
-            label: 'Done',
-            who: 'staff',
-            actions: [{ id: 'x', action: 'anything', map: {} }],
-          },
-        ],
+        transitions: [{ key: 'm', from: 'new', to: 'done', label: 'Done', who: 'staff', ...move }],
       },
-    }
-    expect(parses(actions)).toBe(false)
-    const [move] = actions.workflow.transitions
-    const { actions: _dropped, ...withoutActions } = move!
+    })
+    expect(parses(workflow({}))).toBe(true)
+    // Moves by the system or the person who answered, a move's condition and outcome actions.
+    expect(parses(workflow({ who: 'system' }))).toBe(false)
+    expect(parses(workflow({ who: 'submitter' }))).toBe(false)
+    expect(parses(workflow({ when: { left: { answer: 'a' }, op: 'answered' } }))).toBe(false)
+    expect(parses(workflow({ actions: [{ id: 'x', action: 'anything', map: {} }] }))).toBe(false)
+  })
+  it('reads the features brought back (ADR-0011 amendment, #332)', () => {
+    const parses = (def: unknown) => parseDefinition(def).ok
+    expect(parses(form([q('a', 'file', { dataClass: 'personal' })]))).toBe(true)
+    for (const rule of [
+      { rule: 'fileTypes', value: ['.pdf', 'image/*'] },
+      { rule: 'maxFileSize', value: 1_000_000 },
+      { rule: 'maxFiles', value: 2 },
+    ])
+      expect(parses(form([q('a', 'file', { validation: [rule as never] })]))).toBe(true)
     expect(
-      parses({ ...actions, workflow: { ...actions.workflow, transitions: [withoutActions] } }),
+      parses(form([q('a', 'text.short', { validation: [{ rule: 'regex', value: '^a$' }] })])),
     ).toBe(true)
+    for (const left of [{ fact: 'member.joined' }, { attribute: 'group.size' }])
+      expect(parses(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } })]))).toBe(
+        true,
+      )
+    // A fact's name is never empty and never long.
+    for (const left of [{ fact: '' }, { attribute: 'x'.repeat(101) }])
+      expect(parses(form([q('a', 'text.short', { visibleWhen: { left, op: 'answered' } })]))).toBe(
+        false,
+      )
   })
   it('refuses another format', () => {
     expect(parseDefinition({ ...form([]), format: 2 }).ok).toBe(false)

@@ -9,8 +9,16 @@
 -- them (`resealForms`, the same run as the deletion job). This migration marks each of them with
 -- `p0.` in front, so the code tells clear from sealed by that mark and never guesses from the
 -- shape of the text (review of #238). Each CHECK below accepts a sealed value, or a marked value
--- in clear exactly as the old CHECK allowed it. No new value is ever written in clear. A later
--- migration can drop the clear-text branches once every environment has run the job.
+-- in clear exactly as the old CHECK allowed it. The code writes new values sealed, with one
+-- exception: unlinking a secret vote writes the placeholder reviewer name `p0.-` (no personal
+-- data; SQL can't seal it), which the next job run seals. A later contract migration drops the
+-- clear-text branches once every environment has run the job, and makes the unlink write NULL
+-- instead (#353).
+--
+-- Release note (Theo, #269): this is not expand-then-contract. The code before it writes answers
+-- in clear, which these CHECKs refuse, and reads them as bare JSON, which fails on `p0.`. Accepted
+-- because no public form is open on live yet (D-43): release it on its own, and never roll the
+-- Worker back past it.
 --
 -- Sealed text is longer than what it seals (about 4/3 of its UTF-8 bytes, plus about 80
 -- characters), so the sealed limits allow for that: the plain-text limits are still enforced in

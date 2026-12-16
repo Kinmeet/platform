@@ -23,6 +23,30 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
 }
 
+/**
+ * Answers every page with made-up answers and goes on to "check and send", the only step that
+ * sends, so the only one with the spam check (#310, #312).
+ */
+async function toCheckStep(page: Page) {
+  await waitForApp(page)
+  await page
+    .getByRole('group', { name: /18 or over/ })
+    .getByLabel(fill.yes)
+    .check()
+  await page
+    .getByRole('group', { name: /connected to anyone/ })
+    .getByLabel('No', { exact: true })
+    .check()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: fill.continue }).click()
+  await page.getByLabel(/What should we call you/).fill('Sample Fox')
+  await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
+  await page.getByRole('button', { name: fill.continue }).click()
+  await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+  await page.getByRole('button', { name: fill.continue }).click()
+  await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
+}
+
 test('makes no third-party requests beyond the spam check, and no policy violations', async ({
   page,
   baseURL,
@@ -32,6 +56,7 @@ test('makes no third-party requests beyond the spam check, and no policy violati
   const turnstile = watchRealTurnstile(page)
   const response = await page.goto(route.path)
   expect(response?.status()).toBe(200)
+  await toCheckStep(page)
   await turnstile.loaded()
   await own.settled()
   expect.soft(problems.thirdPartyRequests).toEqual([])
@@ -52,6 +77,7 @@ test('has no automatically detectable WCAG 2.2 AA failures', async ({ page, base
   const own = watchOwnRequests(page, new URL(baseURL!).origin)
   const turnstile = watchRealTurnstile(page)
   await page.goto(route.path)
+  await toCheckStep(page)
   await turnstile.loaded()
   await own.settled()
   await expectNoAxeViolations(page)
@@ -102,6 +128,13 @@ test.describe('filling it in', () => {
       .check()
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: fill.continue }).click()
+  }
+
+  /** The form asks people to check their answers before sending (#310, #312). */
+  async function checkAndSend(page: Page) {
+    await page.getByRole('button', { name: fill.continue }).click()
+    await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
+    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
   }
 
   test('asks for what is missing before going on', async ({ page }) => {
@@ -176,7 +209,7 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: fill.continue }).click()
     await expect(page.getByRole('heading', { level: 2, name: answers!.title })).toBeVisible()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
@@ -199,10 +232,12 @@ test.describe('filling it in', () => {
     await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     await expect(sendProblem(page)).toContainText(fill.failed)
     await expect(sendProblem(page)).toBeFocused()
-    await expect(page.getByLabel(/Why would you like/)).toHaveValue('A made-up reason for a test.')
+    // Still on the check step, with the answers read back, ready to try again.
+    await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
+    await expect(page.getByText('A made-up reason for a test.')).toBeVisible()
     await expectNoAxeViolations(page)
   })
 
@@ -222,7 +257,7 @@ test.describe('filling it in', () => {
     await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     // Back on the page with the answer, which says what to do.
     await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
     const summary = errorSummary(page)

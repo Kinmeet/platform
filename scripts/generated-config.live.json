@@ -22,7 +22,9 @@
     "RATE_LIMIT_HMAC_KEY",
     "EMAIL_LOG_HMAC_KEY",
     "AUTH_SECRET",
-    "OIDC_CLIENT_SECRET"
+    "OIDC_CLIENT_SECRET",
+    "DATA_KEY",
+    "BLIND_INDEX_KEY"
   ],
   "bindings": {
     "observability": {
@@ -42,6 +44,7 @@
       "OIDC_ADDRESS_DOMAIN",
       "OIDC_CLIENT_ID",
       "OIDC_ISSUER",
+      "SIGN_IN_EMAIL_FROM",
       "SITE_ORIGIN"
     ],
     "d1": [
@@ -73,6 +76,12 @@
       {
         "name": "FORM_GLOBAL_RATE_LIMITER",
         "namespace_id": "1302"
+      }
+    ],
+    "send_email": [
+      {
+        "name": "SIGN_IN_EMAIL",
+        "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"]
       }
     ]
   },
@@ -126,6 +135,7 @@
         "name": "FORM_GLOBAL_RATE_LIMITER",
         "namespace_id": "1402"
       }
-    ]
+    ],
+    "send_email": []
   }
 }

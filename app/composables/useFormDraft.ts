@@ -21,10 +21,14 @@ const SAVE_AFTER = 800 // milliseconds of quiet before a save
 const MERGE_WITHIN = 1500 // typing in one box within this many milliseconds is one undo step
 const MOST_STEPS = 200 // undo steps kept while the page is open
 
-/** The refusal code in a failed request's body, wherever the route put it. */
+/**
+ * The refusal code in a failed request's body, wherever the route put it. A thrown `createError`
+ * comes back from the built Worker as `{ error: true, …, data: { error: '<code>' } }`, so a
+ * `true` at the top is not the code (#230).
+ */
 export function refusalOf(error: unknown): string | null {
   const data = (error as { data?: { error?: unknown; data?: { error?: unknown } } })?.data
-  const code = data?.error ?? data?.data?.error
+  const code = typeof data?.error === 'string' ? data.error : data?.data?.error
   return typeof code === 'string' ? code : null
 }
 

@@ -914,6 +914,38 @@ describe('admin routes on responses', () => {
     ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
   })
 
+  it.each(['DATA_KEY', 'BLIND_INDEX_KEY'])(
+    'fails closed on the response screens without %s: unavailable, nothing shown or changed',
+    async (setting) => {
+      const { id, rid } = await answered()
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      const env_ = { [setting]: undefined }
+      const one = await call('GET', `/api/admin/f/${id}/responses/${rid}`, {
+        session: secretary,
+        env: env_,
+      })
+      expect(one.status).toBe(503)
+      expect(JSON.stringify(one.body)).toContain('unavailable')
+      expect(JSON.stringify(one.body)).not.toContain('sample.fox@example.org')
+      const moved = await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: secretary,
+        env: env_,
+        body: { transition: 'chat' },
+      })
+      expect(moved.status).toBe(503)
+      const row = await env.DB.prepare(`SELECT stage FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ stage: string }>()
+      expect(row?.stage).toBe('received')
+      const looks = await env.DB.prepare(
+        `SELECT count(*) AS n FROM audit_log WHERE target_id = ? AND action = 'view_form_response'`,
+      )
+        .bind(rid)
+        .first<{ n: number }>()
+      expect(looks?.n).toBe(0)
+    },
+  )
+
   it('does not reach a response through another form', async () => {
     const a = await answered()
     const b = await answered()
