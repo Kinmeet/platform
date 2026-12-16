@@ -62,6 +62,21 @@ export async function watchPage(
     if (!allowed.has(url.origin)) problems.thirdPartyRequests.push(socket.url())
   })
 
+  const policy = await watchPolicy(page)
+  problems.cspViolations = policy.cspViolations
+  problems.pageErrors = policy.pageErrors
+  return problems
+}
+
+/**
+ * Records every content security policy violation and script error, without touching requests.
+ * For tests that route requests themselves, such as those with the Turnstile stand-in.
+ */
+export async function watchPolicy(
+  page: Page,
+): Promise<Pick<PageProblems, 'cspViolations' | 'pageErrors'>> {
+  const problems = { cspViolations: [] as string[], pageErrors: [] as string[] }
+
   page.on('console', (message) => {
     if (/content security policy/i.test(message.text())) {
       problems.cspViolations.push(message.text())

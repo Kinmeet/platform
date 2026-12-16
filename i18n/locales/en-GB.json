@@ -14,7 +14,7 @@
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
-    "leave": "Leave the application (answers won't be kept)",
+    "leave": "Cancel",
     "cookie_note": {
       "title": "A cookie notice, just because",
       "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
@@ -228,8 +228,17 @@
       },
       "language": "Language",
       "loading": "Loading the form",
-      "leave_warning": "What you've filled in hasn't been sent. If you leave this page, it won't be kept. Leave anyway?",
-      "language_warning": "Changing the language starts the form again. What you've filled in won't be kept. Change anyway?",
+      "leave_confirm": {
+        "title": "Leave without sending?",
+        "body": "What you've filled in hasn't been sent. If you leave this page, it won't be kept.",
+        "stay": "Stay on this page",
+        "leave": "Leave without sending"
+      },
+      "language_confirm": {
+        "title": "Change the language?",
+        "body": "Changing the language starts the form again. What you've filled in won't be kept.",
+        "leave": "Change and start again"
+      },
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
       "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
@@ -948,17 +957,39 @@
       "stage_received": "Received",
       "queue": {
         "title": "Reviews",
-        "lead": "Responses at a stage your role reviews, oldest first. Open one to vote or mark it.",
-        "none": "Nothing is waiting for your review.",
+        "lead": "Responses at a stage your role reviews, oldest first.",
+        "oldest": "Review the oldest",
+        "none": "Nothing is waiting for your review",
+        "none_help": "Responses show up here when they reach a stage your role reviews.",
+        "none_waiting": "Nothing is waiting for your review here.",
+        "none_done": "You haven't reviewed anything that is still waiting for others.",
         "waiting": "Waiting for your review",
         "done": "Reviewed, waiting for others",
-        "item": "{form}: received {when}",
-        "stage": "{stage} · {mode}",
-        "modes": {
-          "vote": "vote",
-          "scores": "marks"
+        "tabs": {
+          "waiting": "Waiting for you ({n})",
+          "done": "Reviewed, waiting for others ({n})"
         },
-        "released": "Result released"
+        "filter": "Show reviews for",
+        "all_forms": "All forms",
+        "columns": {
+          "form": "Form and stage",
+          "how": "How",
+          "waiting": "Waiting",
+          "open": "Review"
+        },
+        "stage_line": "{stage} stage",
+        "today": "Today",
+        "days": "{n} day | {n} days",
+        "since": "since {when}",
+        "open": "Review",
+        "change": "Change review",
+        "item": "{form}, {stage} stage: received {when}",
+        "modes": {
+          "vote": "Vote",
+          "scores": "Marks"
+        },
+        "released": "Result released",
+        "privacy": "This list names the form and when a response reached the stage, never an answer. Opening a response shows its answers and is written to the audit log."
       },
       "review": {
         "heading": "Reviews",
