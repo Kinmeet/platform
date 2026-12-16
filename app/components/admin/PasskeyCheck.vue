@@ -74,12 +74,15 @@ async function confirm() {
 </script>
 
 <template>
+  <!-- Above any slide-over it opens from (a person, adding a person), which is mounted after this
+       and would otherwise cover it (#401). -->
   <UModal
     v-model:open="open"
     :title="t('passkey.check.title')"
     :description="t('passkey.check.intro')"
     :dismissible="!busy"
     :content="{ onCloseAutoFocus: returnFocus }"
+    :ui="{ overlay: 'z-60', content: 'z-60 passkey-check' }"
   >
     <!-- Its own close button, so it can say what closing means. -->
     <template #close="{ ui }">

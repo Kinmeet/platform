@@ -22,10 +22,13 @@ let returnTo: HTMLElement | null = null
 /** True from the answer until the modal has finished closing and given focus back. */
 let closing = false
 
-/** True when focus is nowhere, or still in the closing dialog: either way about to be lost. */
+/**
+ * True when focus is nowhere, or still in the closing check: either way about to be lost. Focus
+ * in another dialog, such as the slide-over the action ran in, was put there by the page (#401).
+ */
 function focusLost(): boolean {
   const active = document.activeElement
-  return !active || active === document.body || active.closest('[role="dialog"]') !== null
+  return !active || active === document.body || active.closest('.passkey-check') !== null
 }
 
 /** True while a button or link can't take focus because the page has it busy. */
