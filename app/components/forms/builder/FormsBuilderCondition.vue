@@ -3,6 +3,8 @@
 // and with what. The first list offers only questions that come earlier, and the second only the
 // comparisons that suit the first. Groups nest up to the engine's limit.
 import {
+  DEFAULT_LIMITS,
+  OTHER,
   kindOfQuestion,
   operatorsFor,
   type Comparison,
@@ -22,7 +24,8 @@ const props = withDefaults(
 )
 const model = defineModel<Condition | undefined>()
 const { t } = useI18n()
-const MOST_DEPTH = 3 // the engine refuses conditions nested deeper than this
+// The engine refuses conditions nested deeper than this.
+const MOST_DEPTH = DEFAULT_LIMITS.conditionDepth
 
 type Mode = 'all' | 'any' | 'none'
 const mode = computed<Mode>(() =>
@@ -102,7 +105,7 @@ const options = (q: Question | undefined) => [
     value: o.id,
     label: o.label || t('forms.builder.details.option_n', { n: n + 1 }),
   })),
-  ...(q?.allowOther ? [{ value: 'other', label: t('forms.fill.other_option') }] : []),
+  ...(q?.allowOther ? [{ value: OTHER, label: t('forms.fill.other_option') }] : []),
 ]
 const truth = computed(() => [
   { value: 'yes', label: t('forms.fill.yes') },

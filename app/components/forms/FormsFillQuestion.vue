@@ -24,10 +24,22 @@ const name = computed(() => q.value.label.trim() || t('forms.fill.untitled'))
 const nameLang = computed(() => (q.value.label.trim() ? props.textLang : undefined))
 // A set of radios or checkboxes, a scale, an address or a date and time is a fieldset named by
 // its legend, so the question names the group and every part in it.
-const grouped = computed(() =>
-  ['choice.single', 'choice.multiple', 'yesno', 'rating', 'scale', 'address', 'datetime'].includes(
-    q.value.type,
-  ),
+// A consent box with a heading is a group too: the heading names it, as "Trustee rules" did
+// before the engine, and the statement is the box's own label (#310).
+const heading = computed(() => q.value.heading?.trim() || undefined)
+const headed = computed(() => q.value.type === 'consent' && heading.value !== undefined)
+const grouped = computed(
+  () =>
+    headed.value ||
+    [
+      'choice.single',
+      'choice.multiple',
+      'yesno',
+      'rating',
+      'scale',
+      'address',
+      'datetime',
+    ].includes(q.value.type),
 )
 const uid = useId()
 const error = computed(() => {
@@ -127,6 +139,11 @@ async function rank(index: number, by: number) {
   const which = end ? (by < 0 ? 'down' : 'up') : by < 0 ? 'up' : 'down'
   document.getElementById(`${uid}-rank-${to}-${which}`)?.focus()
 }
+// Only an https address is ever a link, whatever reached the page (the engine refuses others).
+const safeLink = computed(() => {
+  const link = q.value.link
+  return link && /^https:\/\//i.test(link.href) && link.label.trim() ? link : undefined
+})
 const labelOf = (id: string) => q.value.options?.find((o) => o.id === id)?.label ?? id
 
 const steps = computed(() => {
@@ -184,7 +201,10 @@ const hintId = `${uid}-hint`
 const errorId = `${uid}-error`
 const describedBy = computed(
   () =>
-    [error.value ? errorId : '', q.value.help ? hintId : ''].filter(Boolean).join(' ') || undefined,
+    // A headed consent box keeps its hint in its tile, where the box itself is described by it.
+    [error.value ? errorId : '', q.value.help && !headed.value ? hintId : '']
+      .filter(Boolean)
+      .join(' ') || undefined,
 )
 // A wrong answer gets a 4px error outline as well as its message, so it never relies on colour.
 const invalidUi = computed(() => (error.value ? { base: 'ring-4 ring-error' } : undefined))
@@ -202,10 +222,13 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     class="forms-question forms-question--group"
     :aria-describedby="describedBy"
   >
-    <legend class="forms-question__legend" :class="required ? 'forms-required' : ''">
-      <span :id="legendId" :lang="nameLang">{{ name }}</span>
+    <legend class="forms-question__legend" :class="required && !headed ? 'forms-required' : ''">
+      <span v-if="headed" :id="legendId" :lang="textLang">{{ heading }}</span>
+      <span v-else :id="legendId" :lang="nameLang">{{ name }}</span>
     </legend>
-    <p v-if="q.help" :id="hintId" class="forms-question__hint" :lang="textLang">{{ q.help }}</p>
+    <p v-if="q.help && !headed" :id="hintId" class="forms-question__hint" :lang="textLang">
+      {{ q.help }}
+    </p>
     <p
       v-if="error"
       :id="errorId"
@@ -213,6 +236,18 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :lang="errorIsAuthors ? textLang : undefined"
     >
       {{ error }}
+    </p>
+    <!-- A page to read first, such as the rules a consent box refers to: before the answer, so
+         it is read before ticking, and in a new tab, which its words say (Robin, #159; #310). -->
+    <p v-if="safeLink" class="forms-question__link">
+      <a :href="safeLink.href" target="_blank" rel="noopener noreferrer">
+        <!-- One span, so the flex link keeps the space before "(opens in a new tab)". -->
+        <i18n-t keypath="forms.fill.link_new_tab" tag="span" scope="global">
+          <template #label>
+            <span :lang="textLang">{{ safeLink.label }}</span>
+          </template>
+        </i18n-t>
+      </a>
     </p>
     <!-- Each part has its own id and label (APP-09, #212), and the question's error and hint. -->
     <div v-if="q.type === 'datetime'" class="flex flex-wrap items-end gap-2">
@@ -304,6 +339,24 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       ]"
       @update:model-value="model = $event === 'true'"
     />
+    <!-- The tile holds only the box, its statement and any hint, as before the engine. -->
+    <UCheckbox
+      v-else-if="q.type === 'consent'"
+      :model-value="model === true"
+      :label="name"
+      :description="q.help"
+      :required="required"
+      :aria-invalid="error ? 'true' : undefined"
+      :ui="{ root: choiceUi }"
+      @update:model-value="model = $event === true ? true : undefined"
+    >
+      <template #label>
+        <span :lang="nameLang">{{ name }}</span>
+      </template>
+      <template v-if="q.help" #description>
+        <span :lang="textLang">{{ q.help }}</span>
+      </template>
+    </UCheckbox>
     <URadioGroup
       v-else
       :aria-labelledby="legendId"
@@ -360,11 +413,23 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <template v-if="error" #error>
       <span :lang="errorIsAuthors ? textLang : undefined">{{ error }}</span>
     </template>
+    <!-- A page to read first, such as the rules a consent box refers to: before the answer, so
+         it is read before ticking, and in a new tab, which its words say (Robin, #159; #310). -->
+    <p v-if="safeLink" class="forms-question__link">
+      <a :href="safeLink.href" target="_blank" rel="noopener noreferrer">
+        <!-- One span, so the flex link keeps the space before "(opens in a new tab)". -->
+        <i18n-t keypath="forms.fill.link_new_tab" tag="span" scope="global">
+          <template #label>
+            <span :lang="textLang">{{ safeLink.label }}</span>
+          </template>
+        </i18n-t>
+      </a>
+    </p>
     <UInput
       v-if="q.type === 'text.short'"
       v-model="text"
-      class="w-full"
       :autocomplete="q.autocomplete"
+      class="w-full"
       :ui="invalidUi"
     />
     <template v-else-if="q.type === 'text.long'">

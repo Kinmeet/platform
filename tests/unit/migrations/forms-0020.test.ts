@@ -197,5 +197,6 @@ describe('version 2 of the seeded forms (0020)', () => {
     }>())!
     expect(n).toBe(0)
     expect(await liveNumber(HELLO)).toBeUndefined()
+    expect(await liveNumber(TRUSTEE)).toBeUndefined()
   })
 })

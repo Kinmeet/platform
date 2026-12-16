@@ -14,6 +14,7 @@ import {
   type Evaluation,
   type Locale,
 } from '../../shared/forms/engine'
+import { ukToday } from '../../shared/dates'
 import { hasFreeText } from '../../shared/forms/policy'
 import { findPurpose } from '../../shared/privacy/purposes'
 import type { P4Role } from '../../shared/privacy/roles'
@@ -25,6 +26,13 @@ import {
   retentionRule,
   type RetentionRule,
 } from '../utils/retention'
+import {
+  closeRoundsStatement,
+  deleteReviewsStatements,
+  openRoundStatement,
+  reviewAt,
+  unlinkSecretStatements,
+} from './reviews'
 import type { StoredForm, StoredVersion } from './store'
 
 /**
@@ -32,11 +40,6 @@ import type { StoredForm, StoredVersion } from './store'
  * and its retention. The engine decides what is kept; nothing the browser sent is stored without
  * going through `evaluate` first.
  */
-
-/** Today in UK time, as the engine reads dates. The engine never reads a clock itself. */
-export function ukToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now)
-}
 
 /** Whether a form is taking responses at this moment. */
 export function isOpen(form: StoredForm, now = nowSeconds()): boolean {
@@ -248,6 +251,9 @@ export async function storeResponse(
       )
       .bind(form.id, id),
   ]
+  // A form whose first stage asks for review opens a round for each response as it arrives.
+  const first = firstStage(def).key
+  if (reviewAt(def, first)) stmts.push(openRoundStatement(db, id, first, now))
   try {
     const [inserted] = await db.batch(stmts)
     return { result: (inserted?.meta.changes ?? 0) === 1 ? 'stored' : 'duplicate' }
@@ -417,6 +423,10 @@ export interface ExportedResponse extends ResponseSummary {
  * naming the form and never a row, is written in the same batch before anything is read, so an
  * export that fails part-way is still recorded.
  */
+/** A response the person exporting has not declared a conflict of interest on. */
+const NOT_CONFLICTED = `NOT EXISTS (SELECT 1 FROM forms_reviews AS c WHERE c.response_id = forms_responses.id
+                        AND c.reviewer = ? AND c.status = 'conflicted')`
+
 export async function exportResponses(
   db: D1Database,
   formId: string,
@@ -433,19 +443,21 @@ export async function exportResponses(
     db
       .prepare(
         `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
-         WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?`,
+         WHERE form_id = ? AND delete_after > ? AND ${NOT_CONFLICTED}
+         ORDER BY received_at DESC, id LIMIT ?`,
       )
-      .bind(formId, now, EXPORT_MAX + 1),
+      .bind(formId, now, actor, EXPORT_MAX + 1),
     // Only the answers of the responses above: the same filter, order and limit (Theo, #195).
     db
       .prepare(
         `SELECT response_id, field_id, value FROM forms_answers
          WHERE response_id IN (
            SELECT id FROM forms_responses
-           WHERE form_id = ? AND delete_after > ? ORDER BY received_at DESC, id LIMIT ?
+           WHERE form_id = ? AND delete_after > ? AND ${NOT_CONFLICTED}
+           ORDER BY received_at DESC, id LIMIT ?
          )`,
       )
-      .bind(formId, now, EXPORT_MAX),
+      .bind(formId, now, actor, EXPORT_MAX),
   ])
   const found = (rows?.results ?? []) as {
     id: string
@@ -551,6 +563,15 @@ export async function moveResponse(
         responseId,
         move.to,
       ),
+    // Leaving a stage ends its round, and unlinks a secret vote from who cast it; arriving in one
+    // that asks for review opens another.
+    closeRoundsStatement(db, responseId, move.to, now),
+    ...(reviewAt(version.definition, row.stage)?.secret
+      ? unlinkSecretStatements(db, responseId, row.stage, now)
+      : []),
+    ...(reviewAt(version.definition, move.to)
+      ? [openRoundStatement(db, responseId, move.to, now)]
+      : []),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'moved' : 'changed'
 }
@@ -569,10 +590,11 @@ export async function deleteResponse(
     .bind(responseId, formId)
     .first()
   if (!there) return false
-  const [, , removed] = await db.batch([
-    // Answers and moves first: D1 counts what a cascade removes in `changes`.
+  const [, , , , removed] = await db.batch([
+    // Answers, moves and reviews first: D1 counts what a cascade removes in `changes`.
     db.prepare(`DELETE FROM forms_answers WHERE response_id = ?`).bind(responseId),
     db.prepare(`DELETE FROM forms_moves WHERE response_id = ?`).bind(responseId),
+    ...deleteReviewsStatements(db, responseId),
     db.prepare(`DELETE FROM forms_responses WHERE id = ? AND form_id = ?`).bind(responseId, formId),
     db
       .prepare(
@@ -602,6 +624,7 @@ export function handoverContent(
   form: StoredForm,
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
+  reviewComments: readonly { reviewer: string; stage: string; comment: string }[] = [],
 ): string {
   const labels = new Map(
     questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
@@ -613,6 +636,24 @@ export function handoverContent(
     answers: Object.keys(detail.answers)
       .sort()
       .map((id) => ({ question: labels.get(id) ?? id, answer: detail.answers[id] })),
+    // Reviewers' comments are words about the person, so they go across too (Ezra, #196).
+    ...(reviewComments.length ? { review_comments: reviewComments } : {}),
+  })
+}
+
+/**
+ * What a single reviewer comment carries into the safeguarding store when it is passed across on
+ * its own (SG6, Ezra on #196): the form and response it is about, who wrote it and the words.
+ */
+export function reviewCommentContent(
+  form: StoredForm,
+  responseId: string,
+  comment: { reviewer: string; stage: string; comment: string },
+): string {
+  return JSON.stringify({
+    form: form.slug,
+    response: responseId,
+    review_comment: { reviewer: comment.reviewer, stage: comment.stage, comment: comment.comment },
   })
 }
 

@@ -270,6 +270,31 @@ describe('readers and retention may only narrow', () => {
     })
     expect(codes(def, hello)).toEqual(['reviewer-not-reader@r'])
   })
+  it('refuses reviewers whose role may not read responses, and named people', () => {
+    // Kinmeet has no list of people, and a reviewer must be able to open what they review (#173).
+    const reviewAt = (review: NonNullable<Definition['workflow']>['stages'][number]['review']) =>
+      form([q('a', 'text.short')], {
+        workflow: {
+          stages: [
+            { key: 'r', name: 'Review', kind: 'in_review', review },
+            { key: 'd', name: 'Done', kind: 'closed' },
+          ],
+          transitions: [{ key: 'm', from: 'r', to: 'd', label: 'Done', who: 'staff' }],
+        },
+      })
+    const trustee = {
+      ...hello,
+      purpose: 'trustee_application',
+      readers: ['secretary', 'chair'],
+    } as const
+    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'chair' } }), trustee)).toEqual([
+      'reviewer-cannot-read@r',
+    ])
+    expect(
+      codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary', people: ['x'] } }), trustee),
+    ).toEqual(['reviewer-people@r'])
+    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary' } }), trustee)).toEqual([])
+  })
   it('needs the roles named when only some roles may open the form', () => {
     expect(codes(form([q('a', 'text.short')]), { ...hello, audience: 'role' })).toEqual([
       'audience-roles-missing@settings.audience',

@@ -1,7 +1,21 @@
 <script setup lang="ts">
 // A form's stages: where a response starts, the stages it can move through, and the moves between
 // them that readers make on the responses screen. A move into an accepted or declined stage is a
-// decision. Keys are made once and never follow the names, because stored responses keep them.
+// decision. The edits themselves are pure functions in the shared builder code; this screen picks
+// what to edit, says what happened and keeps focus in place.
+import {
+  addStage as withStage,
+  addTransition,
+  changeStage,
+  changeTransition,
+  moveStage,
+  removeStage as withoutStage,
+  removeTransition,
+  removeWorkflow,
+  setStageStatus,
+  startWorkflow,
+  type StarterWords,
+} from '#shared/forms/builder/edit'
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
 import {
   STAGE_KINDS,
@@ -11,7 +25,6 @@ import {
   type Stage,
   type StageKind,
   type Transition,
-  type Workflow,
 } from '#shared/forms/engine'
 
 const props = defineProps<{
@@ -32,64 +45,15 @@ const idOf = (part: string, key: string) => `${uid}-${part}-${key}`
 const keepMoving = (key: string, by: number) =>
   focusFirst(idOf(by < 0 ? 'up' : 'down', key), idOf(by < 0 ? 'down' : 'up', key))
 
-function apply(fn: (w: Workflow) => void, field?: string) {
-  const next: Definition = structuredClone(toRaw(def.value))
-  if (!next.workflow) next.workflow = { stages: [], transitions: [] }
-  fn(next.workflow)
-  // Any change can make a move a decision or stop it being one (a stage's kind, a move's end), so
-  // every move is tidied after each change, not only the one edited (Theo, #183).
-  for (const m of next.workflow.transitions) keepReason(next.workflow, m)
-  if (!next.workflow.stages.length) delete next.workflow
-  draft.apply({ definition: next }, field)
-}
-function freshKey(prefix: string, taken: string[]) {
-  let n = taken.length + 1
-  while (taken.includes(`${prefix}_${n}`)) n++
-  return `${prefix}_${n}`
-}
+const apply = (definition: Definition, field?: string) => draft.apply({ definition }, field)
 
 function start() {
-  const name = (key: string) => t(`forms.builder.stages.starter.${key}`)
-  apply((w) => {
-    w.stages = [
-      { key: 'received', name: name('received'), kind: 'pending' },
-      { key: 'in_review', name: name('in_review'), kind: 'in_review' },
-      { key: 'approved', name: name('approved'), kind: 'approved' },
-      { key: 'declined', name: name('declined'), kind: 'declined' },
-    ]
-    w.transitions = [
-      {
-        key: 'start_review',
-        from: 'received',
-        to: 'in_review',
-        label: name('start_review'),
-        who: 'staff',
-      },
-      {
-        key: 'approve',
-        from: 'in_review',
-        to: 'approved',
-        label: name('approve'),
-        who: 'staff',
-        needsReason: true,
-      },
-      {
-        key: 'decline',
-        from: 'in_review',
-        to: 'declined',
-        label: name('decline'),
-        who: 'staff',
-        needsReason: true,
-      },
-    ]
-  })
+  const name: StarterWords = (key) => t(`forms.builder.stages.starter.${key}`)
+  apply(startWorkflow(def.value, name))
   announcement.value = t('forms.builder.stages.started')
 }
 function removeAll() {
-  apply((w) => {
-    w.stages = []
-    w.transitions = []
-  })
+  apply(removeWorkflow(def.value))
   announcement.value = t('forms.builder.stages.removed_all')
 }
 
@@ -103,46 +67,28 @@ const kindItems = computed(() =>
 const stageName = (s: Stage | undefined, n: number) =>
   s?.name.trim() || t('forms.builder.stages.stage_n', { n: n + 1 })
 function editStage(key: string, fn: (s: Stage) => void, field?: string) {
-  apply(
-    (w) => {
-      const s = w.stages.find((x) => x.key === key)
-      if (s) fn(s)
-    },
-    field ? `stage:${key}:${field}` : undefined,
-  )
+  apply(changeStage(def.value, key, fn), field ? `stage:${key}:${field}` : undefined)
 }
 function addStage() {
-  apply((w) => {
-    w.stages.push({
-      key: freshKey(
-        'stage',
-        w.stages.map((s) => s.key),
-      ),
-      name: '',
-      kind: 'pending',
-    })
-  })
+  apply(withStage(def.value))
   announcement.value = t('forms.builder.stages.stage_added')
 }
 function shiftStage(index: number, by: number) {
-  const key = workflow.value?.stages[index]?.key
-  apply((w) => {
-    const [moved] = w.stages.splice(index, 1)
-    if (moved) w.stages.splice(index + by, 0, moved)
-  })
-  announcement.value = t('forms.builder.outline.moved', {
-    name: stageName(workflow.value?.stages[index], index),
-  })
-  if (key) void keepMoving(key, by)
+  const stage = workflow.value?.stages[index]
+  if (!stage) return
+  // Named before the move: afterwards another stage is in its place (APP-10, #215).
+  const name = stageName(stage, index)
+  const next = moveStage(def.value, stage.key, by)
+  // Past either end nothing moves, so there is nothing to undo or to say.
+  if (next === def.value) return
+  apply(next)
+  announcement.value = t('forms.builder.outline.moved', { name })
+  void keepMoving(stage.key, by)
 }
 function removeStage(index: number) {
   const stage = workflow.value?.stages[index]
   if (!stage) return
-  apply((w) => {
-    w.stages.splice(index, 1)
-    // A move to or from a stage that is gone goes with it.
-    w.transitions = w.transitions.filter((m) => m.from !== stage.key && m.to !== stage.key)
-  })
+  apply(withoutStage(def.value, stage.key))
   announcement.value = t('forms.builder.outline.removed', { name: stageName(stage, index) })
   // The stage now in its place, else the one before, else adding one (Robin, #183).
   const keys = workflow.value?.stages.map((x) => x.key) ?? []
@@ -152,15 +98,18 @@ function removeStage(index: number) {
     `${uid}-add-stage`,
   )
 }
-function setStatus(key: string, value: string) {
+function setReview(key: string, review: Stage['review'], field?: string) {
   editStage(
     key,
     (s) => {
-      if (value) s.status = value
-      else delete s.status
+      if (review) s.review = review
+      else delete s.review
     },
-    'status',
+    field ? `review:${field}` : undefined,
   )
+}
+function setStatus(key: string, value: string) {
+  apply(setStageStatus(def.value, key, value), `stage:${key}:status`)
 }
 
 // ---- moves ----
@@ -173,45 +122,17 @@ const moverItems = computed(() =>
 const moveName = (m: Transition, n: number) =>
   m.label.trim() || t('forms.builder.stages.move_n', { n: n + 1 })
 function editMove(key: string, fn: (m: Transition) => void, field?: string) {
-  apply(
-    (w) => {
-      const m = w.transitions.find((x) => x.key === key)
-      if (m) fn(m)
-    },
-    field ? `move:${key}:${field}` : undefined,
-  )
-}
-/**
- * Every decision asks for a reason, as the server requires (ADR-0011), so the author can't turn it
- * off; any other move doesn't ask (Theo and Ezra, #183).
- */
-function keepReason(w: Workflow, m: Transition) {
-  if (isDecision({ ...def.value, workflow: w }, m)) m.needsReason = true
-  else delete m.needsReason
+  apply(changeTransition(def.value, key, fn), field ? `move:${key}:${field}` : undefined)
 }
 function addMove() {
-  const stages = workflow.value?.stages ?? []
-  if (stages.length < 2) return
-  apply((w) => {
-    w.transitions.push({
-      key: freshKey(
-        'move',
-        w.transitions.map((m) => m.key),
-      ),
-      from: stages[0]!.key,
-      to: stages[1]!.key,
-      label: '',
-      who: 'staff',
-    })
-  })
+  if ((workflow.value?.stages.length ?? 0) < 2) return
+  apply(addTransition(def.value))
   announcement.value = t('forms.builder.stages.move_added')
 }
 function removeMove(index: number) {
   const move = workflow.value?.transitions[index]
   if (!move) return
-  apply((w) => {
-    w.transitions.splice(index, 1)
-  })
+  apply(removeTransition(def.value, move.key))
   announcement.value = t('forms.builder.outline.removed', { name: moveName(move, index) })
   const keys = workflow.value?.transitions.map((x) => x.key) ?? []
   void focusFirst(
@@ -221,11 +142,7 @@ function removeMove(index: number) {
   )
 }
 function setTo(key: string, to: string) {
-  apply((w) => {
-    const m = w.transitions.find((x) => x.key === key)
-    if (!m) return
-    m.to = to
-  })
+  editMove(key, (m) => (m.to = to))
 }
 const decides = (m: Transition) => isDecision(def.value, m)
 const problemsOf = (key: string) => props.problems.get(key) ?? []
@@ -312,9 +229,12 @@ const moveLegend = (m: Transition, n: number) =>
                 @update:model-value="setStatus(stage.key, String($event))"
               />
             </UFormField>
-            <p v-if="stage.review" class="forms-settings__note">
-              {{ t('forms.builder.stages.has_review') }}
-            </p>
+            <FormsBuilderReview
+              v-if="stage.kind === 'in_review' || stage.review"
+              :stage="stage"
+              :locked="locked"
+              @change="(review, field) => setReview(stage.key, review, field)"
+            />
             <div v-if="!locked" class="forms-outline__tools">
               <UButton
                 :id="idOf('up', stage.key)"

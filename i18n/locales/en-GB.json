@@ -221,6 +221,8 @@
       },
       "language": "Language",
       "loading": "Loading the form",
+      "leave_warning": "What you've filled in hasn't been sent. If you leave this page, it won't be kept. Leave anyway?",
+      "language_warning": "Changing the language starts the form again. What you've filled in won't be kept. Change anyway?",
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
       "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
@@ -234,7 +236,16 @@
       "reload": "Reload the form",
       "rate_limited": "That's a lot of sends in a short time. Please wait a minute, then try again. Your answers are still here.",
       "failed": "That didn't send. Your answers are still here. Check your connection, then try again.",
-      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent."
+      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent.",
+      "link_new_tab": "{label} (opens in a new tab)",
+      "review": {
+        "title": "Check and send",
+        "change": "Change",
+        "change_label": "Change your answers: {section}",
+        "not_answered": "Not answered",
+        "confirmed": "Confirmed",
+        "in_entry": "Entry {n}, {question}"
+      }
     },
     "issues": {
       "required": "Answer this question.",
@@ -272,7 +283,6 @@
     },
     "builder": {
       "page_title": "Build /f/{slug}",
-      "back": "All forms",
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
@@ -331,6 +341,7 @@
       "roles": {
         "organiser": "Organiser",
         "group_safeguarding_contact": "Group safeguarding contact",
+        "helper": "Helper",
         "central_team": "Central team",
         "secretary": "Secretary",
         "treasurer": "Treasurer",
@@ -572,6 +583,7 @@
         "review-no-criteria": "Add at least one thing for reviewers to mark.",
         "criterion-no-label": "Each thing to mark needs a name.",
         "review-quorum": "Fewer people are named than the least number who must vote.",
+        "review-secret-marks": "Only a vote can be secret. Turn off the secret setting, or review with a vote.",
         "reason-not-decision": "Only a move to an approved or declined stage can ask for a reason.",
         "respondent-missing": "This form must ask people signed out for their email address.",
         "respondent-twice": "The email address of whoever answers is asked once. Remove this copy.",
@@ -591,6 +603,8 @@
         "no-readers": "Choose at least one role to read the answers.",
         "retention-too-long": "Answers can be kept for {most} months at most.",
         "reviewer-not-reader": "A reviewer must be able to read the answers.",
+        "reviewer-cannot-read": "Reviewers must be a role that can read responses.",
+        "reviewer-people": "Reviewers must be a role, not named people.",
         "audience-roles-missing": "Choose the roles who can open the form.",
         "copy": "Some wording breaks the website's writing rules, such as a word we don't use or a request for passwords or bank details.",
         "translation-missing": "Some text isn't translated yet.",
@@ -751,6 +765,39 @@
         "blank": "Count an empty answer as 0",
         "blank_help": "Otherwise the result stays empty until every answer it reads is given."
       },
+      "review": {
+        "ask": "Ask for reviews",
+        "ask_help": "Each answer that reaches this stage is voted on or marked by the reviewers, each on their own.",
+        "heading": "Reviews at {stage}",
+        "mode": "How they review",
+        "modes": {
+          "vote": "A vote",
+          "scores": "Marks"
+        },
+        "role": "Reviewers",
+        "role_help": "Everyone with this role reviews. Only the form's readers who can read answers are offered.",
+        "pass": "To pass, the votes for must be",
+        "pass_marks": {
+          "majority": "More than half",
+          "two-thirds": "At least two thirds",
+          "unanimous": "Everyone who voted"
+        },
+        "quorum": "Least number who must vote",
+        "quorum_help": "Abstaining counts towards this.",
+        "secret": "Secret vote",
+        "secret_help": "Nobody ever sees who voted which way, only the count. Reviewers can't add a comment, and names are removed from the votes once the result is released or the answer moves on.",
+        "criteria": "What reviewers mark",
+        "criteria_help": "Each reviewer gives a whole number from 0 to the most for each one. A weight counts it more in the total.",
+        "criterion_n": "Mark {n}",
+        "criterion_named": "Mark {n}: {name}",
+        "criterion_label": "What is marked",
+        "max": "Most",
+        "weight": "Weight",
+        "add_criterion": "Add something to mark",
+        "criterion_added": "Added something to mark.",
+        "open": "Reviewers see each other's reviews straight away",
+        "open_help": "Otherwise each sees only their own until someone who can make decisions releases the result."
+      },
       "stages": {
         "heading": "Stages",
         "none": "Answers are kept as they arrive, with no stages. Add stages if readers need to review answers and make a decision.",
@@ -773,7 +820,6 @@
         },
         "status": "What the person who answered is told",
         "status_help": "Leave empty to use the name.",
-        "has_review": "This stage asks for reviews. They are kept as they were set up.",
         "add_stage": "Add a stage",
         "stage_added": "Stage added.",
         "moves": "Moves",
@@ -817,7 +863,6 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "back": "Back to the form",
       "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
@@ -854,9 +899,88 @@
         "changed": "Someone else moved this answer first.",
         "no_free_text": "This form has no free text, so there is nothing to pass on.",
         "unavailable": "Safeguarding is not available right now. Nothing was moved. Try again later, or tell the safeguarding lead another way.",
-        "step_up_required": "Deleting needs you to confirm it is you."
+        "step_up_required": "Deleting needs you to confirm it is you.",
+        "conflicted": "You have declared a conflict of interest on this response, so you can't open it.",
+        "not_reviewer": "You aren't one of the reviewers at this stage.",
+        "closed": "This response has moved on, so it can no longer be reviewed.",
+        "released": "The reviews have been released, so they can no longer change.",
+        "no_vote": "Choose for, against or abstain.",
+        "bad_scores": "Give a whole-number mark for each thing, within its range.",
+        "too_long": "The comment is too long. Keep it to 2,000 characters."
       },
       "stage_received": "Received",
+      "queue": {
+        "title": "Reviews",
+        "lead": "Responses at a stage your role reviews, oldest first. Open one to vote or mark it.",
+        "none": "Nothing is waiting for your review.",
+        "waiting": "Waiting for your review",
+        "done": "Reviewed, waiting for others",
+        "item": "{form}: received {when}",
+        "stage": "{stage} · {mode}",
+        "modes": {
+          "vote": "vote",
+          "scores": "marks"
+        },
+        "released": "Result released"
+      },
+      "review": {
+        "heading": "Reviews",
+        "lead_vote": "Reviewers vote on this response at the {stage} stage.",
+        "lead_scores": "Reviewers mark this response at the {stage} stage.",
+        "count": "Reviews handed in: {n}",
+        "conflicts": "Conflicts of interest declared: {n}",
+        "quorum": "At least {n} must vote. {state}",
+        "quorate": "Enough have voted.",
+        "not_quorate": "Not enough have voted yet.",
+        "hidden": "Each reviewer sees only their own review until someone who can make decisions releases the result.",
+        "released": "The result has been released. Reviews can no longer change.",
+        "moved_on": "The response has moved on, so this review is closed.",
+        "yours": "Your review",
+        "vote": "Your vote",
+        "votes": {
+          "for": "For",
+          "against": "Against",
+          "abstain": "Abstain"
+        },
+        "mark": "{label} (0 to {max})",
+        "comment": "Comment (optional)",
+        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response. Don't write a worry about someone's safety here: pass it to the safeguarding lead.",
+        "no_comment_secret": "A secret vote takes no comment, so nothing you write can show how you voted.",
+        "your_comment": "Your comment: {comment}",
+        "pass_own": "Pass your comment to safeguarding",
+        "pass_named": "Pass {name}'s comment to safeguarding",
+        "pass_check": "This moves the comment to the safeguarding lead and deletes it here. The vote or marks stay. It can't be undone.",
+        "pass_yes": "Yes, pass it on",
+        "pass_done": "The comment was passed to the safeguarding lead and deleted here.",
+        "save": "Hand in your review",
+        "change": "Change your review",
+        "saved": "Your review has been handed in.",
+        "handed_in": "You handed in your review on {when}.",
+        "conflict": "Declare a conflict of interest",
+        "conflict_check": "Declare a conflict if you know the person or are involved in any way. What you wrote here is removed, and you won't be able to open this response again.",
+        "conflict_yes": "Yes, declare a conflict",
+        "conflict_done": "Your conflict of interest is recorded. You can no longer open this response.",
+        "release": "Release the result",
+        "release_check": "Once released, reviewers see the result and no review can change.",
+        "release_yes": "Yes, release it",
+        "release_done": "The result is released.",
+        "result": "Result",
+        "tally": "For: {for}. Against: {against}. Abstained: {abstain}.",
+        "passed": "The vote passed.",
+        "not_passed": "The vote did not pass.",
+        "secret": "This vote is secret, so nobody sees who voted which way. Names are removed from the votes once the result is released or the response moves on.",
+        "criterion": "Thing marked",
+        "average": "Average",
+        "range": "Lowest to highest",
+        "out_of": "out of {max}",
+        "total": "Weighted total: {total} out of {outOf}",
+        "no_marks": "No marks yet",
+        "who": "Who said what",
+        "who_vote": "{name}: {vote}",
+        "who_scores": "{name}: {marks}",
+        "who_mark": "{label} {mark}",
+        "who_comment": "Comment: {comment}"
+      },
       "export": {
         "button": "Export to a spreadsheet",
         "check": "The file holds every answer, including names and email addresses. Save it only where people who may read these responses can reach it, and delete it as soon as you have finished with it. Each export is recorded.",
@@ -908,12 +1032,21 @@
       "back_to_roles": "Back to the roles",
       "questions": "Questions in the meantime? You can ask on the say hello page.",
       "say_hello": "Say hello"
+    },
+    "where_it_goes": {
+      "heading": "Where this goes",
+      "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
+      "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
     }
   },
   "admin": {
     "title": "Admin",
-    "forms_link": "Forms",
-    "forms_help": "Build and publish forms, and read and act on their responses. Each response is deleted automatically on its deletion date.",
+    "hello_link": "Say hello messages",
+    "hello_help": "Read messages sent from the say hello page, and change the form. Each message is deleted automatically on its deletion date.",
+    "applications_link": "Applications",
+    "applications_help": "Read applications for volunteer roles, change their questions, and open applications for another role. Each application is deleted automatically on its deletion date.",
+    "reviews_link": "Reviews",
+    "reviews_help": "Responses waiting for your vote or marks.",
     "passkey_link": "Set up a passkey",
     "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
     "bar": {
@@ -957,9 +1090,48 @@
       "form_path": "/f/{slug}",
       "opening": "Opening…",
       "unlabelled": "(No question)",
+      "comments": "Reviewers' comments",
+      "comment_by": "{reviewer}, reviewing at the {stage} stage",
       "handed_over_by": "Passed on by"
     },
-    "safeguarding_unknown": "Couldn't check for items not yet opened"
+    "safeguarding_unknown": "Couldn't check for items not yet opened",
+    "areas": {
+      "back": {
+        "hello": "Back to say hello messages",
+        "applications": "Back to applications",
+        "home": "Back to admin home"
+      },
+      "state": "State",
+      "hello": {
+        "title": "Say hello messages",
+        "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
+        "form_heading": "The say hello form at {address}",
+        "kept": "Messages kept",
+        "read": "Read the messages",
+        "change": "Change the form",
+        "none": "There's no say hello form.",
+        "read_named": "Read the messages from {address}",
+        "change_named": "Change the form at {address}"
+      },
+      "applications": {
+        "title": "Applications",
+        "lead": "Applications for volunteer roles. Each role has its own form, and each application is deleted automatically on its deletion date.",
+        "heading": "Application forms",
+        "role": "Role",
+        "kept": "Applications kept",
+        "links": "Read or change",
+        "read": "Read applications",
+        "change": "Change the questions",
+        "none": "No role has an application form yet.",
+        "new": "Open applications for another role",
+        "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
+        "purpose": "Which role?",
+        "purpose_help": "You can only choose a role we've already agreed what to ask for.",
+        "purpose_missing": "Choose the role.",
+        "waiting": "Waiting for a decision"
+      }
+    },
+    "nothing_yet": "There's nothing here for your role yet."
   },
   "error_page": {
     "not_found": {
@@ -1139,6 +1311,7 @@
     "readers": {
       "organiser": "Local group organisers",
       "group_safeguarding_contact": "Group safeguarding contacts",
+      "helper": "Local group helpers",
       "central_team": "The central team",
       "secretary": "The secretary",
       "treasurer": "The treasurer",

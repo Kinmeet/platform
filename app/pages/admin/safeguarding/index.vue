@@ -182,13 +182,31 @@ async function show(summary: Summary) {
           <h3>{{ t('admin.safeguarding.raw') }}</h3>
           <p class="whitespace-pre-wrap">{{ visibleText(content.raw) }}</p>
         </template>
-        <p v-else-if="content.rows.length === 0">{{ t('admin.safeguarding.nothing') }}</p>
-        <dl v-else class="forms-responses__answers">
+        <p v-else-if="content.rows.length === 0 && content.comments.length === 0">
+          {{ t('admin.safeguarding.nothing') }}
+        </p>
+        <dl v-else-if="content.rows.length" class="forms-responses__answers">
           <template v-for="(row, n) in content.rows" :key="n">
             <dt>{{ row.label ? visibleText(row.label) : t('admin.safeguarding.unlabelled') }}</dt>
             <dd class="whitespace-pre-wrap">{{ visibleText(row.text) }}</dd>
           </template>
         </dl>
+        <template v-if="content.raw === null && content.comments.length">
+          <h3>{{ t('admin.safeguarding.comments') }}</h3>
+          <dl class="forms-responses__answers">
+            <template v-for="(c, n) in content.comments" :key="n">
+              <dt>
+                {{
+                  t('admin.safeguarding.comment_by', {
+                    reviewer: visibleText(c.reviewer),
+                    stage: visibleText(c.stage),
+                  })
+                }}
+              </dt>
+              <dd class="whitespace-pre-wrap">{{ visibleText(c.comment) }}</dd>
+            </template>
+          </dl>
+        </template>
       </section>
     </div>
   </div>

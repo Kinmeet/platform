@@ -1,7 +1,7 @@
 // Words for the builder's logic (ADR-0011): a condition read back as a sentence, and the values
 // a route's target is chosen by. The sentence matches the stored condition exactly.
 import type { Condition, Definition, Operand, Question, Route } from '#shared/forms/engine'
-import { questionsOf } from '#shared/forms/engine'
+import { OTHER, questionsOf } from '#shared/forms/engine'
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
 
@@ -37,7 +37,7 @@ export function formsConditionSentence(
     if ('attribute' in o) return o.attribute
     if ('today' in o) return t('forms.builder.logic.today')
     if ('option' in o)
-      return o.option === 'other' ? t('forms.fill.other_option') : optionName(about, o.option)
+      return o.option === OTHER ? t('forms.fill.other_option') : optionName(about, o.option)
     if (typeof o.value === 'boolean') return t(o.value ? 'forms.fill.yes' : 'forms.fill.no')
     return String(o.value)
   }
