@@ -16,9 +16,8 @@ function blocks(id: PromiseSection) {
   return tm(`promise.sections.${id}.blocks`) as unknown as PromiseBlockMessage[]
 }
 
-if (!promisePage.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
+const draftPreview = useDraftPreview(promisePage.published, promisePage.path)
 
 useHead({
   title: () => t('promise.page_title'),
@@ -28,6 +27,7 @@ useHead({
 
 <template>
   <div class="promise-page">
+    <DraftNotice v-if="draftPreview" />
     <div class="promise-intro">
       <h1>{{ t('promise.title') }}</h1>
       <p class="lede">{{ t('promise.lede') }}</p>

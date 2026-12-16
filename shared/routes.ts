@@ -107,7 +107,9 @@ export const publicRoutes: readonly PublicRoute[] = buildPublicRoutes({
 /**
  * Pages that are built but not published yet. Each answers 404 until its
  * flag is turned on, which moves it into `publicRoutes`. The end-to-end tests
- * check each one is a 404.
+ * check each one is a 404 to a visitor. A signed-in admin can read them, marked
+ * as drafts (`server/middleware/20.draft-preview.ts`). The founder says when a
+ * page is ready, and any change can then turn its flag on (16 December 2026).
  */
 export const draftRoutes: readonly string[] = draftablePages
   .filter((page) => !page.published)
