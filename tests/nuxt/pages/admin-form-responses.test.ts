@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { defineEventHandler, readBody, setResponseStatus } from 'h3'
+import { defineEventHandler, getQuery, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axe from 'axe-core'
 import Responses from '../../../app/pages/admin/forms/[id]/responses.vue'
@@ -85,6 +85,10 @@ let answers: Record<string, string>
 let address: string
 let posts: { path: string; body: unknown }[]
 let refusal: { status: number; error: string } | null
+type Page = { ids: string[]; total: number; newer: number; next: string | null }
+/** Pages of the list by cursor ('' for the newest), or null for one page holding RESPONSE_ID. */
+let pages: Record<string, Page> | null
+let cursors: string[]
 let wrappers: { unmount: () => void }[] = []
 
 beforeEach(() => {
@@ -96,6 +100,8 @@ beforeEach(() => {
   address = 'test.person@example.com'
   posts = []
   refusal = null
+  pages = null
+  cursors = []
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -119,13 +125,23 @@ registerEndpoint(base, {
 })
 registerEndpoint(`${base}/responses`, {
   method: 'GET',
-  handler: defineEventHandler(() => ({
-    ok: true,
-    responses: [{ id: RESPONSE_ID, stage, receivedAt: 1_798_000_000, locale: 'en-GB' }],
-    total: 1,
-    newer: 0,
-    next: null,
-  })),
+  handler: defineEventHandler((event) => {
+    const before = String(getQuery(event).before ?? '')
+    cursors.push(before)
+    const page = pages?.[before] ?? { ids: [RESPONSE_ID], total: 1, newer: 0, next: null }
+    return {
+      ok: true,
+      responses: page.ids.map((id, n) => ({
+        id,
+        stage,
+        receivedAt: 1_798_000_000 - n,
+        locale: 'en-GB',
+      })),
+      total: page.total,
+      newer: page.newer,
+      next: page.next,
+    }
+  }),
 })
 registerEndpoint(`${base}/responses/${RESPONSE_ID}`, {
   method: 'GET',
@@ -362,5 +378,58 @@ describe('a form’s responses', () => {
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement).toBe(button(wrapper, 'Delete now').element)
     await expectNoAxeViolations(wrapper.element)
+  })
+})
+
+describe('pages of a long list (#226)', () => {
+  const other = (n: number) => `00000000-0000-4000-8000-0000000b${String(n).padStart(4, '0')}`
+
+  it('pages older and newer, numbering answers from the newest and moving focus to the list', async () => {
+    pages = {
+      '': { ids: [other(1), other(2)], total: 3, newer: 0, next: 'cursor-1' },
+      'cursor-1': { ids: [RESPONSE_ID], total: 3, newer: 2, next: null },
+    }
+    const wrapper = await mount()
+    const numbers = () => wrapper.findAll('.forms-responses__list li').map((li) => li.text())
+    expect(numbers()[0]).toContain('Answer 3')
+    expect(numbers()[1]).toContain('Answer 2')
+    expect(wrapper.text()).toContain('Showing 2 of 3 answers.')
+    expect(() => button(wrapper, 'Newer answers')).toThrow()
+
+    await button(wrapper, 'Older answers').trigger('click')
+    await vi.waitFor(() => expect(numbers()).toHaveLength(1))
+    expect(cursors.at(-1)).toBe('cursor-1')
+    expect(numbers()[0]).toContain('Answer 1')
+    expect(document.activeElement?.id).toBe('responses-list')
+    expect(() => button(wrapper, 'Older answers')).toThrow()
+
+    await button(wrapper, 'Newer answers').trigger('click')
+    await vi.waitFor(() => expect(numbers()).toHaveLength(2))
+    expect(cursors.at(-1)).toBe('')
+    expect(numbers()[0]).toContain('Answer 3')
+    expect(document.activeElement?.id).toBe('responses-list')
+  })
+
+  it('steps back a page when the last answer on a later page goes, rather than saying there are none (Robin)', async () => {
+    pages = {
+      '': { ids: [other(1)], total: 2, newer: 0, next: 'cursor-1' },
+      'cursor-1': { ids: [RESPONSE_ID], total: 2, newer: 1, next: null },
+    }
+    const wrapper = await mount()
+    await button(wrapper, 'Older answers').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('.forms-responses__list li').text()).toContain('Answer 1'),
+    )
+    await openFirst(wrapper)
+    // Once deleted, the later page is empty and the newest page holds the one answer left.
+    pages = {
+      '': { ids: [other(1)], total: 1, newer: 0, next: null },
+      'cursor-1': { ids: [], total: 1, newer: 1, next: null },
+    }
+    await button(wrapper, 'Delete now').trigger('click')
+    await button(wrapper, 'Yes, delete them').trigger('click')
+    await vi.waitFor(() => expect(cursors.at(-1)).toBe(''))
+    await vi.waitFor(() => expect(wrapper.findAll('.forms-responses__list li')).toHaveLength(1))
+    expect(wrapper.text()).not.toContain('No answers have been received yet.')
   })
 })

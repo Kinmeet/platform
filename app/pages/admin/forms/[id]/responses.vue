@@ -50,7 +50,8 @@ const before = ref<string | null>(null)
 // The cursors of the pages already passed, so "Newer answers" can go back one page.
 const passed = ref<(string | null)[]>([])
 async function older() {
-  if (!list.value?.next) return
+  // A second press before the page loads would push the same cursor twice (Robin, #347).
+  if (!list.value?.next || status.value === 'pending') return
   passed.value.push(before.value)
   before.value = list.value.next
   await focusFirst('responses-list')
@@ -77,6 +78,11 @@ const {
   key: `admin:responses:${id.value}`,
 })
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
+// A later page can empty, for example once its last answer is deleted or handed over. Step back a
+// page rather than say no answers have been received (Robin, #347).
+watch(list, (got) => {
+  if (got && got.responses.length === 0 && before.value) before.value = passed.value.pop() ?? null
+})
 
 useHead({
   title: () => t('forms.responses.title', { slug: form.value?.form.slug ?? '' }),
