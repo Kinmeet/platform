@@ -43,7 +43,7 @@ import {
   reasonPlace,
   type SealedDb,
 } from './sealing'
-import type { StoredForm, StoredVersion } from './store'
+import { sameSignInIds, type StoredForm, type StoredVersion } from './store'
 
 /**
  * Responses to the ADR-0011 forms: storing one, reading them, moving one through its stages,
@@ -503,9 +503,12 @@ export interface ExportedResponse extends ResponseSummary {
  * naming the form and never a row, is written in the same batch before anything is read, so an
  * export that fails part-way is still recorded.
  */
-/** A response the person exporting has not declared a conflict of interest on. */
+/**
+ * A response the person exporting has not declared a conflict of interest on, under any id they
+ * sign in as (#340). Binds a JSON list of those ids.
+ */
 const NOT_CONFLICTED = `NOT EXISTS (SELECT 1 FROM forms_reviews AS c WHERE c.response_id = forms_responses.id
-                        AND c.reviewer = ? AND c.status = 'conflicted')`
+                        AND c.reviewer IN (SELECT value FROM json_each(?)) AND c.status = 'conflicted')`
 
 export async function exportResponses(
   sdb: SealedDb,
@@ -514,6 +517,7 @@ export async function exportResponses(
   now = nowSeconds(),
 ): Promise<{ responses: ExportedResponse[]; complete: boolean }> {
   const { db, keys } = sdb
+  const ids = JSON.stringify(await sameSignInIds(db, actor))
   const [, rows, answers] = await db.batch([
     db
       .prepare(
@@ -528,7 +532,7 @@ export async function exportResponses(
          WHERE form_id = ? AND delete_after > ? AND ${NOT_CONFLICTED}
          ORDER BY received_at DESC, id LIMIT ?`,
       )
-      .bind(formId, now, actor, EXPORT_MAX + 1),
+      .bind(formId, now, ids, EXPORT_MAX + 1),
     // Only the answers of the responses above: the same filter, order and limit (Theo, #195).
     db
       .prepare(
@@ -539,7 +543,7 @@ export async function exportResponses(
            ORDER BY received_at DESC, id LIMIT ?
          )`,
       )
-      .bind(formId, now, actor, EXPORT_MAX),
+      .bind(formId, now, ids, EXPORT_MAX),
   ])
   const found = (rows?.results ?? []) as {
     id: string
