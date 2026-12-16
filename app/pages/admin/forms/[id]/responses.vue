@@ -276,9 +276,6 @@ const deciding = ref<Transition | null>(null)
 const confirmDelete = ref(false)
 const confirmHandOver = ref(false)
 const heading = useTemplateRef<HTMLElement>('detailHeading')
-const confirmLink = computed(
-  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
-)
 
 const refusalText = (code: string) =>
   refusalMessage(code, { t, te }, ['forms.responses.refusals', BUILDER_REFUSALS])
@@ -302,16 +299,18 @@ async function show(summary: Summary, { focus = true, keepSaid = false } = {}) {
   if (!keepSaid) said.value = null
   resetReader()
   try {
-    const got = await $fetch<{
-      ok: true
-      response: Detail
-      version: {
-        number: number | null
-        definition: Definition
-        retentionBase?: RetentionBase
-      } | null
-      review?: RoundView | null
-    }>(`${base.value}/responses/${encodeURIComponent(summary.id)}`)
+    const got = await withPasskeyCheck(() =>
+      $fetch<{
+        ok: true
+        response: Detail
+        version: {
+          number: number | null
+          definition: Definition
+          retentionBase?: RetentionBase
+        } | null
+        review?: RoundView | null
+      }>(`${base.value}/responses/${encodeURIComponent(summary.id)}`),
+    )
     if (!got.version) throw new Error('no version')
     if (mine !== ticket) return
     lastShown = summary.id
@@ -455,10 +454,12 @@ async function act(
   busy.value = true
   said.value = null
   try {
-    await $fetch(`${base.value}/responses/${encodeURIComponent(responseId)}/${path}`, {
-      method: 'POST',
-      body,
-    })
+    await withPasskeyCheck(() =>
+      $fetch(`${base.value}/responses/${encodeURIComponent(responseId)}/${path}`, {
+        method: 'POST',
+        body,
+      }),
+    )
     await refresh()
     if (closes) {
       close()
@@ -564,7 +565,9 @@ async function exportAll() {
   exporting.value = true
   said.value = null
   try {
-    const got = await $fetch<FormsExport & { ok: true }>(`${base.value}/responses/export`)
+    const got = await withPasskeyCheck(() =>
+      $fetch<FormsExport & { ok: true }>(`${base.value}/responses/export`),
+    )
     const file = new Blob([formsExportCsv(got, t, at)], { type: 'text/csv;charset=utf-8' })
     const link = document.createElement('a')
     link.href = URL.createObjectURL(file)
@@ -665,7 +668,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
     <div role="status" aria-live="polite" class="forms-responses__said">
       <UAlert v-if="said && !open" :color="said.tone" variant="subtle" :title="said.text">
         <template v-if="said.stepUp" #description>
-          <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
       </UAlert>
     </div>
@@ -1013,7 +1016,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           <div role="status" aria-live="polite">
             <UAlert v-if="said" :color="said.tone" variant="subtle" :title="said.text">
               <template v-if="said.stepUp" #description>
-                <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+                <AdminPasskeyCheckButton />
               </template>
             </UAlert>
           </div>

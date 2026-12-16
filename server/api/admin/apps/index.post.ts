@@ -16,7 +16,7 @@ const body = z
   .strict()
 
 /**
- * Registers an app (#233). Needs `apps.manage` and a fresh passkey, because
+ * Registers an app (#233), switched off. Needs `apps.manage` and a fresh passkey, because
  * an app can then ask for people's sign-ins. Its secret, for a confidential
  * app, is in this answer and nowhere else: only its hash is kept.
  */
@@ -31,9 +31,10 @@ export default defineEventHandler(async (event) => {
   const now = nowSeconds()
   let registered
   try {
+    // A new app starts switched off, so its access can be set before anyone signs in to it.
     registered = await registerClient(
       store,
-      parsed.data,
+      { ...parsed.data, disabled: true },
       actor.id,
       now,
       auditApp(store, 'register_oidc_client', actor.id, now),
