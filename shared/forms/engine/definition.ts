@@ -102,6 +102,7 @@ const question = z
     id,
     key,
     type: z.enum(QUESTION_TYPES),
+    heading: z.string().min(1).max(120).optional(),
     label: text,
     help: text.optional(),
     options: z
