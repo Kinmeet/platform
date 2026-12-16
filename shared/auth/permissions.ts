@@ -45,6 +45,25 @@ export const permissions = [
   /** The person's own training record, and nobody else's. */
   'training.read_own',
   /**
+   * People admin (ADR-0016 "Who may do what", #230): the list of people, with
+   * community names, status, roles and groups, never an own-email address.
+   * Not in the ADR's table, which assumed a list; kept to the roles that act
+   * on people or groups.
+   */
+  'people.read',
+  /** Creates an `invited` person. */
+  'people.invite',
+  /** Suspends and reinstates; ends sessions at once. Fresh. */
+  'people.suspend',
+  /** Closes an account and ends its roles; deleted 30 days later. Fresh. */
+  'people.close',
+  /** Grants and ends roles, and moves people in or out of teams that carry roles. Fresh. */
+  'roles.grant',
+  /** Creates groups and adds or removes members of groups that carry no roles. */
+  'groups.manage',
+  /** Issues a one-time passkey enrolment link, given out of band. Fresh. */
+  'passkeys.reset',
+  /**
    * Registers, re-keys and removes the apps people sign in to through the
    * platform (#233, ADR-0016). Registering, re-keying and
    * removing need a fresh passkey.
@@ -61,6 +80,10 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'submissions.export',
   'submissions.delete',
   'safeguarding.read',
+  'people.suspend',
+  'people.close',
+  'roles.grant',
+  'passkeys.reset',
 ])
 
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
@@ -101,6 +124,8 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.read',
     'submissions.move',
     'safeguarding.hand_over',
+    'people.read',
+    'groups.manage',
     'directory.read',
   ],
   secretary: [
@@ -113,6 +138,12 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.export',
     'submissions.delete',
     'safeguarding.hand_over',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'groups.manage',
+    'passkeys.reset',
     'directory.read',
   ],
   treasurer: ['directory.read'],
@@ -120,9 +151,20 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'safeguarding.read',
     'safeguarding.hand_over',
     'audit.read',
+    'people.read',
+    'people.suspend',
     'directory.read',
   ],
-  trustee: ['forms.approve_second', 'submissions.decide', 'directory.read'],
+  trustee: [
+    'forms.approve_second',
+    'submissions.decide',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'passkeys.reset',
+    'directory.read',
+  ],
   chair: ['audit.read', 'directory.read', 'apps.manage'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],

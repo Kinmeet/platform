@@ -528,6 +528,55 @@ test('a disabled icon button in the builder still looks unavailable', async ({ p
   for (const opacity of faded) expect(opacity).toBeLessThan(1)
 })
 
+// The people admin (#230 part 2). The seeded secretary has not confirmed with a passkey, so
+// adding an own-email helper works, and adding a managed account asks for the passkey first.
+test('adding a person shows them on the list and their page, which pass the scan', async ({
+  page,
+}) => {
+  await open(page, '/admin/people/new')
+  await page.getByRole('radio', { name: 'Their own email address, as a helper' }).check()
+  await page.getByRole('textbox', { name: 'Community name' }).fill('Test Helper')
+  await page.getByRole('textbox', { name: 'Their email address' }).fill('test.helper@example.com')
+  await page.getByRole('button', { name: 'Add this person' }).click()
+  await expect(page.getByRole('heading', { name: 'Test Helper has been added.' })).toBeFocused()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('link', { name: 'Open their page' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Test Helper' })).toBeVisible()
+  await expect(page.getByText('Own email address', { exact: true })).toBeVisible()
+  // Never the address itself.
+  await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+  await expectNoAxeFailures(page)
+
+  // After any action the button pressed may be gone, so focus moves to what was said (Robin,
+  // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
+  await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
+  await page.getByRole('button', { name: 'Close this account' }).click()
+  const notice = page.locator('[role="status"][tabindex="-1"]')
+  await expect(notice).toContainText('This needs you to confirm it is you, with your passkey.')
+  await expect(notice).toBeFocused()
+
+  await open(page, '/admin/people')
+  await expect(page.getByRole('link', { name: 'Test Helper' }).first()).toBeVisible()
+  await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
+})
+
+test('adding a managed account asks for a passkey check first, and the refusal passes the scan', async ({
+  page,
+}) => {
+  await open(page, '/admin/people/new')
+  await page.getByRole('textbox', { name: 'Community name' }).fill('Test Organiser')
+  await page.getByRole('textbox', { name: 'Kinmeet address' }).fill('test.organiser')
+  await page.getByRole('button', { name: 'Add this person' }).click()
+  await expect(
+    page.getByText('This needs you to confirm it is you, with your passkey.'),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Confirm it is you with your passkey' }),
+  ).toHaveAttribute('href', /^\/api\/auth\/sign-in\?confirm=1&next=%2Fadmin%2Fpeople%2Fnew$/)
+  await expectNoAxeFailures(page)
+})
+
 // The admin is organised by what each form is for (#321): say hello messages in one place and
 // applications in another, with no link to a list of every form. Each area finds its forms by
 // purpose, and the screens they lead to come back to the same area.
@@ -603,4 +652,16 @@ test.describe('the admin areas', () => {
     await open(page, '/admin/forms')
     await expect(page.locator('main table')).toContainText('/f/hello')
   })
+})
+
+// The built Worker once failed every passkey route with a 500, because `tsyringe` (loaded by the
+// passkey library) needs the `Reflect` metadata API before it loads (server/plugins). This Worker
+// has no passkey settings, so the route must refuse with 503, never fail.
+test('the passkey routes load in the built Worker', async ({ page, baseURL }) => {
+  const own = new URL(baseURL!).origin
+  const response = await page.request.post('/api/auth/passkey/sign-in/start', {
+    headers: { Origin: own, 'Content-Type': 'application/json' },
+    data: {},
+  })
+  expect(response.status()).not.toBe(500)
 })

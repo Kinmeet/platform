@@ -146,6 +146,8 @@ export const roleAssignments = sqliteTable(
     endsAt: integer('ends_at'),
     grantedBy: text('granted_by').notNull(),
     endedBy: text('ended_by'),
+    /** A reference to the board's approval, for roles that need one (F4, #230). */
+    approvalRef: text('approval_ref'),
   },
   (table) => [
     check(

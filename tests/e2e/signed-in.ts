@@ -39,3 +39,6 @@ export const SIGNED_IN_VARS: Record<string, string> = {
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */
 export const DRAFT_FORM = '00000000-0000-4000-8000-0000000f0005'
+
+/** A made-up local group for the groups admin scan (#230). */
+export const SAMPLE_GROUP = '00000000-0000-4000-8000-0000000f0301'
