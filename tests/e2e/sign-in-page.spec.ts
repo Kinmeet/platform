@@ -44,6 +44,12 @@ for (const path of signInPages) {
       'href',
       '/',
     )
+    // A way back that says what it is, not only the wordmark (#398).
+    await expect(
+      page
+        .getByRole('contentinfo')
+        .getByRole('link', { name: 'Back to the Kinmeet website', exact: true }),
+    ).toHaveAttribute('href', '/')
   })
 }
 
@@ -100,4 +106,30 @@ test('the passkey comes first, then the email link, then Kinmeet mail', async ({
   expect(passkey).toBeGreaterThanOrEqual(0)
   expect(email).toBeGreaterThan(passkey)
   expect(mail).toBeGreaterThan(email)
+})
+
+// Nuxt UI cuts a long button label off with "…". On a 320px phone the sign-in buttons' words
+// wrap onto a second line instead, so each says in full what it does (WCAG 1.4.10).
+test('the sign-in buttons show their whole label on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/sign-in')
+  const main = page.getByRole('main')
+  for (const control of [
+    main.getByRole('button', { name: 'Sign in with your passkey' }),
+    main.getByRole('link', { name: 'Sign in through Kinmeet mail' }),
+  ]) {
+    const drawn = await control.evaluate((element) => {
+      const label = element.querySelector('[data-slot="label"]')
+      if (!label) return null
+      return {
+        overflow: getComputedStyle(label).textOverflow,
+        cut: label.scrollWidth > label.clientWidth,
+        // A link drawn as a button has no link underline running through its words.
+        underline: getComputedStyle(element).textDecorationLine,
+        // The button wraps inside its column rather than growing past the screen's edge.
+        inside: element.getBoundingClientRect().right <= document.documentElement.clientWidth,
+      }
+    })
+    expect(drawn).toEqual({ overflow: 'clip', cut: false, underline: 'none', inside: true })
+  }
 })

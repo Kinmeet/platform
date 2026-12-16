@@ -38,11 +38,13 @@ async function create() {
   busy.value = true
   said.value = null
   try {
-    await $fetch('/api/admin/groups', {
-      method: 'POST',
-      body: { kind: kind.value, name: name.value, slug: slug.value },
-      retry: 0,
-    })
+    await withPasskeyCheck(() =>
+      $fetch('/api/admin/groups', {
+        method: 'POST',
+        body: { kind: kind.value, name: name.value, slug: slug.value },
+        retry: 0,
+      }),
+    )
     said.value = { ok: true, text: t('admin.groups.created', { name: name.value.trim() }) }
     name.value = ''
     slug.value = ''

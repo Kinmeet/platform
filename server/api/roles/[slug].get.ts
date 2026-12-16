@@ -13,7 +13,7 @@ export default defineEventHandler(
     event,
   ): Promise<{ ok: true; role: OpenRole } | { ok: false; error: 'not_found' | 'unavailable' }> => {
     setResponseHeader(event, 'Cache-Control', 'no-store')
-    const slug = (getRouterParam(event, 'slug') ?? '').toLowerCase()
+    const slug = getRouterParam(event, 'slug') ?? ''
     try {
       const role = await openRole(useDb(event), slug)
       if (role) return { ok: true, role }

@@ -54,7 +54,7 @@ const NONE = ['audit_actions', 'oidc_signing_keys', 'volunteer_roles']
  * Kept by the safeguarding rules (area 2), never by the deletion job: the safeguarding data rule
  * forbids the job from touching it. Only ciphertext and dates are stored.
  */
-const SAFEGUARDING = ['safeguarding_items']
+const SAFEGUARDING = ['safeguarding_items', 'safeguarding_notes', 'safeguarding_status']
 
 async function tables(): Promise<string[]> {
   const { results } = await env.DB.prepare(

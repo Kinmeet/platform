@@ -45,31 +45,41 @@ function formState(form: FormState | null) {
 }
 const statusLabel = (value: RoleStatus) => t(`admin.roles.status.${value}`)
 
-// What the last action said, focused so a screen reader hears it.
-const said = ref<{ text: string; problem: boolean; stepUp: boolean } | null>(null)
-const announcement = useTemplateRef<HTMLElement>('announcement')
-async function tell(text: string, { problem = false, stepUp = false } = {}) {
-  said.value = { text, problem, stepUp }
+// A success goes to the polite live region and leaves focus where it is. A problem goes to a
+// message that takes focus; it is not a live region, so it is read once, when focused. A problem
+// with the new role's title or web address shows on that field too, and focus goes there.
+const notice = ref('')
+const trouble = ref<{ text: string; stepUp: boolean } | null>(null)
+const summary = useTemplateRef<HTMLElement>('summary')
+async function tell(text: string) {
+  trouble.value = null
+  notice.value = ''
   await nextTick()
-  announcement.value?.focus()
+  notice.value = text
 }
 async function failed(failure: unknown) {
   const code = refusalOf(failure) ?? 'failed'
-  await tell(refusalText(code), { problem: true, stepUp: code === 'step_up_required' })
+  notice.value = ''
+  trouble.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
+  await nextTick()
+  summary.value?.focus()
 }
 
-// Back from deleting a role: say so once, then drop it from the address.
+// Back from deleting a role: say so once it is on screen, so it is heard, then drop it from the
+// address.
 const deleted = typeof route.query.deleted === 'string' ? route.query.deleted : null
-if (deleted) {
-  said.value = { text: t('admin.roles.deleted', { role: deleted }), problem: false, stepUp: false }
-  onMounted(() => navigateTo({ path: route.path }, { replace: true }))
-}
+onMounted(async () => {
+  if (!deleted) return
+  await navigateTo({ path: route.path }, { replace: true })
+  await tell(t('admin.roles.deleted', { role: deleted }))
+})
 
+// Buttons stay enabled while a move saves (a second press is ignored), so focus is never lost;
+// afterwards focus follows the role to its new row.
 const busy = ref<string | null>(null)
 async function move(role: (typeof roles.value)[number], direction: 'up' | 'down') {
   if (busy.value) return
   busy.value = role.id
-  said.value = null
   try {
     await $fetch(`/api/admin/roles/${encodeURIComponent(role.id)}/move`, {
       method: 'POST',
@@ -77,6 +87,10 @@ async function move(role: (typeof roles.value)[number], direction: 'up' | 'down'
       retry: 0,
     })
     await refresh()
+    await focusFirst(
+      `move-${role.id}-${direction}`,
+      `move-${role.id}-${direction === 'up' ? 'down' : 'up'}`,
+    )
     await tell(t('admin.roles.moved', { role: role.title }))
   } catch (failure) {
     await failed(failure)
@@ -99,10 +113,11 @@ watch(title, (value) => {
     .slice(0, 32)
     .replace(/-+$/, '')
 })
+const createError = ref<{ field: 'title' | 'slug'; text: string } | null>(null)
 async function create() {
   if (busy.value) return
   busy.value = 'create'
-  said.value = null
+  createError.value = null
   try {
     const made = await $fetch<{ ok: true; id: string }>('/api/admin/roles', {
       method: 'POST',
@@ -111,7 +126,11 @@ async function create() {
     })
     await navigateTo(`/admin/roles/${made.id}`)
   } catch (failure) {
-    await failed(failure)
+    const code = refusalOf(failure) ?? 'failed'
+    const field = code.startsWith('slug_') ? 'slug' : code === 'checks_failed' ? 'title' : null
+    if (!field) return await failed(failure)
+    createError.value = { field, text: refusalText(field === 'title' ? 'title_checks' : code) }
+    await focusFirst(`new-role-${field}`)
   } finally {
     busy.value = null
   }
@@ -126,14 +145,12 @@ async function create() {
     <h1>{{ t('admin.roles.title') }}</h1>
     <p>{{ t('admin.roles.lead') }}</p>
 
-    <div id="roles-announcement" ref="announcement" role="status" aria-live="polite" tabindex="-1">
-      <UAlert
-        v-if="said"
-        :color="said.problem ? 'error' : 'success'"
-        variant="subtle"
-        :title="said.text"
-      >
-        <template v-if="said.stepUp" #description>
+    <div id="roles-announcement" role="status" aria-live="polite">
+      <UAlert v-if="notice" color="success" variant="subtle" :title="notice" />
+    </div>
+    <div v-if="trouble" id="roles-problem" ref="summary" tabindex="-1">
+      <UAlert color="error" variant="subtle" :title="trouble.text">
+        <template v-if="trouble.stepUp" #description>
           <a :href="confirmLink">{{ t('admin.roles.confirm') }}</a>
         </template>
       </UAlert>
@@ -181,18 +198,20 @@ async function create() {
             <td>
               <div class="admin-roles__order">
                 <UButton
+                  :id="`move-${role.id}-up`"
                   size="sm"
                   variant="outline"
                   icon="i-lucide-arrow-up"
-                  :disabled="index === 0 || busy !== null"
+                  :disabled="index === 0"
                   :aria-label="t('admin.roles.move_up', { role: visibleText(role.title) })"
                   @click="move(role, 'up')"
                 />
                 <UButton
+                  :id="`move-${role.id}-down`"
                   size="sm"
                   variant="outline"
                   icon="i-lucide-arrow-down"
-                  :disabled="index === roles.length - 1 || busy !== null"
+                  :disabled="index === roles.length - 1"
                   :aria-label="t('admin.roles.move_down', { role: visibleText(role.title) })"
                   @click="move(role, 'down')"
                 />
@@ -211,17 +230,26 @@ async function create() {
             :label="t('admin.roles.new_title')"
             :help="t('admin.roles.new_title_help')"
             name="title"
+            :error="createError?.field === 'title' ? createError.text : undefined"
             required
           >
-            <UInput v-model="title" autocomplete="off" maxlength="80" class="w-full" />
+            <UInput
+              id="new-role-title"
+              v-model="title"
+              autocomplete="off"
+              maxlength="80"
+              class="w-full"
+            />
           </UFormField>
           <UFormField
             :label="t('admin.roles.new_slug')"
             :help="t('admin.roles.new_slug_help')"
             name="slug"
+            :error="createError?.field === 'slug' ? createError.text : undefined"
             required
           >
             <UInput
+              id="new-role-slug"
               v-model.trim="slug"
               autocomplete="off"
               spellcheck="false"

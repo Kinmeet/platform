@@ -24,6 +24,7 @@ None of these is under the admin guard, so its same-origin rule doesn't apply. T
 - Every other error goes back to the registered redirect URL with `error`, `state` and `iss` (RFC 9207).
 - Signed out: to `/sign-in?next=<this request>`. `safeNext` accepts `/oauth/authorize?…` with a query as `URLSearchParams` writes it, up to 2,048 characters, so both passkey and Kinmeet mail sign-in come back here.
 - `prompt=login`, or a sign-in older than `max_age`: someone with a platform session confirms with their passkey (`/passkey/confirm`, which sets `auth_time` again) and keeps their session; anyone else signs in again. Either way they come back without `prompt` and `max_age`, so it can't loop. The ID token's `auth_time` shows when they last proved who they are.
+- The sign-in page always shows for a `next` back to this endpoint, even to someone already signed in, so a fresh sign-in or a switch of account (from `/oauth/blocked`) is never skipped. Only an admin `next` is sent straight on (`server/middleware/15.signed-in-sign-in.ts`).
 - `prompt=none` never shows a page: `login_required` or `access_denied` go back to the client.
 - The answer is a redirect reached by following a link, never a form submission, so the policy's `form-action 'self'` does not apply to the client's address and is not loosened.
 
@@ -33,14 +34,18 @@ A client may name P4 roles and groups (migration 0021). Someone may use it if it
 
 ## Registered apps in the admin
 
-`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Registering an app, replacing its secret and removing it also need a passkey check in the last five minutes. Each is written to the audit log against `oidc_clients` with the client's row id, in the same D1 batch as the change, so a refused entry undoes the change.
+`/admin/apps` and `/api/admin/apps` need the `apps.manage` permission (the chair). Every change (registering, the redirect URIs, who may use it, switching it on or off, replacing its secret, removing it) also needs a passkey check in the last 30 minutes. A new app is registered switched off, so who may use it can be set before anyone signs in. Each is written to the audit log against `oidc_clients` with the client's row id, in the same D1 batch as the change, so a refused entry undoes the change.
 
-| Route                             | What it does                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /api/admin/apps`             | Every app (no secrets, only their first 10 characters), and the groups to choose from      |
-| `POST /api/admin/apps`            | `{ name, redirectUris, confidential, allowedRoles, allowedGroups }`. The secret, once only |
-| `POST /api/admin/apps/:id/rotate` | A new secret, once only. The old one stops working at once                                 |
-| `POST /api/admin/apps/:id/remove` | Removes the app, its codes and its refresh tokens                                          |
+| Route                                | What it does                                                                                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/admin/apps`                | Every app (no secrets, only their first 10 characters), and the groups to choose from                                                                  |
+| `POST /api/admin/apps`               | `{ name, redirectUris, confidential, allowedRoles, allowedGroups }`. The secret, once only                                                             |
+| `POST /api/admin/apps/:id/rotate`    | A new secret, once only. The old one stops working at once                                                                                             |
+| `POST /api/admin/apps/:id/remove`    | Removes the app, its codes and its refresh tokens                                                                                                      |
+| `POST /api/admin/apps/:id/redirects` | `{ redirectUris }`: the whole list, 1 to 10. A code issued to a removed URI can't be exchanged                                                         |
+| `POST /api/admin/apps/:id/access`    | `{ allowedRoles, allowedGroups }`. Checked again at every refresh and in UserInfo                                                                      |
+| `POST /api/admin/apps/:id/switch`    | `{ on }`. Switching off refuses new sign-ins and ends its codes and refresh tokens in the same batch, so switching on again brings no old session back |
+| `GET /api/admin/apps/:id/changes`    | The app's last 20 audit actions and when; never who made them. `apps.manage` only                                                                      |
 
 Redirect URLs are exact https URLs, written as `new URL()` writes them. Wildcards and plain http are refused (RFC 9700 section 2.1), so only staging and live can be clients' addresses, not each Preview.
 

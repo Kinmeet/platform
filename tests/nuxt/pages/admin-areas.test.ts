@@ -4,16 +4,14 @@ import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import Hello from '../../../app/pages/admin/hello.vue'
 import Applications from '../../../app/pages/admin/applications.vue'
 
-// The two admin areas (#321): say hello messages, and applications. Both read the same list of
-// forms, and each shows only the forms whose purpose belongs to it. Made-up data only.
+// The applications admin area (#321, option A): application forms named by their volunteer role.
+// Say hello has its own page and test (admin-hello.test.ts). Made-up data only.
 const HELLO = '00000000-0000-4000-8000-00000000a001'
 const TRUSTEE = '00000000-0000-4000-8000-00000000a002'
 const TRUSTEE_DRAFT = '00000000-0000-4000-8000-00000000a003'
 const UNKNOWN = '00000000-0000-4000-8000-00000000a004'
-const SECOND_HELLO = '00000000-0000-4000-8000-00000000a005'
 
 type Row = {
   id: string
@@ -104,14 +102,13 @@ registerEndpoint('/api/admin/f', {
   }),
 })
 
-async function mount(page: typeof Hello | typeof Applications, route: string) {
+async function mount(page: typeof Applications, route: string) {
   const wrapper = await mountSuspended(page, { route, attachTo: document.body })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
 }
 type Wrapper = Awaited<ReturnType<typeof mount>>
-const hrefs = (wrapper: Wrapper) => wrapper.findAll('a').map((a) => a.attributes('href'))
 const link = (wrapper: Wrapper, text: string) => wrapper.findAll('a').find((a) => a.text() === text)
 
 async function expectNoAxeViolations(element: Element) {
@@ -122,97 +119,6 @@ async function expectNoAxeViolations(element: Element) {
   })
   expect(results.violations.map((v) => ({ rule: v.id, targets: v.nodes.length }))).toEqual([])
 }
-
-describe('say hello messages', () => {
-  it('shows the say hello form, found by its purpose, with how many messages are kept', async () => {
-    const wrapper = await mount(Hello, '/admin/hello')
-    expect(wrapper.find('h1').text()).toBe('Say hello messages')
-    const facts = wrapper.find('dl').text()
-    expect(facts).toContain('Open')
-    expect(facts).toContain('version 3')
-    expect(facts).toContain('Messages kept')
-    expect(facts).toContain('4')
-    expect(link(wrapper, 'Read the messages')?.attributes('href')).toBe(
-      `/admin/forms/${HELLO}/responses`,
-    )
-    expect(link(wrapper, 'Change the form')?.attributes('href')).toBe(`/admin/forms/${HELLO}`)
-    // The way back is the dashboard's sidebar and trail, so the page has no link of its own.
-    expect(link(wrapper, 'Back to admin home')).toBeUndefined()
-  })
-
-  it('names each say hello form by its address, so two never share a heading or link name', async () => {
-    forms = [
-      ...allForms(),
-      {
-        id: SECOND_HELLO,
-        slug: 'sample-hello-cy',
-        status: 'closed',
-        liveVersion: 1,
-        purpose: 'say_hello',
-        kept: 0,
-        waiting: 0,
-        responseCount: 2,
-      },
-    ]
-    const wrapper = await mount(Hello, '/admin/hello')
-    const headings = wrapper.findAll('h2').map((h) => h.text())
-    expect(headings).toEqual([
-      'The say hello form at /f/sample-hello',
-      'The say hello form at /f/sample-hello-cy',
-    ])
-    const names = wrapper
-      .findAll('section a')
-      .map((a) => [a.attributes('aria-label'), a.attributes('href')])
-    expect(names).toEqual([
-      ['Read the messages from /f/sample-hello', `/admin/forms/${HELLO}/responses`],
-      ['Change the form at /f/sample-hello', `/admin/forms/${HELLO}`],
-      ['Read the messages from /f/sample-hello-cy', `/admin/forms/${SECOND_HELLO}/responses`],
-      ['Change the form at /f/sample-hello-cy', `/admin/forms/${SECOND_HELLO}`],
-    ])
-    // Each name starts with the words on screen, so speech control still finds it (WCAG 2.5.3).
-    for (const a of wrapper.findAll('section a'))
-      expect(a.attributes('aria-label')!.startsWith(a.text())).toBe(true)
-    await expectNoAxeViolations(wrapper.element as Element)
-  })
-
-  it('leaves out every form that is not say hello', async () => {
-    const wrapper = await mount(Hello, '/admin/hello')
-    for (const id of [TRUSTEE, TRUSTEE_DRAFT, UNKNOWN])
-      expect(hrefs(wrapper).some((href) => href?.includes(id))).toBe(false)
-  })
-
-  it('says plainly when there is no say hello form, and offers no way to make one', async () => {
-    forms = allForms().filter((form) => form.purpose !== 'say_hello')
-    const wrapper = await mount(Hello, '/admin/hello')
-    expect(wrapper.text()).toContain("There's no say hello form.")
-    expect(wrapper.find('form').exists()).toBe(false)
-    expect(hrefs(wrapper)).toEqual([])
-  })
-
-  it('offers to sign in again when the sign-in has ended', async () => {
-    refusal = { status: 401, error: 'signed_out' }
-    const wrapper = await mount(Hello, '/admin/hello')
-    await vi.waitFor(() =>
-      expect(wrapper.text()).toContain('Your sign-in has ended. Sign in again to carry on.'),
-    )
-    expect(link(wrapper, 'Sign in again')?.attributes('href')).toBe(
-      '/api/auth/sign-in?next=%2Fadmin%2Fhello',
-    )
-  })
-
-  it('says so when the person may not see the forms, and keeps Try again', async () => {
-    refusal = { status: 403, error: 'forbidden' }
-    const wrapper = await mount(Hello, '/admin/hello')
-    await vi.waitFor(() => expect(wrapper.text()).toContain("Your role can't do this."))
-    expect(wrapper.text()).not.toContain('Messages kept')
-    expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(true)
-  })
-
-  it('has no automatically detectable WCAG 2.2 AA failures, apart from contrast', async () => {
-    const wrapper = await mount(Hello, '/admin/hello')
-    await expectNoAxeViolations(wrapper.element as Element)
-  })
-})
 
 describe('applications', () => {
   const TRUSTEE_ROLE = '00000000-0000-4000-8000-0000000a0001'

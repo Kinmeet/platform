@@ -1,4 +1,4 @@
-import { flushPromises } from '@vue/test-utils'
+import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -231,14 +231,28 @@ async function mount(page: typeof FormsList | typeof FormBuilder, route: string)
   return wrapper
 }
 const button = (wrapper: Wrapper, text: string) => {
-  const found = wrapper
-    .findAll('button')
-    .find(
-      (b: { text: () => string; attributes: (name: string) => string | undefined }) =>
-        b.text() === text || b.attributes('aria-label') === text,
-    )
+  const named = (b: { text: () => string; attributes: (name: string) => string | undefined }) =>
+    b.text() === text || b.attributes('aria-label') === text
+  // The publish slide-over is teleported to the body, so its buttons are looked for there too.
+  const found =
+    wrapper.findAll('button').find(named) ??
+    [...document.body.querySelectorAll('button')].map((b) => new DOMWrapper(b)).find(named)
   if (!found) throw new Error(`no button "${text}"`)
   return found
+}
+/** The publish panel, which opens in a slide-over teleported to the body. */
+const publishPanel = () => new DOMWrapper(document.body).find('.forms-publish')
+/** Chooses an outline row by its name, which shows its move and remove buttons. */
+const pickRow = async (wrapper: Wrapper, name: string) => {
+  const pick = wrapper
+    .findAll('.forms-outline__pick')
+    .find(
+      (b: { find: (s: string) => { text: () => string } }) =>
+        b.find('.forms-outline__name').text() === name,
+    )
+  if (!pick) throw new Error(`no row "${name}"`)
+  await pick.trigger('click')
+  await flushPromises()
 }
 
 describe('forms list', () => {
@@ -309,7 +323,7 @@ describe('reviewing without editing (#165)', () => {
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${REVIEW_ID}`)
     expect(wrapper.text()).toContain('You can read this form but not change it.')
-    expect(wrapper.text()).toContain('you can approve it on the Publish tab')
+    expect(wrapper.text()).toContain('you can approve it from Publish')
     expect(wrapper.find('.forms-builder__saving').exists()).toBe(false)
     // It opens on the Preview, where every question can be reached and read (Robin, #254).
     const preview = wrapper.find('#forms-preview-heading')
@@ -322,12 +336,83 @@ describe('reviewing without editing (#165)', () => {
     expect(document.activeElement).toBe(field.element)
     await button(wrapper, 'Publish').trigger('click')
     await flushPromises()
-    const publish = wrapper.find('.forms-publish')
+    const publish = publishPanel()
     expect(publish.text()).not.toContain('Withdraw it to make changes')
     expect(publish.text()).not.toContain('Close the form')
     await button(wrapper, 'Approve and publish').trigger('click')
     await vi.waitFor(() => expect(approvals).toEqual([{ revision: 9 }]))
     await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('lets the only approver approve their own version once they tick each reason checked', async () => {
+    approvals.length = 0
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: REVIEW_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        can: { edit: true, publish: true, approve: true },
+        working: { state: 'pending', editRevision: 4 },
+        approval: { reasons: ['readers', 'logic'], alone: true },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: {
+        provide: {
+          [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4), flush: async () => {} },
+        },
+      },
+      attachTo: document.body,
+    })
+    wrappers.push(wrapper)
+    const publish = wrapper.find('.forms-publish')
+    // The lead names the group of reasons and the tick box that follows (Robin, #380).
+    expect(publish.find('fieldset legend').text()).toContain(
+      "you're the only person who can approve forms",
+    )
+    expect(publish.text()).toContain('Who can read the answers has changed.')
+    const check = () => wrapper.find('#forms-publish-alone-check')
+    expect(check().attributes('aria-describedby')).toBe('forms-publish-alone-reasons')
+    await expectNoAxeViolations(wrapper.element)
+
+    // The button stays usable: without the tick it says why and moves focus to the box.
+    const approveButton = () => button(wrapper, 'Approve and publish')
+    expect(approveButton().attributes('disabled')).toBeUndefined()
+    await approveButton().trigger('click')
+    await flushPromises()
+    expect(approvals).toEqual([])
+    expect(publish.text()).toContain("Tick the box to say you've checked each of these")
+    expect(check().attributes('aria-invalid')).toBe('true')
+    expect(check().attributes('aria-describedby')).toBe(
+      'forms-publish-alone-reasons forms-publish-alone-error',
+    )
+    expect(document.activeElement).toBe(check().element)
+    await expectNoAxeViolations(wrapper.element)
+
+    await check().trigger('click')
+    await flushPromises()
+    expect(publish.text()).not.toContain("Tick the box to say you've checked each of these")
+    await expectNoAxeViolations(wrapper.element)
+    await approveButton().trigger('click')
+    await vi.waitFor(() => expect(approvals).toEqual([{ revision: 4, confirmedAlone: true }]))
+  })
+
+  it('shows no list or tick box when no reason is left', async () => {
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        can: { edit: true, publish: true, approve: true },
+        working: { state: 'pending', editRevision: 4 },
+        approval: { reasons: [], alone: true },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4) } } },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.find('#forms-publish-alone-reasons').exists()).toBe(false)
+    expect(wrapper.find('#forms-publish-alone-check').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nobody else can approve forms yet')
   })
 
   it('offers no approval to an editor who may not approve', async () => {
@@ -362,9 +447,19 @@ describe('form builder', () => {
   })
 
   it('leads back to the area its purpose belongs to, not the forms list (#321)', async () => {
-    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
-    const back = wrapper.findAll('a').find((a) => a.text() === 'Back to say hello messages')
-    expect(back?.attributes('href')).toBe('/admin/hello')
+    // The way back is the admin bar's trail, so the builder is checked inside the real layout.
+    const wrapper = await mountSuspended(AdminLayout, {
+      route: `/admin/forms/${FORM_ID}`,
+      attachTo: document.body,
+      slots: { default: () => h(FormBuilder) },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('header a').some((a) => a.attributes('href') === '/admin/hello')).toBe(
+        true,
+      ),
+    )
     expect(wrapper.findAll('a').some((a) => a.attributes('href') === '/admin/forms')).toBe(false)
   })
 
@@ -631,13 +726,17 @@ describe('form builder', () => {
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    // A row's move and remove buttons show once it is chosen.
+    expect(wrapper.find('.forms-outline__items .forms-outline__tools').exists()).toBe(false)
     // The first is read by the second, so it can't go, and the outline shows why.
+    await pickRow(wrapper, 'Are you 18 or over?')
     await button(wrapper, 'Remove Are you 18 or over?').trigger('click')
     expect(wrapper.find('.forms-outline').text()).toContain(
       "Are you 18 or over? can't be removed because the form's logic refers to it.",
     )
     expect(saves).toHaveLength(0)
-    // Removing the second leaves focus on the row now in its place.
+    // Removing the second leaves focus on the row now in its place, which is now chosen.
+    await pickRow(wrapper, 'A made-up follow-up')
     await button(wrapper, 'Remove A made-up follow-up').trigger('click')
     await flushPromises()
     // The element itself is checked, because the body holds the same text (Kit, #182).
@@ -666,6 +765,7 @@ describe('form builder', () => {
       },
     )
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'A first made-up question')
     await button(wrapper, 'Move A first made-up question down').trigger('click')
     await flushPromises()
     // Now last on the only page, its down arrow is off, so focus is on its up arrow.
@@ -711,6 +811,35 @@ describe('form builder', () => {
     expect(item.text()).toContain('1 problem')
     await item.trigger('click')
     expect(wrapper.find('.forms-details__problems').text()).toBe('Must fix: Needs its wording.')
+    expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
+  })
+
+  it('takes focus to the first thing to fix from the banner (Robin, #404)', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: '',
+      dataClass: 'personal',
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Show me').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('forms-details-heading')
+    expect(document.activeElement?.textContent?.trim()).toBe('Question: Short answer')
+  })
+
+  it('moves focus to the new row after adding to a page (Robin, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const addTo = wrapper.findAll('.forms-outline__add-button')[0]!
+    await addTo.trigger('click')
+    expect(addTo.attributes('aria-expanded')).toBe('true')
+    await button(wrapper, 'Short answer').trigger('click')
+    await flushPromises()
+    expect(addTo.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement?.id).toMatch(/-pick-/)
+    expect(document.activeElement?.getAttribute('aria-current')).toBe('true')
     expect(wrapper.find('#forms-details-heading').text()).toBe('Question: Short answer')
   })
 
@@ -769,14 +898,15 @@ describe('form builder', () => {
     await flushPromises()
     await button(wrapper, 'Publish this version').trigger('click')
     await vi.waitFor(() =>
-      expect(wrapper.find('.forms-publish').text()).toContain(
-        "Publishing needs you to confirm it's you.",
-      ),
+      expect(publishPanel().text()).toContain("Publishing needs you to confirm it's you."),
     )
-    const link = wrapper.find('.forms-publish a[href^="/api/auth/sign-in"]')
-    expect(link.attributes('href')).toBe(
-      `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(`/admin/forms/${FORM_ID}`)}`,
-    )
+    // The re-check opens on this page (#377), so the publish panel keeps the person's place.
+    expect(publishPanel().find('a[href^="/api/auth/sign-in"]').exists()).toBe(false)
+    expect(
+      publishPanel()
+        .findAll('button')
+        .some((b) => b.text() === "Confirm it's you"),
+    ).toBe(true)
   })
 
   it('shows a question only when an earlier answer fits, and says so in words', async () => {
@@ -993,6 +1123,7 @@ describe('form builder', () => {
       ],
     })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'First made-up')
     // Moving the first to the end of the group: its down arrow is off, so focus is on its up.
     await button(wrapper, 'Move First made-up down').trigger('click')
     await flushPromises()
@@ -1018,6 +1149,7 @@ describe('form builder', () => {
       },
     ]
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'Made-up total')
     await button(wrapper, 'Remove Made-up total').trigger('click')
     expect(wrapper.find('.forms-outline').text()).toContain(
       "Made-up total can't be removed because the form's logic refers to it.",
@@ -1040,6 +1172,7 @@ describe('form builder', () => {
       { id: 'c-two', key: 'two', label: 'Made-up extra', type: 'number', expression: { value: 2 } },
     ]
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await pickRow(wrapper, 'Made-up extra')
     // Now first, its up arrow is off, so focus is on its down arrow.
     await button(wrapper, 'Move Made-up extra up').trigger('click')
     await flushPromises()
@@ -1069,10 +1202,23 @@ describe('form builder', () => {
   })
 
   it('moves and removes a page from its row, and hides the row tools while locked (#215)', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: 'A made-up question',
+      dataClass: 'personal',
+    })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     const outline = () => wrapper.find('.forms-outline')
-    // The page's name stays a word apart from anything after it in the button (Robin, #344).
-    expect(outline().find('.forms-outline__pick--page').element.textContent).toMatch(/^Page 1 /)
+    // The page's details button is named by the page, and its title is typed in place.
+    expect(outline().find('.forms-outline__pick--page').attributes('aria-label')).toBe(
+      'Open the details of Page 1',
+    )
+    expect(outline().find('.forms-outline__page-title input').attributes('aria-label')).toBe(
+      'Title of page 1',
+    )
     // The only page can't be removed.
     expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeDefined()
     await button(wrapper, 'Add a page').trigger('click')
@@ -1091,6 +1237,12 @@ describe('form builder', () => {
 
     // While a version waits for a second approver, no row offers to move or remove anything.
     const locked = await mount(FormBuilder, `/admin/forms/${PENDING_ID}`)
+    // A chosen row is where its tools would show, so one is chosen before looking (Theo, #404).
+    await pickRow(locked, 'A made-up question')
+    expect(
+      locked.find('.forms-outline__items .forms-outline__pick[aria-current="true"]').exists(),
+    ).toBe(true)
+    expect(locked.find('.forms-outline__page-title input').attributes('disabled')).toBeDefined()
     const labels = locked
       .find('.forms-outline')
       .findAll('button')
@@ -1098,6 +1250,73 @@ describe('form builder', () => {
     expect(locked.find('.forms-outline__pick--page').exists()).toBe(true)
     expect(labels.filter((l: string | undefined) => /^(Move|Remove) /.test(l ?? ''))).toEqual([])
     expect(locked.find('.forms-outline .forms-outline__tools').exists()).toBe(false)
+  })
+
+  it('renames a page in place, as one undo step shared with its details (Theo, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const title = wrapper.find('.forms-outline__page-title input')
+    const before = (title.element as HTMLInputElement).value
+    await title.setValue('Made-up')
+    await title.setValue('Made-up page')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    expect(saves.at(-1)!.definition.pages[0]!.title).toBe('Made-up page')
+    // The page's details show the same title.
+    await wrapper.find('.forms-outline__pick--page').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('.forms-details input').element as HTMLInputElement).value).toBe(
+      'Made-up page',
+    )
+    // The run of typing undoes as one step, back to the title it had.
+    await button(wrapper, 'Undo').trigger('click')
+    await flushPromises()
+    expect((title.element as HTMLInputElement).value).toBe(before)
+  })
+
+  it('opens the Stages tab for a problem at a stage, from the banner (Theo, #404)', async () => {
+    // The reviewer checks put their problems at the bare stage key, not at `stage:<key>`.
+    start.workflow = {
+      stages: [
+        { key: 'received', name: 'Received', kind: 'pending' },
+        {
+          key: 'in_review',
+          name: 'In review',
+          kind: 'in_review',
+          review: { mode: 'vote', reviewers: { people: ['made-up-reviewer'] } },
+        },
+        { key: 'accepted', name: 'Accepted', kind: 'approved' },
+      ],
+      transitions: [
+        { key: 'start', from: 'received', to: 'in_review', label: 'Start review', who: 'staff' },
+        {
+          key: 'approve',
+          from: 'in_review',
+          to: 'accepted',
+          label: 'Accept',
+          who: 'staff',
+          needsReason: true,
+        },
+      ],
+    } as unknown as Definition['workflow']
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    expect(wrapper.find('.forms-builder__banner').text()).toContain(
+      'Reviewers must be a role, not named people.',
+    )
+    await button(wrapper, 'Show me').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('forms-stages-heading')
+  })
+
+  it('shows the editing view on other tabs, not a pressed Preview (Theo, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Preview').trigger('click')
+    await flushPromises()
+    expect(button(wrapper, 'Preview').attributes('aria-pressed')).toBe('true')
+    // Reka's tabs change on a press of the main button.
+    await button(wrapper, 'Settings').trigger('mousedown', { button: 0 })
+    await flushPromises()
+    expect(button(wrapper, 'Settings').attributes('aria-selected')).toBe('true')
+    expect(button(wrapper, 'Preview').attributes('aria-pressed')).toBe('false')
+    expect(button(wrapper, 'Edit').attributes('aria-pressed')).toBe('true')
   })
 
   it('names the stage that moved, not the one that took its place (APP-10, #215)', async () => {

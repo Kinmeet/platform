@@ -12,7 +12,7 @@ useHead({
 })
 
 // The art button points at an artist role, so it waits until one is open.
-const listed = await useListedRoles()
+const { roles: listed } = await useListedRoles()
 const artRole = computed(() => {
   const role = listed.value.find((r) => r.slug.startsWith('artist-') && r.status === 'open')
   return role && { ...role, path: `/roles/${role.slug}` }

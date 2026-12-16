@@ -28,13 +28,38 @@
   color: var(--colour-error);
 }
 
+/* The builder (option A2, the founder's pick, 16 December 2026). The header: title and state on
+   the left, saving, undo, the Edit and Preview switch and Publish on the right. */
 .forms-builder__head {
-  display: grid;
-  gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
   margin-bottom: 1rem;
 }
+.forms-builder__title {
+  min-width: 0;
+}
+.forms-builder__title h1 {
+  margin: 0;
+}
+.forms-builder__alerts:empty {
+  display: none;
+}
+.forms-builder__head > .forms-builder__alerts,
+.forms-builder__head > [role='alert'],
+.forms-builder__head > div:not([class]) {
+  flex-basis: 100%;
+}
 .forms-builder__address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.375rem 0 0;
   color: var(--colour-text-muted);
+  font-size: var(--text-small);
 }
 .forms-builder__bar {
   display: flex;
@@ -43,60 +68,179 @@
   flex-wrap: wrap;
 }
 .forms-builder__saving {
-  margin: 0;
+  margin: 0 0.25rem 0 0;
   color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-builder__banner {
+  margin-bottom: 1rem;
 }
 
 .forms-builder__build {
   display: grid;
-  gap: 2rem;
+  /* minmax(0, …) lets the one-line names shorten instead of widening the page on a phone. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
   margin-top: 1rem;
 }
 @media (min-width: 56rem) {
   .forms-builder__build {
-    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
     align-items: start;
   }
+  /* With the details closed, the outline takes a readable width in the middle. */
+  .forms-builder__build--wide {
+    grid-template-columns: minmax(0, 46rem);
+    justify-content: center;
+  }
+  .forms-builder__details {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+/* The details panel: a patch beside the outline, with its own close button. */
+.forms-builder__details {
+  position: relative;
+  background: var(--colour-elevated);
+  border: var(--border);
+  border-radius: var(--radius-patch);
+  box-shadow: var(--shadow-patch);
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+.forms-builder__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+.forms-builder__details .forms-details h2 {
+  padding-right: 2.5rem;
 }
 
 .forms-outline {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.875rem;
 }
-.forms-outline ol {
+/* Single columns that may shrink, so a long name shortens rather than widening a phone's page. */
+.forms-outline,
+.forms-outline__pages,
+.forms-outline__items {
+  grid-template-columns: minmax(0, 1fr);
+}
+.forms-outline__page,
+.forms-outline__row {
+  min-width: 0;
+}
+.forms-outline ol,
+.forms-outline ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
+.forms-outline__eyebrow {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--colour-text-muted);
+}
+/* The form's own words, as a card at the top. */
+.forms-outline__form {
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.875rem 1rem;
+  border: 0;
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  box-shadow: inset 0 0 0 2px var(--colour-rule);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.forms-outline__form-title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.25rem;
+  color: var(--colour-heading);
+}
+.forms-outline__form-intro {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.forms-outline__form[aria-current='true'] {
+  box-shadow: inset 0 0 0 3px var(--colour-wilder-green);
+  background: var(--colour-selected);
+}
 .forms-outline__pages {
   display: grid;
-  gap: 1rem;
+  gap: 0.875rem;
 }
 .forms-outline__page {
-  border: 1px solid var(--colour-rule);
-  border-radius: 0.5rem;
-  padding: 0.5rem;
+  border: 2px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  padding: 0.375rem;
   background: var(--colour-elevated);
+}
+.forms-outline__page--current {
+  border-color: var(--colour-wilder-green);
+}
+.forms-outline__page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+}
+.forms-outline__page-head .forms-outline__eyebrow {
+  white-space: nowrap;
+}
+.forms-outline__page-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.forms-outline__routes {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0.5rem 0.25rem;
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+  color: var(--colour-wilder-green-deep);
 }
 .forms-outline__items {
   display: grid;
-  gap: 0.25rem;
-  margin: 0.25rem 0 0.5rem 0.75rem;
+  gap: 0.125rem;
 }
 .forms-outline__row {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.125rem;
+  border-radius: 0.625rem;
+}
+/* The chosen row: the selected tint inside a green outline, which shows against white at more
+   than 3:1 (WCAG 1.4.11), so it never relies on the tint alone (Robin, #182). */
+.forms-outline__row:has(> .forms-outline__pick[aria-current='true']) {
+  background: var(--colour-selected);
+  box-shadow: inset 0 0 0 2px var(--colour-wilder-green);
 }
 .forms-outline__pick {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.625rem;
   text-align: left;
-  padding: 0.375rem 0.5rem;
+  padding: 0.5rem;
   border: 0;
-  border-radius: 0.375rem;
+  border-radius: 0.625rem;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -106,29 +250,97 @@
 .forms-outline__pick:hover {
   background: var(--colour-sand);
 }
-/* Selected: a tint, and a solid bar down the left edge that shows against white (3:1 and more,
-   WCAG 1.4.11), so the open item never relies on the faint tint or on bold, which pages have
-   anyway (Robin, #182). */
-.forms-outline__pick[aria-current='true'] {
-  background: var(--colour-selected);
-  box-shadow: inset 4px 0 0 var(--colour-wilder-green);
-  font-weight: var(--weight-bold);
+.forms-outline__pick[aria-current='true'],
+.forms-outline__pick[aria-current='true']:hover {
+  background: transparent;
 }
-.forms-outline__pick--page {
-  font-weight: var(--weight-bold);
+.forms-outline__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.5rem;
+  background: var(--colour-sand);
+  color: var(--colour-wilder-green);
 }
-.forms-outline__name {
+.forms-outline__words {
   flex: 1;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.0625rem;
 }
-.forms-outline__type {
+/* One line per name: long text blocks no longer stretch the outline. */
+.forms-outline__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forms-outline__meta {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
   color: var(--colour-text-muted);
   font-size: 0.875rem;
-  font-weight: var(--weight-regular);
+}
+/* Logic in words, as a green pill. */
+.forms-outline__logic {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--colour-selected);
+  color: var(--colour-wilder-green-deep);
+  font-weight: var(--weight-bold);
+  min-width: 0;
+  max-width: 100%;
+}
+.forms-outline__logic > :first-child {
+  flex: none;
+}
+/* One line, like the names: the whole sentence is still in the button's name. */
+.forms-outline__logic-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .forms-outline__tools {
   display: flex;
+  flex: none;
   gap: 0.125rem;
+  padding-right: 0.25rem;
+}
+.forms-outline__empty {
+  margin: 0.25rem 0.5rem;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-outline__add-button {
+  margin: 0.125rem 0.25rem;
+}
+/* What can be added to a page, as a grid of labelled buttons with icons. */
+.forms-outline__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.375rem;
+  padding: 0.375rem;
+}
+.forms-outline__extra {
+  display: grid;
+  gap: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--colour-rule);
+}
+.forms-outline__extra > .forms-outline__heading {
+  margin: 0 0.5rem;
+}
+.forms-outline__extra > .forms-settings__note {
+  margin: 0 0.5rem;
 }
 .forms-outline__add {
   display: flex;
@@ -408,4 +620,24 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
+}
+
+.admin-role-repeat__error {
+  color: var(--ui-error);
+  font-size: var(--text-sm);
+}
+
+.forms-publish__alone {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.forms-publish__alone legend {
+  margin-bottom: 0.5rem;
+}
+
+.forms-publish__error {
+  color: var(--ui-error);
+  margin-top: 0.5rem;
 }

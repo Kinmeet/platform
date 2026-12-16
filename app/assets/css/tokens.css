@@ -18,6 +18,7 @@
   --colour-meadow: #8fbf88;
   --colour-meadow-light: #9ecb96;
   --colour-sunwarm: #e8a13d;
+  --colour-sunwarm-light: #fbe3bd;
   --colour-selected: #e4eddf;
   --colour-rule: #ddd6c4;
   --colour-stone: #b9b2a1;
@@ -28,6 +29,12 @@
   --colour-error-deep: #7a2608;
   --colour-cream-muted: #e0d9c8;
   --colour-error-light: #ffd1bd;
+  /* Notice backgrounds (Nuxt UI alerts, app.config.ts): pale tints that keep bark text,
+     the role colour's icon and outline well above 4.5:1. */
+  --colour-error-tint: #fbe3d8;
+  --colour-warning-tint: #fbecd2;
+  /* A deep amber for warning outlines, icons and text: sunwarm itself is too light. */
+  --colour-warning-base: #7a4a05;
 
   /* What each colour is for */
   --colour-error: var(--colour-error-base);
@@ -74,6 +81,15 @@
   --space-8: 4rem;
   /* Page side margin: 16px on a phone, 64px on the desktop design. */
   --gutter: clamp(1rem, -0.31rem + 5.39vw, 4rem);
+  /*
+   * The side margin of a full-width band on the public pages: the gutter, or more on a wide
+   * screen, so the content stays within --page-max and centred while the band's background still
+   * runs edge to edge. Use it only in inline padding and margin: its percentage resolves against
+   * whatever property it lands in (in padding and margin, the containing block's width). A box
+   * that also has a max-width must count it in the cap, as in calc(48rem + 2 * var(--gutter-wide));
+   * tests/unit/app/assets/css/page-width.test.ts checks that.
+   */
+  --gutter-wide: max(var(--gutter), calc((100% - var(--page-max)) / 2));
   --measure: 44ch;
   --page-max: 80rem;
 

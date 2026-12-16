@@ -2,6 +2,7 @@
 // A list of like parts of a volunteer role, such as its sections or "at a glance" rows (ADR-0020):
 // each part's fields, a way to move it up or down, remove it, and add another up to the limit.
 // Every button names the part it acts on, and focus moves to the new part when one is added.
+// Moving or removing a part is said in a polite status message, as the parts' names change.
 interface Field {
   key: keyof Item & string
   label: string
@@ -20,11 +21,21 @@ const props = defineProps<{
   removeLabel: (number: number) => string
   max: number
   blank: () => Item
+  /** Problems to show, keyed by field id (`<id>-<index>-<key>`), or `<id>-add` for the list. */
+  errors?: Record<string, string>
 }>()
 const items = defineModel<Item[]>({ required: true })
 const { t } = useI18n()
 
 const fieldId = (index: number, key: string) => `${props.id}-${index}-${key}`
+const errorOf = (id: string) => props.errors?.[id]
+
+const said = ref('')
+async function say(text: string) {
+  said.value = ''
+  await nextTick()
+  said.value = text
+}
 
 async function add() {
   if (items.value.length >= props.max) return
@@ -34,6 +45,7 @@ async function add() {
 }
 async function remove(index: number) {
   items.value = items.value.filter((_, i) => i !== index)
+  await say(t('admin.roles.item_removed', { item: props.itemLabel(index + 1) }))
   const first = props.fields[0]?.key ?? ''
   await focusFirst(fieldId(index, first), fieldId(index - 1, first), `${props.id}-add`)
 }
@@ -43,6 +55,7 @@ async function move(index: number, by: -1 | 1) {
   const next = [...items.value]
   ;[next[index], next[to]] = [next[to]!, next[index]!]
   items.value = next
+  await say(t('admin.roles.item_moved', { item: props.itemLabel(index + 1), place: to + 1 }))
   await focusFirst(
     `${props.id}-${to}-${by < 0 ? 'up' : 'down'}`,
     `${props.id}-${to}-${by < 0 ? 'down' : 'up'}`,
@@ -65,7 +78,12 @@ function setField(index: number, key: string, value: string | boolean) {
           :label="field.label"
           @update:model-value="(value) => setField(index, field.key, value === true)"
         />
-        <UFormField v-else :label="field.label" :name="fieldId(index, field.key)">
+        <UFormField
+          v-else
+          :label="field.label"
+          :name="fieldId(index, field.key)"
+          :error="errorOf(fieldId(index, field.key))"
+        >
           <UTextarea
             v-if="field.kind === 'text'"
             :id="fieldId(index, field.key)"
@@ -116,13 +134,18 @@ function setField(index: number, key: string, value: string | boolean) {
         />
       </div>
     </fieldset>
+    <p v-if="errorOf(`${id}-add`)" :id="`${id}-add-error`" class="admin-role-repeat__error">
+      {{ errorOf(`${id}-add`) }}
+    </p>
     <UButton
       v-if="items.length < max"
       :id="`${id}-add`"
+      :aria-describedby="errorOf(`${id}-add`) ? `${id}-add-error` : undefined"
       variant="outline"
       icon="i-lucide-plus"
       :label="addLabel"
       @click="add"
     />
+    <p class="sr-only" role="status" aria-live="polite">{{ said }}</p>
   </div>
 </template>

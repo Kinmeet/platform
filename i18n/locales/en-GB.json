@@ -14,7 +14,7 @@
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
-    "leave": "Leave the application (answers won't be kept)",
+    "leave": "Cancel",
     "cookie_note": {
       "title": "A cookie notice, just because",
       "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
@@ -28,7 +28,8 @@
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
-      "source_link": "the website's source code"
+      "source_link": "the website's source code",
+      "volunteer_sign_in": "Volunteer sign-in"
     }
   },
   "home": {
@@ -45,7 +46,9 @@
       "title": "Roles we're looking for",
       "lede": "None of these need experience. Each one comes with a written role description and a handover note.",
       "read_more": "Read more and apply",
-      "read_more_label": "Read more and apply: {role}"
+      "read_more_label": "Read more and apply: {role}",
+      "unavailable": "We can't show the roles right now. Try again in a few minutes.",
+      "none": "There are no roles to show right now. Check back soon."
     },
     "parents": {
       "title": "Here as a parent?",
@@ -108,8 +111,17 @@
       },
       "language": "Language",
       "loading": "Loading the form",
-      "leave_warning": "What you've filled in hasn't been sent. If you leave this page, it won't be kept. Leave anyway?",
-      "language_warning": "Changing the language starts the form again. What you've filled in won't be kept. Change anyway?",
+      "leave_confirm": {
+        "title": "Leave without sending?",
+        "body": "What you've filled in hasn't been sent. If you leave this page, it won't be kept.",
+        "stay": "Stay on this page",
+        "leave": "Leave without sending"
+      },
+      "language_confirm": {
+        "title": "Change the language?",
+        "body": "Changing the language starts the form again. What you've filled in won't be kept.",
+        "leave": "Change and start again"
+      },
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
       "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
@@ -182,9 +194,9 @@
       "redone": "Redone.",
       "reload": "Reload the form",
       "problem_count": "{count} problem | {count} problems",
-      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it on the Publish tab to change it.",
-      "read_only": "You can read this form but not change it. The Preview tab shows it as people will see it.",
-      "read_only_approve": "You can read this form but not change it. The Preview tab shows it as people will see it. When a version is waiting for a second approver, you can approve it on the Publish tab.",
+      "locked": "This version is waiting for a second approver, so it can't be changed. Withdraw it from Publish to change it.",
+      "read_only": "You can read this form but not change it. The preview shows it as people will see it.",
+      "read_only_approve": "You can read this form but not change it. The preview shows it as people will see it. When a version is waiting for a second approver, you can approve it from Publish.",
       "status": {
         "draft": "Not published",
         "open": "Open",
@@ -203,8 +215,6 @@
         "build": "Build",
         "settings": "Settings",
         "translations": "Languages",
-        "preview": "Preview",
-        "publish": "Publish",
         "stages": "Stages"
       },
       "list": {
@@ -296,7 +306,6 @@
         "form": "The form's own words",
         "text_block": "A block of text",
         "empty_text": "Empty text",
-        "add_what": "Add a question or text…",
         "add_to": "Add to {name}",
         "add": "Add",
         "add_page": "Add a page",
@@ -310,7 +319,13 @@
         "remove": "Remove {name}",
         "ending_added": "Ending added. Its details are open.",
         "group": "A repeating group",
-        "add_question": "Add a question to the group…"
+        "add_question": "Add a question to the group…",
+        "required": "Required",
+        "page_n": "Page {n}",
+        "page_title": "Title of page {n}",
+        "page_details": "Open the details of {name}",
+        "routes": "Leads on by its answers: {count} route | Leads on by its answers: {count} routes",
+        "empty_page": "Nothing on this page yet."
       },
       "details": {
         "form": "The form's own words",
@@ -342,7 +357,8 @@
         "text_block": "Text",
         "text": "Text",
         "text_help": "Shown as plain text, never as a link or formatting.",
-        "nothing": "Choose something in the outline to change it."
+        "nothing": "Choose something in the outline to change it.",
+        "close": "Close the details"
       },
       "settings": {
         "heading": "Settings",
@@ -400,6 +416,24 @@
         "status": "State",
         "open_page": "Open /f/{slug}",
         "pending": "This version is waiting for a second approver: someone who did not ask for it and did not change it.",
+        "alone": {
+          "lead": "This version needs a second approver, but you're the only person who can approve forms. You can approve it yourself once you've checked these. It's recorded as approved without a second person.",
+          "lead_none": "Nobody else can approve forms yet, so you can approve this version yourself. It's recorded as approved without a second person.",
+          "checked": "I've checked each of these myself",
+          "reasons": {
+            "special_category": "It asks about things the law protects more closely, such as health, religion or sexuality.",
+            "sensitive_term": "Its wording mentions something sensitive, such as children, health or criminal records.",
+            "new_form": "It's a new form.",
+            "purpose_or_audience": "What it's for, or who can fill it in, has changed.",
+            "readers": "Who can read the answers has changed.",
+            "languages": "It's offered in a new language.",
+            "unchecked_language_text": "Its Welsh wording has changed, and we can't check Welsh for sensitive words yet.",
+            "questions": "A question was added, or what a question collects has changed.",
+            "logic": "Its logic has changed, such as where an answer leads or how answers move between stages.",
+            "other": "Something else that needs a second approver has changed."
+          },
+          "unchecked": "Tick the box to say you've checked each of these, then approve it."
+        },
         "nothing_waiting": "Nothing here is waiting for your approval.",
         "approve": "Approve and publish",
         "withdraw": "Withdraw it to make changes",
@@ -415,7 +449,7 @@
         "close": "Close the form",
         "now_open": "The form is open and taking answers.",
         "now_closed": "The form is closed. Nobody can send answers until it opens again.",
-        "confirm": "Confirm it's you with your passkey, then try again"
+        "lead": "The checks, the live version, and whether the form takes answers."
       },
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -434,7 +468,8 @@
         "same_person": "Someone else must approve this: you asked for it or changed it.",
         "not_pending": "This version is no longer waiting for approval. Reload the page.",
         "pending": "This version is waiting for approval.",
-        "invalid": "That isn't allowed."
+        "invalid": "That isn't allowed.",
+        "confirm_required": "Reload the page. Nobody else can approve this now, so you can approve it yourself after checking each reason."
       },
       "problems": {
         "no-label": "Needs its wording.",
@@ -739,7 +774,16 @@
           "approve": "Accept",
           "decline": "Decline"
         }
-      }
+      },
+      "state_live": "{state} · version {n} live",
+      "view": {
+        "label": "Edit or preview",
+        "edit": "Edit",
+        "preview": "Preview"
+      },
+      "to_fix": "{count} to fix | {count} to fix",
+      "banner": "{count} thing to fix before you can publish. | {count} things to fix before you can publish.",
+      "show_me": "Show me"
     },
     "responses": {
       "events": {
@@ -809,17 +853,39 @@
       "stage_received": "Received",
       "queue": {
         "title": "Reviews",
-        "lead": "Responses at a stage your role reviews, oldest first. Open one to vote or mark it.",
-        "none": "Nothing is waiting for your review.",
+        "lead": "Responses at a stage your role reviews, oldest first.",
+        "oldest": "Review the oldest",
+        "none": "Nothing is waiting for your review",
+        "none_help": "Responses show up here when they reach a stage your role reviews.",
+        "none_waiting": "Nothing is waiting for your review here.",
+        "none_done": "You haven't reviewed anything that is still waiting for others.",
         "waiting": "Waiting for your review",
         "done": "Reviewed, waiting for others",
-        "item": "{form}: received {when}",
-        "stage": "{stage} · {mode}",
-        "modes": {
-          "vote": "vote",
-          "scores": "marks"
+        "tabs": {
+          "waiting": "Waiting for you ({n})",
+          "done": "Reviewed, waiting for others ({n})"
         },
-        "released": "Result released"
+        "filter": "Show reviews for",
+        "all_forms": "All forms",
+        "columns": {
+          "form": "Form and stage",
+          "how": "How",
+          "waiting": "Waiting",
+          "open": "Review"
+        },
+        "stage_line": "{stage} stage",
+        "today": "Today",
+        "days": "{n} day | {n} days",
+        "since": "since {when}",
+        "open": "Review",
+        "change": "Change review",
+        "item": "{form}, {stage} stage: received {when}",
+        "modes": {
+          "vote": "Vote",
+          "scores": "Marks"
+        },
+        "released": "Result released",
+        "privacy": "This list names the form and when a response reached the stage, never an answer. Opening a response shows its answers and is written to the audit log."
       },
       "review": {
         "heading": "Reviews",
@@ -959,12 +1025,14 @@
       "sidebar_label": "Admin areas",
       "sidebar_aside": "Admin menu",
       "home_link": "Kinmeet home page",
+      "site_link": "Go to the Kinmeet website",
       "admin_badge": "Admin",
       "breadcrumb_label": "You are here",
       "groups": {
         "inbox": "Messages",
         "safeguarding": "Safeguarding",
         "people": "People and groups",
+        "website": "Website",
         "sign_in": "Sign-in"
       },
       "nav": {
@@ -975,6 +1043,7 @@
         "safeguarding": "Safeguarding",
         "people": "People",
         "groups": "Groups and teams",
+        "roles": "Volunteer roles",
         "directory": "Directory",
         "apps": "Apps",
         "passkey": "Passkey"
@@ -984,18 +1053,39 @@
     },
     "overview": {
       "title": "Overview",
-      "lead": "What needs you today, and the way into each area.",
+      "lead": "What needs you today.",
       "needs_you": "Needs you",
-      "everything_else": "Everything else",
       "loading": "Loading the number",
       "unknown": "Couldn't load the number",
       "open_area": "Open {area}",
       "tiles": {
         "hello": "Messages kept",
         "applications": "Waiting for a decision",
-        "reviews": "Waiting for your review",
-        "safeguarding": "Not yet opened"
-      }
+        "reviews": "Waiting for your vote or marks"
+      },
+      "names": {
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "hello": "Say hello"
+      },
+      "oldest_today": "Oldest arrived today",
+      "oldest_days": "Oldest waiting {count} day | Oldest waiting {count} days",
+      "caught_up": "All caught up",
+      "hello_deleted": "Deleted automatically after the set time",
+      "safeguarding_waiting": "1 safeguarding item hasn't been opened | {count} safeguarding items haven't been opened",
+      "safeguarding_none": "Nothing new in safeguarding",
+      "safeguarding_who": "Only the safeguarding lead and deputy see this.",
+      "open_safeguarding": "Open safeguarding",
+      "quick_actions": "Quick actions",
+      "actions": {
+        "add_person": "Add a person",
+        "create_group": "Create a group",
+        "open_role": "Open applications for a role",
+        "find_volunteer": "Find a volunteer",
+        "passkey": "Set up a passkey"
+      },
+      "rest_in_menu": "Every other area is in the menu.",
+      "safeguarding_unknown": "Couldn't check safeguarding for items not yet opened"
     },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
@@ -1004,35 +1094,87 @@
     "safeguarding_waiting": "{n} not yet opened",
     "safeguarding": {
       "title": "Safeguarding",
-      "lead": "Concerns passed to safeguarding from the forms. Only you and the deputy can open them, and every opening is recorded in the audit log. There is no way to copy, export or delete them here.",
+      "lead": "Concerns passed on from forms and reviews, and what you've done about each. Only the lead and deputy can open them.",
       "loading": "Loading…",
-      "list": "Passed to safeguarding",
+      "summary": "{fresh} new, {handling} being handled",
+      "recorded": "Every opening, status change and note is recorded in the audit log. There is no way to copy, export or delete anything here.",
+      "board": "What the board sees for {period}: {passed} passed on, {open} still open, {closed} closed.",
+      "period": "{from} to {to}",
+      "caption": "Items passed to safeguarding, newest first",
+      "columns": {
+        "item": "Item",
+        "passed_on": "Passed on",
+        "status": "Where it's up to",
+        "last_note": "Last note",
+        "action": "Open"
+      },
+      "show": {
+        "label": "Show",
+        "open": "Open ({n})",
+        "closed": "Closed ({n})",
+        "all": "All ({n})"
+      },
+      "statuses": {
+        "new": "New",
+        "handling": "Being handled",
+        "closed": "Closed"
+      },
       "none": "Nothing has been passed to safeguarding.",
-      "item": "Item {n}, passed on {when}",
+      "none_here": "Nothing to show here.",
       "new": "Not yet opened",
-      "opened": "Opened",
+      "no_notes": "None yet",
+      "open": "Open item {n}",
+      "opening_note": "Opening an item records who opened it and when in the audit log before anything is shown. This list shows nothing from inside an item.",
+      "item_label": "Item {n}",
       "heading": "Passed on {when}",
+      "you_opened": "Your opening is recorded in the audit log.",
+      "status_label": "Where it's up to:",
+      "hide": "Hide from screen",
+      "show_again": "Show it again",
+      "hidden": "Hidden from the screen",
+      "hidden_help": "Nothing was closed or changed. Show it again when it's safe to read.",
+      "idle": "This closes itself after 5 minutes without use.",
+      "idle_warning": "This will close in a minute because it hasn't been used. Anything you haven't saved will be lost.",
+      "keep_open": "Keep it open",
+      "idle_closed": "Item {n} was closed after 5 minutes without use. Open it again to carry on.",
+      "status_done": "Marked as {status}.",
+      "note_done": "Note added.",
+      "wrote": "What they wrote",
+      "source": "Where it came from",
       "received": "First received",
       "form": "Came from",
       "version": "Form version",
       "address": "Email address of the person who wrote",
-      "raw": "What was sent",
       "nothing": "Nothing was sent with it.",
-      "step_up": "Confirm it's you with your passkey to see these.",
-      "confirm": "Confirm with your passkey",
+      "gate": {
+        "title": "1 item not yet opened | {n} items not yet opened",
+        "title_unknown": "Confirm it's you to see the items",
+        "why": "Nothing from inside an item is shown until you confirm with your passkey. The check lasts 5 minutes."
+      },
+      "step_up_again": "Your passkey check has run out. Confirm it's you again to carry on.",
       "try_again": "Try again",
       "refusals": {
         "forbidden": "Only the safeguarding lead and deputy can see this page.",
         "unavailable": "This can't be opened just now. Try again later, and if it keeps happening, tell the founder.",
         "not_found": "That item isn't there any more.",
+        "invalid": "That couldn't be saved. Check it and try again.",
         "failed": "Something went wrong. Try again."
       },
       "form_path": "/f/{slug}",
-      "opening": "Opening…",
       "unlabelled": "(No question)",
       "comments": "Reviewers' comments",
       "comment_by": "{reviewer}, reviewing at the {stage} stage",
-      "handed_over_by": "Passed on by"
+      "handed_over_by": "Passed on by",
+      "notes": {
+        "title": "Your notes",
+        "sealed": "Sealed like the item. Notes are added, never changed or deleted.",
+        "by": "{when}, {name}",
+        "add_label": "Add a note",
+        "hint": "For example: replied by email and offered a call.",
+        "add": "Add note",
+        "empty": "Write the note first.",
+        "too_long": "Notes can be up to {n} characters."
+      }
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened",
     "people_link": "People",
@@ -1078,7 +1220,6 @@
       "managed_address": "{mailbox}{'@'}",
       "manager": "manager",
       "try_again": "Try again",
-      "confirm": "Confirm it's you with your passkey",
       "back": "Back to people",
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -1222,52 +1363,114 @@
       "no_people": "Add people first, on the people page.",
       "caption": "Local groups and teams"
     },
-    "apps_link": "Apps that sign in through Kinmeet",
-    "apps_help": "Register an app so people can sign in to it with their Kinmeet account, replace its secret or remove it.",
+    "apps_link": "Apps that sign in with Kinmeet",
+    "apps_help": "Register the apps people sign in to with their Kinmeet account, and change who can use them.",
     "apps": {
-      "title": "Apps that sign in through Kinmeet",
-      "lead": "These apps can ask people to sign in with their Kinmeet account. Each app only gets the people you allow, and only to the addresses you register. Every change is recorded in the audit log.",
-      "loading": "Loading…",
+      "title": "Apps that sign in with Kinmeet",
+      "lead": "OpenID Connect clients that use Kinmeet as their identity provider. Each one only gets the people you allow, at the redirect URIs you list.",
+      "loading": "Loading apps…",
       "list": "Registered apps",
-      "none": "No apps are registered yet.",
-      "client_id": "Client ID",
-      "redirects": "Addresses it may send people back to",
-      "kind": "Kind",
-      "confidential": "Server app, with a secret",
-      "public": "Browser or mobile app, without a secret",
-      "secret_starts": "Secret starts with",
-      "who": "Who may use it",
-      "everyone": "Everyone who can sign in",
-      "rotate": "Replace the secret",
-      "remove": "Remove this app",
-      "remove_confirm": "Remove it for good",
-      "remove_warning": "Removing an app signs everyone out of it within 15 minutes. This can't be undone.",
-      "removed": "The app has been removed.",
-      "cancel": "Keep it",
+      "issuer_note": "Issuer for every app: {issuer}. Discovery is at {discovery}.",
+      "none_title": "No apps yet",
+      "none": "Register Kinmeet mail first, so volunteers can use their passkey to get into their mailbox.",
       "register": "Register an app",
-      "name": "Name",
-      "name_help": "The name people see, such as Kinmeet mail. Up to 80 characters.",
-      "redirect_uris": "Addresses to send people back to",
-      "redirect_help": "One full https address per line, exactly as the app sends it. Up to 10. Patterns and wildcards aren't allowed.",
-      "has_secret": "This app runs on a server and can keep a secret",
-      "has_secret_help": "Leave this unticked for an app that runs in a browser or on a phone. It then proves itself with PKCE alone.",
-      "roles": "Roles that may use it",
-      "groups": "Groups whose members may use it",
-      "who_help": "Leave every box unticked to let everyone who can sign in use it. Otherwise, only people with a ticked role, or in a ticked group, can.",
-      "submit": "Register the app",
-      "saving": "Saving…",
-      "created": "The app is registered.",
-      "rotated": "The secret has been replaced. The old one no longer works.",
-      "secret_once": "Copy this secret into the app now. It's shown only once and can't be shown again.",
+      "status_on": "On",
+      "status_off": "Off",
+      "everyone": "Everyone who can sign in",
+      "addresses": "no redirect URIs | 1 redirect URI | {n} redirect URIs",
+      "row_summary": "{who} · {addresses}",
+      "kind_confidential": "Confidential client (server, with a secret)",
+      "kind_public": "Public client (browser or mobile, PKCE only)",
+      "switch_on": "On: people can sign in",
+      "switch_off": "Off: nobody can sign in",
+      "switched_on": "{name} is on.",
+      "switched_off": "{name} is off. Its refresh tokens are ended and access tokens expire within 15 minutes.",
+      "tabs": {
+        "overview": "Overview",
+        "redirects": "Redirect URIs",
+        "access": "Access",
+        "secret": "Secret"
+      },
+      "unsaved_dot": "Unsaved changes",
+      "client_id": "Client ID",
+      "issuer": "Issuer",
+      "discovery": "Discovery",
       "secret": "Client secret",
+      "secret_starts": "Starts {prefix}…",
+      "secret_none": "None (PKCE only)",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copy_label": "Copy {what}",
+      "access_heading": "Access",
+      "redirects_heading": "Redirect URIs",
+      "change": "Change",
+      "changes": "Recent changes",
+      "changes_none": "No changes recorded yet.",
+      "changes_failed": "The change history couldn't be loaded.",
+      "actions": {
+        "register_oidc_client": "Registered",
+        "rotate_oidc_client_secret": "Secret replaced",
+        "change_oidc_client_redirects": "Redirect URIs changed",
+        "change_oidc_client_access": "Access changed",
+        "switch_on_oidc_client": "Switched on",
+        "switch_off_oidc_client": "Switched off"
+      },
+      "remove_heading": "Remove",
+      "remove_help": "Deletes the client, its codes and its refresh tokens. Sessions end within 15 minutes and it can't be undone. Switch it off instead if you might want it back.",
+      "remove": "Remove this app",
+      "remove_warning": "Remove {name} for good?",
+      "remove_confirm": "Remove it",
+      "cancel": "Cancel",
+      "removed": "{name} has been removed.",
+      "redirects_help": "Exact match only: no wildcards or patterns, https only. Up to 10.",
+      "redirect_new": "Add a redirect URI",
+      "redirect_add": "Add",
+      "redirect_remove": "Remove {uri}",
+      "redirect_is_new": "New",
+      "redirect_errors": {
+        "invalid": "Use a full https URI with no spaces or wildcards.",
+        "duplicate": "That URI is already on the list.",
+        "too_many": "An app can have up to 10 redirect URIs.",
+        "last": "An app needs at least one redirect URI."
+      },
+      "access_help": "Nothing ticked means everyone who can sign in. Otherwise, people need a ticked role or to be in a ticked group. Checked at every token refresh.",
+      "access_now": "Who can use it: {who}",
+      "roles": "Roles",
+      "groups": "Groups",
+      "unsaved": "Unsaved changes",
+      "undo": "Undo",
+      "save": "Save changes",
+      "saved": "Saved.",
+      "discard_question": "Close without saving your changes?",
+      "discard": "Discard changes",
+      "keep_editing": "Keep editing",
+      "secret_help": "Only the prefix is stored, so the secret can't be shown again. Replacing it invalidates the old one immediately.",
+      "secret_public": "Public client: no secret. It uses PKCE on every authorisation.",
+      "rotate": "Replace the secret",
+      "secret_once": "Copy the secret into the app now. It isn't stored and won't be shown again.",
+      "secret_ack": "I've put the secret in the app",
+      "secret_done": "Done",
+      "rotated": "Secret replaced. The old one no longer works.",
+      "new_lead": "New apps start switched off, so you can set access before anyone signs in.",
+      "name": "Name",
+      "name_help": "Shown to people when they sign in. Up to 80 characters.",
+      "name_missing": "Give the app a name.",
+      "redirect_first": "Redirect URI",
+      "redirect_first_help": "Exact https URI the app sends. You can add more later.",
+      "kind": "Client type",
+      "confidential": "Confidential",
+      "confidential_help": "Runs on a server and can keep a secret.",
+      "public": "Public",
+      "public_help": "Runs in a browser or on a phone, so uses PKCE only.",
+      "submit": "Register the app",
+      "created": "{name} is registered and switched off.",
       "step_up": "Confirm it's you with your passkey to do this.",
-      "confirm": "Confirm with your passkey",
       "try_again": "Try again",
       "refusals": {
         "forbidden": "You don't have permission to manage apps.",
         "invalid": "Check the details and try again.",
         "client_name_invalid": "Give the app a name of up to 80 characters.",
-        "redirect_uri_invalid": "Each address must be a full https address with no wildcard, written exactly as the app sends it. Up to 10.",
+        "redirect_uri_invalid": "Each redirect URI must be a full https URI with no wildcard, written exactly as the app sends it. Up to 10.",
         "role_unknown": "One of the roles isn't one we know.",
         "group_not_found": "One of the groups isn't there any more. Reload the page and try again.",
         "client_not_found": "That app isn't there any more.",
@@ -1285,14 +1488,85 @@
       "state": "State",
       "hello": {
         "title": "Say hello messages",
-        "lead": "Messages people send from the say hello page. Each message is deleted automatically on its deletion date.",
-        "form_heading": "The say hello form at {address}",
-        "kept": "Messages kept",
-        "read": "Read the messages",
+        "lead": "Messages people send from the say hello page. We promise a reply within a week. Open a message to read it.",
+        "glance": "At a glance",
+        "waiting_label": "Waiting for a reply",
+        "oldest": "The oldest came in today. | The oldest has waited 1 day. | The oldest has waited {count} days.",
+        "overdue": "The oldest has waited {count} days, past the week we promise.",
+        "nobody_waiting": "Everyone has had a reply.",
+        "replied_label": "Replied",
+        "replied_help": "Every message we've replied to, including ones deleted since. None is still kept. | Every message we've replied to, including ones deleted since. 1 is still kept. | Every message we've replied to, including ones deleted since. {count} are still kept.",
+        "next_label": "Next deletion",
+        "next_none": "Nothing is kept yet.",
+        "next_soon": "Nothing is due in the next 30 days. | 1 message is due in the next 30 days. It's deleted on its own. | {count} messages are due in the next 30 days. They're deleted on their own.",
+        "messages_heading": "Messages",
+        "show": "Show",
+        "tabs": {
+          "waiting": "Waiting",
+          "replied": "Replied",
+          "all": "All"
+        },
+        "col_from": "From",
+        "col_message": "Message",
+        "col_received": "Received",
+        "col_state": "Status",
+        "unnamed": "No name given",
+        "no_preview": "No message text",
+        "open_named": "Open the conversation with {name}",
+        "tag_waiting": "New today | Waiting 1 day | Waiting {count} days",
+        "tag_replied": "Replied {date}",
+        "empty": {
+          "waiting": "Everyone has had a reply.",
+          "waiting_help": "New messages show here as they come in.",
+          "replied": "No replies yet.",
+          "replied_help": "Messages you've replied to show here until they're deleted.",
+          "all": "No messages yet.",
+          "all_help": "Messages show here as they come in."
+        },
+        "more": "Showing the first {count}. Answer some to see the rest.",
+        "more_older": "Showing the latest {count}. Older messages are not shown here.",
+        "retention_note": "Each message is deleted on its own once its keeping time is up. The time counts from the last reply, or from when it came in if nobody has replied.",
+        "loading": "Loading the messages…",
+        "form_heading": "The say hello form",
+        "form_heading_named": "The say hello form at {address}",
+        "form_version": "Version {n}. People fill it in at {address}.",
+        "other_forms": "Other say hello forms",
         "change": "Change the form",
-        "none": "There's no say hello form.",
-        "read_named": "Read the messages from {address}",
-        "change_named": "Change the form at {address}"
+        "close": "Close the form for now",
+        "open": "Open the form again",
+        "close_check": "Close the say hello form? People who visit it will be asked to try again later. Messages already here stay.",
+        "open_check": "Open the say hello form again? People can send messages straight away.",
+        "close_yes": "Close it",
+        "open_yes": "Open it",
+        "keep": "Keep it as it is",
+        "closed_done": "The say hello form is closed.",
+        "opened_done": "The say hello form is open.",
+        "none": "There's no say hello form yet.",
+        "none_help": "Until there is, the say hello page asks people to try again later.",
+        "none_reader": "Ask the secretary to set one up.",
+        "setup": "Set up the say hello form",
+        "conversation": {
+          "label": "Conversation",
+          "loading": "Opening the conversation…",
+          "waiting": "Waiting for a reply",
+          "replied": "Replied {date}",
+          "their_message": "{name}, {when}",
+          "marked": "Marked as replied, {when}",
+          "deletes_on": "Deleted on its own on {date}. Each reply starts the time again.",
+          "reply_note": "For now, write your reply from the hello mailbox in Kinmeet mail, then mark it here. Replying from this page comes next.",
+          "mark": "Mark as replied",
+          "mark_again": "Mark another reply sent",
+          "marked_done": "Marked as replied. It now shows under Replied.",
+          "marked_again_done": "Recorded. The time it's kept starts again from today.",
+          "hand_over_check": "Pass this message to the safeguarding lead? Only the lead and deputy will be able to read it, and the copy here is deleted. It can't be undone.",
+          "delete_check": "Delete this message now, before its date? It can't be brought back. If we replied, it still counts under Replied.",
+          "delete_yes": "Delete it",
+          "gone": "This message has been deleted or passed on, so it can't be opened.",
+          "other_answers": "Other answers"
+        },
+        "refusals": {
+          "step_up_required": "Closing or opening the form needs you to confirm it's you."
+        }
       },
       "applications": {
         "title": "Applications",
@@ -1349,42 +1623,71 @@
     "directory_help": "See who else volunteers, by community name, with their roles and groups.",
     "directory": {
       "title": "Directory",
-      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
-      "groups_link": "Groups and teams",
-      "people_link": "People",
+      "lead": "Who volunteers, by the name they go by in the community, with their roles, their groups and who they report to. You never see anyone's contact details here.",
       "loading": "Loading…",
       "try_again": "Try again",
       "none": "Nobody is listed yet.",
+      "groups_label": "Groups",
+      "everyone": "Everyone",
+      "everyone_lead": "Everyone whose volunteer account is in use: {count} person. Accounts that are suspended, closed or not yet set up aren't listed. | Everyone whose volunteer account is in use: {count} people. Accounts that are suspended, closed or not yet set up aren't listed.",
+      "nav_count": "{count} person | {count} people",
+      "kinds": {
+        "local_group": "Local group",
+        "team": "Team"
+      },
+      "sits_inside": "Sits inside {groups}.",
+      "managed_by": "Managed by {people}.",
+      "nobody_manages": "Nobody manages it yet.",
+      "group_count": "{count} person, counting everyone in the groups inside it. | {count} people, counting everyone in the groups inside it.",
+      "group_count_plain": "{count} person. | {count} people.",
+      "subgroups": "Groups inside it:",
+      "search_everyone": "Search everyone",
+      "search_group": "Search {group}",
+      "search_placeholder": "Name or role",
+      "role": "Role",
+      "any_role": "Any role",
+      "show_as": "Show as",
+      "table": "Table",
+      "cards": "Cards",
+      "showing": "Showing {shown} of {count}",
+      "managers_heading": "Managed by",
+      "members_heading": "Members",
+      "people_heading": "People",
+      "no_manager": "Nobody manages {group} yet. Its volunteers report to {fallback} for now.",
+      "no_manager_top": "Nobody manages {group} yet.",
+      "no_manager_match": "Nobody who manages it matches.",
+      "no_members": "No members yet.",
+      "no_match": "Nobody here matches that",
+      "no_match_group": "They may be in another group. Try searching everyone.",
+      "no_match_everyone": "Check the spelling, or clear the role filter.",
+      "search_everyone_instead": "Search everyone instead",
+      "clear_filters": "Clear the search and role",
       "name": "Name",
       "roles": "Roles",
-      "groups": "Groups",
-      "no_roles": "No roles",
-      "no_groups": "No groups",
+      "reports_to": "Reports to",
+      "reports_to_card": "Reports to {people}",
+      "top": "Nobody above them",
+      "no_roles": "No roles yet",
       "scoped_role": "{role} for {group}",
-      "manages": "{group} (manager)",
+      "profile": {
+        "description": "Their roles, groups and reporting line. Contact details are never shown.",
+        "roles": "Roles",
+        "line": "Reporting line",
+        "line_top": "Nobody is above {name} in a reporting line.",
+        "reports_from": "Reporting to {name}",
+        "groups": "Groups",
+        "manages": "Manages",
+        "where": "{kind}, inside {groups}",
+        "change_note": "Reporting lines come from who manages each group. To change them, change a group's managers in Groups and teams.",
+        "safeguarding_note": "Safeguarding concerns also go straight to the safeguarding lead, whatever the reporting line."
+      },
       "refusals": {
         "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
         "forbidden": "Your roles don't include the directory.",
         "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
         "failed": "Something went wrong. Try again."
-      },
-      "group_page": {
-        "title": "Groups and teams",
-        "lead": "Local groups and teams, with who manages each and who is in it. Everyone in a group inside another also counts as being in that one.",
-        "none": "No groups have been set up yet.",
-        "local_group": "Local group",
-        "team": "Team",
-        "roles": "Roles that come with being in it",
-        "managers": "Managed by",
-        "members": "Members",
-        "no_managers": "Nobody manages this group yet.",
-        "no_members": "No members yet.",
-        "inside": "Sits inside",
-        "subgroups": "Groups inside it"
       }
     },
-    "roles_link": "Volunteer roles",
-    "roles_help": "The roles we're looking for: what each says on the site, the order they're in, and when applications open.",
     "roles": {
       "title": "Volunteer roles",
       "lead": "These are the roles listed on the site. A draft is only seen here. A listed role shows as a card on the home page and the roles page. An open role also gets its own page and takes applications. Changing anything people can see on the site needs you to confirm it's you.",
@@ -1433,7 +1736,7 @@
       "tags": "Tags",
       "tags_help": "Short facts shown under the summary, such as Volunteer or 1 person. Up to 6.",
       "tag": "Tag {number}",
-      "paid": "Paid (shown in green)",
+      "paid": "Paid (shown in green, so say it in the words too)",
       "add_tag": "Add a tag",
       "remove_tag": "Remove tag {number}",
       "page_heading": "The role's page",
@@ -1461,6 +1764,8 @@
       "remove_step": "Remove step {number}",
       "item_up": "Move {item} up",
       "item_down": "Move {item} down",
+      "item_moved": "{item} moved to place {place}.",
+      "item_removed": "{item} removed.",
       "status_heading": "On the site",
       "status_now": "This role shows as: {status}.",
       "status_help": {
@@ -1485,7 +1790,8 @@
       "form_open_link": "Edit the application form",
       "applications_link": "Go to applications",
       "delete_heading": "Delete this role",
-      "delete_help": "Only a draft can be deleted. Its application form, if it has one, is kept.",
+      "delete_help": "Only a draft without an application form can be deleted.",
+      "delete_form_first": "This role has an application form, so it can't be deleted. Keep it as a draft and neither the role nor its form shows on the site.",
       "delete": "Delete this role",
       "delete_check": "Delete {role}? This can't be undone.",
       "delete_confirm": "Yes, delete it",
@@ -1513,7 +1819,8 @@
         "required": "{where}: this is needed.",
         "banned_term": "{where}: this uses a word we don't use. Check the words list in the handbook.",
         "us_spelling": "{where}: use the British spelling.",
-        "asks_for_credentials": "{where}: this asks for passwords, codes or bank details, which we never ask for."
+        "asks_for_credentials": "{where}: this asks for passwords, codes or bank details, which we never ask for.",
+        "paid_unsaid": "{where}: a paid tag is shown in green, so its words must say it's paid too, such as \"Paid\"."
       },
       "refusals": {
         "forbidden": "You don't have permission to manage volunteer roles.",
@@ -1524,6 +1831,9 @@
         "changed": "Someone else changed this role since you opened it. Reload the page to see their changes.",
         "form_not_ready": "The role can't open until its application form is published.",
         "not_draft": "Only a draft can be deleted. Take it off the site first.",
+        "form_exists": "This role has an application form, so it can't be deleted. Keep it as a draft instead.",
+        "form_not_application": "The role can't open until its application form collects for an application purpose. Choose one in the form's settings.",
+        "title_checks": "Give the role a title, using words and spellings from the handbook.",
         "invalid": "Something in the role isn't in the right shape. Reload the page and try again.",
         "failed": "That didn't work. Try again, and if it keeps happening, tell the founder."
       },
@@ -1544,6 +1854,10 @@
       "body": "This page didn't load properly. Please try again in a minute."
     },
     "home": "Go to the home page"
+  },
+  "draft_preview": {
+    "title": "Draft, not public",
+    "body": "You can see this page because you're signed in with a role across the whole of Kinmeet. Everyone else gets “page not found”, and nothing on the site links here yet."
   },
   "promise": {
     "page_title": "",
@@ -1837,6 +2151,15 @@
       "button": "Set up a passkey",
       "confirm": "Confirm with Kinmeet mail",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
+    },
+    "check": {
+      "title": "Confirm it's you",
+      "intro": "This needs a quick check that it's you. You'll stay on this page.",
+      "close": "Close without confirming",
+      "through_mail": "You signed in through Kinmeet mail, so confirm it's you there. You'll come back to this page.",
+      "mail_button": "Confirm with Kinmeet mail",
+      "open_button": "Confirm it's you",
+      "confirmed": "Thanks, that's confirmed. You can try again now."
     }
   },
   "oauth": {
@@ -1857,7 +2180,8 @@
   },
   "signInShell": {
     "sticker": "For volunteers",
-    "footerLabel": "About this site"
+    "footerLabel": "About this site",
+    "back_to_site": "Back to the Kinmeet website"
   },
   "signInLink": {
     "title": "Sign in with your link",

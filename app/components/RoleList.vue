@@ -6,7 +6,7 @@ const props = withDefaults(defineProps<{ headingLevel?: 2 | 3 }>(), { headingLev
 
 const { t } = useI18n()
 
-const listed = await useListedRoles()
+const { roles: listed, failed } = await useListedRoles()
 const roles = computed(() =>
   listed.value.map((role) => ({
     ...role,
@@ -42,4 +42,6 @@ const heading = `h${props.headingLevel}`
       </NuxtLink>
     </li>
   </ul>
+  <p v-else-if="failed" class="role-list__empty">{{ t('home.roles.unavailable') }}</p>
+  <p v-else class="role-list__empty">{{ t('home.roles.none') }}</p>
 </template>

@@ -1,6 +1,7 @@
 import { defineEventHandler, setResponseStatus } from 'h3'
 import { z } from 'zod'
 import { boardApprovedRoles } from '../../../../../shared/auth/board-approval'
+import { freshWindowFor } from '../../../../../shared/auth/permissions'
 import { memberRoles } from '../../../../db/schema/identity'
 import { getGroup, rolesConferredBy, setMember } from '../../../../identity/groups'
 import { getPerson } from '../../../../identity/people'
@@ -48,7 +49,11 @@ export default defineEventHandler(async (event) => {
   if (conferred.length > 0) {
     await refuseSelf(store, actor, input.personId)
     requireHoldsRoles(actor, conferred)
-    if (actor.permissions.has('roles.grant') && !isFresh(actor)) stepUpRequired()
+    if (
+      actor.permissions.has('roles.grant') &&
+      !isFresh(actor, undefined, freshWindowFor('roles.grant'))
+    )
+      stepUpRequired()
   }
   await identityCall(() =>
     setMember(
@@ -58,7 +63,9 @@ export default defineEventHandler(async (event) => {
       input.role,
       actor.id,
       {
-        roleGrant: actor.permissions.has('roles.grant') && isFresh(actor),
+        roleGrant:
+          actor.permissions.has('roles.grant') &&
+          isFresh(actor, undefined, freshWindowFor('roles.grant')),
       },
       now,
       [auditEntry(store, actor, 'set_group_member', `${id}/${input.personId}`, now)],

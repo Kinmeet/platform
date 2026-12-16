@@ -11,6 +11,8 @@ export interface AreaForm {
   kept: number
   /** Of those, the ones with no decision yet. */
   waiting: number
+  /** When the oldest waiting one arrived (Unix seconds), or `null` when none waits. */
+  oldestWaitingAt: number | null
 }
 
 /**

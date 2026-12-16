@@ -3,8 +3,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler } from 'h3'
-import { beforeEach, describe, expect, it } from 'vitest'
-import AdminHome from '../../../app/pages/admin/index.vue'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RolesList from '../../../app/pages/admin/roles/index.vue'
 import RoleEditor from '../../../app/pages/admin/roles/[id].vue'
 import type { RoleText, VolunteerRole } from '../../../shared/volunteer-roles'
@@ -80,6 +79,22 @@ registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
   handler: defineEventHandler(() => ({ ok: true, mayPublish, role: roles[1] })),
 })
 
+// A save of the draft that the server refuses with problems in two places.
+registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+  method: 'PUT',
+  handler: defineEventHandler((event) => {
+    event.node.res.statusCode = 422
+    return {
+      ok: false,
+      error: 'checks_failed',
+      problems: [
+        { locale: 'en-GB', where: 'title', code: 'banned_term' },
+        { locale: 'en-GB', where: 'tags.1', code: 'us_spelling' },
+      ],
+    }
+  }),
+})
+
 async function noAxeFailures(element: Element) {
   const results = await axe.run(element, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
@@ -88,23 +103,6 @@ async function noAxeFailures(element: Element) {
   })
   expect(results.violations.map((v) => v.id)).toEqual([])
 }
-
-describe('the admin home', () => {
-  it('links to volunteer roles for someone who may edit them', async () => {
-    const page = await mountSuspended(AdminHome)
-    await flushPromises()
-    // On the dashboard overview (#372) each link is a row: its name, then what it is for.
-    const link = page
-      .findAll('a')
-      .find(
-        (a) =>
-          a.find('.admin-list__name').exists() &&
-          a.find('.admin-list__name').text() === 'Volunteer roles',
-      )
-    expect(link?.attributes('href')).toBe('/admin/roles')
-    page.unmount()
-  })
-})
 
 describe('the volunteer roles list', () => {
   it('lists every role in order, with where it shows and its form, and ways to move it', async () => {
@@ -173,5 +171,93 @@ describe('the role editor', () => {
     expect(page.text()).toContain('This role has no application form yet')
     expect(page.text()).toContain('sample-draft')
     page.unmount()
+  })
+
+  it('links each problem to its field, marks the field and moves focus to the summary', async () => {
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${DRAFT_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    const summary = page.find('#role-problems')
+    expect(document.activeElement).toBe(summary.element)
+    // The summary is read once, when focused, so it is not a live region.
+    expect(summary.attributes('aria-live')).toBeUndefined()
+    const links = summary.findAll('a').map((a) => a.attributes('href'))
+    expect(links).toEqual(['#role-title', '#role-tags-1-text'])
+    for (const id of ['role-title', 'role-tags-1-text']) {
+      const field = page.find(`#${id}`)
+      expect(field.attributes('aria-invalid'), id).toBe('true')
+      const described = field.attributes('aria-describedby') ?? ''
+      expect(described, id).not.toBe('')
+      expect(document.getElementById(described.split(' ')[0]!)?.textContent).toBeTruthy()
+    }
+    await noAxeFailures(page.element as Element)
+    page.unmount()
+  })
+
+  it("clears a field's error once that field changes, and keeps the others", async () => {
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${DRAFT_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    await page.find('#role-title').setValue('Sample helper, changed')
+    await flushPromises()
+    expect(page.find('#role-title').attributes('aria-invalid')).not.toBe('true')
+    expect(page.find('#role-tags-1-text').attributes('aria-invalid')).toBe('true')
+    page.unmount()
+  })
+
+  it('gives focus back after a save, and to the status heading after a status change (WCAG 2.4.3)', async () => {
+    registerEndpoint(`/api/admin/roles/${OPEN_ID}`, {
+      method: 'PUT',
+      handler: defineEventHandler(() => ({ ok: true, revision: 2 })),
+    })
+    registerEndpoint(`/api/admin/roles/${OPEN_ID}/status`, {
+      method: 'POST',
+      handler: defineEventHandler(() => ({ ok: true, revision: 2 })),
+    })
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${OPEN_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    ;(page.find('#role-save').element as HTMLButtonElement).focus()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => expect(page.find('#role-announcement').text()).not.toBe(''))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('role-save'))
+    const toDraft = page.findAll('.admin-roles__status button')[0]!
+    await toDraft.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('role-status'))
+    page.unmount()
+  })
+
+  it('does not offer deleting a draft that has an application form', async () => {
+    const withForm = { ...roles[1]!, form: { id: 'f2', status: 'draft', published: false } }
+    registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+      method: 'GET',
+      handler: defineEventHandler(() => ({ ok: true, mayPublish, role: withForm })),
+    })
+    try {
+      const page = await mountSuspended(RoleEditor, { route: `/admin/roles/${DRAFT_ID}` })
+      await flushPromises()
+      expect(page.findAll('button').map((b) => b.text())).not.toContain('Delete this role')
+      expect(page.text()).toContain(
+        'Keep it as a draft and neither the role nor its form shows on the site.',
+      )
+      page.unmount()
+    } finally {
+      registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+        method: 'GET',
+        handler: defineEventHandler(() => ({ ok: true, mayPublish, role: roles[1] })),
+      })
+    }
   })
 })

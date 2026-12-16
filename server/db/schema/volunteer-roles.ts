@@ -1,5 +1,5 @@
 /**
- * Volunteer roles (ADR-0020). Migration `0028_volunteer_roles.sql` creates the table; this file
+ * Volunteer roles (ADR-0020). Migration `0029_volunteer_roles.sql` creates the table; this file
  * describes it for Drizzle (ADR-0017), and a test checks the two match. The store in
  * `server/volunteer-roles/store.ts` writes it through bound SQL, as the forms store does, so each
  * change and its audit entry commit in one batch.

@@ -82,8 +82,8 @@ useHead({ title: () => t('signIn.title') })
       />
       <UAlert
         v-if="recoveredNext"
-        color="neutral"
-        variant="outline"
+        color="warning"
+        variant="subtle"
         icon="i-lucide-shield-alert"
         :title="t('signIn.passkey.recovered')"
       />

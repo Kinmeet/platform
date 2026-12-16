@@ -5,7 +5,8 @@ import { deleteRole } from '../../../../volunteer-roles/store'
 
 /**
  * Deletes a draft volunteer role (ADR-0020). A listed or open role is refused: take it back to
- * draft first, which needs the publishing permission.
+ * draft first, which needs the publishing permission. A role with an application form is refused
+ * as `form_exists`, because deleting it would stop holding that form back from `/f/<slug>`.
  */
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'volunteer_roles.edit')

@@ -451,7 +451,7 @@ function safeguardingReason(command, cwd, projectDir) {
         sql += `\n${readFileSync(file, 'utf8')}`
     }
     if (SAFEGUARDING_TABLE.test(sql))
-      return 'it touches the safeguarding_items table on a real database'
+      return 'it touches a safeguarding table (items, notes or status) on a real database'
   }
   if (/\bwrangler\b[^;&|\n]*\bsecret\b/.test(command) && SAFEGUARDING_KEY.test(command))
     return 'it reads or sets a safeguarding key'

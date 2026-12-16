@@ -1,5 +1,6 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import { RESERVED_SLUGS } from '../../shared/forms/settings'
+import { purposes, type PurposeId } from '../../shared/privacy/purposes'
 import {
   ROLE_SLUG_PATTERN,
   ROLE_SOURCE_LOCALE,
@@ -123,7 +124,9 @@ export async function openRole(
   locale?: string,
 ): Promise<OpenRole | null> {
   const role = await findRoleBySlug(db, slug)
-  return role?.status === 'open' ? openRoleOf(role, locale) : null
+  if (role?.status !== 'open') return null
+  const form = await applicationForm(db, role.slug)
+  return { ...openRoleOf(role, locale), purpose: form?.purpose ?? null }
 }
 
 /**
@@ -135,16 +138,50 @@ export function changesLiveSite(role: Pick<VolunteerRole, 'status'>, to?: RoleSt
   return role.status !== 'draft' || (to !== undefined && to !== 'draft')
 }
 
-/** The role's application form, as far as opening the role needs to know. */
+/**
+ * The role's application form, as far as opening the role needs to know: its state, whether a
+ * version is published, and the P3 purpose that version collects for.
+ */
 export async function applicationForm(
   db: D1Database,
   slug: string,
-): Promise<{ id: string; status: 'draft' | 'open' | 'closed'; published: boolean } | null> {
+): Promise<{
+  id: string
+  status: 'draft' | 'open' | 'closed'
+  published: boolean
+  purpose: string | null
+} | null> {
   const row = await db
-    .prepare(`SELECT id, status, live_version FROM forms_forms WHERE slug = ?`)
+    .prepare(
+      `SELECT f.id, f.status, f.live_version,
+         (SELECT json_extract(v.settings, '$.purpose') FROM forms_versions v
+          WHERE v.form_id = f.id AND v.number = f.live_version) AS purpose
+       FROM forms_forms f WHERE f.slug = ?`,
+    )
     .bind(slug)
-    .first<{ id: string; status: 'draft' | 'open' | 'closed'; live_version: number | null }>()
-  return row ? { id: row.id, status: row.status, published: row.live_version !== null } : null
+    .first<{
+      id: string
+      status: 'draft' | 'open' | 'closed'
+      live_version: number | null
+      purpose: string | null
+    }>()
+  return row
+    ? {
+        id: row.id,
+        status: row.status,
+        published: row.live_version !== null,
+        purpose: row.purpose,
+      }
+    : null
+}
+
+/** Whether a P3 purpose is one for applications, which a role's form must collect for. */
+export function isApplicationPurpose(purpose: string | null | undefined): boolean {
+  return (
+    typeof purpose === 'string' &&
+    Object.hasOwn(purposes, purpose) &&
+    purposes[purpose as PurposeId].kind === 'application'
+  )
 }
 
 export type CreateRoleResult =
@@ -203,23 +240,32 @@ export type ChangeResult =
   | { ok: true; revision: number }
   | {
       ok: false
-      error: 'not_found' | 'invalid' | 'changed' | 'checks_failed' | 'form_not_ready'
+      error:
+        | 'not_found'
+        | 'invalid'
+        | 'changed'
+        | 'checks_failed'
+        | 'form_not_ready'
+        | 'form_not_application'
       problems?: RoleProblem[]
     }
 
 /**
  * Saves a role's words, if nobody has saved it since `revision`. The words must pass the copy
  * checks, and still be enough for the role's status, so an open role never loses its page.
+ *
+ * `role` is the row the route read to decide who may make this change. The write binds that
+ * row's revision and status, never a later read, so a role that went live after the route's check
+ * comes back as changed rather than being written without the publishing permission.
  */
 export async function saveRole(
   db: D1Database,
-  id: string,
+  role: VolunteerRole,
   input: { revision: unknown; content: unknown },
   actor: string,
   now = nowSeconds(),
 ): Promise<ChangeResult> {
-  const role = await findRole(db, id)
-  if (!role) return { ok: false, error: 'not_found' }
+  const { id } = role
   if (role.revision !== input.revision) return { ok: false, error: 'changed' }
   const content = roleContentSchema.safeParse(input.content)
   if (!content.success) return { ok: false, error: 'invalid' }
@@ -234,9 +280,11 @@ export async function saveRole(
          WHERE id = ? AND revision = ? AND status = ?`,
       )
       .bind(JSON.stringify(content.data), next, now, id, role.revision, role.status),
+    // Only if the update just before it wrote the row: another write that reached the same
+    // revision in the same second must not be recorded as this one.
     audit(db, 'edit_volunteer_role', id, actor, now, {
-      sql: `SELECT 1 FROM volunteer_roles WHERE id = ? AND revision = ? AND updated_at = ?`,
-      bind: [id, next, now],
+      sql: `SELECT 1 WHERE changes() = 1`,
+      bind: [],
     }),
   ])
   if ((updated?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
@@ -252,25 +300,35 @@ const STATUS_AUDIT: Record<RoleStatus, string> = {
 /**
  * Moves a role to draft, listed or open. Its saved words must be enough for the new status, and
  * opening needs its application form: a stored form with the role's slug and a published version.
- * The form may be closed; its page then says so.
+ * The form may be closed; its page then says so. As with `saveRole`, `role` is the row the route
+ * checked, and the write is bound to its revision and status.
  */
 export async function setRoleStatus(
   db: D1Database,
-  id: string,
+  role: VolunteerRole,
   input: { revision: unknown; status: unknown },
   actor: string,
   now = nowSeconds(),
 ): Promise<ChangeResult> {
-  const role = await findRole(db, id)
-  if (!role) return { ok: false, error: 'not_found' }
+  const { id } = role
   if (!ROLE_STATUSES.includes(input.status as RoleStatus)) return { ok: false, error: 'invalid' }
   const status = input.status as RoleStatus
   if (role.revision !== input.revision) return { ok: false, error: 'changed' }
-  if (status === role.status) return { ok: true, revision: role.revision }
+  if (status === role.status) {
+    // Nothing to write, but only if the role is still as the route saw it.
+    const current = await findRole(db, id)
+    return current?.revision === role.revision
+      ? { ok: true, revision: role.revision }
+      : { ok: false, error: 'changed' }
+  }
   const problems = roleProblems(role.content, status)
   if (problems.length > 0) return { ok: false, error: 'checks_failed', problems }
-  if (status === 'open' && !(await applicationForm(db, role.slug))?.published)
-    return { ok: false, error: 'form_not_ready' }
+  if (status === 'open') {
+    const form = await applicationForm(db, role.slug)
+    if (!form?.published) return { ok: false, error: 'form_not_ready' }
+    // Its answers are kept, read and deleted under an application purpose from P3 (P3, P4).
+    if (!isApplicationPurpose(form.purpose)) return { ok: false, error: 'form_not_application' }
+  }
 
   const next = role.revision + 1
   const [updated] = await db.batch([
@@ -280,9 +338,11 @@ export async function setRoleStatus(
          WHERE id = ? AND revision = ? AND status = ?`,
       )
       .bind(status, next, now, id, role.revision, role.status),
+    // Only if the update just before it wrote the row: another write that reached the same
+    // revision in the same second must not be recorded as this one.
     audit(db, STATUS_AUDIT[status], id, actor, now, {
-      sql: `SELECT 1 FROM volunteer_roles WHERE id = ? AND revision = ? AND updated_at = ?`,
-      bind: [id, next, now],
+      sql: `SELECT 1 WHERE changes() = 1`,
+      bind: [],
     }),
   ])
   if ((updated?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
@@ -332,11 +392,14 @@ export async function moveRole(
          AND EXISTS (SELECT 1 FROM volunteer_roles WHERE id = ? AND position = ?)`,
       )
       .bind(theirs, other.id, other.position, role.id, mine),
-    audit(db, 'move_volunteer_role', role.id, actor, now, {
-      sql: `SELECT 1 FROM volunteer_roles a, volunteer_roles b
-            WHERE a.id = ? AND a.position = ? AND b.id = ? AND b.position = ?`,
-      bind: [role.id, mine, other.id, theirs],
-    }),
+    // One entry for each role, as both change place on the list.
+    ...[role, other].map((moved) =>
+      audit(db, 'move_volunteer_role', moved.id, actor, now, {
+        sql: `SELECT 1 FROM volunteer_roles a, volunteer_roles b
+              WHERE a.id = ? AND a.position = ? AND b.id = ? AND b.position = ?`,
+        bind: [role.id, mine, other.id, theirs],
+      }),
+    ),
   ])
   if ((first?.meta.changes ?? 0) !== 1 || (second?.meta.changes ?? 0) !== 1) {
     // Put the first back if the second lost a race, so nothing is left half moved.
@@ -350,11 +413,15 @@ export async function moveRole(
   return { ok: true }
 }
 
-export type DeleteResult = { ok: true } | { ok: false; error: 'not_found' | 'not_draft' }
+export type DeleteResult =
+  { ok: true } | { ok: false; error: 'not_found' | 'not_draft' | 'form_exists' }
 
 /**
  * Deletes a draft role. A listed or open role must go back to draft first, so nothing on the
- * public site disappears in one step. Its application form, if it has one, is left alone.
+ * public site disappears in one step. A role with an application form is refused too: while the
+ * role exists it holds that form back, and deleting it would put the form on the public site at
+ * `/f/<slug>` without the publishing permission. Forms have no delete, so such a role stays
+ * as a draft, which keeps it and its form off the site.
  */
 export async function deleteRole(
   db: D1Database,
@@ -365,15 +432,22 @@ export async function deleteRole(
   const role = await findRole(db, id)
   if (!role) return { ok: false, error: 'not_found' }
   if (role.status !== 'draft') return { ok: false, error: 'not_draft' }
+  if (await applicationForm(db, role.slug)) return { ok: false, error: 'form_exists' }
   // The audit entry first, while the row still exists to prove it; both commit or neither does.
+  // Both repeat the checks above, so a form made in between still stops the delete.
+  const stillDeletable = `id = ? AND status = 'draft'
+    AND NOT EXISTS (SELECT 1 FROM forms_forms f WHERE f.slug = volunteer_roles.slug)`
   const [, removed] = await db.batch([
     audit(db, 'delete_volunteer_role', id, actor, now, {
-      sql: `SELECT 1 FROM volunteer_roles WHERE id = ? AND status = 'draft'`,
+      sql: `SELECT 1 FROM volunteer_roles WHERE ${stillDeletable}`,
       bind: [id],
     }),
-    db.prepare(`DELETE FROM volunteer_roles WHERE id = ? AND status = 'draft'`).bind(id),
+    db.prepare(`DELETE FROM volunteer_roles WHERE ${stillDeletable}`).bind(id),
   ])
-  if ((removed?.meta.changes ?? 0) !== 1) return { ok: false, error: 'not_found' }
+  if ((removed?.meta.changes ?? 0) !== 1)
+    return (await applicationForm(db, role.slug))
+      ? { ok: false, error: 'form_exists' }
+      : { ok: false, error: 'not_found' }
   return { ok: true }
 }
 

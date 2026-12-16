@@ -62,7 +62,13 @@ export default defineAppConfig({
   ui: {
     button: {
       slots: {
-        base: 'rounded-full font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
+        // A button that is a link drops the browser's link underline: its outline and shape say
+        // it can be pressed, and the underline would run through a wrapped label.
+        base: 'rounded-full no-underline font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
+        // Nuxt UI cuts a long label off with "…". A button says what it does, so on a narrow
+        // phone the words wrap onto a second line instead, and a word too long for the button
+        // breaks rather than being cut off (WCAG 1.4.10 Reflow).
+        label: 'text-clip whitespace-normal wrap-break-word text-center',
       },
       variants: {
         size: {
@@ -71,9 +77,9 @@ export default defineAppConfig({
           md: { base: 'px-4 py-2 text-base gap-2' },
           // The site's main button (the old `.button`): 52px, 19px Fredoka.
           lg: {
-            base: 'min-h-(--control-height) px-6 py-2 text-(length:--text-button) leading-none gap-2',
+            base: 'min-h-(--control-height) px-6 py-2 text-(length:--text-button) leading-tight gap-2',
           },
-          xl: { base: 'min-h-(--control-height) px-7 py-2 text-xl leading-none gap-2' },
+          xl: { base: 'min-h-(--control-height) px-7 py-2 text-xl leading-tight gap-2' },
         },
       },
       compoundVariants: [
@@ -113,6 +119,70 @@ export default defineAppConfig({
           square: false,
           class:
             'px-2 text-(--colour-link) underline decoration-3 underline-offset-5 hover:bg-transparent active:bg-transparent hover:text-(--colour-link-hover) active:text-(--colour-link-hover)',
+        },
+      ],
+    },
+
+    // A small dialog (the passkey re-check, #377) is a patch on the page: a 3px bark outline,
+    // rounded patch corners and the hero's hard shadow, because it sits above everything else.
+    modal: {
+      slots: {
+        content:
+          'max-w-md rounded-(--radius-patch) border-3 border-(--colour-outline) bg-(--colour-elevated) shadow-(--shadow-hero) ring-0 divide-y-0',
+        header: 'pb-0',
+        title: 'font-(family-name:--font-display) text-(length:--text-card) leading-tight',
+        description: 'text-(length:--text-body) text-(--colour-text)',
+        body: 'pt-4',
+      },
+    },
+
+    // Notices (#368): drawn as the site's patches rather than Nuxt UI's faint tinted boxes. A
+    // 3px outline in the notice's colour, a pale tint of it behind, 16px corners (the `.note`
+    // radius), bark words with a bold title, and the icon in the notice's colour. The words stay
+    // bark whatever the colour, so they always read at well over 4.5:1. Colour isn't enough to
+    // tell a notice's kind (WCAG 1.4.1), so its title says what happened. Every variant,
+    // Nuxt UI's default `solid` included, gets the same look. The outline is a real border, not
+    // a ring, so it survives forced colours mode (forced-colours.css). contrast.test.ts reads
+    // these classes, so keep each as `bg-`, `border-` and `text-(--colour-…)`.
+    alert: {
+      slots: {
+        root: 'rounded-(--radius-note) border-3 p-4 gap-3 text-(--colour-text)',
+        title: 'text-(length:--text-body) font-bold leading-snug',
+        description: 'text-(length:--text-small) leading-snug opacity-100',
+        icon: 'size-6',
+      },
+      compoundVariants: [
+        {
+          color: 'error',
+          variant: ['solid', 'subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-error-tint) border-(--colour-error-base) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-error-base)',
+          },
+        },
+        {
+          color: 'warning',
+          variant: ['solid', 'subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-warning-tint) border-(--colour-warning-base) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-warning-base)',
+          },
+        },
+        {
+          color: ['success', 'primary'],
+          variant: ['solid', 'subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-selected) border-(--colour-wilder-green) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-wilder-green)',
+          },
+        },
+        {
+          color: ['info', 'neutral', 'secondary'],
+          variant: ['solid', 'subtle', 'soft', 'outline'],
+          class: {
+            root: 'bg-(--colour-sand) border-(--colour-outline) text-(--colour-text) ring-0',
+            icon: 'text-(--colour-text)',
+          },
         },
       ],
     },

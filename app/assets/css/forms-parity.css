@@ -7,7 +7,7 @@
 
 /* The page: the site's gutter, a title-size heading and the form's introduction as a lede. */
 .forms-page {
-  padding: 28px var(--gutter) var(--space-7);
+  padding: 28px var(--gutter-wide) var(--space-7);
 }
 
 .forms-page__languages {
@@ -341,6 +341,12 @@
 
 .forms-link-button:hover {
   color: var(--colour-link-hover);
+}
+
+/* On its own under a paragraph, the link's words line up with the text's left edge; the padding
+   still widens the target to the left. */
+.forms-link-button--flush {
+  margin-inline-start: calc(-1 * var(--space-2));
 }
 
 /* "Check and send" (#310): each page's answers in a flat patch, with Change at its top right, as

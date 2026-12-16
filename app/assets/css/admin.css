@@ -119,21 +119,41 @@
   height: 100%;
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--colour-rule);
-  border-radius: var(--radius-note);
+  border-radius: var(--radius-patch);
   background: var(--colour-elevated);
   color: var(--colour-text);
   text-decoration: none;
-  transition: box-shadow var(--press-duration);
+  transition:
+    transform var(--press-duration),
+    box-shadow var(--press-duration);
 }
 .admin-tile:hover {
   color: var(--colour-text);
   border-color: var(--colour-outline);
   box-shadow: var(--shadow-button-small);
 }
-/* Something waiting: the site's patch outline and shadow, as well as the number. */
+/* Something waiting: a full patch, the bark outline and the wilder-green shadow. */
 .admin-tile--urgent {
-  border: var(--border-thin);
-  box-shadow: var(--shadow-button-small);
+  border: var(--border);
+  box-shadow: var(--shadow-patch);
+}
+.admin-tile--urgent:hover {
+  transform: translate(2px, 2px);
+  box-shadow: 4px 4px 0 var(--colour-wilder-green);
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-tile--urgent:hover {
+    transform: none;
+  }
+}
+/* While a number loads: a quiet block in its place. Not a live region; the words for screen
+   readers sit beside it (Robin, #388). */
+.admin-tile__skeleton {
+  display: block;
+  width: 3.5rem;
+  height: 3rem;
+  border-radius: var(--radius-field);
+  background: var(--colour-sand);
 }
 .admin-tile__name {
   font-family: var(--font-display);
@@ -146,62 +166,71 @@
 .admin-tile__count {
   display: block;
   font-family: var(--font-display);
-  font-size: 2.5rem;
+  font-size: 3rem;
   font-weight: var(--weight-display);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--colour-text);
 }
-
-/* A list of areas: one patch, rows divided by a rule, an icon column so every name starts level. */
-.admin-list {
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--colour-rule);
-  border-radius: var(--radius-note);
-  background: var(--colour-elevated);
+/* A nought is quiet: the same size, in the muted text colour. */
+.admin-tile__count--none {
+  color: var(--colour-text-muted);
 }
-/* Rounded rows instead of clipping, so a link's focus ring is never cut off (Robin, #372). */
-.admin-list > li:first-child .admin-list__row {
-  border-start-start-radius: var(--radius-note);
-  border-start-end-radius: var(--radius-note);
-}
-.admin-list > li:last-child .admin-list__row {
-  border-end-start-radius: var(--radius-note);
-  border-end-end-radius: var(--radius-note);
-}
-.admin-list > li + li {
-  border-top: 1px solid var(--colour-rule);
-}
-.admin-list__row {
+.admin-tile__foot {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  color: var(--colour-text);
-  text-decoration: none;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
 }
-.admin-list__row:hover {
-  background: var(--colour-cream);
-  color: var(--colour-text);
+
+/* Safeguarding, for the lead and deputy: a band of its own above the numbers. Sunwarm when
+   something hasn't been opened, sand when there is nothing new. */
+.admin-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-sand);
 }
-.admin-list__icon {
+.admin-band--waiting {
+  border: var(--border);
+  background: var(--colour-sunwarm-light);
+  box-shadow: var(--shadow-button);
+}
+.admin-band__icon {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 3rem;
+  height: 3rem;
+  border: var(--border-thin);
   border-radius: var(--radius-pill);
-  background: var(--colour-selected);
-  color: var(--colour-heading);
+  background: var(--colour-elevated);
+  color: var(--colour-bark);
 }
-.admin-list__name {
-  display: block;
-  color: var(--colour-link);
-  font-weight: var(--weight-bold);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.2em;
+.admin-shell .admin-band__title {
+  color: var(--colour-bark);
+  font-size: 1.375rem;
+}
+.admin-band__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* Quick actions: small patch buttons that wrap, never a second menu. */
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* Lists drawn as menus or tiles carry no bullets (there is no preflight reset, #209). */
@@ -275,6 +304,368 @@
   border: 2px solid var(--colour-bark);
   border-radius: var(--radius-pill);
   background: var(--colour-sunwarm);
+}
+
+/* Safeguarding casework (design D). The gate before the passkey check is the band in its
+   waiting colours; items are numbered in the display face, like the design. */
+.admin-band--gate {
+  border: var(--border);
+  background: var(--colour-sunwarm-light);
+  box-shadow: var(--shadow-button);
+}
+.sg-number {
+  color: var(--colour-heading);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: var(--weight-display);
+  white-space: nowrap;
+}
+/* What someone wrote is read, not scanned: body size, a reading measure, room between lines. */
+.sg-text {
+  max-width: 62ch;
+  font-size: var(--text-body-large);
+  line-height: 1.55;
+}
+.sg-answers dt {
+  margin-top: var(--space-3);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+}
+.sg-answers dd {
+  margin: var(--space-1) 0 0;
+}
+.sg-source {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--colour-rule);
+}
+.sg-source summary {
+  cursor: pointer;
+  font-weight: var(--weight-bold);
+}
+.sg-hidden {
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-note);
+  background: var(--colour-sand);
+  text-align: center;
+}
+.sg-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sg-notes li {
+  padding: var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--colour-sand);
+}
+
+/* A row's cells sit on their middle line, so the form's two lines and the age's two lines match. */
+.admin-shell .admin-reviews__table th,
+.admin-shell .admin-reviews__table td {
+  vertical-align: middle;
+}
+
+/*
+ * The directory (pages/admin/directory, components/admin/DirectoryProfile): the groups down the
+ * side, who manages the group picked, its members, and a person's reporting line.
+ */
+.admin-shell .admin-page--wide {
+  max-width: 84rem;
+}
+
+.directory {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-5);
+}
+@media (min-width: 60rem) {
+  .directory {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.directory__nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  list-style: none;
+}
+.directory__nav-link {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-field);
+  color: var(--colour-text);
+  text-decoration: none;
+}
+.directory__nav-link:hover {
+  background: var(--colour-sand);
+  color: var(--colour-text);
+}
+.directory__nav-link[aria-current='page'] {
+  background: var(--colour-selected);
+  color: var(--colour-heading);
+  font-weight: var(--weight-bold);
+}
+.directory__nav-link--1 {
+  padding-inline-start: calc(var(--space-3) + 1rem);
+}
+.directory__nav-link--2 {
+  padding-inline-start: calc(var(--space-3) + 2rem);
+}
+.directory__nav-link--3 {
+  padding-inline-start: calc(var(--space-3) + 3rem);
+}
+.directory__count {
+  color: var(--colour-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.directory__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.directory__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+.directory__search {
+  flex: 1 1 16rem;
+}
+.directory__role {
+  flex: 0 1 14rem;
+}
+.directory__view {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.directory__label {
+  margin: 0;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.admin-shell .directory__label {
+  font-size: var(--text-small);
+}
+
+/* Roles as small sand chips. */
+.directory-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directory-chip {
+  display: inline-block;
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sand);
+  color: var(--colour-text);
+  font-size: var(--text-small);
+}
+.directory-chip--link {
+  color: var(--colour-link);
+  text-decoration: underline;
+}
+
+/* A person's first letter in a round patch: the managers' in wilder green. */
+.directory-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-pill);
+  background: var(--colour-cream);
+  color: var(--colour-heading);
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+}
+.directory-mark--manager {
+  border-color: var(--colour-wilder-green);
+  background: var(--colour-wilder-green);
+  color: var(--colour-cream);
+}
+
+/* A name in the table opens the profile. */
+.directory-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--colour-link);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  text-align: start;
+  cursor: pointer;
+}
+.directory-name__text {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.directory-name:hover .directory-name__text {
+  color: var(--colour-link-hover);
+}
+.admin-shell .directory-table {
+  width: 100%;
+  margin-top: 0;
+}
+
+/* People as cards: one white patch each, the whole card opens the profile. */
+.directory-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directory-card {
+  display: flex;
+  gap: var(--space-3);
+  width: 100%;
+  height: 100%;
+  padding: var(--space-4);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  color: var(--colour-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.directory-card:hover {
+  border-color: var(--colour-outline);
+  box-shadow: var(--shadow-button-small);
+}
+.directory-card--manager {
+  border-color: var(--colour-wilder-green);
+}
+.directory-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.directory-card__text strong {
+  color: var(--colour-heading);
+}
+
+/* A short note in a sand patch: a group nobody manages, or where concerns go. */
+.directory-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-note);
+  background: var(--colour-sand);
+}
+.directory-note--empty {
+  color: var(--colour-text-muted);
+}
+
+/* The profile slide-over. */
+.directory-profile__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.directory-profile__section h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.directory-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--colour-link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.directory-link:hover {
+  color: var(--colour-link-hover);
+}
+.directory-chip.directory-link {
+  padding: 0.125rem var(--space-2);
+  background: var(--colour-sand);
+}
+
+/* The reporting line, top down: each step a little further in, joined by a rule. */
+.directory-line {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directory-line__step {
+  position: relative;
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+  border-inline-start: 2px solid var(--colour-meadow);
+}
+.directory-line__step--1 {
+  margin-inline-start: 0.75rem;
+}
+.directory-line__step--2 {
+  margin-inline-start: 1.5rem;
+}
+.directory-line__step--3 {
+  margin-inline-start: 2.25rem;
+}
+.directory-line__step--4 {
+  margin-inline-start: 3rem;
+}
+.directory-line__step--5 {
+  margin-inline-start: 3.75rem;
+}
+.directory-line__step--6 {
+  margin-inline-start: 4.5rem;
+}
+
+.directory-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.directory-groups > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-field);
+  background: var(--colour-elevated);
+}
+.directory-badge {
+  flex: none;
 }
 
 /* Applications (#321, option A): the title and its one action share a row, the waiting count is a
