@@ -78,11 +78,13 @@ async function send(name: string, path: string, body: Record<string, unknown>, d
   said.value = null
   try {
     const url: string = `/api/admin/groups/${encodeURIComponent(id.value)}${path}`
-    await $fetch(url, {
-      method: 'POST',
-      body,
-      retry: 0,
-    })
+    await withPasskeyCheck(() =>
+      $fetch(url, {
+        method: 'POST',
+        body,
+        retry: 0,
+      }),
+    )
     said.value = { ok: true, text: done }
     await refresh()
     return true
