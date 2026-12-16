@@ -127,6 +127,15 @@ describe('the admin layout', () => {
     expect(menu.find('a[href="/admin/forms"]').exists()).toBe(false)
   })
 
+  it('lists volunteer roles under Website for someone who may edit them (ADR-0020)', async () => {
+    permissions = ['volunteer_roles.edit']
+    const wrapper = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Volunteer roles'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.text()).toContain('Website')
+    expect(menu.find('a[href="/admin/roles"]').text()).toContain('Volunteer roles')
+  })
+
   it('shows the central team say hello, which needs only submissions.read (Theo, #397)', async () => {
     permissions = ['submissions.read']
     const wrapper = await mountLayout()
@@ -201,6 +210,10 @@ describe('the admin layout', () => {
       .findAll('[aria-current="page"]')
       .map((a) => a.attributes('href'))
     expect(current).toEqual(['/admin/applications'])
+    // A change to the query alone, such as a page's view or filter, stays in the area (#403).
+    await useRouter().push('/admin/forms/sample-form?view=board')
+    await flushPromises()
+    expect(area.value).toBe('applications')
     await useRouter().push('/admin/passkey')
     await flushPromises()
     expect(area.value).toBeNull()

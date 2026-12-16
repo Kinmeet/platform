@@ -16,6 +16,7 @@ import { needsTurnstile } from '../../../shared/forms/policy'
 import { localesOf } from '../../../shared/forms/settings'
 import { isOpen } from '../../forms/responses'
 import { findFormBySlug, usableLiveVersion } from '../../forms/store'
+import { heldBackByRole } from '../../volunteer-roles/store'
 import { useDb } from '../../utils/db/env'
 import { logFormCode } from '../../utils/forms/handler'
 
@@ -54,7 +55,9 @@ export default defineEventHandler(
         !version ||
         version.number === null ||
         form.status === 'draft' ||
-        version.settings.audience !== 'anyone'
+        version.settings.audience !== 'anyone' ||
+        // A volunteer role's application is shown only while the role is open (ADR-0020).
+        (await heldBackByRole(db, form.slug))
       ) {
         setResponseStatus(event, 404)
         return { ok: false, error: 'not_found' }

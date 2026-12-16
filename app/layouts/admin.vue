@@ -38,9 +38,10 @@ function entry(key: string, to: string, icon: string, extra: NavigationMenuItem 
 // are separate areas, and there is no general forms entry. A form's own pages light up the area
 // they belong to, which the page says through `useAdminArea`.
 const area = useAdminArea()
-// A page that sets the area sets it again once loaded; leaving it clears it first.
-const removeGuard = useRouter().beforeEach(() => {
-  area.value = null
+// A page that sets the area sets it again once loaded; leaving it clears it first. A change to
+// the query alone (a view or filter on the same page, #387) stays in the same area.
+const removeGuard = useRouter().beforeEach((to, from) => {
+  if (to.path !== from.path) area.value = null
 })
 onUnmounted(removeGuard)
 const unopened = computed(() => me.value?.safeguardingUnopened)
@@ -97,6 +98,14 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   if (people.length)
     groups.push([{ label: t('admin.shell.groups.people'), type: 'label' }, ...people])
 
+  // The words the public site shows about volunteering (ADR-0020).
+  if (can('volunteer_roles.edit')) {
+    groups.push([
+      { label: t('admin.shell.groups.website'), type: 'label' },
+      entry('roles', '/admin/roles', 'i-lucide-id-card'),
+    ])
+  }
+
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
   signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
@@ -114,6 +123,7 @@ const areaOfPath: [string, string][] = [
   ['/admin/people', 'people'],
   ['/admin/groups', 'groups'],
   ['/admin/directory', 'directory'],
+  ['/admin/roles', 'roles'],
   ['/admin/apps', 'apps'],
   ['/admin/passkey', 'passkey'],
 ]

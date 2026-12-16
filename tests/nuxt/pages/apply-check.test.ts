@@ -36,6 +36,27 @@ const definition: Definition = {
     },
   ],
 }
+// The open trustee role, as /api/roles/trustee gives it (ADR-0020). Made-up words.
+registerEndpoint('/api/roles/trustee', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    role: {
+      slug: 'trustee',
+      status: 'open',
+      purpose: 'trustee_application',
+      title: 'Sample trustee',
+      summary: 'A made-up summary.',
+      tags: [],
+      page: {
+        apply: 'Apply',
+        sections: [],
+        glance: [],
+        next: [{ title: 'A made-up step', body: 'What happens next.' }],
+      },
+    },
+  })),
+})
 registerEndpoint('/api/f/trustee', {
   method: 'GET',
   handler: defineEventHandler(() => ({

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { findRole } from '#shared/forms/roles'
+import { ROLE_PAGE } from '#shared/routes'
 
 // The application's layout: the wordmark and a way out, nothing else to
 // distract from the form (W2, W6). Cancel goes back to the role's page if
-// that role is published, otherwise to the home page. The answers are held
+// that role is open, otherwise to the home page. The answers are held
 // only by the form on the page, so once something is filled in, the form
 // asks in a dialog before leaving (useLeaveWarning, #373). Once an
 // application is sent there's nothing to cancel, so it becomes "Back to the
@@ -13,8 +13,8 @@ const route = useRoute()
 const sent = useFormSent()
 const leaveTo = computed(() => {
   const slug = route.params.role
-  const role = typeof slug === 'string' ? findRole(slug) : undefined
-  return role?.published ? `/roles/${role.slug}` : '/'
+  // Only an open role's application is ever drawn in this layout, so its page exists (ADR-0020).
+  return typeof slug === 'string' && ROLE_PAGE.test(`/roles/${slug}`) ? `/roles/${slug}` : '/'
 })
 </script>
 
