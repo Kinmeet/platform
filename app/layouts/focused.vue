@@ -19,7 +19,7 @@ const leaveTo = computed(() => {
 </script>
 
 <template>
-  <div class="site">
+  <div class="site site--public">
     <SkipLink />
     <header class="site-header">
       <SiteWordmark />

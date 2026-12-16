@@ -9,9 +9,8 @@ import { purposes, type PurposeId } from '#shared/privacy/purposes'
 // show in place, so the review reads them where they'd go.
 const { t, te } = useI18n()
 
-if (!privacyPage.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
+const draftPreview = useDraftPreview(privacyPage.published, privacyPage.path)
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -69,6 +68,7 @@ useHead({
 
 <template>
   <div class="privacy-page">
+    <DraftNotice v-if="draftPreview" />
     <div class="privacy-intro">
       <h1>{{ t('privacy.title') }}</h1>
       <p v-if="lastUpdated" class="muted">

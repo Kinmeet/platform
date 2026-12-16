@@ -76,6 +76,28 @@ describe('requireGroupPermission', () => {
     expect(requireGroupPermission(fresh, 'submissions.export', YORK).id).toBeTruthy()
   })
 
+  it('gives most fresh permissions 30 minutes, but safeguarding, roles and passkey resets five', () => {
+    // Confirmed with a passkey ten minutes ago (the founder, 16 December 2026).
+    const tenMinutesAgo = eventFor(
+      [
+        { role: 'secretary', groupId: null },
+        { role: 'safeguarding_lead', groupId: null },
+      ],
+      NOW - 10 * 60,
+    )
+    expect(requireGroupPermission(tenMinutesAgo, 'submissions.export', YORK).id).toBeTruthy()
+    for (const strict of ['safeguarding.read', 'roles.grant', 'passkeys.reset'] as const)
+      expect(failure(() => requireGroupPermission(tenMinutesAgo, strict, YORK))).toEqual({
+        ok: false,
+        error: 'step_up_required',
+        confirm: '/api/auth/sign-in?confirm=1',
+      })
+    const halfAnHourAgo = eventFor([{ role: 'secretary', groupId: null }], NOW - 31 * 60)
+    expect(
+      failure(() => requireGroupPermission(halfAnHourAgo, 'submissions.export', YORK)),
+    ).toEqual({ ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' })
+  })
+
   it('needs a signed-in actor', () => {
     const none = { context: {} } as unknown as H3Event
     expect(failure(() => requireGroupPermission(none, 'incidents.report', LEEDS))).toEqual({
@@ -158,6 +180,19 @@ describe('requireAnyPermission', () => {
         fresh: true,
       }).id,
     ).toBe('mail:usr_testperson')
+  })
+
+  it('uses the strictest passkey window of any permission in the list', () => {
+    // Confirmed 10 minutes ago: inside the 30-minute window, outside the 5-minute strict one.
+    const event = rolesEvent(['chair', 'trustee'])
+    const actor = (event as unknown as { context: { actor: Actor } }).context.actor
+    actor.reassertedAt = Math.floor(Date.now() / 1000) - 10 * 60
+    expect(requireAnyPermission(event, ['forms.review', 'forms.publish'], { fresh: true }).id).toBe(
+      'mail:usr_testperson',
+    )
+    expect(
+      refusal(() => requireAnyPermission(event, ['forms.review', 'roles.grant'], { fresh: true })),
+    ).toEqual({ statusCode: 403, error: 'step_up_required' })
   })
 
   it('asks for a passkey check when told to, and not otherwise', () => {

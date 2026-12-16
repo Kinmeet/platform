@@ -528,6 +528,24 @@
         "status": "State",
         "open_page": "Open /f/{slug}",
         "pending": "This version is waiting for a second approver: someone who did not ask for it and did not change it.",
+        "alone": {
+          "lead": "This version needs a second approver, but you're the only person who can approve forms. You can approve it yourself once you've checked these. It's recorded as approved without a second person.",
+          "lead_none": "Nobody else can approve forms yet, so you can approve this version yourself. It's recorded as approved without a second person.",
+          "checked": "I've checked each of these myself",
+          "reasons": {
+            "special_category": "It asks about things the law protects more closely, such as health, religion or sexuality.",
+            "sensitive_term": "Its wording mentions something sensitive, such as children, health or criminal records.",
+            "new_form": "It's a new form.",
+            "purpose_or_audience": "What it's for, or who can fill it in, has changed.",
+            "readers": "Who can read the answers has changed.",
+            "languages": "It's offered in a new language.",
+            "unchecked_language_text": "Its Welsh wording has changed, and we can't check Welsh for sensitive words yet.",
+            "questions": "A question was added, or what a question collects has changed.",
+            "logic": "Its logic has changed, such as where an answer leads or how answers move between stages.",
+            "other": "Something else that needs a second approver has changed."
+          },
+          "unchecked": "Tick the box to say you've checked each of these, then approve it."
+        },
         "nothing_waiting": "Nothing here is waiting for your approval.",
         "approve": "Approve and publish",
         "withdraw": "Withdraw it to make changes",
@@ -562,7 +580,8 @@
         "same_person": "Someone else must approve this: you asked for it or changed it.",
         "not_pending": "This version is no longer waiting for approval. Reload the page.",
         "pending": "This version is waiting for approval.",
-        "invalid": "That isn't allowed."
+        "invalid": "That isn't allowed.",
+        "confirm_required": "Reload the page. Nobody else can approve this now, so you can approve it yourself after checking each reason."
       },
       "problems": {
         "no-label": "Needs its wording.",
@@ -937,17 +956,39 @@
       "stage_received": "Received",
       "queue": {
         "title": "Reviews",
-        "lead": "Responses at a stage your role reviews, oldest first. Open one to vote or mark it.",
-        "none": "Nothing is waiting for your review.",
+        "lead": "Responses at a stage your role reviews, oldest first.",
+        "oldest": "Review the oldest",
+        "none": "Nothing is waiting for your review",
+        "none_help": "Responses show up here when they reach a stage your role reviews.",
+        "none_waiting": "Nothing is waiting for your review here.",
+        "none_done": "You haven't reviewed anything that is still waiting for others.",
         "waiting": "Waiting for your review",
         "done": "Reviewed, waiting for others",
-        "item": "{form}: received {when}",
-        "stage": "{stage} · {mode}",
-        "modes": {
-          "vote": "vote",
-          "scores": "marks"
+        "tabs": {
+          "waiting": "Waiting for you ({n})",
+          "done": "Reviewed, waiting for others ({n})"
         },
-        "released": "Result released"
+        "filter": "Show reviews for",
+        "all_forms": "All forms",
+        "columns": {
+          "form": "Form and stage",
+          "how": "How",
+          "waiting": "Waiting",
+          "open": "Review"
+        },
+        "stage_line": "{stage} stage",
+        "today": "Today",
+        "days": "{n} day | {n} days",
+        "since": "since {when}",
+        "open": "Review",
+        "change": "Change review",
+        "item": "{form}, {stage} stage: received {when}",
+        "modes": {
+          "vote": "Vote",
+          "scores": "Marks"
+        },
+        "released": "Result released",
+        "privacy": "This list names the form and when a response reached the stage, never an answer. Opening a response shows its answers and is written to the audit log."
       },
       "review": {
         "heading": "Reviews",
@@ -1082,6 +1123,69 @@
       "sign_out": "Sign out",
       "sign_out_failed_title": "Signing out didn't work",
       "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
+    },
+    "shell": {
+      "sidebar_label": "Admin areas",
+      "sidebar_aside": "Admin menu",
+      "home_link": "Kinmeet home page",
+      "admin_badge": "Admin",
+      "breadcrumb_label": "You are here",
+      "groups": {
+        "inbox": "Messages",
+        "safeguarding": "Safeguarding",
+        "people": "People and groups",
+        "sign_in": "Sign-in"
+      },
+      "nav": {
+        "overview": "Overview",
+        "hello": "Say hello",
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "safeguarding": "Safeguarding",
+        "people": "People",
+        "groups": "Groups and teams",
+        "directory": "Directory",
+        "apps": "Apps",
+        "passkey": "Passkey"
+      },
+      "open_menu": "Open the admin menu",
+      "narrow_menu": "Show the menu as icons only"
+    },
+    "overview": {
+      "title": "Overview",
+      "lead": "What needs you today.",
+      "needs_you": "Needs you",
+      "loading": "Loading the number",
+      "unknown": "Couldn't load the number",
+      "open_area": "Open {area}",
+      "tiles": {
+        "hello": "Messages kept",
+        "applications": "Waiting for a decision",
+        "reviews": "Waiting for your vote or marks"
+      },
+      "names": {
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "hello": "Say hello"
+      },
+      "oldest_today": "Oldest arrived today",
+      "oldest_days": "Oldest waiting {count} day | Oldest waiting {count} days",
+      "caught_up": "All caught up",
+      "hello_deleted": "Deleted automatically after the set time",
+      "safeguarding_waiting": "1 safeguarding item hasn't been opened | {count} safeguarding items haven't been opened",
+      "safeguarding_none": "Nothing new in safeguarding",
+      "safeguarding_who": "Only the safeguarding lead and deputy see this.",
+      "open_safeguarding": "Open safeguarding",
+      "quick_actions": "Quick actions",
+      "actions": {
+        "add_person": "Add a person",
+        "create_group": "Create a group",
+        "open_role": "Open applications for a role",
+        "find_volunteer": "Find a volunteer",
+        "passkey": "Set up a passkey"
+      },
+      "rest_in_menu": "Every other area is in the menu.",
+      "safeguarding_unknown": "Couldn't check safeguarding for items not yet opened"
     },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
@@ -1452,6 +1556,10 @@
       "body": "This page didn't load properly. Please try again in a minute."
     },
     "home": "Go to the home page"
+  },
+  "draft_preview": {
+    "title": "Draft, not public",
+    "body": "You can see this page because you're signed in with a role across the whole of Kinmeet. Everyone else gets “page not found”, and nothing on the site links here yet."
   },
   "promise": {
     "page_title": "",
