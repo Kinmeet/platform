@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One say hello message as a conversation (the founder's choice of 16 December 2026): their
-// message on the left, each reply we recorded under it, and the actions at the foot. It slides
+// message on the left, each reply we sent from hello@ on the right (#396), and the reply box and
+// actions at the foot. It slides
 // over the list from the side, so the list stays where it was. The answers come from the
 // response's own route, which checks and audits the read; each action's route checks again.
 import { helloFields } from '#shared/forms/hello'
@@ -14,12 +15,22 @@ interface Detail {
   moves: { transition: string; at: number }[]
 }
 
+interface MailItem {
+  id: string
+  direction: 'out' | 'in'
+  text: string
+  at: number
+  byYou: boolean
+}
+
 const props = defineProps<{
   formId: string
   messageId: string | null
   /** When the list knows it: the date the message is deleted on. */
   deleteAfter?: number | null
   can: { reply: boolean; delete: boolean; handOver: boolean }
+  /** Whether replies go out from hello@ here; null when sending isn't set up. */
+  sending?: 'live' | 'capture' | null
 }>()
 const emit = defineEmits<{
   close: []
@@ -31,7 +42,11 @@ const { t, te } = useI18n()
 const route = useRoute()
 const uid = useId()
 
-const detail = ref<{ response: Detail; definition: Definition } | null>(null)
+const detail = ref<{ response: Detail; definition: Definition; mail: MailItem[] } | null>(null)
+const draft = ref('')
+const draftProblem = ref<string | null>(null)
+const REPLY_MAX = 10_000
+const HELLO_ADDRESS = 'hello@kinmeet.org.uk'
 const loading = ref(false)
 const busy = ref(false)
 const problem = ref<{ text: string; stepUp?: boolean } | null>(null)
@@ -48,7 +63,11 @@ const confirmLink = computed(
   () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
 )
 const refusalText = (code: string | null) =>
-  refusalMessage(code, { t, te }, ['forms.responses.refusals', BUILDER_REFUSALS])
+  refusalMessage(code, { t, te }, [
+    'forms.responses.refusals',
+    'admin.areas.hello.refusals',
+    BUILDER_REFUSALS,
+  ])
 
 async function load() {
   detail.value = null
@@ -62,9 +81,14 @@ async function load() {
       ok: true
       response: Detail
       version: { definition: Definition } | null
+      mail?: MailItem[]
     }>(base.value)
     if (!got.version) throw new Error('no version')
-    detail.value = { response: got.response, definition: got.version.definition }
+    detail.value = {
+      response: got.response,
+      definition: got.version.definition,
+      mail: got.mail ?? [],
+    }
   } catch (failure) {
     const code = refusalOf(failure)
     problem.value = {
@@ -74,7 +98,15 @@ async function load() {
     loading.value = false
   }
 }
-watch(() => props.messageId, load, { immediate: true })
+watch(
+  () => props.messageId,
+  () => {
+    draft.value = ''
+    draftProblem.value = null
+    return load()
+  },
+  { immediate: true },
+)
 
 const fields = computed(() => (detail.value ? helloFields(detail.value.definition) : null))
 const answer = (id: string | null | undefined) => {
@@ -105,6 +137,19 @@ const replies = computed(
   () => detail.value?.response.moves.filter((m) => m.transition === '@replied') ?? [],
 )
 const lastReply = computed(() => replies.value.at(-1)?.at ?? null)
+// What happened after their message, in order: each reply we sent, and each reply marked by hand.
+// Sending a reply marks it replied in the same second, so that mark isn't shown twice.
+const timeline = computed(() => {
+  const mail = detail.value?.mail ?? []
+  const sentAt = new Set(mail.filter((m) => m.direction === 'out').map((m) => m.at))
+  return [
+    ...mail.map((m) => ({ kind: 'mail' as const, key: m.id, at: m.at, mail: m })),
+    ...replies.value
+      .filter((r) => !sentAt.has(r.at))
+      .map((r) => ({ kind: 'marked' as const, key: `marked-${r.at}`, at: r.at })),
+  ].sort((a, b) => a.at - b.at)
+})
+const canSend = computed(() => props.can.reply && !!props.sending)
 
 const longDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
 const dateTime = new Intl.DateTimeFormat('en-GB', {
@@ -164,6 +209,38 @@ const mark = () =>
       ? t('admin.areas.hello.conversation.marked_done')
       : t('admin.areas.hello.conversation.marked_again_done'),
   )
+async function send() {
+  if (!props.messageId || busy.value) return
+  const text = draft.value.trim()
+  if (!text) {
+    draftProblem.value = t('admin.areas.hello.conversation.reply_empty')
+    await focusFirst(`${uid}-reply`)
+    return
+  }
+  draftProblem.value = null
+  busy.value = true
+  problem.value = null
+  try {
+    const sent = await $fetch<{ ok: true; captured: boolean }>(`${base.value}/reply`, {
+      method: 'POST',
+      body: { text },
+    })
+    const said = sent.captured
+      ? t('admin.areas.hello.conversation.sent_captured_done')
+      : t('admin.areas.hello.conversation.sent_done')
+    draft.value = ''
+    emit('changed', said, false)
+    await load()
+    done.value = said
+    await focusFirst(`${uid}-reply`)
+  } catch (failure) {
+    const code = refusalOf(failure)
+    problem.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
+    await focusFirst(`${uid}-problem`)
+  } finally {
+    busy.value = false
+  }
+}
 const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_over'))
 const remove = () => act('delete', undefined, t('forms.responses.deleted'))
 
@@ -223,11 +300,38 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
             </dl>
           </div>
         </li>
-        <li v-for="reply in replies" :key="reply.at" class="hello-conv__event">
-          <time :datetime="iso(reply.at)">
-            {{ t('admin.areas.hello.conversation.marked', { when: when(reply.at) }) }}
-          </time>
-        </li>
+        <template v-for="item in timeline" :key="item.key">
+          <li
+            v-if="item.kind === 'mail'"
+            :class="item.mail.direction === 'out' ? 'hello-conv__ours' : 'hello-conv__theirs'"
+          >
+            <span class="hello-conv__who">
+              <time :datetime="iso(item.at)">
+                {{
+                  item.mail.direction === 'in'
+                    ? t('admin.areas.hello.conversation.their_message', {
+                        name,
+                        when: when(item.at),
+                      })
+                    : item.mail.byYou
+                      ? t('admin.areas.hello.conversation.you_wrote', { when: when(item.at) })
+                      : t('admin.areas.hello.conversation.team_wrote', { when: when(item.at) })
+                }}
+              </time>
+            </span>
+            <p
+              class="hello-bubble"
+              :class="{ 'hello-bubble--ours': item.mail.direction === 'out' }"
+            >
+              {{ item.mail.text }}
+            </p>
+          </li>
+          <li v-else class="hello-conv__event">
+            <time :datetime="iso(item.at)">
+              {{ t('admin.areas.hello.conversation.marked', { when: when(item.at) }) }}
+            </time>
+          </li>
+        </template>
         <li v-if="deleteAfter" class="hello-conv__event">
           {{ t('admin.areas.hello.conversation.deletes_on', { date: date(deleteAfter) }) }}
         </li>
@@ -275,16 +379,55 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
         </div>
 
         <template v-else-if="detail">
-          <p class="hello-conv__note">{{ t('admin.areas.hello.conversation.reply_note') }}</p>
+          <form v-if="canSend" class="hello-conv__compose" novalidate @submit.prevent="send">
+            <UFormField
+              :label="t('admin.areas.hello.conversation.reply_label')"
+              :hint="t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS })"
+              :error="draftProblem ?? undefined"
+              :name="`${uid}-reply`"
+              :ui="{ hint: 'text-(--colour-text-muted)' }"
+            >
+              <UTextarea
+                :id="`${uid}-reply`"
+                v-model="draft"
+                autoresize
+                :rows="3"
+                :maxrows="10"
+                :maxlength="REPLY_MAX"
+                class="w-full"
+                @input="draftProblem = null"
+              />
+            </UFormField>
+            <p v-if="sending === 'capture'" class="hello-conv__note">
+              {{ t('admin.areas.hello.conversation.reply_test_site') }}
+            </p>
+            <div class="hello-conv__buttons">
+              <UButton
+                type="submit"
+                :loading="busy"
+                :label="t('admin.areas.hello.conversation.send')"
+              />
+            </div>
+          </form>
+          <p class="hello-conv__note">
+            {{
+              canSend
+                ? t('admin.areas.hello.conversation.mark_elsewhere_note')
+                : t('admin.areas.hello.conversation.reply_note')
+            }}
+          </p>
           <div class="hello-conv__buttons">
             <UButton
               v-if="can.reply"
               :id="`${uid}-mark`"
               :loading="busy"
+              :variant="canSend ? 'outline' : 'solid'"
               :label="
-                lastReply === null
-                  ? t('admin.areas.hello.conversation.mark')
-                  : t('admin.areas.hello.conversation.mark_again')
+                canSend
+                  ? t('admin.areas.hello.conversation.mark_elsewhere')
+                  : lastReply === null
+                    ? t('admin.areas.hello.conversation.mark')
+                    : t('admin.areas.hello.conversation.mark_again')
               "
               @click="mark"
             />
@@ -345,6 +488,20 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
   box-shadow: var(--shadow-button-small);
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+.hello-conv__ours {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.hello-bubble--ours {
+  border-radius: 18px 18px 4px 18px;
+  background: var(--colour-sand);
+}
+.hello-conv__compose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 .hello-conv__others {
   max-width: 85%;

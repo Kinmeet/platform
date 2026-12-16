@@ -112,6 +112,8 @@
         "OIDC_ADDRESS_DOMAIN": "kinmeet.org.uk",
         // The one address sign-in links are sent from (#232); matches send_email below.
         "SIGN_IN_EMAIL_FROM": "no-reply@kinmeet.org.uk",
+        // The shared address say hello replies are sent from (#396, ADR-0021); matches MAIL below.
+        "HELLO_EMAIL_FROM": "hello@kinmeet.org.uk",
       },
       "triggers": { "crons": ["17 3 * * *"] },
       "secrets": {
@@ -159,6 +161,9 @@
       // (a founder step); until then each send fails and is logged as a code.
       "send_email": [
         { "name": "SIGN_IN_EMAIL", "allowed_sender_addresses": ["no-reply@kinmeet.org.uk"] },
+        // Shared addresses the platform sends from (ADR-0021, plan 08 chunk 3): hello@ for
+        // replies to say hello messages (#396). Live only, as above.
+        { "name": "MAIL", "allowed_sender_addresses": ["hello@kinmeet.org.uk"] },
       ],
       // Every branch except `live`, including `main` (staging). Previews do
       // not inherit production settings, so everything they need is here.

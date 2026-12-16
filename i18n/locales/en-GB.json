@@ -1488,7 +1488,7 @@
           "their_message": "{name}, {when}",
           "marked": "Marked as replied, {when}",
           "deletes_on": "Deleted on its own on {date}. Each reply starts the time again.",
-          "reply_note": "For now, write your reply from the hello mailbox in Kinmeet mail, then mark it here. Replying from this page comes next.",
+          "reply_note": "Write your reply from the hello mailbox in Kinmeet mail, then mark it here. Sending from this page isn't set up yet.",
           "mark": "Mark as replied",
           "mark_again": "Mark another reply sent",
           "marked_done": "Marked as replied. It now shows under Replied.",
@@ -1497,10 +1497,26 @@
           "delete_check": "Delete this message now, before its date? It can't be brought back. If we replied, it still counts under Replied.",
           "delete_yes": "Delete it",
           "gone": "This message has been deleted or passed on, so it can't be opened.",
-          "other_answers": "Other answers"
+          "other_answers": "Other answers",
+          "you_wrote": "You, {when}",
+          "team_wrote": "Kinmeet, {when}",
+          "reply_label": "Your reply",
+          "reply_hint": "Sent from {address}. If they answer, it comes back to that address.",
+          "reply_test_site": "This is a test site, so nothing is really emailed. The reply is still kept here.",
+          "send": "Send reply",
+          "sent_done": "Reply sent. It now shows under Replied.",
+          "sent_captured_done": "Reply kept, but not emailed, because this is a test site.",
+          "reply_empty": "Write your reply first.",
+          "mark_elsewhere": "I replied another way",
+          "mark_elsewhere_note": "Use this if you answered from Kinmeet mail or by another route, so the message stops waiting."
         },
         "refusals": {
-          "step_up_required": "Closing or opening the form needs you to confirm it's you."
+          "step_up_required": "Closing or opening the form needs you to confirm it's you.",
+          "no_address": "They didn't leave an email address, so there's nowhere to send a reply.",
+          "sending_unavailable": "Sending from this page isn't set up yet. Reply from Kinmeet mail, then mark it as replied.",
+          "send_failed": "The reply couldn't be sent. Nothing was saved. Please try again in a few minutes.",
+          "not_hello": "Only say hello messages can be answered from this page.",
+          "invalid": "The reply is empty, too long or has characters that can't be sent. Check it and try again."
         }
       },
       "applications": {
@@ -1913,6 +1929,10 @@
       "expiry": "It works once, for 15 minutes.",
       "ignore": "If you didn't ask for this, you can ignore this email. Nobody can sign in without the link.",
       "noReply": "Replies to this address aren't read."
+    },
+    "helloReply": {
+      "subject": "A reply to your message to Kinmeet",
+      "footer": "You're getting this because you sent Kinmeet a message through our website. To answer, just reply to this email."
     }
   }
 }

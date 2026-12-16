@@ -17,6 +17,7 @@ import responseHandler from '../../../../server/api/admin/f/[id]/responses/[rid]
 import moveHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/move.post'
 import deleteHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/delete.post'
 import eventHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/event.post'
+import replyHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/reply.post'
 import handOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/safeguarding.post'
 import exportHandler from '../../../../server/api/admin/f/[id]/responses/export.get'
 import withdrawHandler from '../../../../server/api/admin/f/[id]/withdraw.post'
@@ -124,6 +125,7 @@ function app() {
     ['post', '/api/admin/f/:id/responses/:rid/move', moveHandler],
     ['post', '/api/admin/f/:id/responses/:rid/delete', deleteHandler],
     ['post', '/api/admin/f/:id/responses/:rid/event', eventHandler],
+    ['post', '/api/admin/f/:id/responses/:rid/reply', replyHandler],
     ['post', '/api/admin/f/:id/responses/:rid/safeguarding', handOverHandler],
     ['put', '/api/admin/f/:id/responses/:rid/review', reviewHandler],
     ['post', '/api/admin/f/:id/responses/:rid/review/conflict', conflictHandler],
@@ -1496,6 +1498,7 @@ describe('admin routes for each P4 role (#165)', () => {
       ['submissions.move', 'submissions.decide'],
     ],
     ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/event`, ['submissions.move']],
+    ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/reply`, ['submissions.move']],
     ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/delete`, ['submissions.read']],
     ['POST', `/api/admin/f/${FORM}/responses/${RESPONSE}/safeguarding`, ['submissions.read']],
     // Reviews (#196).

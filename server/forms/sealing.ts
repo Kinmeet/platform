@@ -64,6 +64,13 @@ export const reviewPlace = (
   column: 'comment' | 'reviewer_name',
 ): Place => ({ table: 'forms_reviews', id: `${roundId}:${reviewer}`, column })
 
+/** A message's text in `mail_messages` (#396). */
+export const mailPlace = (messageId: string): Place => ({
+  table: 'mail_messages',
+  id: messageId,
+  column: 'body',
+})
+
 /** What migration 0016 puts in front of a value it leaves in clear. */
 export const CLEAR_MARK = 'p0.'
 
@@ -105,6 +112,8 @@ export interface ResealCounts {
   addresses: number
   reasons: number
   reviews: number
+  /** Mail kept about a response (#396). */
+  mail: number
   /** Values that would not open, so were left as they are: the job then reports a failure. */
   failed: number
 }
@@ -144,7 +153,14 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
   const { db, keys } = sdb
   // Rows already sealed with the current key are skipped in SQL; the rest are checked here.
   const current = `e1.v${keys.current.version}.*`
-  const counts: ResealCounts = { answers: 0, addresses: 0, reasons: 0, reviews: 0, failed: 0 }
+  const counts: ResealCounts = {
+    answers: 0,
+    addresses: 0,
+    reasons: 0,
+    reviews: 0,
+    mail: 0,
+    failed: 0,
+  }
 
   const answers = await db
     .prepare(
@@ -234,6 +250,21 @@ export async function resealForms(sdb: SealedDb): Promise<ResealCounts> {
          WHERE id = ? AND reviewer_name = ? AND comment IS ?`,
       )
       .bind(name, comment, r.id, r.reviewer_name, r.comment)
+      .run()
+    return meta.changes ?? 0
+  })
+
+  // Mail text is never stored in clear, so only a rotation re-seals it (#396).
+  const mail = await db
+    .prepare(`SELECT id, body FROM mail_messages WHERE body NOT GLOB ? ORDER BY random() LIMIT ?`)
+    .bind(current, RESEAL_BATCH)
+    .all<{ id: string; body: string }>()
+  counts.mail = await each(mail.results, counts, async (m) => {
+    const sealed = await resealStored(keys, mailPlace(m.id), m.body)
+    if (sealed === m.body) return 0
+    const { meta } = await db
+      .prepare(`UPDATE mail_messages SET body = ? WHERE id = ? AND body = ?`)
+      .bind(sealed, m.id, m.body)
       .run()
     return meta.changes ?? 0
   })

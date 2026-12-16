@@ -29,6 +29,8 @@ interface Loaded {
   form: string | null
   overview: Overview | null
   setup: string | null
+  /** Whether replies go out from hello@ here (#396). */
+  sending?: 'live' | 'capture' | null
   can: {
     reply: boolean
     delete: boolean
@@ -426,6 +428,7 @@ async function toggle() {
         :message-id="openId"
         :delete-after="overview.messages.find((m) => m.id === openId)?.deleteAfter ?? null"
         :can="data.can"
+        :sending="data.sending ?? null"
         @close="closeMessage()"
         @changed="changed"
       />

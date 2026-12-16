@@ -224,6 +224,12 @@ export const bodyLimitPatterns: readonly { method: string; pattern: RegExp; limi
     pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}\/review$/,
     limit: 16 * 1024,
   },
+  // A say hello reply: 10,000 characters, as JSON with room for escapes (#396).
+  {
+    method: 'POST',
+    pattern: /^\/api\/admin\/f\/[0-9a-f-]{36}\/responses\/[0-9a-f-]{36}\/reply$/,
+    limit: 64 * 1024,
+  },
   // Creating a form sends its settings.
   { method: 'POST', pattern: /^\/api\/admin\/f$/, limit: 8 * 1024 },
 ]

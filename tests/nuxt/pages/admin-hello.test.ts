@@ -34,6 +34,9 @@ let asked: Record<string, unknown>[]
 let posted: { path: string; body: unknown }[]
 let wrappers: { unmount: () => void }[] = []
 let answers: Record<string, unknown>
+let sending: 'live' | 'capture' | null
+let mail: Record<string, unknown>[]
+let replyRefusal: string | null
 
 const message = (id: string, callName: string, days: number, replied: number | null) => ({
   id,
@@ -48,6 +51,9 @@ beforeEach(() => {
   clearNuxtData('admin:hello')
   answers = { call_name: 'Sample Otter', message: 'Is there a meet\nnear the coast?' }
   refusal = null
+  sending = null
+  mail = []
+  replyRefusal = null
   setup = null
   asked = []
   posted = []
@@ -82,6 +88,7 @@ registerEndpoint('/api/admin/hello', {
       form: overview ? FORM : null,
       overview,
       setup,
+      sending,
       can,
     }
   }),
@@ -98,7 +105,24 @@ registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}`, {
       moves: [],
     },
     version: { number: 2, definition: withExtra },
+    mail,
   })),
+})
+registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}/reply`, {
+  method: 'POST',
+  handler: defineEventHandler(async (event) => {
+    const body = (await readBody(event)) as { text: string }
+    posted.push({ path: 'reply', body })
+    if (replyRefusal) {
+      setResponseStatus(event, 502)
+      return { ok: false, error: replyRefusal }
+    }
+    mail = [
+      ...mail,
+      { id: `m${mail.length}`, direction: 'out', text: body.text, at: now(), byYou: true },
+    ]
+    return { ok: true, id: 'm', captured: sending === 'capture' }
+  }),
 })
 for (const path of ['event', 'safeguarding', 'delete'])
   registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}/${path}`, {
@@ -210,6 +234,93 @@ describe('say hello messages', () => {
       ),
     )
     expect(wrapper.text()).not.toContain('Marked as replied. It now shows under Replied.')
+  })
+
+  it('sends a reply from hello@ and shows it on our side of the conversation', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Sent from hello@kinmeet.org.uk.')
+    expect(dialog.textContent).not.toContain('test site')
+    const box = dialog.querySelector('textarea')!
+    // The box has a visible label.
+    expect(dialog.querySelector(`label[for="${box.id}"]`)?.textContent).toContain('Your reply')
+    box.value = 'Yes, there is one by the beach.'
+    box.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const send = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Send reply',
+    )!
+    send.click()
+    await vi.waitFor(() =>
+      expect(posted).toEqual([
+        { path: 'reply', body: { text: 'Yes, there is one by the beach.' } },
+      ]),
+    )
+    await vi.waitFor(() =>
+      expect(dialog.querySelector('.hello-bubble--ours')?.textContent).toContain(
+        'Yes, there is one by the beach.',
+      ),
+    )
+    expect(dialog.querySelector('[role="status"]')?.textContent).toContain('Reply sent.')
+    expect(dialog.textContent).toContain('You, ')
+    expect(document.activeElement).toBe(dialog.querySelector('textarea'))
+    // Marking by hand stays, for a reply sent another way.
+    expect(dialog.textContent).toContain('I replied another way')
+    await expectNoAxeViolations(dialog)
+  })
+
+  it('says a test site keeps the reply but sends nothing', async () => {
+    sending = 'capture'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('This is a test site, so nothing is really emailed.')
+  })
+
+  it('asks for some words before sending, and says when sending fails', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    const send = () =>
+      Array.from(dialog.querySelectorAll('button'))
+        .find((b) => b.textContent?.trim() === 'Send reply')!
+        .click()
+    send()
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Write your reply first.'))
+    expect(posted).toEqual([])
+    expect(document.activeElement).toBe(dialog.querySelector('textarea'))
+
+    replyRefusal = 'send_failed'
+    const box = dialog.querySelector('textarea')!
+    box.value = 'Hello.'
+    box.dispatchEvent(new Event('input'))
+    await flushPromises()
+    send()
+    await vi.waitFor(() =>
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+        "The reply couldn't be sent. Nothing was saved.",
+      ),
+    )
+  })
+
+  it('offers no reply box where sending is not set up', async () => {
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Mark as replied'),
+    )
+    expect(document.querySelector('[role="dialog"] textarea')).toBeNull()
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      "Sending from this page isn't set up yet.",
+    )
   })
 
   it('shows every other answer, so nothing is missed before passing it on', async () => {

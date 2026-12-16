@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types'
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import {
   evaluate,
   firstStage,
@@ -101,6 +101,11 @@ export async function recordEvent(
   name: unknown,
   actor: string,
   now = nowSeconds(),
+  /**
+   * Statements that run in the same batch after the event is recorded, such as storing the reply
+   * that was sent (#396), so the reply and the event are kept together or not at all.
+   */
+  extra: D1PreparedStatement[] = [],
 ): Promise<EventResult> {
   if (!RETENTION_EVENTS.includes(name as RetentionEvent)) return 'not_counted'
   const rule = ruleOf(version)
@@ -159,6 +164,15 @@ export async function recordEvent(
         `@${name}`,
         now,
       ),
+    ...extra,
+    // Mail about the response is kept as long as the response is (12 months from the last reply
+    // for say hello), so every message moves on with it (#396).
+    db
+      .prepare(
+        `UPDATE mail_messages SET delete_after = (SELECT delete_after FROM forms_responses WHERE id = ?1)
+         WHERE response_id = ?1`,
+      )
+      .bind(responseId),
   ])
   const updated = results[counted.length]
   return (updated?.meta.changes ?? 0) === 1 ? 'recorded' : 'already_told'
@@ -411,6 +425,24 @@ function openAddress(
   if (row.address_ciphertext !== null)
     return openStored(sdb.keys, addressPlace(responseId), row.address_ciphertext)
   return Promise.resolve(row.address)
+}
+
+/**
+ * A kept response's reply address, opened only to send it mail (#396), or null when it has none or
+ * is past its deletion date. Never returned to a page.
+ */
+export async function responseAddress(
+  sdb: SealedDb,
+  responseId: string,
+  now = nowSeconds(),
+): Promise<string | null> {
+  const row = await sdb.db
+    .prepare(
+      `SELECT address, address_ciphertext FROM forms_responses WHERE id = ? AND delete_after > ?`,
+    )
+    .bind(responseId, now)
+    .first<{ address: string | null; address_ciphertext: string | null }>()
+  return row ? openAddress(sdb, responseId, row) : null
 }
 
 /**
@@ -682,8 +714,9 @@ export async function deleteResponse(
     .bind(responseId, formId)
     .first()
   if (!there) return false
-  const [, , , , removed] = await db.batch([
-    // Answers, moves and reviews first: D1 counts what a cascade removes in `changes`.
+  const [, , , , , removed] = await db.batch([
+    // Answers, moves, reviews and mail first: D1 counts what a cascade removes in `changes`.
+    db.prepare(`DELETE FROM mail_messages WHERE response_id = ?`).bind(responseId),
     db.prepare(`DELETE FROM forms_answers WHERE response_id = ?`).bind(responseId),
     db.prepare(`DELETE FROM forms_moves WHERE response_id = ?`).bind(responseId),
     ...deleteReviewsStatements(db, responseId),

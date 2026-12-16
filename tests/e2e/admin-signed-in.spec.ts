@@ -697,7 +697,10 @@ test.describe('the admin areas', () => {
     await expect(page).toHaveURL(/message=/)
     await expect(dialog).toContainText('test.kestrel@example.org')
     await expect(dialog).toContainText('Do they need to stay the whole time?')
-    await expect(dialog.getByRole('button', { name: 'Mark as replied' })).toBeVisible()
+    // This Worker is a test site, so replies are kept but never emailed (#396).
+    await expect(dialog.getByRole('textbox', { name: 'Your reply' })).toBeVisible()
+    await expect(dialog).toContainText('This is a test site, so nothing is really emailed.')
+    await expect(dialog.getByRole('button', { name: 'I replied another way' })).toBeVisible()
     await expectNoAxeFailures(page)
 
     // A check before passing it on, which says what happens, and can be backed out of.
@@ -711,6 +714,26 @@ test.describe('the admin areas', () => {
     await expect(dialog).toBeHidden()
     await expect(opener).toBeFocused()
     await expect(page).not.toHaveURL(/message=/)
+  })
+
+  test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
+    // Sample Wren was already replied to, so the waiting counts other tests check don't change.
+    await open(page, '/admin/hello?show=replied')
+    await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
+    const box = dialog.getByRole('textbox', { name: 'Your reply' })
+    await dialog.getByRole('button', { name: 'Send reply' }).click()
+    await expect(dialog).toContainText('Write your reply first.')
+    await expect(box).toBeFocused()
+    await box.fill('Yes: the link is on the Discord page of the website.')
+    await dialog.getByRole('button', { name: 'Send reply' }).click()
+    await expect(dialog.getByRole('status')).toContainText(
+      'Reply kept, but not emailed, because this is a test site.',
+    )
+    await expect(dialog).toContainText('Yes: the link is on the Discord page of the website.')
+    await expect(dialog).toContainText('You, ')
+    await expect(box).toHaveValue('')
+    await expectNoAxeFailures(page)
   })
 
   test('applications lists the application forms only, and their screens come back to it', async ({
