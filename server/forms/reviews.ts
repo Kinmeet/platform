@@ -113,7 +113,11 @@ export function openRoundStatement(
  */
 const MOVED = ` AND EXISTS (SELECT 1 FROM forms_moves WHERE id = ?)`
 
-/** Closes any round a response has open, as it moves to `to`. What was written stays for the record. */
+/**
+ * Closes any round a response has open, as it moves to `to`. What was written stays for the record.
+ * Unlike the round-open and unlink statements, `moveId` is required: a move is its only caller, and
+ * a late identical move must close nothing.
+ */
 export function closeRoundsStatement(
   db: D1Database,
   responseId: string,
