@@ -170,6 +170,11 @@ export interface ListedForm extends StoredForm {
   kept: number
   /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
   waiting: number
+  /**
+   * When the oldest of the waiting ones arrived (Unix seconds), or `null` when none waits. A time
+   * only, for the overview's "oldest waiting" line: never whose it is or what it says.
+   */
+  oldestWaitingAt: number | null
 }
 
 /**
@@ -194,7 +199,10 @@ export async function listForms(
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?) AS kept,
          (SELECT COUNT(*) FROM forms_responses r
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?
-            AND r.decided_at IS NULL) AS waiting
+            AND r.decided_at IS NULL) AS waiting,
+         (SELECT MIN(r.received_at) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.decided_at IS NULL) AS oldest_waiting_at
        FROM forms_forms
        ${
          pendingOnly
@@ -204,13 +212,21 @@ export async function listForms(
        }
        ORDER BY slug`,
     )
-    .bind(now, now)
-    .all<FormRow & { purpose: unknown; kept: number; waiting: number }>()
+    .bind(now, now, now)
+    .all<
+      FormRow & {
+        purpose: unknown
+        kept: number
+        waiting: number
+        oldest_waiting_at: number | null
+      }
+    >()
   return results.map((row) => ({
     ...toForm(row),
     purpose: typeof row.purpose === 'string' ? row.purpose : null,
     kept: row.kept,
     waiting: row.waiting,
+    oldestWaitingAt: row.oldest_waiting_at ?? null,
   }))
 }
 

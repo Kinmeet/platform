@@ -119,21 +119,27 @@
   height: 100%;
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--colour-rule);
-  border-radius: var(--radius-note);
+  border-radius: var(--radius-patch);
   background: var(--colour-elevated);
   color: var(--colour-text);
   text-decoration: none;
-  transition: box-shadow var(--press-duration);
+  transition:
+    transform var(--press-duration),
+    box-shadow var(--press-duration);
 }
 .admin-tile:hover {
   color: var(--colour-text);
   border-color: var(--colour-outline);
   box-shadow: var(--shadow-button-small);
 }
-/* Something waiting: the site's patch outline and shadow, as well as the number. */
+/* Something waiting: a full patch, the bark outline and the wilder-green shadow. */
 .admin-tile--urgent {
-  border: var(--border-thin);
-  box-shadow: var(--shadow-button-small);
+  border: var(--border);
+  box-shadow: var(--shadow-patch);
+}
+.admin-tile--urgent:hover {
+  transform: translate(2px, 2px);
+  box-shadow: 4px 4px 0 var(--colour-wilder-green);
 }
 .admin-tile__name {
   font-family: var(--font-display);
@@ -146,62 +152,71 @@
 .admin-tile__count {
   display: block;
   font-family: var(--font-display);
-  font-size: 2.5rem;
+  font-size: 3rem;
   font-weight: var(--weight-display);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.1;
   color: var(--colour-text);
 }
-
-/* A list of areas: one patch, rows divided by a rule, an icon column so every name starts level. */
-.admin-list {
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--colour-rule);
-  border-radius: var(--radius-note);
-  background: var(--colour-elevated);
+/* A nought is quiet: the same size, in the muted text colour. */
+.admin-tile__count--none {
+  color: var(--colour-text-muted);
 }
-/* Rounded rows instead of clipping, so a link's focus ring is never cut off (Robin, #372). */
-.admin-list > li:first-child .admin-list__row {
-  border-start-start-radius: var(--radius-note);
-  border-start-end-radius: var(--radius-note);
-}
-.admin-list > li:last-child .admin-list__row {
-  border-end-start-radius: var(--radius-note);
-  border-end-end-radius: var(--radius-note);
-}
-.admin-list > li + li {
-  border-top: 1px solid var(--colour-rule);
-}
-.admin-list__row {
+.admin-tile__foot {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  color: var(--colour-text);
-  text-decoration: none;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
 }
-.admin-list__row:hover {
-  background: var(--colour-cream);
-  color: var(--colour-text);
+
+/* Safeguarding, for the lead and deputy: a band of its own above the numbers. Sunwarm when
+   something hasn't been opened, sand when there is nothing new. */
+.admin-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-sand);
 }
-.admin-list__icon {
+.admin-band--waiting {
+  border: var(--border);
+  background: var(--colour-sunwarm-light);
+  box-shadow: var(--shadow-button);
+}
+.admin-band__icon {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 3rem;
+  height: 3rem;
+  border: var(--border-thin);
   border-radius: var(--radius-pill);
-  background: var(--colour-selected);
-  color: var(--colour-heading);
+  background: var(--colour-elevated);
+  color: var(--colour-bark);
 }
-.admin-list__name {
-  display: block;
-  color: var(--colour-link);
-  font-weight: var(--weight-bold);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.2em;
+.admin-shell .admin-band__title {
+  color: var(--colour-bark);
+  font-size: 1.375rem;
+}
+.admin-band__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* Quick actions: small patch buttons that wrap, never a second menu. */
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
 }
 
 /* Lists drawn as menus or tiles carry no bullets (there is no preflight reset, #209). */

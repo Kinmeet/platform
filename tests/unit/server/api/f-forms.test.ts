@@ -1618,7 +1618,13 @@ describe('admin routes on responses', () => {
           unknown
         >[]
       ).find((form) => form.id === id)
-    expect(await listed()).toMatchObject({ kept: 1, waiting: 1 })
+    const received = (
+      await env.DB.prepare(`SELECT received_at FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ received_at: number }>()
+    )?.received_at
+    // The overview's "oldest waiting" line: when the oldest undecided one arrived, a time only.
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 1, oldestWaitingAt: received })
     // Moving on without a decision leaves it waiting.
     expect(
       (
@@ -1638,7 +1644,7 @@ describe('admin routes on responses', () => {
         })
       ).status,
     ).toBe(200)
-    expect(await listed()).toMatchObject({ kept: 1, waiting: 0 })
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 0, oldestWaitingAt: null })
   })
 
   it('leaves out responses past their deletion date, as the export does (#322)', async () => {
@@ -1659,6 +1665,7 @@ describe('admin routes on responses', () => {
     expect(forms.find((form) => form.id === id)).toMatchObject({
       kept: 0,
       waiting: 0,
+      oldestWaitingAt: null,
       responseCount: 1,
     })
   })
