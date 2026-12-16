@@ -73,6 +73,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     // Setting up a passkey from an enrolment link, and the passkey re-check (#232). Not indexed.
     { path: '/passkey/enrol', form: false },
     { path: '/passkey/confirm', form: false },
+    // Where an email sign-in link lands (#232); it uses the link only when the button is pressed. Not indexed.
+    { path: '/sign-in-link', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.
@@ -130,6 +132,9 @@ export const accessRoutes: readonly string[] = [
   '/admin/people/00000000-0000-4000-8000-0000000f0401',
   '/admin/groups',
   '/admin/groups/00000000-0000-4000-8000-0000000f0301',
+  // The volunteer directory and its groups page (#234).
+  '/admin/directory',
+  '/admin/directory/groups',
 ]
 
 /**

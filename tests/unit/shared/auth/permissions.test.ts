@@ -32,6 +32,20 @@ describe('role permissions', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
   })
 
+  it('let only network-wide roles see the directory (#234)', () => {
+    const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
+    // Not the developer (plan 5.6), not helpers, who read no one else's data (plan 5.4, #231),
+    // and not the group roles, which act in their own group only (ADR-0016; Ezra, #334).
+    const excluded: readonly string[] = [
+      'developer',
+      'helper',
+      'organiser',
+      'group_safeguarding_contact',
+    ]
+    expect(readers).toEqual(p4Roles.filter((role) => !excluded.includes(role)))
+    expect(freshPermissions.has('directory.read')).toBe(false)
+  })
+
   it('need a fresh passkey for publishing, second approval, export, delete, safeguarding and the sensitive people actions', () => {
     expect([...freshPermissions].sort()).toEqual(
       [
@@ -73,6 +87,7 @@ describe('role permissions', () => {
     expect([...permissionsFor(roles)].sort()).toEqual(
       [
         'audit.read',
+        'directory.read',
         'groups.manage',
         'people.read',
         'safeguarding.hand_over',

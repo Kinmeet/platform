@@ -63,6 +63,34 @@ for (const path of accessRoutes) {
   })
 }
 
+test('The directory shows active colleagues by community name, role and group only (#234)', async ({
+  page,
+}) => {
+  await open(page, '/admin')
+  await page.getByRole('link', { name: 'Directory' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
+  const table = page.getByRole('table')
+  await expect(table.getByRole('rowheader', { name: 'Test Ash' })).toBeVisible()
+  await expect(table.getByRole('rowheader', { name: 'Test Birch' })).toBeVisible()
+  // The role comes from the team that Sample Group sits inside.
+  await expect(table.getByText('Central team').first()).toBeVisible()
+  await expect(table.getByRole('link', { name: 'Sample Group (manager)' })).toBeVisible()
+  // Suspended people are left out, and no sign-in address is ever shown.
+  await expect(page.getByText('Test Suspended')).toHaveCount(0)
+  await expect(page.locator('main')).not.toContainText('@')
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('link', { name: 'Groups and teams' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory/groups')
+  const sample = page.getByRole('region', { name: /Sample Group/ })
+  await expect(sample.getByRole('link', { name: 'All group volunteers' })).toBeVisible()
+  await expect(sample.getByText('Test Ash')).toBeVisible()
+  await expect(sample.getByText('Test Birch')).toBeVisible()
+  const team = page.getByRole('region', { name: /All group volunteers/ })
+  await expect(team.getByRole('link', { name: 'Sample Group' })).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
 test('Sign out ends the session and leaves the admin screens', async ({ page, context }) => {
   // Its own session, so ending it leaves the other tests signed in.
   await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${SIGN_OUT_SESSION_VALUE}` })

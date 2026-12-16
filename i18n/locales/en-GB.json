@@ -1308,7 +1308,45 @@
         "waiting": "Waiting for a decision"
       }
     },
-    "nothing_yet": "There's nothing here for your role yet."
+    "nothing_yet": "There's nothing here for your role yet.",
+    "directory_link": "Directory",
+    "directory_help": "See who else volunteers, by community name, with their roles and groups.",
+    "directory": {
+      "title": "Directory",
+      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
+      "groups_link": "Groups and teams",
+      "people_link": "People",
+      "loading": "Loading…",
+      "try_again": "Try again",
+      "none": "Nobody is listed yet.",
+      "name": "Name",
+      "roles": "Roles",
+      "groups": "Groups",
+      "no_roles": "No roles",
+      "no_groups": "No groups",
+      "scoped_role": "{role} for {group}",
+      "manages": "{group} (manager)",
+      "refusals": {
+        "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
+        "forbidden": "Your roles don't include the directory.",
+        "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
+        "failed": "Something went wrong. Try again."
+      },
+      "group_page": {
+        "title": "Groups and teams",
+        "lead": "Local groups and teams, with who manages each and who is in it. Everyone in a group inside another also counts as being in that one.",
+        "none": "No groups have been set up yet.",
+        "local_group": "Local group",
+        "team": "Team",
+        "roles": "Roles that come with being in it",
+        "managers": "Managed by",
+        "members": "Members",
+        "no_managers": "Nobody manages this group yet.",
+        "no_members": "No members yet.",
+        "inside": "Sits inside",
+        "subgroups": "Groups inside it"
+      }
+    }
   },
   "error_page": {
     "not_found": {
@@ -1557,6 +1595,20 @@
       "heading": "Signing in through Kinmeet mail",
       "intro": "Until everyone has a passkey here, you can still sign in through Kinmeet mail.",
       "button": "Sign in through Kinmeet mail"
+    },
+    "email": {
+      "heading": "Signing in with an email link",
+      "intro": "If you help at a local group and signed up with your own email address, we can email you a link to sign in.",
+      "label": "Your email address",
+      "hint": "Use the address you gave when you signed up to help.",
+      "button": "Email me a link",
+      "sent": "If that address can sign in here, we have sent it a link. It works once, for 15 minutes. Check your inbox, and your spam folder too.",
+      "problem": {
+        "bad_request": "Enter your whole email address.",
+        "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+        "unavailable": "We cannot send sign-in links just now. Please try again later.",
+        "failed": "Something went wrong. Please try again."
+      }
     }
   },
   "passkey": {
@@ -1600,6 +1652,31 @@
       "button": "Set up a passkey",
       "confirm": "Confirm with Kinmeet mail",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
+    }
+  },
+  "signInLink": {
+    "title": "Sign in with your link",
+    "intro": "Press the button to finish signing in. The link works once, for 15 minutes.",
+    "button": "Sign in",
+    "problem": {
+      "link_missing": "This page needs the whole link from your email. Open the link again, exactly as you received it.",
+      "link_expired": "This link has expired or has already been used. Ask for a new one on the sign-in page.",
+      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask your group's organiser.",
+      "no_role": "Your account does not have a role here yet. Ask your group's organiser if you think it should.",
+      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+      "unavailable": "Signing in is not available here just now. Please try again in a few minutes.",
+      "failed": "Something went wrong. Please try again."
+    },
+    "again": "Ask for a new link"
+  },
+  "email": {
+    "signInLink": {
+      "subject": "Your link to sign in to Kinmeet",
+      "greeting": "Hello,",
+      "intro": "Here is your link to sign in to Kinmeet:",
+      "expiry": "It works once, for 15 minutes.",
+      "ignore": "If you did not ask for this, you can ignore this email. Nobody can sign in without the link.",
+      "noReply": "Replies to this address are not read."
     }
   }
 }

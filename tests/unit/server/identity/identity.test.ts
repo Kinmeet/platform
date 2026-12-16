@@ -465,7 +465,9 @@ describe('roles', () => {
     })
     // The central team's own permissions, people admin included (#230).
     expect([...mail.permissions].sort()).toEqual(
+      // The central team's own permissions, the directory included (#234).
       [
+        'directory.read',
         'groups.manage',
         'people.read',
         'safeguarding.hand_over',

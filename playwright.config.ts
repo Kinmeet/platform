@@ -91,7 +91,7 @@ export default defineConfig({
     // scan (#192). Its own database, so the two never share state.
     {
       command: [
-        ...freshDatabase(SIGNED_IN_PERSIST_DIR, 'seed-forms', 'seed-admin'),
+        ...freshDatabase(SIGNED_IN_PERSIST_DIR, 'seed-forms', 'seed-admin', 'seed-directory'),
         [
           `bunx wrangler dev --ip 127.0.0.1 --port ${SIGNED_IN_PORT}`,
           `--persist-to ${SIGNED_IN_PERSIST_DIR}`,
