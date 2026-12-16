@@ -66,7 +66,7 @@ watch(
     await nextTick()
     const active = document.activeElement
     if (active && active !== document.body && split.value?.contains(active)) return
-    const row = split.value?.querySelector<HTMLElement>(`[data-group="${before}"]`)
+    const row = split.value?.querySelector<HTMLElement>(`[data-group="${CSS.escape(before)}"]`)
     if (row && row.offsetParent !== null) row.focus()
     else split.value?.querySelector<HTMLElement>('#groups-list-title')?.focus()
   },

@@ -21,7 +21,10 @@ interface Reservation {
   /** A migration that depends on this one, so cannot land first. */
   requiredBy?: number
 }
-const reserved: Record<number, Reservation> = {}
+const reserved: Record<number, Reservation> = {
+  // Say hello replies kept from hello@, still open when #409 took 0034.
+  33: { file: '0033_mail_messages.sql', pr: 411, until: '2026-12-23' },
+}
 
 // Numbers given up before they reached `main`, so no database ever recorded them. Never reuse one.
 const retired: Record<number, string> = {

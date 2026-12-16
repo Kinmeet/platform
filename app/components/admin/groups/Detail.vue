@@ -13,7 +13,8 @@ const route = useRoute()
 
 const { data, status, error, refresh } = useFetch<GroupDetail>(
   () => `/api/admin/groups/${encodeURIComponent(props.id)}`,
-  { server: false, key: `admin:group:${props.id}`, watch: [() => props.id] },
+  // Keyed by the open group, so another group's data never shows while this one loads (Theo, #409).
+  { server: false, key: () => `admin:group:${props.id}` },
 )
 useHead({ title: () => data.value?.group.name ?? t('admin.groups.title') })
 const refusal = computed(() => (error.value ? (refusalOf(error.value) ?? 'failed') : null))
@@ -38,11 +39,14 @@ const busy = ref<string | null>(null)
 async function post(path: string, body: Record<string, unknown> = {}) {
   // Typed as a plain string, so $fetch doesn't narrow it to the GET route of the same name.
   const url: string = `/api/admin/groups/${encodeURIComponent(props.id)}${path}`
-  await $fetch(url, {
-    method: 'POST',
-    body,
-    retry: 0,
-  })
+  // A change that needs a fresh passkey asks for it in the page's modal, then runs once more.
+  await withPasskeyCheck(() =>
+    $fetch(url, {
+      method: 'POST',
+      body,
+      retry: 0,
+    }),
+  )
 }
 
 /**
@@ -335,9 +339,12 @@ const candidates = computed(() => {
     .sort((a, b) => a.callName.localeCompare(b.callName, 'en-GB'))
     .slice(0, 8)
 })
-watch(find, async () => {
+watch([find, everyone], async () => {
   await nextTick()
-  matchText.value = t('admin.groups.can_add_count', { count: candidates.value.length })
+  matchText.value =
+    find.value.trim() && everyone.value
+      ? t('admin.groups.can_add_count', { count: candidates.value.length })
+      : ''
 })
 function add(person: { id: string; callName: string }) {
   const role = addRole.value
@@ -397,8 +404,15 @@ takeCreatedRefusal()
     <p v-if="status === 'pending' && !data" role="status" class="groups-detail__pad">
       {{ t('admin.groups.loading_one') }}
     </p>
-    <div v-else-if="refusal" role="alert" class="groups-detail__pad" tabindex="-1" data-refusal>
-      <AdminPeopleRefusal :code="refusal" />
+    <div v-else-if="refusal" class="groups-detail__pad flex flex-col gap-3">
+      <!-- The way back on a phone, where the list is hidden while a group is open (Robin, #409). -->
+      <NuxtLink to="/admin/groups" class="groups-detail__back">
+        <UIcon name="i-lucide-chevron-left" class="size-4" aria-hidden="true" />
+        {{ t('admin.groups.all') }}
+      </NuxtLink>
+      <div role="alert" tabindex="-1" data-refusal>
+        <AdminPeopleRefusal :code="refusal" />
+      </div>
     </div>
     <template v-else-if="data && group">
       <header class="groups-detail__head">
@@ -560,7 +574,9 @@ takeCreatedRefusal()
                 <UIcon name="i-lucide-award" class="size-4" aria-hidden="true" />
                 {{ rolesText }}
               </span>
-              <span class="text-sm text-muted">{{ t('admin.groups.gives_who') }}</span>
+              <span class="text-sm text-muted">{{
+                t('admin.groups.gives_who', { roles: rolesText })
+              }}</span>
             </template>
             <span v-else class="text-muted">{{ t('admin.groups.gives_nothing') }}</span>
           </dd>

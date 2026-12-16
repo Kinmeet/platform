@@ -22,9 +22,11 @@ export default defineEventHandler(async (event) => {
   const parentId = idParam(event, 'pid')
   const { store } = await peopleContext(event)
   const now = nowSeconds()
-  const authority = await nestingAuthority(event, store, actor, parentId, id, now, false)
-  if (!authority) return { ok: false, error: 'approval_required' }
+  // Not inside that team (or either is unknown): 404 before any passkey or role check.
   if (!(await nestingOf(store, id)).parentIds.includes(parentId)) notFound()
+  const authority = await nestingAuthority(event, store, actor, parentId, id, now, false)
+  // Taking a group out never needs the board, so this only narrows the type.
+  if (!authority) return { ok: false, error: 'approval_required' }
   await identityCall(() =>
     unnestGroup(store, parentId, id, actor.id, authority, now, [
       auditEntry(store, actor, 'unnest_group', `${parentId}/${id}`, now),

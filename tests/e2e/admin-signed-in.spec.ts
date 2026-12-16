@@ -4,6 +4,7 @@ import { accessRoutes, draftRoutes } from '../../shared/routes'
 import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
+  APPS_SESSION_VALUE,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SESSION_VALUE,
@@ -51,6 +52,16 @@ async function open(page: Page, path: string) {
 }
 
 async function expectNoAxeFailures(page: Page) {
+  // A modal fades in; scan what is drawn once it has settled, not a frame half-way through.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        // An animation cut short (a button's spinner swapped out) rejects; it has settled too.
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  )
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   const failures = results.violations.map((violation) => ({
     rule: violation.id,
@@ -83,21 +94,46 @@ test('The directory shows active colleagues by community name, role and group on
   await expect(table.getByRole('rowheader', { name: 'Test Birch' })).toBeVisible()
   // The role comes from the team that Sample Group sits inside.
   await expect(table.getByText('Central team').first()).toBeVisible()
-  await expect(table.getByRole('link', { name: 'Sample Group (manager)' })).toBeVisible()
   // Suspended people are left out, and no sign-in address is ever shown.
   await expect(page.getByText('Test Suspended')).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText('@')
   await expectNoAxeFailures(page)
 
-  await page.getByRole('main').getByRole('link', { name: 'Groups and teams' }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory/groups')
-  const sample = page.getByRole('region', { name: /Sample Group/ })
-  await expect(sample.getByRole('link', { name: 'All group volunteers' })).toBeVisible()
-  await expect(sample.getByText('Test Ash')).toBeVisible()
-  await expect(sample.getByText('Test Birch')).toBeVisible()
-  const team = page.getByRole('region', { name: /All group volunteers/ })
-  await expect(team.getByRole('link', { name: 'Sample Group' })).toBeVisible()
+  // A group: who manages it above its members, and who each member reports to.
+  const groups = page.getByRole('navigation', { name: 'Groups' })
+  await groups.getByRole('link', { name: /^Sample Group\s*2 people$/ }).click()
+  await expect(page).toHaveURL((url) => url.searchParams.get('group') === 'sample')
+  await expect(page.getByRole('heading', { level: 2, name: 'Sample Group' })).toBeVisible()
+  await expect(groups.locator('[aria-current="page"]')).toHaveCount(1)
+  await expect(groups.locator('[aria-current="page"]')).toHaveAttribute(
+    'href',
+    '/admin/directory?group=sample',
+  )
+  const managers = page.getByRole('region', { name: 'Managed by' })
+  await expect(managers.getByRole('button', { name: /Test Ash/ })).toBeVisible()
+  const members = page.getByRole('region', { name: 'Members' })
+  const birch = members.getByRole('row', { name: /Test Birch/ })
+  await expect(birch.getByRole('cell', { name: 'Test Ash' })).toBeVisible()
   await expectNoAxeFailures(page)
+
+  // Search narrows the list and says how many it shows.
+  await page.getByRole('searchbox', { name: 'Search Sample Group' }).fill('Birch')
+  await expect(page.getByText('Showing 1 of 2')).toBeVisible()
+
+  // A person opens in a slide-over, with their reporting line.
+  await members.getByRole('button', { name: 'Test Birch' }).click()
+  const profile = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(profile.getByRole('button', { name: 'Test Ash' }).first()).toBeVisible()
+  await expect(profile).not.toContainText('@')
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(profile).toHaveCount(0)
+
+  // A group nobody manages says so.
+  await groups.getByRole('link', { name: /^All group volunteers\s*\d+ people$/ }).click()
+  await expect(
+    page.getByText('Nobody manages All group volunteers yet.', { exact: true }),
+  ).toBeVisible()
 })
 
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
@@ -112,6 +148,12 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   // The trail leads back to the overview.
   const trail = page.getByRole('navigation', { name: 'You are here' })
   await expect(trail.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/admin')
+  // A plain way back to the public site, not only the wordmark (#398).
+  await expect(
+    page
+      .getByRole('complementary')
+      .getByRole('link', { name: 'Go to the Kinmeet website', exact: true }),
+  ).toHaveAttribute('href', '/')
 
   // A phone: the sidebar is hidden, the menu button opens it, and nothing scrolls sideways.
   await page.setViewportSize({ width: 320, height: 640 })
@@ -145,6 +187,13 @@ test('the sidebar keeps its names when narrowed, and moving page puts focus on i
   // Narrowed to icons, every link still has its name (Robin, #372).
   const people = menu.getByRole('link', { name: 'People', exact: true })
   await expect(people).toBeVisible()
+  // The way back to the public site keeps its name too, read out and in a tooltip (#398).
+  const site = page
+    .getByRole('complementary')
+    .getByRole('link', { name: 'Go to the Kinmeet website', exact: true })
+  await expect(site).toHaveAttribute('href', '/')
+  await site.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Go to the Kinmeet website')
   await expectNoAxeFailures(page)
   // Following a sidebar link reads out the new page: focus moves to its heading.
   await people.click()
@@ -217,15 +266,33 @@ async function openTab(page: Page, tab: string) {
 
 test('each tab of the builder passes the scan', async ({ page }) => {
   await open(page, FORM)
-  for (const tab of ['Settings', 'Languages', 'Preview', 'Publish']) {
+  for (const tab of ['Settings', 'Languages']) {
     await openTab(page, tab)
     await expectNoAxeFailures(page)
   }
 })
 
+/** Waits for colours and slide-overs to settle, so the scan sees the finished page. */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0)
+
+test('the builder with its details closed, and its preview, pass the scan', async ({ page }) => {
+  await open(page, FORM)
+  await page.getByRole('button', { name: 'Close the details' }).click()
+  await expect(page.locator('.forms-builder__details')).toHaveCount(0)
+  await settled(page)
+  await expectNoAxeFailures(page)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Preview', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await settled(page)
+  await expectNoAxeFailures(page)
+})
+
 test('a response, and the check before deleting it, pass the scan', async ({ page }) => {
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await expect(page.getByText('Test Applicant')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -235,10 +302,54 @@ test('a response, and the check before deleting it, pass the scan', async ({ pag
   await expectNoAxeFailures(page)
 })
 
-test('the Publish tab, with a problem listed, passes the scan', async ({ page }) => {
+test('the responses as a table and as a board pass the scan (#387)', async ({ page }) => {
+  await open(page, `${FORM}/responses`)
+  await expect(page.locator('.forms-tile').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: 'Board' }).click()
+  await expect(page).toHaveURL(/\?view=board$/)
+  await expect(page.locator('.forms-board__card').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('a card dragged to a stage it can move to moves it, with no policy violation (#403)', async ({
+  page,
+}) => {
+  // The move is answered here, so the seeded response stays where it is for the other tests.
+  let moved: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/move', (route) => {
+    moved = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.getByRole('button', { name: 'Board' }).click()
+  const card = page.locator('.forms-board__card').first()
+  await expect(card).toBeVisible()
+  const from = (await card.boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 })
+  // dnd-kit's style element is in place now; the afterEach check fails on a CSP violation.
+  const target = page.locator('.forms-board__column--takes').first()
+  await expect(target).toBeVisible()
+  const to = (await target.boundingBox())!
+  await page.mouse.move(to.x + to.width / 2, to.y + 40, { steps: 10 })
+  await page.mouse.up()
+  // A move that needs a reason opens the response asking for it; any other is sent at once.
+  await expect
+    .poll(
+      async () => moved !== null || (await page.locator('[role="dialog"] textarea').count()) > 0,
+    )
+    .toBe(true)
+})
+
+test('the publish panel, with a problem listed, passes the scan', async ({ page }) => {
   await open(page, DRAFT)
-  await openTab(page, 'Publish')
-  const panel = page.getByRole('tabpanel', { name: /Publish/ })
+  await page.getByRole('button', { name: /^Publish/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Publish' })
+  await expect(panel).toBeVisible()
+  await settled(page)
   await expect(
     panel.getByRole('listitem').filter({ hasText: 'Answers can be kept for 6 months at most.' }),
   ).toBeVisible()
@@ -263,7 +374,7 @@ test('the alert after someone else saved passes the scan', async ({ page }) => {
 test('the check before passing a response to safeguarding passes the scan', async ({ page }) => {
   // Opened and scanned, never confirmed: nothing is handed over.
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await page.getByRole('button', { name: 'Pass to safeguarding' }).click()
   await expect(page.getByRole('button', { name: 'Yes, pass it on' })).toBeVisible()
@@ -388,7 +499,7 @@ test('a vote to hand in, and the checks before a conflict or a release, pass the
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible()
   await expectNoAxeFailures(page)
 
@@ -476,7 +587,7 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
     true,
   )
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('cell', { name: /3\.5 out of 5/ })).toBeVisible()
   await expect(page.getByText('Weighted total: 8.5 out of 11')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -508,7 +619,7 @@ test('a secret vote asks for no comment', async ({ page }) => {
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByText(/A secret vote takes no comment/)).toBeVisible()
   await expect(page.getByLabel('Comment (optional)')).toHaveCount(0)
   await expectNoAxeFailures(page)
@@ -624,6 +735,12 @@ test('adding a person shows them on the list and their page, which pass the scan
   // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
   await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
   await page.getByRole('button', { name: 'Close this account' }).click()
+  // The passkey re-check opens on the page first (#377); closed without confirming, the
+  // refusal is said and focused as before.
+  const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
   const notice = page.locator('[role="status"][tabindex="-1"]')
   await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
   await expect(notice).toBeFocused()
@@ -633,19 +750,40 @@ test('adding a person shows them on the list and their page, which pass the scan
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
 })
 
-test('adding a managed account asks for a passkey check first, and the refusal passes the scan', async ({
+test('adding a managed account asks for a passkey check first, on the page, and passes the scan', async ({
   page,
 }) => {
   await open(page, '/admin/people/new')
   await page.getByRole('textbox', { name: 'Community name' }).fill('Test Organiser')
   await page.getByRole('textbox', { name: 'Kinmeet address' }).fill('test.organiser')
   await page.getByRole('button', { name: 'Add this person' }).click()
+  // The re-check opens here as a small modal (#377), not a trip to another page.
+  const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
+  await expect(dialog).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/admin/people/new')
+  await expectNoAxeFailures(page)
+  // Passkeys aren't set up on this local Worker, so the re-check is refused; the modal says so
+  // in its own alert and stays open. (The Kinmeet mail and confirmed cases are in
+  // tests/nuxt/app/passkey-check.test.ts.)
+  await dialog.getByRole('button', { name: 'Confirm with your passkey' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Passkeys aren')
+  await expectNoAxeFailures(page)
+  // Closed without confirming: the refusal stays on the page, with a way to open it again.
+  await dialog.getByRole('button', { name: 'Close without confirming' }).click()
+  await expect(dialog).toBeHidden()
   await expect(
     page.getByText("This needs you to confirm it's you, with your passkey."),
   ).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: "Confirm it's you with your passkey" }),
-  ).toHaveAttribute('href', /^\/api\/auth\/sign-in\?confirm=1&next=%2Fadmin%2Fpeople%2Fnew$/)
+  // Focus is not left on the body: it is back on the button pressed, or on the page's notice.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName ?? 'BODY'))
+    .not.toBe('BODY')
+  await page.getByRole('button', { name: "Confirm it's you" }).click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  // Focus goes back to the button that opened it (WCAG 2.4.3).
+  await expect(page.getByRole('button', { name: "Confirm it's you" })).toBeFocused()
   await expectNoAxeFailures(page)
 })
 
@@ -673,22 +811,64 @@ test.describe('the admin areas', () => {
     await expect(page.locator('h1')).toHaveText('Say hello messages')
   })
 
-  test('say hello shows the say hello form, and its screens come back to it', async ({ page }) => {
+  test('say hello shows who is waiting, and the form screen comes back to it', async ({ page }) => {
     await open(page, '/admin/hello')
-    await expect(page.getByRole('heading', { name: 'The say hello form at /f/hello' })).toHaveCount(
-      1,
-    )
-    const read = page.getByRole('link', { name: 'Read the messages from /f/hello' })
-    await expect(read).toHaveAttribute('href', /^\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
-    await read.click()
-    await expect(page).toHaveURL(/\/responses$/)
-    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
-    await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+    const glance = page.getByRole('region', { name: 'At a glance' })
+    // seed-hello.ts: three waiting, the oldest nine days; three replied and kept, two deleted.
+    await expect(glance).toContainText('Waiting for a reply3')
+    await expect(glance).toContainText('The oldest has waited 9 days, past the week we promise.')
+    await expect(glance).toContainText('Replied5')
+    await expect(glance).toContainText('3 are still kept.')
+    const rows = page.locator('main table tbody tr')
+    await expect(rows).toHaveCount(3)
+    // Waiting oldest first, as they should be answered.
+    await expect(rows.first()).toContainText('Sample Otter')
+    await expect(rows.first()).toContainText('Waiting 9 days')
+    await expect(page.locator('main table')).not.toContainText('example.org')
 
-    await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
+    await page.getByRole('link', { name: /^Replied/ }).click()
+    await expect(page).toHaveURL(/show=replied/)
+    await expect(rows.first()).toContainText('Sample Wren')
+    await expect(page.getByRole('link', { name: /^Replied/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+
+    await page.getByRole('link', { name: 'Change the form' }).click()
     await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
-    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    // The builder's way back is the admin bar's trail.
+    await page
+      .getByRole('navigation', { name: 'You are here' })
+      .getByRole('link', { name: 'Say hello' })
+      .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
+  })
+
+  test('a say hello message opens as a conversation, and closing it goes back to its row', async ({
+    page,
+  }) => {
+    await open(page, '/admin/hello')
+    const opener = page.getByRole('button', { name: 'Open the conversation with Test Kestrel' })
+    await opener.click()
+    const dialog = page.getByRole('dialog', { name: 'Test Kestrel' })
+    await expect(dialog).toBeVisible()
+    await expect(page).toHaveURL(/message=/)
+    await expect(dialog).toContainText('test.kestrel@example.org')
+    await expect(dialog).toContainText('Do they need to stay the whole time?')
+    await expect(dialog.getByRole('button', { name: 'Mark as replied' })).toBeVisible()
+    await expectNoAxeFailures(page)
+
+    // A check before passing it on, which says what happens, and can be backed out of.
+    await dialog.getByRole('button', { name: 'Pass to safeguarding' }).click()
+    await expect(dialog).toContainText('Only the lead and deputy will be able to read it')
+    await expect(dialog.getByRole('button', { name: 'Yes, pass it on' })).toBeFocused()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog.getByRole('button', { name: 'Pass to safeguarding' })).toBeFocused()
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(opener).toBeFocused()
+    await expect(page).not.toHaveURL(/message=/)
   })
 
   test('applications lists the application forms only, and their screens come back to it', async ({
@@ -717,7 +897,10 @@ test.describe('the admin areas', () => {
 
     await row.getByRole('link', { name: 'Change the questions' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
-    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await page
+      .getByRole('navigation', { name: 'You are here' })
+      .getByRole('link', { name: 'Applications' })
+      .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
   })
 
@@ -737,6 +920,88 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
     data: {},
   })
   expect(response.status()).not.toBe(500)
+})
+
+test('the apps page opens an app and registering in slide-overs, with nothing refused', async ({
+  page,
+  context,
+}) => {
+  // As the made-up chair, who may manage apps.
+  await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${APPS_SESSION_VALUE}` })
+  await open(page, '/admin/apps')
+  await expect(page.getByText('/.well-known/openid-configuration')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: /Sample Mail/ }).click()
+  const details = page.getByRole('dialog', { name: 'Sample Mail' })
+  await expect(details.getByText('kmc_e2eMadeUpSampleClient0')).toBeVisible()
+  await expect(details.getByRole('switch')).toBeChecked()
+  await expect(page).toHaveURL(/[?&]app=/)
+  await expectNoAxeFailures(page)
+  await details.getByRole('tab', { name: 'Redirect URIs' }).click()
+  await expect(details.getByText('Exact match only')).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  // Back on the row that opened it, not the top of the page.
+  await expect(page.getByRole('button', { name: /Sample Mail/ })).toBeFocused()
+
+  await page.getByRole('button', { name: 'Register an app' }).first().click()
+  const register = page.getByRole('dialog', { name: 'Register an app' })
+  await expect(register.getByRole('radio', { name: /Confidential/ })).toBeChecked()
+  await expectNoAxeFailures(page)
+  await register.getByRole('button', { name: 'Cancel' }).click()
+  await expect(register).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Register an app' })).toBeFocused()
+})
+
+// Each draft page as a signed-in admin reads it (the founder, 16 December 2026): the page with a
+// "Draft, not public" notice, asked not to be indexed, with the same scan. Visitors still get a
+// 404 (the public-site tests). The all-ages promise stays a 404 until its copy is written.
+for (const path of draftRoutes.filter((route) => route !== promisePage.path)) {
+  test(`draft ${path} is readable by a signed-in admin, marked as a draft and not indexed`, async ({
+    page,
+  }) => {
+    const response = await page.goto(path, { waitUntil: 'networkidle' })
+    expect(response?.status()).toBe(200)
+    expect(response?.headers()['x-robots-tag']).toContain('noindex')
+    await expect(page.getByText('Draft, not public')).toBeVisible()
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(1)
+    await expectNoAxeFailures(page)
+  })
+}
+
+test('a draft page whose copy is not written stays a 404 even to a signed-in admin', async ({
+  page,
+}) => {
+  expect(promisePage.published).toBe(false)
+  const response = await page.goto(promisePage.path)
+  expect(response?.status()).toBe(404)
+})
+
+// Someone already signed in who opens the sign-in page goes straight on, to where `next` asks
+// if it is an admin page, otherwise to the admin's front page.
+test('the sign-in page sends someone already signed in on to the admin', async ({ page }) => {
+  const visits = [
+    ['/sign-in', '/admin'],
+    ['/sign-in?next=%2Fadmin%2Fpeople', '/admin/people'],
+    ['/sign-in?next=https%3A%2F%2Fexample.org%2F', '/admin'],
+  ] as const
+  for (const [path, to] of visits) {
+    const response = await page.request.get(path, { maxRedirects: 0 })
+    expect(response.status(), path).toBe(303)
+    expect(response.headers().location, path).toBe(to)
+    // The redirect belongs to this session: it carries the P5 headers and is never cached.
+    expect(response.headers()['cache-control'], path).toContain('no-store')
+    expect(response.headers()['content-security-policy'], path).toContain("default-src 'self'")
+  }
+  // A problem to explain still shows the page, so the person can read it.
+  const problem = await page.request.get('/sign-in?problem=expired', { maxRedirects: 0 })
+  expect(problem.status()).toBe(200)
+  // So does a registered app asking them to sign in again or to switch account.
+  const authorise = encodeURIComponent('/oauth/authorize?client_id=sample-app&scope=openid')
+  const again = await page.request.get(`/sign-in?next=${authorise}`, { maxRedirects: 0 })
+  expect(again.status()).toBe(200)
 })
 
 test('the groups page opens a group beside the list, with its menus and boxes passing the scan (#395)', async ({
@@ -798,30 +1063,6 @@ test('the box for a new group or team passes the scan, and fills in the short na
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Sample Riverside')
   await expect(dialog.getByRole('textbox', { name: 'Short name' })).toHaveValue('sample-riverside')
   await expectNoAxeFailures(page)
-})
-
-// Each draft page as a signed-in admin reads it (the founder, 16 December 2026): the page with a
-// "Draft, not public" notice, asked not to be indexed, with the same scan. Visitors still get a
-// 404 (the public-site tests). The all-ages promise stays a 404 until its copy is written.
-for (const path of draftRoutes.filter((route) => route !== promisePage.path)) {
-  test(`draft ${path} is readable by a signed-in admin, marked as a draft and not indexed`, async ({
-    page,
-  }) => {
-    const response = await page.goto(path, { waitUntil: 'networkidle' })
-    expect(response?.status()).toBe(200)
-    expect(response?.headers()['x-robots-tag']).toContain('noindex')
-    await expect(page.getByText('Draft, not public')).toBeVisible()
-    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(1)
-    await expectNoAxeFailures(page)
-  })
-}
-
-test('a draft page whose copy is not written stays a 404 even to a signed-in admin', async ({
-  page,
-}) => {
-  expect(promisePage.published).toBe(false)
-  const response = await page.goto(promisePage.path)
-  expect(response?.status()).toBe(404)
 })
 
 test('on the groups page, focus follows the keyboard to the group, the rename and the check before removing (#409)', async ({

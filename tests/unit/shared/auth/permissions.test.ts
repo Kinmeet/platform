@@ -77,7 +77,7 @@ describe('role permissions', () => {
     expect(freshPermissions.has('directory.read')).toBe(false)
   })
 
-  it('need a fresh passkey for publishing, second approval, export, delete, safeguarding and the sensitive people actions', () => {
+  it('need a fresh passkey for publishing, second approval, export, delete, safeguarding, the sensitive people actions and changing the public volunteer roles', () => {
     expect([...freshPermissions].sort()).toEqual(
       [
         'forms.approve_second',
@@ -90,8 +90,17 @@ describe('role permissions', () => {
         'people.close',
         'roles.grant',
         'passkeys.reset',
+        // Changes the public site's volunteer roles (ADR-0020).
+        'volunteer_roles.publish',
       ].sort(),
     )
+  })
+
+  it('give the volunteer roles permissions to the secretary only (ADR-0020)', () => {
+    const holders = (permission: (typeof permissions)[number]) =>
+      p4Roles.filter((role) => rolePermissions[role].includes(permission))
+    expect(holders('volunteer_roles.edit')).toEqual(['secretary'])
+    expect(holders('volunteer_roles.publish')).toEqual(['secretary'])
   })
 
   it('keep five minutes for safeguarding, roles and passkey resets, and give the rest 30', () => {

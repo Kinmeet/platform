@@ -988,6 +988,13 @@ describe('naming and nesting groups (#395)', () => {
     })
     expect(done.status).toBe(200)
     expect(await audited(group, 'rename_group')).toBe(1)
+    // The same name again changes nothing, so no second audit entry (Theo, #409).
+    const same = await call('POST', `/api/admin/groups/${group}/rename`, {
+      session,
+      body: { name: 'Sample Group Renamed' },
+    })
+    expect(same.status).toBe(200)
+    expect(await audited(group, 'rename_group')).toBe(1)
     const view = await call('GET', `/api/admin/groups/${group}`, { session })
     expect(view.body.group).toMatchObject({ name: 'Sample Group Renamed', slug: 'sample' })
     const missing = await call('POST', `/api/admin/groups/${crypto.randomUUID()}/rename`, {

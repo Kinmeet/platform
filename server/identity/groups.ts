@@ -71,6 +71,13 @@ export async function renameGroup(
   also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
   const clean = cleanName(name)
+  // The same name: nothing changes, so nothing is written, not even the audit entry (Theo, #409).
+  const [current] = await store.db
+    .select({ name: groups.name })
+    .from(groups)
+    .where(eq(groups.id, id))
+    .limit(1)
+  if (current?.name === clean) return
   await store.db.batch([
     store.db.update(groups).set({ name: clean }).where(eq(groups.id, id)),
     ...also,

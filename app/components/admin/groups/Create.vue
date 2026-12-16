@@ -46,20 +46,21 @@ async function create() {
   busy.value = true
   said.value = null
   try {
-    const made = await $fetch<{ ok: true; id: string }>('/api/admin/groups', {
-      method: 'POST',
-      body: { kind: kind.value, name: name.value, slug: slug.value },
-      retry: 0,
-    })
+    const made = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; id: string }>('/api/admin/groups', {
+        method: 'POST',
+        body: { kind: kind.value, name: name.value, slug: slug.value },
+        retry: 0,
+      }),
+    )
     if (parentId.value) {
       // Created either way. If the team refuses it (it gives roles, so a passkey or the board is
       // needed), the new group's page says why in its notice (Robin, #409).
       const url: string = `/api/admin/groups/${made.id}/parents`
-      await $fetch(url, {
-        method: 'POST',
-        body: { parentId: parentId.value },
-        retry: 0,
-      }).catch((failure) => {
+      const chosen = parentId.value
+      await withPasskeyCheck(() =>
+        $fetch(url, { method: 'POST', body: { parentId: chosen }, retry: 0 }),
+      ).catch((failure) => {
         refused.value = refusalOf(failure) ?? 'failed'
       })
     }

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 // A role's application (#15), drawn by the forms engine from the role's stored form (ADR-0011
 // phase 4): the form's slug is the role's. Its pages, the endings that stop an application, the
-// checks and the stages are in the builder. Only a published role has the page; any other answers
-// 404. The route is a form page, so the spam check may load, but it loads only on the last page,
+// checks and the stages are in the builder. Only an open role has the page (ADR-0020); any other
+// answers 404. The route is a form page, so the spam check may load, but it loads only on the last page,
 // once it's needed (#81). The frame around the form is the application's own, as before the
 // engine (#308): the step list beside it, and once it is sent, what happens next.
-import { roleKey, trustee } from '#shared/forms/roles'
 import { purposes } from '#shared/privacy/purposes'
 import { hasPage } from '#shared/site-nav'
 
@@ -13,12 +12,12 @@ definePageMeta({ layout: 'focused' })
 
 const { t } = useI18n()
 const route = useRoute()
-const role = requirePublishedRole(route.params.role)
-const key = roleKey(role.slug)
+const role = await useOpenRole(route.params.role)
 const sayHello = hasPage('/say-hello')
-// "Where this goes" is written for the trustee application only, so another role's check step
-// never says "trustee record". Its keeping time comes from P3, as the privacy notice's does.
-const whereItGoes = role.slug === trustee.slug
+// "Where this goes" is written for the trustee application purpose only, so another role's check
+// step never says "trustee record". It follows the form's P3 purpose, not the role's address, so
+// any role whose form collects for that purpose says it. Its keeping time comes from P3.
+const whereItGoes = role.purpose === 'trustee_application'
 const keptMonths = purposes.trustee_application.retention.months
 </script>
 
@@ -28,7 +27,7 @@ const keptMonths = purposes.trustee_application.retention.months
     indexed
     :spam-check-on-load="false"
     layout="steps"
-    :eyebrow="t('apply.applying_for', { role: t(`${key}.title`) })"
+    :eyebrow="t('apply.applying_for', { role: role.title })"
     :sent-title="t('apply.sent.title')"
   >
     <!-- Fixed text, as before the engine (#310): where the application goes, then where a
