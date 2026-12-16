@@ -20,40 +20,28 @@
  */
 import { asc, eq, inArray } from 'drizzle-orm'
 import type { D1PreparedStatement } from '@cloudflare/workers-types'
+import { isAllowedRedirectUri, MAX_REDIRECT_URIS } from '../../../shared/identity/redirect-uris'
 import type { P4Role } from '../../../shared/privacy/roles'
 import { groups } from '../../db/schema/identity'
-import { oidcClients, type OidcClient } from '../../db/schema/oidc'
+import {
+  oidcAuthorizationCodes,
+  oidcClients,
+  oidcRefreshTokens,
+  type OidcClient,
+} from '../../db/schema/oidc'
 import { base64url, sha256Hex } from '../../utils/auth/crypto'
 import { effectiveGroupIds } from '../groups'
 import { activeGrants, isP4Role } from '../roles'
 import { IdentityError, nowSeconds, rawD1, type IdentityStore } from '../store'
 import { timingSafeEqual } from './jwt'
 
-export const MAX_REDIRECT_URIS = 10
+export { isAllowedRedirectUri, MAX_REDIRECT_URIS }
+
 export const MAX_ALLOWED_GROUPS = 50
-const MAX_REDIRECT_URI_LENGTH = 500
 const CLIENT_ID = /^kmc_[A-Za-z0-9_-]{22}$/
 
 function random(bytes: number): string {
   return base64url(crypto.getRandomValues(new Uint8Array(bytes)))
-}
-
-/**
- * Whether a URL may be registered as a redirect: an absolute https URL with
- * a host, no user name or password, no fragment and no `*` anywhere, written
- * exactly as the URL parser would write it.
- */
-export function isAllowedRedirectUri(value: string): boolean {
-  if (value.length > MAX_REDIRECT_URI_LENGTH || value.includes('*')) return false
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return false
-  }
-  if (url.protocol !== 'https:' || !url.hostname) return false
-  if (url.username || url.password || url.hash || value.includes('#')) return false
-  return url.href === value
 }
 
 /** Whether `requested` is one of the client's registered URLs, character for character. */
@@ -173,15 +161,20 @@ const nothingAlongside: Alongside = () => []
  * is built by Drizzle and handed to D1 as its SQL and bound parameters, the
  * same statement Drizzle would run.
  */
+type Statement = { toSQL(): { sql: string; params: unknown[] } }
+
 async function inOneBatch(
   store: IdentityStore,
-  change: { toSQL(): { sql: string; params: unknown[] } },
+  change: Statement | Statement[],
   rowId: string,
   alongside: Alongside,
 ): Promise<void> {
   const d1 = rawD1(store)
-  const { sql, params } = change.toSQL()
-  await d1.batch([d1.prepare(sql).bind(...params), ...alongside(rowId)])
+  const statements = (Array.isArray(change) ? change : [change]).map((one) => {
+    const { sql, params } = one.toSQL()
+    return d1.prepare(sql).bind(...params)
+  })
+  await d1.batch([...statements, ...alongside(rowId)])
 }
 
 export interface NewClient {
@@ -193,6 +186,8 @@ export interface NewClient {
   allowedRoles?: readonly string[]
   /** Groups (by id) whose members may use it. */
   allowedGroups?: readonly string[]
+  /** Register it switched off, so nobody can sign in to it until someone switches it on. */
+  disabled?: boolean
 }
 
 export interface RegisteredClient {
@@ -224,7 +219,7 @@ export async function registerClient(
     redirectUris: JSON.stringify(uris),
     clientSecretHash: secret ? await sha256Hex(secret) : null,
     clientSecretPrefix: secret ? secret.slice(0, 10) : null,
-    disabled: false,
+    disabled: input.disabled ?? false,
     allowedRoles: JSON.stringify(roles),
     allowedGroups: JSON.stringify(groupIds),
     createdBy: actorId,
@@ -289,20 +284,57 @@ export async function listClients(store: IdentityStore): Promise<OidcClient[]> {
   return store.db.select().from(oidcClients).orderBy(asc(oidcClients.name), asc(oidcClients.id))
 }
 
+/** Throws `client_not_found` unless a client has this row id. */
+async function mustExist(store: IdentityStore, id: string): Promise<void> {
+  const [row] = await store.db
+    .select({ id: oidcClients.id })
+    .from(oidcClients)
+    .where(eq(oidcClients.id, id))
+    .limit(1)
+  if (!row) throw new IdentityError('client_not_found')
+}
+
 /** Replaces a client's redirect URLs, with the same checks as registering. */
 export async function setRedirectUris(
   store: IdentityStore,
   id: string,
   uris: readonly string[],
   now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
 ): Promise<void> {
   const clean = checkRedirectUris(uris)
-  const done = await store.db
+  await mustExist(store, id)
+  const update = store.db
     .update(oidcClients)
     .set({ redirectUris: JSON.stringify(clean), updatedAt: now })
     .where(eq(oidcClients.id, id))
-    .returning({ id: oidcClients.id })
-  if (done.length === 0) throw new IdentityError('client_not_found')
+  await inOneBatch(store, update, id, alongside)
+}
+
+/**
+ * Replaces who may use a client, with the same checks as registering. Both
+ * lists empty means anyone who can sign in. Someone it no longer allows is
+ * refused at their next refresh or UserInfo call (`mayUseClient`).
+ */
+export async function setClientAccess(
+  store: IdentityStore,
+  id: string,
+  access: { allowedRoles?: readonly string[]; allowedGroups?: readonly string[] },
+  now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
+): Promise<void> {
+  const roles = checkAllowedRoles(access.allowedRoles)
+  const groupIds = await checkAllowedGroups(store, access.allowedGroups)
+  await mustExist(store, id)
+  const update = store.db
+    .update(oidcClients)
+    .set({
+      allowedRoles: JSON.stringify(roles),
+      allowedGroups: JSON.stringify(groupIds),
+      updatedAt: now,
+    })
+    .where(eq(oidcClients.id, id))
+  await inOneBatch(store, update, id, alongside)
 }
 
 /** Switches a client off or on. A disabled client gets no codes and no tokens. */
@@ -311,13 +343,22 @@ export async function setClientDisabled(
   id: string,
   disabled: boolean,
   now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
 ): Promise<void> {
-  const done = await store.db
+  await mustExist(store, id)
+  const update = store.db
     .update(oidcClients)
     .set({ disabled, updatedAt: now })
     .where(eq(oidcClients.id, id))
-    .returning({ id: oidcClients.id })
-  if (done.length === 0) throw new IdentityError('client_not_found')
+  // Switching off ends every sign-in to the app there and then: its unused codes and its refresh
+  // tokens go in the same batch, so switching it on again never brings an old session back.
+  const ends = disabled
+    ? [
+        store.db.delete(oidcAuthorizationCodes).where(eq(oidcAuthorizationCodes.clientId, id)),
+        store.db.delete(oidcRefreshTokens).where(eq(oidcRefreshTokens.clientId, id)),
+      ]
+    : []
+  await inOneBatch(store, [update, ...ends], id, alongside)
 }
 
 /** The client with this public id, or `null`. Disabled clients are returned; callers check. */

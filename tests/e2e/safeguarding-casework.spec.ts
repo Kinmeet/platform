@@ -113,10 +113,8 @@ test('before the passkey check, the lead sees a gate with the count and nothing 
   await asLead(page, { fresh: false })
   await page.goto('/admin/safeguarding', { waitUntil: 'networkidle' })
   await expect(page.getByRole('heading', { name: '1 item not yet opened' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Confirm with your passkey' })).toHaveAttribute(
-    'href',
-    /confirm=1/,
-  )
+  // The re-check opens on this page (#377), not a link away.
+  await expect(page.getByRole('button', { name: "Confirm it's you" })).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
   await expectNoAxeFailures(page)
 })

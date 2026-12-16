@@ -67,9 +67,6 @@ const {
   key: 'admin:safeguarding',
 })
 const refusal = computed(() => (error.value ? (refusalOf(error.value) ?? 'failed') : null))
-const confirmLink = computed(
-  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
-)
 
 function refusalText(code: string) {
   return te(`admin.safeguarding.refusals.${code}`)
@@ -194,10 +191,14 @@ async function openItem(summary: Summary & { number: number }) {
   opening.value = summary.id
   said.value = null
   try {
-    // Never retried: every opening is recorded, so one click is one opening.
-    const got = await $fetch<{ ok: true; item: Item }>(
-      `/api/admin/safeguarding/${encodeURIComponent(summary.id)}`,
-      { retry: 0 },
+    // Never retried: every opening is recorded, so one click is one opening. The one exception
+    // is after the passkey re-check (#377): the refusal did nothing, so the second try is the
+    // first that counts.
+    const got = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; item: Item }>(
+        `/api/admin/safeguarding/${encodeURIComponent(summary.id)}`,
+        { retry: 0 },
+      ),
     )
     open.value = got.item
     number.value = summary.number
@@ -282,11 +283,13 @@ async function setStatus(next: CaseStatus) {
   panelSaid.value = null
   touch()
   try {
-    await $fetch(`/api/admin/safeguarding/${encodeURIComponent(item.id)}/status`, {
-      method: 'POST',
-      body: { status: next },
-      retry: 0,
-    })
+    await withPasskeyCheck(() =>
+      $fetch(`/api/admin/safeguarding/${encodeURIComponent(item.id)}/status`, {
+        method: 'POST',
+        body: { status: next },
+        retry: 0,
+      }),
+    )
     item.status = next
     updateRow(item.id, { status: next })
     panelSaid.value = {
@@ -325,9 +328,12 @@ async function addNote() {
   panelSaid.value = null
   adding.value = true
   try {
-    const got = await $fetch<{ ok: true; note: Note }>(
-      `/api/admin/safeguarding/${encodeURIComponent(item.id)}/notes`,
-      { method: 'POST', body: { text }, retry: 0 },
+    // A refused note is kept on screen: the passkey re-check opens on this page (#377).
+    const got = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; note: Note }>(
+        `/api/admin/safeguarding/${encodeURIComponent(item.id)}/notes`,
+        { method: 'POST', body: { text }, retry: 0 },
+      ),
     )
     item.notes.push(got.note)
     noteText.value = ''
@@ -363,7 +369,7 @@ const statusColour = (value: CaseStatus) =>
         :title="said.stepUp ? t('admin.safeguarding.step_up_again') : said.text"
       >
         <template v-if="said.stepUp" #description>
-          <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
       </UAlert>
     </div>
@@ -394,9 +400,7 @@ const statusColour = (value: CaseStatus) =>
         </h2>
         <p class="text-sm">{{ t('admin.safeguarding.gate.why') }}</p>
       </div>
-      <a :href="confirmLink" class="button button--primary">
-        {{ t('admin.safeguarding.confirm') }}
-      </a>
+      <AdminPasskeyCheckButton focus-after="safeguarding-summary" />
     </section>
 
     <UAlert
@@ -542,8 +546,7 @@ const statusColour = (value: CaseStatus) =>
               :title="panelSaid.text"
             >
               <template v-if="panelSaid.stepUp" #description>
-                <p v-if="noteText.trim()">{{ t('admin.safeguarding.notes.copy_first') }}</p>
-                <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
+                <AdminPasskeyCheckButton />
               </template>
             </UAlert>
           </div>

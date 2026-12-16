@@ -186,7 +186,7 @@ describe('the safeguarding lead’s view', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(page.get(PICK).element))
   })
 
-  it('says to copy a note first when the passkey check has run out', async () => {
+  it('keeps the note and offers the passkey check here when it has run out', async () => {
     const page = await mount()
     await page.get(PICK).trigger('click')
     await flushPromises()
@@ -200,8 +200,13 @@ describe('the safeguarding lead’s view', () => {
     add.click()
     const dialog = document.querySelector('[role="dialog"]')!
     await vi.waitFor(() => expect(dialog.textContent).toContain('Your passkey check has run out'))
-    expect(dialog.textContent).toContain("your note isn't kept")
-    expect(dialog.querySelector('a[href*="confirm=1"]')).not.toBeNull()
+    // The check opens on this page (#377), so the note is still there to send again.
+    expect(
+      [...dialog.querySelectorAll('button')].some(
+        (b) => b.textContent?.trim() === "Confirm it's you",
+      ),
+    ).toBe(true)
+    expect(field.value).toBe('A made-up note.')
   })
 
   it('moves focus to the note when it is empty, so the error is read out', async () => {
@@ -225,10 +230,9 @@ describe('the safeguarding lead’s view', () => {
   it('shows a gate with the way to confirm, and nothing else, before a passkey check', async () => {
     listRefusal = { status: 403, error: 'step_up_required' }
     const page = await mount()
-    expect(page.text()).toContain('Confirm with your passkey')
-    const link = page.get('a[href^="/api/auth/sign-in"]')
-    expect(link.attributes('href')).toContain('confirm=1')
-    expect(link.attributes('href')).toContain(encodeURIComponent('/'))
+    // The re-check opens here, in the passkey modal (mounted in app.vue, #377), not a link away.
+    expect(page.find('a[href^="/api/auth/sign-in"]').exists()).toBe(false)
+    expect(page.findAll('button').some((b) => b.text() === "Confirm it's you")).toBe(true)
     expect(page.find('table').exists()).toBe(false)
     // The gate is a step, not an error.
     expect(page.find('[role="alert"]').exists()).toBe(false)

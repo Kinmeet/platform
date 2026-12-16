@@ -549,6 +549,10 @@ export async function exchangeAuthorizationCode(
   if (input.redirectUri !== code.redirectUri) {
     return { error: 'invalid_grant', description: 'redirect_uri does not match' }
   }
+  // An address taken off the app since the code was issued is refused at once (#399).
+  if (!isRegisteredRedirectUri(input.client, code.redirectUri)) {
+    return { error: 'invalid_grant', description: 'redirect_uri is no longer registered' }
+  }
   if (!timingSafeEqual(await pkceChallenge(input.codeVerifier), code.codeChallenge)) {
     return { error: 'invalid_grant', description: 'code_verifier does not match' }
   }

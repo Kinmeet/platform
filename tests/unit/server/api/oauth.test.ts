@@ -14,6 +14,10 @@ import listApps from '../../../../server/api/admin/apps/index.get'
 import registerApp from '../../../../server/api/admin/apps/index.post'
 import rotateApp from '../../../../server/api/admin/apps/[id]/rotate.post'
 import removeApp from '../../../../server/api/admin/apps/[id]/remove.post'
+import appRedirects from '../../../../server/api/admin/apps/[id]/redirects.post'
+import appAccess from '../../../../server/api/admin/apps/[id]/access.post'
+import switchApp from '../../../../server/api/admin/apps/[id]/switch.post'
+import appChanges from '../../../../server/api/admin/apps/[id]/changes.get'
 import { createGroup, setMember } from '../../../../server/identity/groups'
 import { invitePerson, recordSignIn, suspendPerson } from '../../../../server/identity/people'
 import {
@@ -21,6 +25,9 @@ import {
   registerClient,
   removeClient,
   rotateClientSecret,
+  setClientAccess,
+  setClientDisabled,
+  setRedirectUris,
 } from '../../../../server/identity/provider/clients'
 import { verifyJwt } from '../../../../server/identity/provider/jwt'
 import { endRole, grantRoleToPerson } from '../../../../server/identity/roles'
@@ -34,6 +41,7 @@ import { SESSION_COOKIE, startPersonSession } from '../../../../server/utils/aut
 // apps and keys only.
 const ORIGIN = 'https://preview.kinmeet.org.uk'
 const REDIRECT = 'https://app.example.org/auth/callback'
+const OTHER = 'https://app-test.example.org/auth/callback'
 const VERIFIER = 'test-verifier-0123456789-abcdefghijklmnopqrstuvwxyz'
 const ACTOR = 'person:test-chair'
 const TEST_DATA_KEY = `v1.${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`
@@ -81,6 +89,10 @@ function app() {
     ['post', '/api/admin/apps', registerApp],
     ['post', '/api/admin/apps/:id/rotate', rotateApp],
     ['post', '/api/admin/apps/:id/remove', removeApp],
+    ['post', '/api/admin/apps/:id/redirects', appRedirects],
+    ['post', '/api/admin/apps/:id/access', appAccess],
+    ['post', '/api/admin/apps/:id/switch', switchApp],
+    ['get', '/api/admin/apps/:id/changes', appChanges],
   ]
   for (const [method, path, handler] of routes)
     (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
@@ -771,6 +783,15 @@ describe('registered apps in the admin', () => {
     const before = await findClient(store, clientId)
     expect((await post(`/api/admin/apps/${id}/rotate`, cookie)).status).toBe(403)
     expect((await post(`/api/admin/apps/${id}/remove`, cookie)).status).toBe(403)
+    expect(
+      (await post(`/api/admin/apps/${id}/redirects`, cookie, { redirectUris: [OTHER] })).status,
+    ).toBe(403)
+    expect(
+      (await post(`/api/admin/apps/${id}/access`, cookie, { allowedRoles: [], allowedGroups: [] }))
+        .status,
+    ).toBe(403)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: false })).status).toBe(403)
+    expect((await call(`/api/admin/apps/${id}/changes`, { cookie })).status).toBe(403)
     expect(await findClient(store, clientId)).toEqual(before)
     const audited = await env.DB.prepare('SELECT count(*) AS n FROM audit_log WHERE target_id = ?')
       .bind(id)
@@ -796,13 +817,23 @@ describe('registered apps in the admin', () => {
     expect(refused.status).toBe(403)
     expect(await refused.json()).toMatchObject({ data: { error: 'step_up_required' } })
     const { id, clientId } = await client()
-    for (const action of ['rotate', 'remove']) {
-      const stale = await post(`/api/admin/apps/${id}/${action}`, cookie)
+    const bodies: Record<string, unknown> = {
+      redirects: { redirectUris: [OTHER] },
+      access: { allowedRoles: ['trustee'], allowedGroups: [] },
+      switch: { on: false },
+    }
+    for (const action of ['rotate', 'remove', 'redirects', 'access', 'switch']) {
+      const stale = await post(`/api/admin/apps/${id}/${action}`, cookie, bodies[action])
       expect(stale.status).toBe(403)
       expect(await stale.json()).toMatchObject({ data: { error: 'step_up_required' } })
     }
-    expect(await findClient(store, clientId)).not.toBeNull()
+    expect(await findClient(store, clientId)).toMatchObject({
+      redirectUris: JSON.stringify([REDIRECT]),
+      allowedRoles: '[]',
+      disabled: false,
+    })
     expect((await call('/api/admin/apps', { cookie })).status).toBe(200)
+    expect((await call(`/api/admin/apps/${id}/changes`, { cookie })).status).toBe(200)
   })
 
   it('undoes the change when its audit entry is refused', async () => {
@@ -830,6 +861,88 @@ describe('registered apps in the admin', () => {
     expect(await findClient(store, clientId)).toEqual(before)
     await expect(removeClient(store, id, refusedEntry)).rejects.toThrow()
     expect(await findClient(store, clientId)).toEqual(before)
+    await expect(setRedirectUris(store, id, [OTHER], now(), refusedEntry)).rejects.toThrow()
+    await expect(
+      setClientAccess(store, id, { allowedRoles: ['trustee'] }, now(), refusedEntry),
+    ).rejects.toThrow()
+    await expect(setClientDisabled(store, id, true, now(), refusedEntry)).rejects.toThrow()
+    expect(await findClient(store, clientId)).toEqual(before)
+  })
+
+  it('registers a new app switched off, so nobody can sign in to it yet', async () => {
+    const cookie = await admin()
+    const made = await post('/api/admin/apps', cookie, newApp)
+    const { clientId } = (await made.json()) as Record<string, string>
+    expect((await findClient(store, clientId))?.disabled).toBe(true)
+    const listed = (await (await call('/api/admin/apps', { cookie })).json()) as {
+      apps: Record<string, unknown>[]
+    }
+    expect(listed.apps[0]).toMatchObject({ disabled: true })
+  })
+
+  it('changes addresses and who may use it, and switches it on and off, each audited', async () => {
+    const cookie = await admin()
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample-group', name: 'Sample Group' },
+      ACTOR,
+    )
+    const { id, clientId } = await client()
+
+    const moved = await post(`/api/admin/apps/${id}/redirects`, cookie, {
+      redirectUris: [REDIRECT, OTHER],
+    })
+    expect(moved.status).toBe(200)
+    const opened = await post(`/api/admin/apps/${id}/access`, cookie, {
+      allowedRoles: ['trustee', 'central_team'],
+      allowedGroups: [group],
+    })
+    expect(opened.status).toBe(200)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: false })).status).toBe(200)
+    expect(await findClient(store, clientId)).toMatchObject({
+      redirectUris: JSON.stringify([REDIRECT, OTHER]),
+      allowedRoles: JSON.stringify(['trustee', 'central_team']),
+      allowedGroups: JSON.stringify([group]),
+      disabled: true,
+    })
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: true })).status).toBe(200)
+    expect((await findClient(store, clientId))?.disabled).toBe(false)
+
+    const changes = (await (await call(`/api/admin/apps/${id}/changes`, { cookie })).json()) as {
+      changes: Record<string, unknown>[]
+    }
+    expect(changes.changes.map((change) => change.action).sort()).toEqual([
+      'change_oidc_client_access',
+      'change_oidc_client_redirects',
+      'switch_off_oidc_client',
+      'switch_on_oidc_client',
+    ])
+    // What and when only: never who.
+    for (const change of changes.changes)
+      expect(Object.keys(change).sort()).toEqual(['action', 'at'])
+  })
+
+  it('refuses bad addresses, unknown roles, missing groups and missing apps when changing', async () => {
+    const cookie = await admin()
+    const { id, clientId } = await client()
+    const before = await findClient(store, clientId)
+    for (const [action, body] of [
+      ['redirects', { redirectUris: ['https://*.example.org/cb'] }],
+      ['redirects', { redirectUris: ['http://app.example.org/cb'] }],
+      ['redirects', { redirectUris: [] }],
+      ['access', { allowedRoles: ['owner'], allowedGroups: [] }],
+      ['access', { allowedRoles: [], allowedGroups: ['00000000-0000-4000-8000-000000000000'] }],
+      ['access', { allowedRoles: [] }],
+      ['switch', { on: 'yes' }],
+    ] as const) {
+      const response = await post(`/api/admin/apps/${id}/${action}`, cookie, body)
+      expect(response.status, JSON.stringify(body)).toBe(422)
+    }
+    expect(await findClient(store, clientId)).toEqual(before)
+    const missing = '00000000-0000-4000-8000-000000000001'
+    expect((await post(`/api/admin/apps/${missing}/switch`, cookie, { on: false })).status).toBe(
+      404,
+    )
   })
 
   it('registers, shows the secret once, re-keys and removes, each one audited', async () => {
@@ -911,6 +1024,84 @@ describe('registered apps in the admin', () => {
       expect(response.status, JSON.stringify(body)).toBe(422)
     }
     expect(await env.DB.prepare('SELECT count(*) AS n FROM oidc_clients').first('n')).toBe(0)
+  })
+
+  /** Signs the made-up organiser in to the app and exchanges the code for tokens. */
+  async function tokensFor(clientId: string, auth: string) {
+    const { token } = await signedInPerson()
+    const code = (await codeFor(clientId, token)).get('code')!
+    const response = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'authorization_code', code, code_verifier: VERIFIER, redirect_uri: REDIRECT },
+        auth,
+      ),
+    )
+    expect(response.status).toBe(200)
+    return (await response.json()) as Record<string, string>
+  }
+  const refresh = (refreshToken: string, auth: string) =>
+    call('/oauth/token', form({ grant_type: 'refresh_token', refresh_token: refreshToken }, auth))
+
+  it('refuses the next refresh once access is narrowed past someone, and keeps refusing', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const tokens = await tokensFor(clientId, auth)
+    const narrowed = await post(`/api/admin/apps/${id}/access`, cookie, {
+      allowedRoles: ['treasurer'],
+      allowedGroups: [],
+    })
+    expect(narrowed.status).toBe(200)
+    const refused = await refresh(tokens.refresh_token!, auth)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({
+      error: 'invalid_grant',
+      error_description: 'client_not_allowed',
+    })
+    // Widening it again does not bring the ended refresh family back.
+    await post(`/api/admin/apps/${id}/access`, cookie, { allowedRoles: [], allowedGroups: [] })
+    expect((await refresh(tokens.refresh_token!, auth)).status).not.toBe(200)
+  })
+
+  it('ends the refresh tokens of an app when it is switched off, so switching on brings none back', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const tokens = await tokensFor(clientId, auth)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: false })).status).toBe(200)
+    // A switched-off app can't even authenticate.
+    expect((await refresh(tokens.refresh_token!, auth)).status).toBe(401)
+    const left = await env.DB.prepare(
+      'SELECT count(*) AS n FROM oidc_refresh_tokens WHERE client_id = ?',
+    )
+      .bind(id)
+      .first('n')
+    expect(left).toBe(0)
+    expect((await post(`/api/admin/apps/${id}/switch`, cookie, { on: true })).status).toBe(200)
+    expect((await refresh(tokens.refresh_token!, auth)).status).not.toBe(200)
+  })
+
+  it('refuses a code sent to a redirect URI that has since been removed', async () => {
+    const cookie = await admin()
+    const { id, clientId, clientSecret } = await client()
+    const auth = basic(clientId, clientSecret!)
+    const { token } = await signedInPerson()
+    const code = (await codeFor(clientId, token)).get('code')!
+    const changed = await post(`/api/admin/apps/${id}/redirects`, cookie, { redirectUris: [OTHER] })
+    expect(changed.status).toBe(200)
+    const exchanged = await call(
+      '/oauth/token',
+      form(
+        { grant_type: 'authorization_code', code, code_verifier: VERIFIER, redirect_uri: REDIRECT },
+        auth,
+      ),
+    )
+    expect(exchanged.status).toBe(400)
+    expect(await exchanged.json()).toMatchObject({
+      error: 'invalid_grant',
+      error_description: 'redirect_uri is no longer registered',
+    })
   })
 
   it('has no secret to re-key on a public app', async () => {
