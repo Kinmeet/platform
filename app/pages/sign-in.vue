@@ -30,12 +30,6 @@ const mailSignInHref = computed(() =>
     : '/api/auth/sign-in',
 )
 
-/** The "or" between the ways to sign in: a 2px rule in the site's rule colour. */
-const separatorUi = {
-  border: 'border-t-2 border-(--colour-rule)',
-  label: 'text-(length:--text-small) font-bold text-(--colour-text-muted)',
-}
-
 const busy = ref(false)
 const failure = ref<string | null>(null)
 const recoveredNext = ref<string | null>(null)
@@ -66,7 +60,9 @@ useHead({ title: () => t('signIn.title') })
 
 <template>
   <SignInShell :title="t('signIn.title')" :intro="t('signIn.intro')">
-    <div v-if="mailProblem" role="status">
+    <!-- Shown as the page loads, so it is read in order straight after the heading and intro;
+         a live region would not announce text that was already there. -->
+    <div v-if="mailProblem">
       <UAlert
         color="error"
         variant="subtle"
@@ -86,8 +82,8 @@ useHead({ title: () => t('signIn.title') })
       />
       <UAlert
         v-if="recoveredNext"
-        color="error"
-        variant="subtle"
+        color="neutral"
+        variant="outline"
         icon="i-lucide-shield-alert"
         :title="t('signIn.passkey.recovered')"
       />
@@ -103,7 +99,8 @@ useHead({ title: () => t('signIn.title') })
       :label="t('signIn.passkey.continue')"
     />
     <template v-else>
-      <div class="sign-in-method">
+      <section class="sign-in-method" aria-labelledby="passkey-heading">
+        <h2 id="passkey-heading" class="sr-only">{{ t('signIn.passkey.heading') }}</h2>
         <UButton
           id="passkey-button"
           block
@@ -114,13 +111,13 @@ useHead({ title: () => t('signIn.title') })
           @click="signIn"
         />
         <p class="small muted">{{ t('signIn.passkey.noPasskey') }}</p>
-      </div>
+      </section>
 
-      <USeparator :label="t('signIn.or')" :ui="separatorUi" />
+      <USeparator :label="t('signIn.or')" decorative />
 
       <SignInEmailLink />
 
-      <USeparator :label="t('signIn.or')" :ui="separatorUi" />
+      <USeparator :label="t('signIn.or')" decorative />
 
       <section class="sign-in-method" aria-labelledby="mail-heading">
         <h2 id="mail-heading">{{ t('signIn.mail.heading') }}</h2>

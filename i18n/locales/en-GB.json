@@ -1662,6 +1662,7 @@
     "tryAgain": "Try again",
     "or": "or",
     "passkey": {
+      "heading": "Signing in with your passkey",
       "button": "Sign in with your passkey",
       "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
       "continue": "Continue",

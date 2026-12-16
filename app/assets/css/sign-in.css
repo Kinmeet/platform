@@ -22,6 +22,17 @@
   width: 100%;
 }
 
+.sign-in-site__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 40rem;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
 .sign-in-site__footer ul {
   display: flex;
   flex-wrap: wrap;
@@ -32,7 +43,7 @@
   font-size: var(--text-small);
 }
 
-.sign-in-site__footer a {
+.sign-in-site__footer li a {
   display: inline-flex;
   align-items: center;
   min-height: var(--target-min);
@@ -124,6 +135,12 @@
   gap: var(--space-5);
   min-width: 0;
   padding: var(--space-5);
+}
+
+/* A live region with nothing to announce yet stays in the page (so it is heard when it fills)
+   but takes up no space, so it doesn't double the gap above the first control. */
+.sign-in-shell__body > :empty {
+  margin-block-end: calc(-1 * var(--space-5));
 }
 
 .sign-in-shell__body h2 {

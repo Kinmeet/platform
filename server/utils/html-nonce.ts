@@ -5,8 +5,10 @@ const tagWithoutNonce = /<(script|style)(?![^>]*\bnonce=)([\s>])/g
 // attribute, even an empty one, is a CSP violation under style-src 'self'.
 const emptyAttribute = /\s(?:class|style)=""/g
 // The same in the rendered page: Nuxt Icon draws every icon as an <svg> with
-// `style=""`. Text in the page is escaped (`"` becomes `&quot;`), so this can
-// only match an attribute, never words someone wrote.
+// `style=""` (ADR-0013). Text and attribute values are escaped (`"` becomes
+// `&quot;`), so outside raw-text elements this only matches an attribute;
+// inline scripts and styles in the body carry no nonce and are blocked anyway.
+// Only empty values match: a style with anything in it is left for the CSP.
 const emptyStyle = /\sstyle=""/g
 
 /** Adds the nonce to every inline script and style tag that lacks one. */

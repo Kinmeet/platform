@@ -165,6 +165,13 @@ describe('applying the nonce to a rendered page', () => {
     )
   })
 
+  it('removes only whole, empty style attributes, every one of them', () => {
+    const html = page()
+    html.body = ['<div data-style=""><svg style=""><path style=""/></svg><i style=""></i></div>']
+    applyNonce(html, 'n')
+    expect(html.body[0]).toBe('<div data-style=""><svg><path/></svg><i></i></div>')
+  })
+
   it('never stamps a script that reached the rendered page content', () => {
     const html = page()
     applyNonce(html, 'n')
