@@ -5,6 +5,7 @@ import {
   findForm,
   liveVersion,
   problemsOf,
+  ownsVersion,
   sameSignInIds,
   workingVersion,
 } from '../../../../forms/store'
@@ -36,6 +37,13 @@ export default defineEventHandler(async (event) => {
   const working = editor || found?.state === 'pending' ? found : null
   if (!editor && !live && !working) refuse(404, 'not_found')
   const mayApprove = actor.permissions.has('forms.approve_second')
+  // `alone`: this approver asked for or changed the version and nobody else can approve it, so
+  // approving it records it as approved alone (`approve` in server/forms/store.ts).
+  const alone = async (version: NonNullable<typeof working>) => {
+    if (!mayApprove) return false
+    const ids = await sameSignInIds(db, actor.id)
+    return (await ownsVersion(db, version, ids)) && !(await anotherApproverExists(db, ids))
+  }
   const approval =
     working?.state === 'pending'
       ? {
@@ -43,8 +51,7 @@ export default defineEventHandler(async (event) => {
             live && { definition: live.definition, settings: live.settings },
             working,
           ),
-          alone:
-            mayApprove && !(await anotherApproverExists(db, await sameSignInIds(db, actor.id))),
+          alone: await alone(working),
         }
       : null
   return {

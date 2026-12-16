@@ -515,9 +515,10 @@
         "pending": "This version is waiting for a second approver: someone who did not ask for it and did not change it.",
         "alone": {
           "lead": "This version needs a second approver, but you're the only person who can approve forms. You can approve it yourself once you've checked these. It's recorded as approved without a second person.",
+          "lead_none": "Nobody else can approve forms yet, so you can approve this version yourself. It's recorded as approved without a second person.",
           "checked": "I've checked each of these myself",
           "reasons": {
-            "special_category": "It asks for special category information, such as health.",
+            "special_category": "It asks about things the law protects more closely, such as health, religion or sexuality.",
             "sensitive_term": "Its wording mentions something sensitive, such as children, health or criminal records.",
             "new_form": "It's a new form.",
             "purpose_or_audience": "What it's for, or who can fill it in, has changed.",
@@ -525,8 +526,10 @@
             "languages": "It's offered in a new language.",
             "unchecked_language_text": "Its Welsh wording has changed, and we can't check Welsh for sensitive words yet.",
             "questions": "A question was added, or what a question collects has changed.",
-            "logic": "Its logic changed, such as where an answer leads or which stage it's in."
-          }
+            "logic": "Its logic has changed, such as where an answer leads or how answers move between stages.",
+            "other": "Something else that needs a second approver has changed."
+          },
+          "unchecked": "Tick the box to say you've checked each of these, then approve it."
         },
         "nothing_waiting": "Nothing here is waiting for your approval.",
         "approve": "Approve and publish",
@@ -535,7 +538,7 @@
         "ready": "Nothing stops this version being published.",
         "warnings": "Worth a look",
         "publish": "Publish this version",
-        "awaiting": "This version needs a second approver before it goes live. Ask another trustee to approve it here, or approve it yourself if nobody else can.",
+        "awaiting": "This version needs a second approver before it goes live. Ask another trustee to approve it here.",
         "published": "Published as version {n}.",
         "withdrawn": "Withdrawn. You can change it again.",
         "opening": "Taking answers",

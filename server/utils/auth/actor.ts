@@ -202,7 +202,9 @@ export function requireAnyPermission(
   if (!anyOf.some((permission) => actor.permissions.has(permission))) {
     throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
   }
-  if (fresh && !isFresh(actor)) throw stepUp()
+  // The strictest window of any permission in the list, so a 5-minute permission is never let
+  // through on the 30-minute one.
+  if (fresh && !isFresh(actor, undefined, Math.min(...anyOf.map(freshWindowFor)))) throw stepUp()
   return actor
 }
 

@@ -429,7 +429,13 @@ export type PublishResult =
   | { ok: true; result: 'awaiting_approval' }
   | {
       ok: false
-      error: 'not_found' | 'changed' | 'checks_failed' | 'same_person' | 'not_pending'
+      error:
+        | 'not_found'
+        | 'changed'
+        | 'checks_failed'
+        | 'same_person'
+        | 'not_pending'
+        | 'confirm_required'
       problems?: Problems
     }
 
@@ -567,39 +573,53 @@ export async function sameSignInIds(db: D1Database, actor: string): Promise<stri
 }
 
 /**
+ * Whether the person signing in as any of `ids` (`sameSignInIds`) asked for this version, last
+ * saved it or saved any revision of it (`forms_version_editors`). Such a person may not give its
+ * second approval, unless nobody else can (`approve`).
+ */
+export async function ownsVersion(
+  db: D1Database,
+  version: { id: string; requestedBy: string | null; editedBy: string | null },
+  ids: readonly string[],
+): Promise<boolean> {
+  if (ids.some((id) => id === version.requestedBy || id === version.editedBy)) return true
+  const edited = await db
+    .prepare(
+      `SELECT 1 FROM forms_version_editors
+       WHERE version_id = ? AND actor IN (${ids.map(() => '?').join(', ')})`,
+    )
+    .bind(version.id, ...ids)
+    .first()
+  return Boolean(edited)
+}
+
+/**
  * The second person's approval. They must be someone other than whoever asked to publish and
  * whoever saved any revision of it (`forms_version_editors`), under any id they sign in as
  * (`sameSignInIds`), and they approve exactly the version they were shown.
  *
  * The one exception (the founder, 16 December 2026): while nobody else holds
  * `forms.approve_second` (`anotherApproverExists`), the person who asked for it or changed it may
- * approve it themselves, and it is audited as `approve_form_version_alone`.
+ * approve it themselves, once they confirm they have checked each reason it needed a second
+ * person (`confirmedAlone`, or `confirm_required`), and it is audited as
+ * `approve_form_version_alone`.
  */
 export async function approve(
   db: D1Database,
   formId: string,
   revision: unknown,
   actor: string,
-  now = nowSeconds(),
+  { confirmedAlone = false, now = nowSeconds() }: { confirmedAlone?: boolean; now?: number } = {},
 ): Promise<PublishResult> {
   const form = await findForm(db, formId)
   const working = form ? await workingVersion(db, formId) : null
   if (!form || !working) return { ok: false, error: 'not_found' }
   if (working.state !== 'pending') return { ok: false, error: 'not_pending' }
   if (working.editRevision !== revision) return { ok: false, error: 'changed' }
-  // One person can act as `mail:<sub>` and as `person:<id>` while sign-in moves to the platform
-  // (#280, #282), so check every id they sign in as, not only this session's.
   const ids = await sameSignInIds(db, actor)
-  const edited = await db
-    .prepare(
-      `SELECT 1 FROM forms_version_editors
-       WHERE version_id = ? AND actor IN (${ids.map(() => '?').join(', ')})`,
-    )
-    .bind(working.id, ...ids)
-    .first()
-  const own =
-    Boolean(edited) || ids.some((id) => id === working.requestedBy || id === working.editedBy)
+  const own = await ownsVersion(db, working, ids)
   if (own && (await anotherApproverExists(db, ids, now))) return { ok: false, error: 'same_person' }
+  if (own && !confirmedAlone) return { ok: false, error: 'confirm_required' }
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }

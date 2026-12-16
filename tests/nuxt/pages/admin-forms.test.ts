@@ -331,9 +331,10 @@ describe('reviewing without editing (#165)', () => {
   })
 
   it('lets the only approver approve their own version once they tick each reason checked', async () => {
+    approvals.length = 0
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {
-        form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        form: { id: REVIEW_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
         can: { edit: true, publish: true, approve: true },
         working: { state: 'pending', editRevision: 4 },
         approval: { reasons: ['readers', 'logic'], alone: true },
@@ -341,17 +342,63 @@ describe('reviewing without editing (#165)', () => {
         publishable: true,
         publicPage: true,
       },
-      global: { provide: { [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4) } } },
+      global: {
+        provide: {
+          [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4), flush: async () => {} },
+        },
+      },
+      attachTo: document.body,
     })
     wrappers.push(wrapper)
     const publish = wrapper.find('.forms-publish')
-    expect(publish.text()).toContain("you're the only person who can approve forms")
+    // The lead names the group of reasons and the tick box that follows (Robin, #380).
+    expect(publish.find('fieldset legend').text()).toContain(
+      "you're the only person who can approve forms",
+    )
     expect(publish.text()).toContain('Who can read the answers has changed.')
+    const check = () => wrapper.find('#forms-publish-alone-check')
+    expect(check().attributes('aria-describedby')).toBe('forms-publish-alone-reasons')
+    await expectNoAxeViolations(wrapper.element)
+
+    // The button stays usable: without the tick it says why and moves focus to the box.
     const approveButton = () => button(wrapper, 'Approve and publish')
-    expect(approveButton().attributes('disabled')).toBeDefined()
-    await wrapper.find('input[type="checkbox"], button[role="checkbox"]').trigger('click')
-    await flushPromises()
     expect(approveButton().attributes('disabled')).toBeUndefined()
+    await approveButton().trigger('click')
+    await flushPromises()
+    expect(approvals).toEqual([])
+    expect(publish.text()).toContain("Tick the box to say you've checked each of these")
+    expect(check().attributes('aria-invalid')).toBe('true')
+    expect(check().attributes('aria-describedby')).toBe(
+      'forms-publish-alone-reasons forms-publish-alone-error',
+    )
+    expect(document.activeElement).toBe(check().element)
+    await expectNoAxeViolations(wrapper.element)
+
+    await check().trigger('click')
+    await flushPromises()
+    expect(publish.text()).not.toContain("Tick the box to say you've checked each of these")
+    await expectNoAxeViolations(wrapper.element)
+    await approveButton().trigger('click')
+    await vi.waitFor(() => expect(approvals).toEqual([{ revision: 4, confirmedAlone: true }]))
+  })
+
+  it('shows no list or tick box when no reason is left', async () => {
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        can: { edit: true, publish: true, approve: true },
+        working: { state: 'pending', editRevision: 4 },
+        approval: { reasons: [], alone: true },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4) } } },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.find('#forms-publish-alone-reasons').exists()).toBe(false)
+    expect(wrapper.find('#forms-publish-alone-check').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Nobody else can approve forms yet')
   })
 
   it('offers no approval to an editor who may not approve', async () => {

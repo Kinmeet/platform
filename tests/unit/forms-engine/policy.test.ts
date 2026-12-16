@@ -431,6 +431,44 @@ describe('forms in Welsh', () => {
         settings: { ...settings, readers: [...settings.readers, 'chair'] },
       }),
     ).toEqual(['readers'])
+    // One for each of the other reasons.
+    const plainBefore = { definition: english, settings: englishSettings }
+    const special = form([q('a', 'text.long', { dataClass: 'special' })])
+    expect(
+      secondApprovalReasons(plainBefore, { definition: special, settings: englishSettings }),
+    ).toContain('special_category')
+    const health = form([
+      q('a', 'choice.single', {
+        label: 'Anything about your health we should know?',
+        options: [
+          { id: 'friend', label: 'A friend' },
+          { id: 'online', label: 'Online' },
+        ],
+      }),
+    ])
+    expect(
+      secondApprovalReasons(plainBefore, { definition: health, settings: englishSettings }),
+    ).toEqual(['sensitive_term'])
+    expect(
+      secondApprovalReasons(plainBefore, {
+        definition: english,
+        settings: { ...englishSettings, audience: 'role', audienceRoles: ['trustee'] },
+      }),
+    ).toEqual(['purpose_or_audience'])
+    expect(
+      secondApprovalReasons(plainBefore, {
+        definition: form([...(english.pages[0]!.items as Question[]), q('b', 'text.short')]),
+        settings: englishSettings,
+      }),
+    ).toEqual(['questions'])
+    // Made-up logic: an ending that stores nothing changes where an answer goes.
+    const withLogic: Definition = {
+      ...english,
+      endings: [{ id: 'e1', title: 'Sample ending', submits: false }],
+    }
+    expect(
+      secondApprovalReasons(plainBefore, { definition: withLogic, settings: englishSettings }),
+    ).toEqual(['logic'])
     // Agrees with needsSecondApproval: a reason exactly when it says one is needed.
     expect(secondApprovalReasons(before, { definition: welsh(english), settings }).length > 0).toBe(
       needsSecondApproval(before, { definition: welsh(english), settings }),

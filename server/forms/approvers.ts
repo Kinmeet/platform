@@ -5,15 +5,24 @@
  * the audit log records it as `approve_form_version_alone`. As soon as a second person holds the
  * permission, the usual rule returns by itself: someone else must approve.
  *
- * Counts people on the platform (`people` and `role_assignments`), through `activeGrants`, so
- * roles held through a team count too. Someone signed in only through Kinmeet mail, with roles
- * granted there and no matching person, can't be seen here; mail sign-in for name@ accounts ends
- * with chunk 2 of ADR-0016. Reads ids and roles only, never a sealed column, so it needs no keys.
- * It walks every person who can sign in, which is fine while there are a handful.
+ * Counts two kinds of approver, and errs towards "someone else exists":
+ * - people on the platform (`people` and `role_assignments`), through `activeGrants`, so roles
+ *   held through a team count too. An `invited` person counts before they enrol, so inviting a
+ *   second approver ends approving alone at once.
+ * - anyone with a live Kinmeet mail session whose roles (kept in clear on the session) give the
+ *   permission. Roles are still granted in Kinmeet mail, so a trustee who signs in only that way
+ *   has no person here. A mail approver with no live session can't be seen; mail sign-in for
+ *   name@ accounts ends with chunk 2 of ADR-0016, after which every approver is a person.
+ *
+ * Reads ids and roles only, never a sealed column, so it needs no keys. It makes one
+ * `activeGrants` call per person, which is fine while there are a handful; make it one query
+ * before there are dozens. The check and the approval's batch are not one transaction, so a role
+ * granted between them still lets one approval through alone. Only a `roles.grant` holder can
+ * cause that, which today is the same person.
  */
 import type { D1Database } from '@cloudflare/workers-types'
 import { inArray } from 'drizzle-orm'
-import { accessFor } from '../../shared/auth/permissions'
+import { accessFor, knownRoles } from '../../shared/auth/permissions'
 import { people } from '../db/schema/identity'
 import { activeGrants } from '../identity/roles'
 import { identityDb, nowSeconds } from '../identity/store'
@@ -40,5 +49,26 @@ export async function anotherApproverExists(
     const grants = await activeGrants(store, id, now)
     if (accessFor(grants).permissions.has('forms.approve_second')) return true
   }
+  const mail = await d1
+    .prepare(
+      `SELECT DISTINCT subject, roles FROM sessions
+       WHERE subject GLOB 'mail:*' AND roles IS NOT NULL AND expires_at > ?`,
+    )
+    .bind(now)
+    .all<{ subject: string; roles: string }>()
+  const mine = new Set(actorIds)
+  for (const { subject, roles } of mail.results) {
+    if (mine.has(subject)) continue
+    const grants = knownRoles(parseJson(roles)).map((role) => ({ role, groupId: null }))
+    if (accessFor(grants).permissions.has('forms.approve_second')) return true
+  }
   return false
+}
+
+function parseJson(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return []
+  }
 }

@@ -78,7 +78,7 @@ export const permissions = [
 
 export type Permission = (typeof permissions)[number]
 
-/** Permissions that need a passkey check within FRESH_WITHIN_SECONDS. */
+/** Permissions that need a recent passkey check, within `freshWindowFor` of the permission. */
 export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'forms.publish',
   'forms.approve_second',

@@ -182,6 +182,19 @@ describe('requireAnyPermission', () => {
     ).toBe('mail:usr_testperson')
   })
 
+  it('uses the strictest passkey window of any permission in the list', () => {
+    // Confirmed 10 minutes ago: inside the 30-minute window, outside the 5-minute strict one.
+    const event = rolesEvent(['chair', 'trustee'])
+    const actor = (event as unknown as { context: { actor: Actor } }).context.actor
+    actor.reassertedAt = Math.floor(Date.now() / 1000) - 10 * 60
+    expect(requireAnyPermission(event, ['forms.review', 'forms.publish'], { fresh: true }).id).toBe(
+      'mail:usr_testperson',
+    )
+    expect(
+      refusal(() => requireAnyPermission(event, ['forms.review', 'roles.grant'], { fresh: true })),
+    ).toEqual({ statusCode: 403, error: 'step_up_required' })
+  })
+
   it('asks for a passkey check when told to, and not otherwise', () => {
     expect(
       refusal(() =>

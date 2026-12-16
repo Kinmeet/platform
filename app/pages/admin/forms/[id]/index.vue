@@ -16,6 +16,7 @@ import {
   allowedTypes,
   policyProblems,
   type FormSettings,
+  type SecondApprovalReason,
 } from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
 import { backToArea } from '#shared/forms/areas'
@@ -48,7 +49,7 @@ interface Loaded {
   /** What the person may do here; the server checks again on every call (#165). */
   can: { edit: boolean; publish: boolean; approve: boolean }
   /** Set while a version waits for approval: why, and whether this person may approve alone. */
-  approval: { reasons: string[]; alone: boolean } | null
+  approval: { reasons: SecondApprovalReason[]; alone: boolean } | null
 }
 
 definePageMeta({ layout: 'admin' })
