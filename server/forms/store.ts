@@ -559,8 +559,9 @@ const monthsAfterSql = (f: string) =>
 
 /**
  * How a change to a form moves the round-close dates: `to` is the round's close as it is now, or
- * `null` to count from receipt. With `from`, only responses still dated from that close are
- * re-dated, so a finished round's responses, or ones dated from an early close, keep their dates.
+ * `null` to count from receipt. With `from`, only responses of the round now running (received
+ * since `round_started_at`) and still dated from that close are re-dated, so a finished round's
+ * responses, or ones dated from an early close, keep their dates.
  * With `earlierOnly`, any response may move, but only to an earlier date.
  */
 type Redate = { to: number | null } & ({ from: number | null } | { earlierOnly: true })
@@ -598,9 +599,14 @@ function redateStatements(
              )
            )
            WHERE version_id = ?3 AND outcome_told_at IS NULL AND delete_after > ?7
-             AND (?9 = 0 OR delete_after = (
-               SELECT ${monthsAfterSql('g')}
-               FROM (SELECT max(received_at, coalesce(?8, received_at)) AS g)
+             AND (?9 = 0 OR (
+               delete_after = (
+                 SELECT ${monthsAfterSql('g')}
+                 FROM (SELECT max(received_at, coalesce(?8, received_at)) AS g)
+               )
+               AND received_at >= coalesce(
+                 (SELECT round_started_at FROM forms_forms WHERE id = ?4), 0
+               )
              ))
              AND EXISTS (
                SELECT 1 FROM forms_forms WHERE id = ?4 AND status = ?5 AND closes_at IS ?6
@@ -667,8 +673,14 @@ export async function setStatus(
   const results = await db.batch([
     ...redates,
     db
-      .prepare(`UPDATE forms_forms SET status = ? WHERE id = ? AND live_version IS NOT NULL`)
-      .bind(status, formId),
+      // Opening a form that was not open starts a new round (Ezra, #225).
+      .prepare(
+        `UPDATE forms_forms SET status = ?1,
+           round_started_at = CASE WHEN ?1 = 'open' AND status <> 'open' THEN ?3
+                                   ELSE round_started_at END
+         WHERE id = ?2 AND live_version IS NOT NULL`,
+      )
+      .bind(status, formId, now),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -741,7 +753,9 @@ export async function setWindow(
   const versions = await publishedVersions(db, formId)
   // A round still running moves with its closing time. Once it has ended, by closing or by its
   // closing time passing, a new window is for the next round, and the finished round's responses
-  // keep their dates (Ezra, #225).
+  // keep their dates (Ezra, #225). A round that ended at its closing time dated its responses from
+  // that time, which is past, so no later move's `from` can match them; one that was closed has its
+  // successor's start recorded when the form opens again.
   const roundRunning = form.status === 'open' && (form.closesAt === null || form.closesAt > now)
   const [changed] = await db.batch([
     // The count guard keeps a response that arrived since the read from breaking the cap's CHECK.
