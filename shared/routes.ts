@@ -19,6 +19,11 @@ export interface PublicRoute {
   /** The focused layout (the apply flow): no main nav and no footer. */
   focused?: boolean
   /**
+   * The sign-in layout (#364): one framed panel with the wordmark as the way home, so no site
+   * header (banner). Its footer keeps the source code link and the published statements.
+   */
+  signIn?: boolean
+  /**
    * False when the spam check only appears on the form's last page, so the
    * page contacts Cloudflare only once it's needed (Callum, #81). Form pages
    * load it straight away otherwise. Any route that sets this must have a
@@ -69,14 +74,14 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     // One page per published role (#13), so publishing a role adds its page here.
     ...content.roles.map((role) => ({ path: `/roles/${role.slug}`, form: false })),
     // Where a sign-in that did not work lands (#174). Not indexed.
-    { path: '/sign-in', form: false },
+    { path: '/sign-in', form: false, signIn: true },
     // Setting up a passkey from an enrolment link, and the passkey re-check (#232). Not indexed.
-    { path: '/passkey/enrol', form: false },
-    { path: '/passkey/confirm', form: false },
+    { path: '/passkey/enrol', form: false, signIn: true },
+    { path: '/passkey/confirm', form: false, signIn: true },
     // A sign-in to a registered app that can't go ahead (#233). Not indexed.
-    { path: '/oauth/blocked', form: false },
+    { path: '/oauth/blocked', form: false, signIn: true },
     // Where an email sign-in link lands (#232); it uses the link only when the button is pressed. Not indexed.
-    { path: '/sign-in-link', form: false },
+    { path: '/sign-in-link', form: false, signIn: true },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.

@@ -30,37 +30,42 @@ async function confirm() {
   }
 }
 
-useHead({
-  title: () => t('passkey.confirm.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'sign-in' })
+
+useHead({ title: () => t('passkey.confirm.title') })
 </script>
 
 <template>
-  <div class="statement-page">
-    <h1>{{ t('passkey.confirm.title') }}</h1>
-    <p>{{ t('passkey.confirm.intro') }}</p>
+  <SignInShell :title="t('passkey.confirm.title')" :intro="t('passkey.confirm.intro')">
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
         variant="subtle"
+        icon="i-lucide-circle-alert"
         :title="t(`passkey.problem.${failure}`)"
       />
     </div>
-    <p v-if="failure === 'signed_out'">
-      <UButton id="passkey-next" to="/sign-in" :label="t('passkey.enrol.signIn')" />
-    </p>
-    <p v-else>
-      <UButton
-        id="passkey-button"
-        :loading="busy"
-        :label="t('passkey.confirm.button')"
-        @click="confirm"
-      />
-    </p>
+    <UButton
+      v-if="failure === 'signed_out'"
+      id="passkey-next"
+      to="/sign-in"
+      block
+      size="lg"
+      :label="t('passkey.enrol.signIn')"
+    />
+    <UButton
+      v-else
+      id="passkey-button"
+      block
+      size="lg"
+      icon="i-lucide-key-round"
+      :loading="busy"
+      :label="t('passkey.confirm.button')"
+      @click="confirm"
+    />
     <p>
       <NuxtLink :to="back">{{ t('passkey.confirm.back') }}</NuxtLink>
     </p>
-  </div>
+  </SignInShell>
 </template>

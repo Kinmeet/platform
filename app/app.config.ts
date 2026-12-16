@@ -117,6 +117,17 @@ export default defineAppConfig({
       ],
     },
 
+    // The "or" between ways to do one thing, such as signing in (#364): a 2px rule in the site's
+    // rule colour, with the word in small bold muted text.
+    separator: {
+      // Its line is already the rule colour: Nuxt UI's border-default is --ui-border.
+      slots: {
+        label: 'text-(length:--text-small) font-bold text-(--colour-text-muted)',
+      },
+      // Nuxt UI's `sm` separator is a 2px rule.
+      defaultVariants: { size: 'sm' },
+    },
+
     input: textField,
     textarea: {
       ...textField,
