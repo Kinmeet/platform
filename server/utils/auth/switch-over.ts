@@ -14,7 +14,8 @@
  * Nothing else ever sets `oidc_sub`, so the first time a mail session comes
  * here it is linked: to the managed account whose sign-in address is the one
  * Kinmeet mail vouched for, if that account isn't linked yet and has no
- * passkey. The link and its audit entry are written together. With no such
+ * passkey. The link and its audit entry are written together, and the entry
+ * only if the link was made. With no such
  * account the refusal says so, and tells someone who can add people that
  * they can add themselves (the first admin has nobody else to ask).
  *
@@ -33,7 +34,7 @@ import {
   linkMailAccountStatement,
 } from '../../identity/people'
 import { knownRoles, permissionsFor } from '../../../shared/auth/permissions'
-import { auditEntry } from '../admin/people'
+import { linkAuditEntry } from '../admin/people'
 import type { Person } from '../../db/schema/identity'
 
 /** How recent the mail sign-in must be: 5 minutes, as for the passkey re-check. */
@@ -68,8 +69,10 @@ export async function switchOverPerson(ctx: PasskeyContext): Promise<Person> {
     const mayAdd = permissionsFor(knownRoles(session.roles)).has('people.invite')
     throw new PasskeyRefusal(403, 'not_matched', mayAdd ? { add_people: ADD_PERSON_PATH } : {})
   }
+  // Defensive: a mail session for an account that can't sign in is already
+  // signed out, and only managed accounts carry a mail link.
   if (person.kind !== 'managed' || !canSignIn(person)) {
-    throw new PasskeyRefusal(403, 'not_matched')
+    throw new PasskeyRefusal(403, 'cannot_sign_in')
   }
   if ((await listPasskeys(ctx.store, person.id)).length > 0) {
     throw new PasskeyRefusal(409, 'already_enrolled')
@@ -95,7 +98,7 @@ async function linkByAddress(
   if ((await listPasskeys(ctx.store, person.id)).length > 0) return null
   const [linked] = await ctx.store.db.batch([
     linkMailAccountStatement(ctx.store, person.id, sub),
-    auditEntry(ctx.store, { id: actorId }, 'link_mail_account', person.id, ctx.now),
+    linkAuditEntry(ctx.store, { id: actorId }, person.id, sub, ctx.now),
   ])
   if (linked.length !== 1) return null
   return { ...person, oidcSub: sub }

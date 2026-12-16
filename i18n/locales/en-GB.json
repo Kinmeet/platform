@@ -2348,9 +2348,9 @@
     },
     "switchOver": {
       "title": "Set up a passkey",
-      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready.",
+      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready. If your Kinmeet mail sign-in is more than 5 minutes old, we'll take you to Kinmeet mail to confirm it's you, then bring you back here.",
       "button": "Set up a passkey",
-      "addYourself": "You can add people, so you can add your own account on the People page.",
+      "addYourself": "Add your own account on the People page.",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
     },
     "check": {

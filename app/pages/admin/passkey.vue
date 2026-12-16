@@ -17,6 +17,7 @@ const addPeopleLink = ref<string | null>(null)
 const done = ref(false)
 
 async function enrol() {
+  let leaving = false
   busy.value = true
   failure.value = null
   addPeopleLink.value = null
@@ -24,7 +25,10 @@ async function enrol() {
     await passkeyEnrolment('/api/auth/passkey/switch-over')
     done.value = true
   } catch (error) {
-    if (error instanceof PasskeyFailure && error.confirm) {
+    // Only ever our own path, never another site (no open redirect).
+    if (error instanceof PasskeyFailure && error.confirm && /^\/(?!\/)/.test(error.confirm)) {
+      // The button stays busy and keeps no focus while the page leaves.
+      leaving = true
       await navigateTo(`${error.confirm}&next=${encodeURIComponent('/admin/passkey')}`, {
         external: true,
       })
@@ -34,8 +38,10 @@ async function enrol() {
     failure.value = te(`passkey.problem.${code}`) ? code : 'failed'
     if (error instanceof PasskeyFailure && error.addPeople) addPeopleLink.value = error.addPeople
   } finally {
-    busy.value = false
-    await focusFirst(...AFTER_CEREMONY)
+    if (!leaving) {
+      busy.value = false
+      await focusFirst(...AFTER_CEREMONY)
+    }
   }
 }
 

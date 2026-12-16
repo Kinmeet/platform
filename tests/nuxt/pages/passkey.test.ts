@@ -272,8 +272,11 @@ describe('setting up a passkey from Kinmeet mail', () => {
       await flushPromises()
       expect(navigation.to).toContain('/api/auth/sign-in?confirm=1&next=%2Fadmin%2Fpasskey')
     })
-    // Not an error to read: nothing is announced.
+    // Not an error to read: nothing is announced, and the button stays busy
+    // without taking focus while the page leaves.
     expect(alertText(page)).toBe('')
+    expect(page.get('#passkey-button').attributes('disabled')).toBeDefined()
+    expect(document.activeElement?.id).not.toBe('passkey-button')
   })
 
   it('says how to add an account when there is none, with a link for someone who can', async () => {
@@ -288,6 +291,21 @@ describe('setting up a passkey from Kinmeet mail', () => {
     await press(page)
     expect(alertText(page)).toContain("There's no account here for your Kinmeet address yet")
     expect(page.get('[role="alert"] a').attributes('href')).toBe('/admin/people/new')
+    await expectFocusOn(page, '#passkey-button')
     expect(await a11y(page.element as Element)).toEqual([])
+  })
+
+  it('offers no link to someone who cannot add people', async () => {
+    const page = await mount(SwitchOver, '/admin/passkey')
+    registerEndpoint('/api/auth/passkey/switch-over/start', {
+      method: 'POST',
+      handler: defineEventHandler((event) => {
+        setResponseStatus(event, 403)
+        return { ok: false, error: 'not_matched' }
+      }),
+    })
+    await press(page)
+    expect(alertText(page)).toContain("There's no account here for your Kinmeet address yet")
+    expect(page.find('[role="alert"] a').exists()).toBe(false)
   })
 })

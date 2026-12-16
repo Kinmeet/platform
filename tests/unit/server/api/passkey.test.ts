@@ -28,7 +28,13 @@ import {
   listPasskeys,
   registrationOptions,
 } from '../../../../server/identity/passkeys/passkeys'
-import { closePerson, invitePerson, suspendPerson } from '../../../../server/identity/people'
+import {
+  closePerson,
+  invitePerson,
+  linkMailAccountStatement,
+  suspendPerson,
+} from '../../../../server/identity/people'
+import { linkAuditEntry } from '../../../../server/utils/admin/people'
 import { endRole, grantRoleToPerson } from '../../../../server/identity/roles'
 import { endSessionsFor } from '../../../../server/identity/sessions'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
@@ -987,6 +993,85 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
     expect(start.status).toBe(403)
     expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
     expect(await linkedSub(id)).toBe('usr_someoneelse')
+  })
+
+  async function linkAudits(id: string) {
+    const row = await env.DB.prepare(
+      "SELECT count(*) AS n FROM audit_log WHERE action = 'link_mail_account' AND target_id = ?",
+    )
+      .bind(id)
+      .first<{ n: number }>()
+    return row?.n ?? 0
+  }
+
+  it('never links an own-email account with the same address', async () => {
+    const id = await invitePerson(
+      store,
+      { kind: 'own_email', callName: 'Sample Helper', address: 'sample.linksix@example.org' },
+      ACTOR,
+    )
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.linksix@example.org', roles: ['organiser'] }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+    expect(await linkedSub(id)).toBeNull()
+    expect(await linkAudits(id)).toBe(0)
+  })
+
+  it('never links a suspended or closed account', async () => {
+    const suspended = await managed('sample.linkseven')
+    await suspendPerson(store, suspended)
+    const closed = await managed('sample.linkeight')
+    await closePerson(store, closed)
+    for (const [id, address] of [
+      [suspended, 'sample.linkseven@example.org'],
+      [closed, 'sample.linkeight@example.org'],
+    ] as const) {
+      const { start } = await switchOver(await mailSession({ address, roles: ['organiser'] }))
+      expect(start.status).toBe(403)
+      expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+      expect(await linkedSub(id)).toBeNull()
+      expect(await linkAudits(id)).toBe(0)
+    }
+  })
+
+  it('never links from a one-step mail sign-in', async () => {
+    const id = await managed('sample.linknine')
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.linknine@example.org', amr: ['pwd'] }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toMatchObject({ error: 'not_fresh' })
+    expect(await linkedSub(id)).toBeNull()
+    expect(await linkAudits(id)).toBe(0)
+  })
+
+  it('offers no way to add people to someone who cannot', async () => {
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.nobody@example.org', roles: ['organiser'] }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+  })
+
+  it('links the right account whatever the case of the mail address', async () => {
+    const id = await managed('sample.linkten')
+    const { finish } = await switchOver(
+      await mailSession({ address: 'Sample.LinkTen@Example.org' }),
+    )
+    expect(finish!.status).toBe(200)
+    expect(await linkedSub(id)).toBe(MAIL_SUB)
+  })
+
+  it('writes no audit entry when someone else linked the account first', async () => {
+    const id = await managed('sample.linkeleven', ['secretary'], 'usr_firsttolink')
+    await store.db.batch([
+      linkMailAccountStatement(store, id, MAIL_SUB),
+      linkAuditEntry(store, { id: `mail:${MAIL_SUB}` }, id, MAIL_SUB, now()),
+    ])
+    expect(await linkedSub(id)).toBe('usr_firsttolink')
+    expect(await linkAudits(id)).toBe(0)
   })
 
   it('never links an account that already has a passkey', async () => {
