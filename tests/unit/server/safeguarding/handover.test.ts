@@ -329,7 +329,9 @@ describe('errors', () => {
       SAFEGUARDING_KEY_PREVIOUS: old,
     }))!
 
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
     expect(await stillThere()).toBe(false)
 
     // Step 7: v1 is gone. A late retry finds nothing to move and stores nothing.
@@ -357,7 +359,9 @@ describe('errors', () => {
       SAFEGUARDING_KEY: makeTestKey(2),
       SAFEGUARDING_KEY_PREVIOUS: key,
     }))!
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW)).toBe(0)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW),
+    ).toBe(0)
     expect(await stillThere()).toBe(true)
   })
 

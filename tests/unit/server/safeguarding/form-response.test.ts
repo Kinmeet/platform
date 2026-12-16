@@ -8,11 +8,17 @@ import {
 } from '../../../../server/forms/responses'
 import { reviewCommentsFor } from '../../../../server/forms/reviews'
 import { findForm, liveVersion } from '../../../../server/forms/store'
-import { handOverResponse, handOverReviewComment } from '../../../../server/safeguarding/handover'
+import {
+  finishInterruptedHandovers,
+  handOverResponse,
+  handOverReviewComment,
+} from '../../../../server/safeguarding/handover'
 import { storeFromEnv } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
 import { sealedDb } from '../../helpers/sealed-db'
+import { seal } from '../../../../server/crypto/envelope'
+import { reviewPlace } from '../../../../server/forms/sealing'
 
 // "Pass to safeguarding" for an ADR-0011 response (SG6, #173). Made-up test data only.
 const NOW = Math.floor(Date.now() / 1000)
@@ -172,8 +178,8 @@ describe('passing a form response to safeguarding', () => {
       stored: 'p0.A made-up worry.',
     }
     expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('handed_over')
-    // The item's id is keyed on the review, the comment's time and its words (#117).
-    const [stored] = await s.idsFor(`forms_reviews:${review}:${NOW}:A made-up worry.`)
+    // The item's id is keyed on the review and the comment's words, not its time (#117, #343).
+    const [stored] = await s.idsFor(`forms_reviews:${review}:A made-up worry.`)
     expect(await s.readBack(stored!)).toEqual({
       sourceForm: 'form',
       content,
@@ -230,7 +236,7 @@ describe('passing a form response to safeguarding', () => {
     })
     const s = await store()
     // The first try stored its copy, then stopped before the comment was blanked.
-    const [first] = await s.idsFor(`forms_reviews:${review}:${NOW}:A made-up worry.`)
+    const [first] = await s.idsFor(`forms_reviews:${review}:A made-up worry.`)
     await s.insert({
       id: first!,
       sourceForm: 'form',
@@ -253,6 +259,194 @@ describe('passing a form response to safeguarding', () => {
       .bind(first)
       .all()
     expect(audit.results).toHaveLength(1)
+    expect(
+      await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
+    ).toEqual({ comment: null })
+  })
+
+  it('finishes a comment hand-over left part-way during a key rotation, and no other (#264)', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    const untouched = crypto.randomUUID()
+    // Sealed, as every comment is once the daily job has run (ADR-0015).
+    const { keys } = await sealedDb(env.DB)
+    const sealedWorry = await seal(
+      keys,
+      reviewPlace(round, 'mail:usr_testreviewer', 'comment'),
+      'A made-up worry.',
+    )
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', ?, ?)`,
+      ).bind(review, round, detail.id, sealedWorry, NOW),
+      // Another reviewer's comment, never passed on: it must stay.
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testother', 'p0.Test Volunteer', 'submitted', 'against', 'p0.A made-up aside.', ?)`,
+      ).bind(untouched, round, detail.id, NOW + 5),
+    ])
+    const content = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      stage: 'chatting',
+      comment: 'A made-up worry.',
+    })
+    // The copy was stored under v1, then the hand-over stopped before the comment was blanked.
+    const old = await store()
+    const [first] = await old.idsFor(`forms_reviews:${review}:A made-up worry.`)
+    await old.insert({
+      id: first!,
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+      handedOverBy: ACTOR,
+    })
+    // Runbook step 6: v2 is the key, v1 the previous one, and the task finishes what was left.
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: key,
+    }))!
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
+    const rows = await env.DB.prepare(
+      `SELECT id, vote, comment FROM forms_reviews WHERE id IN (?, ?) ORDER BY vote DESC`,
+    )
+      .bind(review, untouched)
+      .all()
+    expect(rows.results).toEqual([
+      { id: review, vote: 'for', comment: null },
+      { id: untouched, vote: 'against', comment: 'p0.A made-up aside.' },
+    ])
+    const audit = await env.DB.prepare(
+      `SELECT actor, target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(first)
+      .all()
+    // Once, in the name of whoever started it.
+    expect(audit.results).toEqual([{ actor: EDITOR, target_id: first }])
+    // Run again, it finds nothing left to finish.
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 60),
+    ).toBe(0)
+  })
+
+  it('still finds the copy after the review is saved again with the same comment (#343)', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const content = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      stage: 'chatting',
+      comment: 'A made-up worry.',
+    })
+    const s = await store()
+    // The first try stored its copy, then stopped before the comment was blanked.
+    const [first] = await s.idsFor(`forms_reviews:${review}:A made-up worry.`)
+    await s.insert({
+      id: first!,
+      sourceForm: 'form',
+      content,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+      handedOverBy: ACTOR,
+    })
+    // The reviewer changes only their vote: `at` moves on and the comment stays.
+    await env.DB.prepare(`UPDATE forms_reviews SET vote = 'against', at = ? WHERE id = ?`)
+      .bind(NOW + 20, review)
+      .run()
+
+    // A rotation finds the first copy and finishes it, under v2 with v1 as the previous key.
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: key,
+    }))!
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
+    expect(
+      await env.DB.prepare(`SELECT vote, comment FROM forms_reviews WHERE id = ?`)
+        .bind(review)
+        .first(),
+    ).toEqual({ vote: 'against', comment: null })
+    const audit = await env.DB.prepare(
+      `SELECT actor FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(first)
+      .all()
+    expect(audit.results).toEqual([{ actor: EDITOR }])
+  })
+
+  it('finishes on the route too after the review is saved again, with no second copy (#343)', async () => {
+    const { form, detail } = await oneResponse()
+    const round = crypto.randomUUID()
+    const review = crypto.randomUUID()
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
+      ).bind(round, detail.id, NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
+      ).bind(review, round, detail.id, NOW),
+    ])
+    const before = reviewCommentContent(form, detail.id, {
+      reviewer: 'Test Organiser',
+      stage: 'chatting',
+      comment: 'A made-up worry.',
+    })
+    const s = await store()
+    const [first] = await s.idsFor(`forms_reviews:${review}:A made-up worry.`)
+    await s.insert({
+      id: first!,
+      sourceForm: 'form',
+      content: before,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+      handedOverBy: ACTOR,
+    })
+    // Saved again later, under a new community name: the time and the name change, the words don't.
+    await env.DB.prepare(
+      `UPDATE forms_reviews SET at = ?, reviewer_name = 'p0.Test Organiser Two' WHERE id = ?`,
+    )
+      .bind(NOW + 20, review)
+      .run()
+    const retry = {
+      id: review,
+      content: reviewCommentContent(form, detail.id, {
+        reviewer: 'Test Organiser Two',
+        stage: 'chatting',
+        comment: 'A made-up worry.',
+      }),
+      receivedAt: NOW + 20,
+      comment: 'A made-up worry.',
+      stored: 'p0.A made-up worry.',
+    }
+    expect(await handOverReviewComment(env.DB, s, retry, ACTOR, NOW + 30)).toBe('handed_over')
+    // Still one item for the concern: the first copy, as it was made.
+    expect(await s.readBack(first!)).toMatchObject({ content: before, receivedAt: NOW })
+    const items = await env.DB.prepare(
+      `SELECT target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
+    )
+      .bind(first)
+      .all()
+    expect(items.results).toHaveLength(1)
     expect(
       await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
     ).toEqual({ comment: null })
