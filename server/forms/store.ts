@@ -7,6 +7,7 @@ import {
   type Problem,
 } from '../../shared/forms/engine'
 import {
+  PLATFORM_CHECKS,
   needsSecondApproval,
   policyProblems,
   type FormSettings,
@@ -313,7 +314,7 @@ export interface Problems {
 }
 
 export function problemsOf(definition: Definition, settings: FormSettings): Problems {
-  const engine = checkDefinition(definition)
+  const engine = checkDefinition(definition, PLATFORM_CHECKS)
   const policy = policyProblems(definition, settings)
   return { engine, policy, publishable: publishable(engine) && policy.length === 0 }
 }

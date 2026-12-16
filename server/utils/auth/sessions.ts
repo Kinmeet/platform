@@ -169,28 +169,40 @@ export async function startSession(
 }
 
 /**
- * Stores a new platform session after a passkey sign-in and returns the
- * cookie value. A passkey sign-in is itself a fresh check, so
- * `reasserted_at` is set too. Nothing about the person is stored here.
+ * Stores a new platform session and returns the cookie value. Nothing about
+ * the person is stored here.
+ *
+ * - After a passkey sign-in (the default), the sign-in is itself a fresh
+ *   check, so `reasserted_at` is set too.
+ * - After an email link (own-email helpers only, ADR-0016), `amr` is
+ *   `["email"]` and `reasserted_at` stays empty: a link is never a fresh
+ *   passkey check, so it can't pass a step-up.
  */
 export async function startPersonSession(
   db: D1Database,
-  input: { personId: string; kind: 'managed' | 'own_email'; now: number },
+  input: {
+    personId: string
+    kind: 'managed' | 'own_email'
+    now: number
+    method?: 'passkey' | 'email_link'
+  },
 ): Promise<{ token: string; maxAge: number }> {
   const token = randomToken()
   const maxAge = sessionSecondsFor(input.kind)
+  const byLink = input.method === 'email_link'
   await db
     .prepare(
       `INSERT INTO sessions (id_hash, subject, person_id, amr, auth_time, reasserted_at,
          checked_at, created_at, expires_at)
-       VALUES (?, ?, ?, '["hwk","user"]', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       await sha256Hex(token),
       `${PERSON_SUBJECT}${input.personId}`,
       input.personId,
+      byLink ? '["email"]' : '["hwk","user"]',
       input.now,
-      input.now,
+      byLink ? null : input.now,
       input.now,
       input.now,
       input.now + maxAge,

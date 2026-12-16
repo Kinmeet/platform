@@ -6,6 +6,10 @@ import type { FormSettings } from '../policy'
  * reviewed text of the ADR-0010 `hello` form and the page it was drawn on; only the shape is new.
  * It asks what to call you, an address to reply to and a message, and nothing else. It has no
  * stages: a message is received, and its keeping time counts from the last reply (P3).
+ *
+ * This is version 2 (migration 0020, #312): the call name asks the browser for a nickname, not a
+ * full name, and says in the old words what is missing when it is left empty. Version 1, as 0011
+ * stored it, is frozen in `tests/unit/migrations/fixtures/forms-v1.ts`.
  */
 export const sayHello: Definition = {
   format: 1,
@@ -30,8 +34,10 @@ export const sayHello: Definition = {
           label: 'What should we call you?',
           help: 'Your name or your community name.',
           required: true,
+          requiredMessage: 'Tell us what to call you. A community name is fine.',
           dataClass: 'personal',
           validation: [{ rule: 'maxLength', value: 60 }],
+          autocomplete: 'nickname',
         },
         {
           kind: 'respondent',
