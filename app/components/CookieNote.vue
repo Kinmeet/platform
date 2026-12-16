@@ -82,6 +82,8 @@ async function morph(next: boolean) {
   if (!element || !before || !after || typeof element.animate !== 'function') return
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const timing = { duration: MORPH_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+  // A second press during the morph starts afresh. Cancel first: oncancel removes the class.
+  element.getAnimations({ subtree: true }).forEach((animation) => animation.cancel())
   element.classList.add('is-morphing')
   const growing = element.animate(
     [
@@ -155,8 +157,6 @@ function close() {
         type="button"
         class="cookie-note__hide"
         :aria-label="t('site.cookie_note.hide')"
-        aria-expanded="true"
-        aria-controls="cookie-note-panel"
         @click="collapse"
       >
         <UIcon name="i-lucide-x" aria-hidden="true" />

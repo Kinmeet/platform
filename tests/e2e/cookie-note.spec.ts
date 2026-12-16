@@ -15,6 +15,36 @@ const hideButton = (page: Page) =>
   note(page).getByRole('button', { name: en.site.cookie_note.hide })
 const FLAG = 'kinmeet-cookie-note-closed'
 
+/** Waits until the grow or shrink animation has finished. */
+async function settled(page: Page) {
+  await page.waitForFunction(
+    () => document.querySelector('.cookie-note')?.getAnimations({ subtree: true }).length === 0,
+  )
+}
+
+/**
+ * Tabs (or Shift+Tabs) through the page and returns every focused control the note covered
+ * (WCAG 2.4.11). Controls inside the note don't count.
+ */
+async function focusHiddenUnderNote(page: Page, key: 'Tab' | 'Shift+Tab') {
+  const hidden: string[] = []
+  for (let step = 0; step < 80; step++) {
+    await page.keyboard.press(key)
+    const result = await page.evaluate(() => {
+      const focused = document.activeElement as HTMLElement | null
+      if (!focused || focused === document.body) return 'done'
+      const cover = document.querySelector('.cookie-note')
+      if (!cover || cover.contains(focused)) return 'ok'
+      const box = focused.getBoundingClientRect()
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      return hit && cover.contains(hit) ? focused.outerHTML.slice(0, 80) : 'ok'
+    })
+    if (result === 'done') break
+    if (result !== 'ok') hidden.push(result)
+  }
+  return hidden
+}
+
 async function openNote(page: Page) {
   await page.goto('/')
   await waitForApp(page)
@@ -100,7 +130,7 @@ test.describe('cookie note', () => {
     for (const step of ['closed', 'open']) {
       if (step === 'open') await toggle(page).click()
       // Wait for the grow animation, so colours are checked at their final values.
-      await page.waitForTimeout(500)
+      await settled(page)
       const results = await new AxeBuilder({ page })
         .include('.cookie-note')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -129,22 +159,25 @@ for (const viewport of [
       await waitForApp(page)
       const footer = page.getByRole('contentinfo')
       const footerHeight = async () => (await footer.boundingBox())!.height
-      const withButton = await footerHeight()
 
       // At the top of the page, it sits at the bottom of the window.
       const floating = (await toggle(page).boundingBox())!
       expect(floating.y + floating.height).toBeLessThanOrEqual(viewport.height)
       expect(floating.y + floating.height).toBeGreaterThan(viewport.height - 80)
 
-      // At the end, it rests in the page above the footer, which keeps its own size.
+      // At the end, it rests in the page above the footer.
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
       const resting = (await toggle(page).boundingBox())!
       expect(resting.y + resting.height).toBeLessThanOrEqual((await footer.boundingBox())!.y)
-      await page.evaluate((key) => sessionStorage.setItem(key, 'yes'), FLAG)
-      await page.reload()
-      await waitForApp(page)
+
+      // The footer keeps its own size, with the button, with the note open, and without either.
+      const withButton = await footerHeight()
+      await toggle(page).click()
+      await settled(page)
+      const withNote = await footerHeight()
+      await closeButton(page).click()
       await expect(toggle(page)).toHaveCount(0)
-      expect(await footerHeight()).toBe(withButton)
+      expect([withButton, withNote]).toEqual([await footerHeight(), await footerHeight()])
     })
 
     test('never hides the control that has keyboard focus (WCAG 2.4.11)', async ({ page }) => {
@@ -160,28 +193,62 @@ for (const viewport of [
         )
         .not.toBe('')
       // This is the check that fails if the scroll-padding fix is removed. Keep both.
-      const [padding, height] = await page.evaluate(() => [
-        parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
-        document.querySelector<HTMLElement>('.cookie-note')!.getBoundingClientRect().height,
-      ])
+      const roomAndHeight = () =>
+        page.evaluate(() => [
+          parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),
+          document.querySelector<HTMLElement>('.cookie-note')!.getBoundingClientRect().height,
+        ])
+      const [padding, height] = await roomAndHeight()
       expect(padding).toBeGreaterThan(height)
       // And no control is left under it while tabbing through the page.
-      const hidden: string[] = []
-      for (let step = 0; step < 80; step++) {
-        await page.keyboard.press('Tab')
-        const result = await page.evaluate(() => {
-          const focused = document.activeElement as HTMLElement | null
-          if (!focused || focused === document.body) return 'done'
-          const cover = document.querySelector('.cookie-note')
-          if (!cover || cover.contains(focused)) return 'ok'
-          const box = focused.getBoundingClientRect()
-          const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-          return hit && cover.contains(hit) ? focused.outerHTML.slice(0, 80) : 'ok'
-        })
-        if (result === 'done') break
-        if (result !== 'ok') hidden.push(result)
-      }
-      expect(hidden).toEqual([])
+      expect(await focusHiddenUnderNote(page, 'Tab')).toEqual([])
+    })
+
+    test('with the note open, never hides focus when tabbing back through the page', async ({
+      page,
+    }) => {
+      await page.goto('/')
+      await waitForApp(page)
+      // A plain click, so the page stays at the top, as for someone who opens it straight away.
+      await toggle(page).dispatchEvent('click')
+      await expect(note(page)).toBeFocused()
+      await settled(page)
+      // The open note has been measured, so the page keeps its full height clear.
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) >
+              document.querySelector<HTMLElement>('.cookie-note')!.getBoundingClientRect().height,
+          ),
+        )
+        .toBe(true)
+      expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
     })
   })
 }
+
+// A short window: 1280 by 1024 at 400% zoom, or a phone held sideways (WCAG 1.4.10).
+test.describe('cookie note in a short window', () => {
+  test.use({
+    viewport: { width: 320, height: 256 },
+    isMobile: false,
+    hasTouch: false,
+    deviceScaleFactor: 1,
+  })
+
+  test('stays in the page above the footer, so the open note never covers the page', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    await waitForApp(page)
+    expect(
+      await toggle(page).evaluate((element) => getComputedStyle(element.parentElement!).position),
+    ).toBe('static')
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await toggle(page).click()
+    await settled(page)
+    await expect(hideButton(page)).toBeInViewport()
+    expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
+  })
+})

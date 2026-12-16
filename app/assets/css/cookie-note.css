@@ -113,3 +113,17 @@
 html:has(.cookie-note) {
   scroll-padding-bottom: calc(var(--cookie-note-space, 4rem) + var(--space-4));
 }
+
+/* In a short window (a phone held sideways, or 400% zoom) the open note could be taller than
+   the window, so there it stays in the page above the footer instead of sticking (WCAG 1.4.10,
+   2.4.11). */
+@media (max-height: 30rem) {
+  .cookie-note {
+    position: static;
+  }
+
+  /* In the page it covers nothing, so no room needs keeping clear of it. */
+  html:has(.cookie-note) {
+    scroll-padding-bottom: auto;
+  }
+}
