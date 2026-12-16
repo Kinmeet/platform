@@ -82,7 +82,12 @@ test.describe('cookie note', () => {
 
 // Where it floats: a desktop-sized window, without the phone project's touch and pixel density.
 test.describe('cookie note on a wide screen', () => {
-  test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false })
+  test.use({
+    viewport: { width: 1280, height: 720 },
+    isMobile: false,
+    hasTouch: false,
+    deviceScaleFactor: 1,
+  })
 
   async function openWide(page: Page) {
     await page.goto('/')
@@ -108,6 +113,8 @@ test.describe('cookie note on a wide screen', () => {
 
   test('never hides the control that has keyboard focus (WCAG 2.4.11)', async ({ page }) => {
     await openWide(page)
+    // This is the check that fails if the scroll-padding fix is removed: today's pages put no
+    // focusable control in the note's corner, so the tabbing check below passes either way. Keep both.
     // The page keeps at least the note's height clear at the bottom when it scrolls focus into view.
     const [padding, height] = await page.evaluate(() => [
       parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom),

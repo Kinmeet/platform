@@ -27,6 +27,8 @@ const open = ref(false)
 const section = useTemplateRef<HTMLElement>('section')
 let observer: ResizeObserver | undefined
 
+// Also runs while the note sits in the page on phones. The variable is only used inside the
+// wide-screen media query, so there it does nothing.
 function measure() {
   const element = section.value
   if (!element) return
