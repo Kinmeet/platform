@@ -483,7 +483,7 @@ function remove(id: string, name: string, isPage = false) {
                 color="neutral"
                 size="sm"
                 block
-                class="forms-outline__choice"
+                class="forms-outline__choice justify-start"
                 :label="choice.label"
                 @click="addOf(page.id, choice.value)"
               />

@@ -1199,6 +1199,14 @@ describe('form builder', () => {
   })
 
   it('moves and removes a page from its row, and hides the row tools while locked (#215)', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: 'A made-up question',
+      dataClass: 'personal',
+    })
     const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
     const outline = () => wrapper.find('.forms-outline')
     // The page's details button is named by the page, and its title is typed in place.
@@ -1226,6 +1234,12 @@ describe('form builder', () => {
 
     // While a version waits for a second approver, no row offers to move or remove anything.
     const locked = await mount(FormBuilder, `/admin/forms/${PENDING_ID}`)
+    // A chosen row is where its tools would show, so one is chosen before looking (Theo, #404).
+    await pickRow(locked, 'A made-up question')
+    expect(
+      locked.find('.forms-outline__items .forms-outline__pick[aria-current="true"]').exists(),
+    ).toBe(true)
+    expect(locked.find('.forms-outline__page-title input').attributes('disabled')).toBeDefined()
     const labels = locked
       .find('.forms-outline')
       .findAll('button')
@@ -1233,6 +1247,73 @@ describe('form builder', () => {
     expect(locked.find('.forms-outline__pick--page').exists()).toBe(true)
     expect(labels.filter((l: string | undefined) => /^(Move|Remove) /.test(l ?? ''))).toEqual([])
     expect(locked.find('.forms-outline .forms-outline__tools').exists()).toBe(false)
+  })
+
+  it('renames a page in place, as one undo step shared with its details (Theo, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const title = wrapper.find('.forms-outline__page-title input')
+    const before = (title.element as HTMLInputElement).value
+    await title.setValue('Made-up')
+    await title.setValue('Made-up page')
+    await vi.waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 })
+    expect(saves.at(-1)!.definition.pages[0]!.title).toBe('Made-up page')
+    // The page's details show the same title.
+    await wrapper.find('.forms-outline__pick--page').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('.forms-details input').element as HTMLInputElement).value).toBe(
+      'Made-up page',
+    )
+    // The run of typing undoes as one step, back to the title it had.
+    await button(wrapper, 'Undo').trigger('click')
+    await flushPromises()
+    expect((title.element as HTMLInputElement).value).toBe(before)
+  })
+
+  it('opens the Stages tab for a problem at a stage, from the banner (Theo, #404)', async () => {
+    // The reviewer checks put their problems at the bare stage key, not at `stage:<key>`.
+    start.workflow = {
+      stages: [
+        { key: 'received', name: 'Received', kind: 'pending' },
+        {
+          key: 'in_review',
+          name: 'In review',
+          kind: 'in_review',
+          review: { mode: 'vote', reviewers: { people: ['made-up-reviewer'] } },
+        },
+        { key: 'accepted', name: 'Accepted', kind: 'approved' },
+      ],
+      transitions: [
+        { key: 'start', from: 'received', to: 'in_review', label: 'Start review', who: 'staff' },
+        {
+          key: 'approve',
+          from: 'in_review',
+          to: 'accepted',
+          label: 'Accept',
+          who: 'staff',
+          needsReason: true,
+        },
+      ],
+    } as unknown as Definition['workflow']
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    expect(wrapper.find('.forms-builder__banner').text()).toContain(
+      'Reviewers must be a role, not named people.',
+    )
+    await button(wrapper, 'Show me').trigger('click')
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('forms-stages-heading')
+  })
+
+  it('shows the editing view on other tabs, not a pressed Preview (Theo, #404)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Preview').trigger('click')
+    await flushPromises()
+    expect(button(wrapper, 'Preview').attributes('aria-pressed')).toBe('true')
+    // Reka's tabs change on a press of the main button.
+    await button(wrapper, 'Settings').trigger('mousedown', { button: 0 })
+    await flushPromises()
+    expect(button(wrapper, 'Settings').attributes('aria-selected')).toBe('true')
+    expect(button(wrapper, 'Preview').attributes('aria-pressed')).toBe('false')
+    expect(button(wrapper, 'Edit').attributes('aria-pressed')).toBe('true')
   })
 
   it('names the stage that moved, not the one that took its place (APP-10, #215)', async () => {

@@ -413,7 +413,6 @@
         "form": "The form's own words",
         "text_block": "A block of text",
         "empty_text": "Empty text",
-        "add_what": "Add a question or text…",
         "add_to": "Add to {name}",
         "add": "Add",
         "add_page": "Add a page",

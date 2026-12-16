@@ -32,11 +32,11 @@ import { findPurpose } from '#shared/privacy/purposes'
 import { formAreaOf } from '#shared/forms/areas'
 import { ukToday } from '#shared/dates'
 
-/** The builder's tabs: quiet words, the chosen one in bold green over the indicator line. */
 // The chosen half of the Edit and Preview switch: white on the site's green. Utilities, so they
 // win over the theme's own button colours.
 const VIEW_ON =
   'forms-builder__view--on bg-(--colour-wilder-green) text-(--colour-elevated) hover:bg-(--colour-wilder-green-deep) hover:text-(--colour-elevated)'
+/** The builder's tabs: quiet words, the chosen one in bold green over the indicator line. */
 const TAB_TRIGGER =
   'border-0 bg-transparent text-(--colour-text-muted) data-[state=active]:text-(--colour-heading) data-[state=active]:font-bold'
 
@@ -240,6 +240,11 @@ function showView(which: 'edit' | 'preview') {
   view.value = which
   tab.value = 'build'
 }
+// The preview lives on the Build tab, so another tab means editing: the switch never shows
+// Preview pressed over Settings, Stages or Languages.
+watch(tab, (now) => {
+  if (now !== 'build') view.value = 'edit'
+})
 /** Closing the details gives the outline the width; focus goes back to the row it showed. */
 async function closeDetails() {
   const was = selected.value
@@ -255,7 +260,13 @@ async function showFirstError() {
   const target = problemTarget(at)
   view.value = 'edit'
   // Settings and stages have tabs of their own; everything else opens in the details.
-  const where = /^(?:stage|move):/.test(at) ? 'stages' : target === 'settings' ? 'settings' : null
+  // Some stage problems are at the bare stage key (the reviewer checks in the policy).
+  const workflow = draft.value?.definition.value.workflow
+  const inStages =
+    /^(?:stage|move):/.test(at) ||
+    !!workflow?.stages.some((s) => s.key === target) ||
+    !!workflow?.transitions.some((m) => m.key === target)
+  const where = inStages ? 'stages' : target === 'settings' ? 'settings' : null
   if (where) tab.value = where
   else {
     tab.value = 'build'
