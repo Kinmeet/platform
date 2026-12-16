@@ -1,39 +1,23 @@
 <script setup lang="ts">
-// Apps that sign people in through the platform (#233, ADR-0016). Needs the
-// `apps.manage` permission, checked on the server on every call. Registering
-// an app and replacing its secret also need a passkey check in the last five
-// minutes, as does removing one. A secret is shown once, straight after it is made, and only kept
-// in this page's memory until the person leaves.
-import { p4Roles, type P4Role } from '#shared/privacy/roles'
-
-interface App {
-  id: string
-  clientId: string
-  name: string
-  redirectUris: string[]
-  confidential: boolean
-  secretPrefix: string | null
-  allowedRoles: string[]
-  allowedGroups: string[]
-}
-interface GroupChoice {
-  id: string
-  name: string
-}
-
+// Apps that sign people in through the platform (#233, ADR-0016): a list, with each app's
+// details in a slide-over (`AdminAppsPanel`) and registering in another (`AdminAppsRegister`).
+// Needs the `apps.manage` permission, checked on the server on every call; every change also
+// needs a passkey check in the last few minutes, asked for in a modal on this page. A secret is
+// shown once, straight after it is made, and only kept in this page's memory until "Done" or
+// until the person leaves.
 definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
+const router = useRouter()
 useHead({ title: () => t('admin.apps.title') })
 
 const { data, status, error, refresh } = useFetch<{
   ok: true
-  apps: App[]
-  groups: GroupChoice[]
+  apps: AdminApp[]
+  groups: AppGroupChoice[]
 }>('/api/admin/apps', { server: false, key: 'admin:apps' })
 const apps = computed(() => data.value?.apps ?? [])
-const groupChoices = computed(() => data.value?.groups ?? [])
-const groupName = (id: string) => groupChoices.value.find((group) => group.id === id)?.name ?? id
+const groups = computed(() => data.value?.groups ?? [])
 const refusal = computed(() => (error.value ? (refusalOf(error.value) ?? 'failed') : null))
 
 function refusalText(code: string) {
@@ -44,170 +28,156 @@ function refusalText(code: string) {
     : t('admin.apps.refusals.failed')
 }
 
-const roleItems = computed(() =>
-  p4Roles.map((role) => ({ value: role, label: t(`forms.builder.roles.${role}`) })),
-)
-const groupItems = computed(() =>
-  groupChoices.value.map((group) => ({ value: group.id, label: visibleText(group.name) })),
-)
+// Every app shares one issuer: this site.
+const issuer = useRequestURL().origin
+const discovery = `${issuer}/.well-known/openid-configuration`
 
-// What the last action said: a refusal, or a secret to copy now.
-const said = ref<{ text: string; problem: boolean; stepUp: boolean } | null>(null)
-const shown = ref<{ clientId: string; secret: string | null } | null>(null)
-const busy = ref<string | null>(null)
-const removing = ref<string | null>(null)
-// Ids from the row id, so each app's buttons name the app (aria-describedby) and the remove check
-// can take focus when it opens and give it back when cancelled (Robin, #182).
-const uid = useId()
-const appId = (app: App, part: string) => `${uid}-${app.id}-${part}`
-async function askRemove(app: App) {
-  removing.value = app.id
-  await focusFirst(appId(app, 'remove-check'))
-}
-async function cancelRemove(app: App) {
-  removing.value = null
-  await focusFirst(appId(app, 'remove'))
-}
-const announcement = useTemplateRef<HTMLElement>('announcement')
+// The open app is in the address (?app=…), so a reload or a shared link opens the same one.
+const openId = computed(() => (typeof route.query.app === 'string' ? route.query.app : null))
+const selected = computed(() => apps.value.find((app) => app.id === openId.value) ?? null)
+const panelOpen = computed({
+  get: () => selected.value !== null,
+  set: (value: boolean) => {
+    if (!value) void showApp(null)
+  },
+})
+const tab = ref<'overview' | 'redirects' | 'access' | 'secret'>('overview')
+const fresh = ref<FreshSecret | null>(null)
+const registering = ref(false)
+const said = ref<string | null>(null)
+// What to say in the details as they open, such as that the app was just registered.
+const notice = ref<string | null>(null)
+// Where focus goes back to once a slide-over has gone (WCAG 2.4.3): the row that opened the
+// details, or the row now in a removed app's place. Messages wait until then too, because the
+// page is hidden from screen readers while a slide-over is open.
+let lastOpened: string | null = null
+let afterRemove: { text: string; index: number } | null = null
+let justRegistered = false
 
-async function tell(text: string, { problem = false, stepUp = false } = {}) {
-  said.value = { text, problem, stepUp }
-  await nextTick()
-  announcement.value?.focus()
-}
-async function failed(failure: unknown) {
-  shown.value = null
-  const code = refusalOf(failure) ?? 'failed'
-  await tell(refusalText(code), { problem: true, stepUp: code === 'step_up_required' })
-}
-
-const name = ref('')
-const redirectText = ref('')
-const hasSecret = ref(true)
-const roles = ref<P4Role[]>([])
-const groups = ref<string[]>([])
-
-async function register() {
-  if (busy.value) return
-  busy.value = 'register'
-  said.value = null
-  try {
-    const made = await withPasskeyCheck(() =>
-      $fetch<{ ok: true; clientId: string; clientSecret: string | null }>('/api/admin/apps', {
-        method: 'POST',
-        retry: 0,
-        body: {
-          name: name.value,
-          redirectUris: redirectText.value
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean),
-          confidential: hasSecret.value,
-          allowedRoles: roles.value,
-          allowedGroups: groups.value,
-        },
-      }),
-    )
-    shown.value = { clientId: made.clientId, secret: made.clientSecret }
-    name.value = ''
-    redirectText.value = ''
-    roles.value = []
-    groups.value = []
-    await refresh()
-    await tell(t('admin.apps.created'))
-  } catch (failure) {
-    await failed(failure)
-  } finally {
-    busy.value = null
+async function showApp(id: string | null, firstTab: typeof tab.value = 'overview') {
+  if (id) {
+    tab.value = firstTab
+    lastOpened = id
+    said.value = null
   }
+  const query = { ...route.query }
+  if (id) query.app = id
+  else delete query.app
+  await router.replace({ query })
 }
 
-async function rotate(app: App) {
-  if (busy.value) return
-  busy.value = app.id
+function rowSummary(app: AdminApp) {
+  const who =
+    app.allowedRoles.length === 0 && app.allowedGroups.length === 0
+      ? t('admin.apps.everyone')
+      : [
+          ...app.allowedRoles.map((role) => t(`forms.builder.roles.${role}`)),
+          ...app.allowedGroups.map((id) =>
+            visibleText(groups.value.find((group) => group.id === id)?.name ?? id),
+          ),
+        ].join(', ')
+  const addresses = t(
+    'admin.apps.addresses',
+    { n: app.redirectUris.length },
+    app.redirectUris.length,
+  )
+  return t('admin.apps.row_summary', { who, addresses })
+}
+const initial = (name: string) => visibleText(name).trim().charAt(0).toUpperCase() || '?'
+
+const rowId = (id: string) => `app-row-${id}`
+
+function startRegistering() {
   said.value = null
-  try {
-    const made = await withPasskeyCheck(() =>
-      $fetch<{ ok: true; clientSecret: string }>(
-        `/api/admin/apps/${encodeURIComponent(app.id)}/rotate`,
-        { method: 'POST', retry: 0 },
-      ),
-    )
-    shown.value = { clientId: app.clientId, secret: made.clientSecret }
-    await refresh()
-    await tell(t('admin.apps.rotated'))
-  } catch (failure) {
-    await failed(failure)
-  } finally {
-    busy.value = null
-  }
+  registering.value = true
 }
 
-async function remove(app: App) {
-  if (busy.value) return
-  busy.value = app.id
-  said.value = null
-  try {
-    await withPasskeyCheck(() =>
-      $fetch(`/api/admin/apps/${encodeURIComponent(app.id)}/remove`, {
-        method: 'POST',
-        retry: 0,
-      }),
-    )
-    removing.value = null
-    shown.value = null
-    await refresh()
-    await tell(t('admin.apps.removed'))
-  } catch (failure) {
-    await failed(failure)
-  } finally {
-    busy.value = null
+async function registered(app: { id: string; name: string; secret: string | null }) {
+  justRegistered = true
+  if (app.secret) fresh.value = { appId: app.id, secret: app.secret }
+  notice.value = t('admin.apps.created', { name: visibleText(app.name) })
+  await refresh()
+  await showApp(app.id, app.secret ? 'secret' : 'access')
+}
+async function registerClosed() {
+  // Straight into the new app's details, which take focus themselves.
+  if (justRegistered) {
+    justRegistered = false
+    return
   }
+  await focusFirst('apps-register', 'apps-title')
+}
+
+async function removed(name: string) {
+  afterRemove = {
+    text: t('admin.apps.removed', { name }),
+    index: apps.value.findIndex((app) => app.id === lastOpened),
+  }
+  await refresh()
+}
+async function panelClosed() {
+  // A secret is shown once: closing without "Done" doesn't keep it for later.
+  fresh.value = null
+  notice.value = null
+  if (afterRemove) {
+    const { text, index } = afterRemove
+    afterRemove = null
+    said.value = text
+    const next = apps.value[Math.min(index, apps.value.length - 1)]
+    await focusFirst(next ? rowId(next.id) : undefined, 'apps-register', 'apps-title')
+    return
+  }
+  await focusFirst(lastOpened ? rowId(lastOpened) : undefined, 'apps-register', 'apps-title')
 }
 </script>
 
 <template>
   <div class="admin-page">
-    <h1>{{ t('admin.apps.title') }}</h1>
-    <p>{{ t('admin.apps.lead') }}</p>
-
-    <div id="apps-announcement" ref="announcement" role="status" aria-live="polite" tabindex="-1">
-      <UAlert
-        v-if="said"
-        :color="said.problem ? 'error' : 'success'"
-        variant="subtle"
-        :title="said.text"
-      >
-        <template v-if="said.stepUp" #description>
-          <AdminPasskeyCheckButton />
-        </template>
-      </UAlert>
-      <UAlert
-        v-if="shown"
-        color="warning"
-        variant="subtle"
-        :title="shown.secret ? t('admin.apps.secret_once') : t('admin.apps.created')"
-      >
-        <template #description>
-          <dl class="forms-publish__facts">
-            <dt>{{ t('admin.apps.client_id') }}</dt>
-            <dd>
-              <code>{{ shown.clientId }}</code>
-            </dd>
-            <template v-if="shown.secret">
-              <dt>{{ t('admin.apps.secret') }}</dt>
-              <dd>
-                <code class="break-all">{{ shown.secret }}</code>
-              </dd>
-            </template>
-          </dl>
-        </template>
-      </UAlert>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0 max-w-3xl">
+        <h1 id="apps-title" tabindex="-1">{{ t('admin.apps.title') }}</h1>
+        <p class="mt-2 text-muted">{{ t('admin.apps.lead') }}</p>
+      </div>
+      <UButton
+        v-if="!refusal"
+        id="apps-register"
+        icon="i-lucide-plus"
+        class="shrink-0"
+        :label="t('admin.apps.register')"
+        @click="startRegistering"
+      />
     </div>
 
-    <section aria-labelledby="apps-list">
-      <h2 id="apps-list">{{ t('admin.apps.list') }}</h2>
-      <p v-if="status === 'pending' && !data" role="status">{{ t('admin.apps.loading') }}</p>
+    <p class="mt-3 text-sm text-muted">
+      <i18n-t keypath="admin.apps.issuer_note" scope="global">
+        <template #issuer>
+          <code>{{ issuer }}</code>
+        </template>
+        <template #discovery>
+          <a :href="discovery" class="underline">{{ discovery }}</a>
+        </template>
+      </i18n-t>
+    </p>
+
+    <div role="status" aria-live="polite" class="mt-4">
+      <UAlert v-if="said" color="success" variant="subtle" :title="said" />
+    </div>
+
+    <section aria-labelledby="apps-list" class="mt-4">
+      <h2 id="apps-list" class="sr-only">{{ t('admin.apps.list') }}</h2>
+      <div
+        v-if="status !== 'error' && !data"
+        class="divide-y divide-default rounded-md border border-default"
+      >
+        <span class="sr-only" role="status">{{ t('admin.apps.loading') }}</span>
+        <div v-for="row in 3" :key="row" class="flex items-center gap-3 p-4">
+          <USkeleton class="size-9 rounded-md" />
+          <div class="flex-1 space-y-2">
+            <USkeleton class="h-4 w-40" />
+            <USkeleton class="h-3 w-64" />
+          </div>
+        </div>
+      </div>
       <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
         <template v-if="refusal === 'step_up_required'" #description>
           <AdminPasskeyCheckButton focus-after="apps-list" />
@@ -219,152 +189,70 @@ async function remove(app: App) {
           <UButton :label="t('admin.apps.try_again')" variant="outline" @click="refresh()" />
         </template>
       </UAlert>
-      <p v-else-if="apps.length === 0">{{ t('admin.apps.none') }}</p>
-      <ul v-else class="space-y-6">
+      <UEmpty
+        v-else-if="apps.length === 0"
+        icon="i-lucide-app-window"
+        :title="t('admin.apps.none_title')"
+        :description="t('admin.apps.none')"
+        :actions="[
+          {
+            label: t('admin.apps.register'),
+            icon: 'i-lucide-plus',
+            onClick: startRegistering,
+          },
+        ]"
+        variant="outline"
+      />
+      <ul
+        v-else
+        class="list-none ps-0 divide-y divide-default rounded-md border border-default bg-default"
+      >
         <li v-for="app in apps" :key="app.id">
-          <h3 :id="appId(app, 'name')">{{ visibleText(app.name) }}</h3>
-          <dl class="forms-publish__facts">
-            <dt>{{ t('admin.apps.client_id') }}</dt>
-            <dd>
-              <code>{{ app.clientId }}</code>
-            </dd>
-            <dt>{{ t('admin.apps.kind') }}</dt>
-            <dd>{{ app.confidential ? t('admin.apps.confidential') : t('admin.apps.public') }}</dd>
-            <template v-if="app.secretPrefix">
-              <dt>{{ t('admin.apps.secret_starts') }}</dt>
-              <dd>
-                <code>{{ app.secretPrefix }}</code>
-              </dd>
-            </template>
-            <dt>{{ t('admin.apps.redirects') }}</dt>
-            <dd>
-              <ul>
-                <li v-for="uri in app.redirectUris" :key="uri">
-                  <code class="break-all">{{ uri }}</code>
-                </li>
-              </ul>
-            </dd>
-            <dt>{{ t('admin.apps.who') }}</dt>
-            <dd>
-              <template v-if="app.allowedRoles.length === 0 && app.allowedGroups.length === 0">
-                {{ t('admin.apps.everyone') }}
-              </template>
-              <ul v-else>
-                <li v-for="role in app.allowedRoles" :key="role">
-                  {{ t(`forms.builder.roles.${role}`) }}
-                </li>
-                <li v-for="group in app.allowedGroups" :key="group">
-                  {{ visibleText(groupName(group)) }}
-                </li>
-              </ul>
-            </dd>
-          </dl>
-          <p class="flex flex-wrap gap-2">
-            <UButton
-              v-if="app.confidential"
-              variant="outline"
-              :loading="busy === app.id"
-              :disabled="busy !== null"
-              :label="t('admin.apps.rotate')"
-              :aria-describedby="appId(app, 'name')"
-              @click="rotate(app)"
-            />
-            <UButton
-              v-if="removing !== app.id"
-              :id="appId(app, 'remove')"
-              variant="outline"
-              color="error"
-              :disabled="busy !== null"
-              :label="t('admin.apps.remove')"
-              :aria-describedby="appId(app, 'name')"
-              @click="askRemove(app)"
-            />
-          </p>
-          <div
-            v-if="removing === app.id"
-            role="group"
-            :aria-labelledby="appId(app, 'remove-check')"
-            class="space-y-2"
+          <button
+            :id="rowId(app.id)"
+            type="button"
+            class="flex w-full items-center gap-3 p-4 text-start hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-primary"
+            :aria-current="app.id === openId ? 'true' : undefined"
+            @click="showApp(app.id)"
           >
-            <p :id="appId(app, 'remove-check')" tabindex="-1">
-              {{ t('admin.apps.remove_warning') }}
-            </p>
-            <p class="flex flex-wrap gap-2">
-              <UButton
-                color="error"
-                :loading="busy === app.id"
-                :disabled="busy !== null"
-                :label="t('admin.apps.remove_confirm')"
-                :aria-describedby="appId(app, 'name')"
-                @click="remove(app)"
-              />
-              <UButton
-                variant="outline"
-                :label="t('admin.apps.cancel')"
-                :aria-describedby="appId(app, 'name')"
-                @click="cancelRemove(app)"
-              />
-            </p>
-          </div>
+            <span
+              class="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 font-semibold text-primary"
+              aria-hidden="true"
+              >{{ initial(app.name) }}</span
+            >
+            <span class="min-w-0 flex-1">
+              <span class="block truncate font-medium">{{ visibleText(app.name) }}</span>
+              <span class="block truncate text-sm text-muted">{{ rowSummary(app) }}</span>
+            </span>
+            <UBadge
+              :color="app.disabled ? 'neutral' : 'success'"
+              variant="subtle"
+              :label="app.disabled ? t('admin.apps.status_off') : t('admin.apps.status_on')"
+            />
+            <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" aria-hidden="true" />
+          </button>
         </li>
       </ul>
     </section>
 
-    <section v-if="!refusal" aria-labelledby="apps-new">
-      <h2 id="apps-new">{{ t('admin.apps.register') }}</h2>
-      <!-- Client only: Nuxt UI's controls set inline styles, which our CSP refuses in server HTML. -->
-      <ClientOnly>
-        <form class="forms-new" novalidate @submit.prevent="register">
-          <UFormField
-            :label="t('admin.apps.name')"
-            :help="t('admin.apps.name_help')"
-            name="name"
-            required
-          >
-            <UInput v-model="name" autocomplete="off" maxlength="80" class="w-full" />
-          </UFormField>
-          <UFormField
-            :label="t('admin.apps.redirect_uris')"
-            :help="t('admin.apps.redirect_help')"
-            name="redirect-uris"
-            required
-          >
-            <UTextarea
-              v-model="redirectText"
-              :rows="3"
-              autocomplete="off"
-              spellcheck="false"
-              class="w-full"
-            />
-          </UFormField>
-          <UCheckbox
-            v-model="hasSecret"
-            name="has-secret"
-            :label="t('admin.apps.has_secret')"
-            :description="t('admin.apps.has_secret_help')"
-          />
-          <p>{{ t('admin.apps.who_help') }}</p>
-          <UCheckboxGroup
-            v-model="roles"
-            name="roles"
-            :legend="t('admin.apps.roles')"
-            :items="roleItems"
-          />
-          <UCheckboxGroup
-            v-if="groupItems.length > 0"
-            v-model="groups"
-            name="groups"
-            :legend="t('admin.apps.groups')"
-            :items="groupItems"
-          />
-          <UButton
-            type="submit"
-            :loading="busy === 'register'"
-            :disabled="busy !== null"
-            :label="t('admin.apps.submit')"
-          />
-        </form>
-      </ClientOnly>
-    </section>
+    <ClientOnly>
+      <AdminAppsPanel
+        v-model:open="panelOpen"
+        v-model:tab="tab"
+        v-model:fresh="fresh"
+        :app="selected"
+        :groups="groups"
+        :issuer="issuer"
+        :notice="notice"
+        @changed="refresh()"
+        @removed="removed"
+        @closed="panelClosed"
+      />
+      <AdminAppsRegister
+        v-model:open="registering"
+        @registered="registered"
+        @closed="registerClosed"
+      />
+    </ClientOnly>
   </div>
 </template>
