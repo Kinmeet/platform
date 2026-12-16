@@ -718,7 +718,8 @@ test.describe('the admin areas', () => {
 
   test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
     // Sample Wren was already replied to, so the waiting counts other tests check don't change.
-    await open(page, '/admin/hello?show=replied')
+    await open(page, '/admin/hello')
+    await page.getByRole('link', { name: /^Replied/ }).click()
     await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
     const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
     const box = dialog.getByRole('textbox', { name: 'Your reply' })
