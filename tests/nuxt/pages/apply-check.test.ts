@@ -72,6 +72,83 @@ registerEndpoint('/api/f/trustee', {
   })),
 })
 
+// A made-up volunteer role whose form collects for the volunteer application purpose.
+registerEndpoint('/api/roles/sample-helper', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    role: {
+      slug: 'sample-helper',
+      status: 'open',
+      purpose: 'volunteer_application',
+      title: 'Sample helper',
+      summary: 'A made-up summary.',
+      tags: [],
+      page: {
+        apply: 'Apply',
+        sections: [],
+        glance: [],
+        next: [{ title: 'A made-up step', body: 'What happens next.' }],
+      },
+    },
+  })),
+})
+registerEndpoint('/api/f/sample-helper', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: {
+      slug: 'sample-helper',
+      version: 1,
+      locale: 'en-GB',
+      locales: ['en-GB'],
+      spamCheck: false,
+      definition,
+    },
+  })),
+})
+
+/** Answers the one question and goes on to the check step, then gives the "where" note. */
+async function checkStepNote(role: string) {
+  const wrapper = await mountSuspended(ApplyPage, {
+    route: `/roles/${role}/apply`,
+    attachTo: document.body,
+  })
+  const { t } = useNuxtApp().$i18n
+  await flushPromises()
+  expect(wrapper.find('[data-testid="where-it-goes"]').exists()).toBe(false)
+  await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+  await flushPromises()
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === t('forms.fill.continue'))!
+    .trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.forms-fill h1').text()).toBe(t('forms.fill.review.title'))
+  return { wrapper, note: wrapper.find('[data-testid="where-it-goes"]'), t }
+}
+
+describe('another volunteer role’s check step', () => {
+  it('says the application becomes part of the volunteer record, not the trustee record', async () => {
+    const { wrapper, note, t } = await checkStepNote('sample-helper')
+    const months = purposes.volunteer_application.retention.months
+    expect(note.text()).toContain(t('apply.where_it_goes.body_volunteer', { months }))
+    expect(note.text()).not.toContain('trustee record')
+    expect(note.text()).toContain(t('apply.where_it_goes.safety'))
+    wrapper.unmount()
+  })
+
+  it('names in its note exactly the readers P4 gives volunteer applications', () => {
+    expect([...purposes.volunteer_application.readers].sort()).toEqual(
+      ['chair', 'safeguarding_lead', 'secretary'].sort(),
+    )
+    const { t } = useNuxtApp().$i18n
+    expect(t('apply.where_it_goes.body_volunteer', { months: 6 })).toContain(
+      'Only the secretary, the chair, and the safeguarding lead and their deputy read it.',
+    )
+  })
+})
+
 describe('the trustee application’s check step', () => {
   it('says where the application goes and where a disclosure goes', async () => {
     const wrapper = await mountSuspended(ApplyPage, {
