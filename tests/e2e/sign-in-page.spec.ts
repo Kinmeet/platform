@@ -61,9 +61,9 @@ test('on a phone the heading sits above the way in', async ({ page }) => {
 // alert with an icon, drawn on the server, so this also checks that the icon's markup passes
 // the CSP (an empty style attribute did not, #364). An unknown code gets the general words.
 for (const [code, words] of [
-  ['refused', 'Kinmeet mail did not confirm who you are'],
-  ['not-a-code', 'Kinmeet mail did not confirm who you are'],
-  ['no_role', 'Your account does not have a role here yet'],
+  ['refused', "Kinmeet mail didn't confirm who you are"],
+  ['not-a-code', "Kinmeet mail didn't confirm who you are"],
+  ['no_role', "Your account doesn't have a role here yet"],
 ] as const) {
   test(`a Kinmeet mail problem (${code}) is shown above the way in, within the policy`, async ({
     page,
@@ -78,7 +78,7 @@ for (const [code, words] of [
     await page.goto(`/sign-in?problem=${code}`)
     const message = page.getByText(words)
     await expect(message).toBeVisible()
-    await expect(page.getByText('We could not sign you in')).toBeVisible()
+    await expect(page.getByText("We couldn't sign you in")).toBeVisible()
     const messageBox = await message.boundingBox()
     const passkey = await page
       .getByRole('button', { name: 'Sign in with your passkey' })
