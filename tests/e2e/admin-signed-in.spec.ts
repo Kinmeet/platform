@@ -117,7 +117,7 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   await expect(dialog).toBeHidden()
   // The page scrolls inside the dashboard's panel, so that is what must not scroll sideways
   // (Kit, #372); a wide table scrolls in its own box instead.
-  const panel = page.locator('#admin-page [data-slot="body"]')
+  const panel = page.locator('[data-slot="body"]:has(> main#main)')
   const { scrollWidth, clientWidth } = await panel.evaluate((body) => ({
     scrollWidth: body.scrollWidth,
     clientWidth: body.clientWidth,
