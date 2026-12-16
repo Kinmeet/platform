@@ -3,6 +3,7 @@ import { expect, test, type Page, type Response } from '@playwright/test'
 import { accessRoutes } from '../../shared/routes'
 import { watchPage, type PageProblems } from './helpers'
 import {
+  APPS_SESSION_VALUE,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SESSION_VALUE,
@@ -751,4 +752,32 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
     data: {},
   })
   expect(response.status()).not.toBe(500)
+})
+
+test('the apps page opens an app and registering in slide-overs, with nothing refused', async ({
+  page,
+  context,
+}) => {
+  // As the made-up chair, who may manage apps.
+  await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${APPS_SESSION_VALUE}` })
+  await open(page, '/admin/apps')
+  await expect(page.getByText('/.well-known/openid-configuration')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: /Sample Mail/ }).click()
+  const details = page.getByRole('dialog', { name: 'Sample Mail' })
+  await expect(details.getByText('kmc_e2eMadeUpSampleClient00')).toBeVisible()
+  await expect(details.getByRole('switch')).toBeChecked()
+  await expect(page).toHaveURL(/[?&]app=/)
+  await expectNoAxeFailures(page)
+  await details.getByRole('tab', { name: 'Redirect URIs' }).click()
+  await expect(details.getByText('Exact match only')).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+
+  await page.getByRole('button', { name: 'Register an app' }).first().click()
+  const register = page.getByRole('dialog', { name: 'Register an app' })
+  await expect(register.getByRole('radio', { name: /Confidential/ })).toBeChecked()
+  await expectNoAxeFailures(page)
 })
