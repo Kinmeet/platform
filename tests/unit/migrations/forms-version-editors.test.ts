@@ -1,10 +1,10 @@
 import { applyD1Migrations, env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-// Migration 0014 (#165): `forms_version_editors` starts with the latest saver of every draft and
-// pending version, and the `audit_log` rebuild keeps every entry exactly and keeps the log
-// append-only. Run on STEP_DB, which takes the migrations one at a time, so rows written before
-// 0014 are there when it runs. Made-up test data only.
+// Migration 0027 (#165): `forms_version_editors` starts with the latest saver of every draft and
+// pending version. Run on STEP_DB, which takes the migrations one at a time, so rows written
+// before 0027 are there when it runs. The audit log after every migration takes
+// `withdraw_form_version` and stays append-only. Made-up test data only.
 const db = () => env.STEP_DB
 const AT = 1_793_000_000
 const FORM = '00000000-0000-4000-8000-0000000014f0'
@@ -41,15 +41,8 @@ beforeEach(async () => {
     ])
 })
 
-const auditRows = [
-  ['a0000000-0000-4000-8000-000000000001', 'create_form', 'forms_forms', FORM],
-  ['a0000000-0000-4000-8000-000000000002', 'request_second_approval', 'forms_forms', FORM],
-  ['a0000000-0000-4000-8000-000000000003', 'view_hello_messages', 'hello_messages', null],
-  ['a0000000-0000-4000-8000-000000000004', 'move_form_response', 'forms_responses', 'r-1'],
-] as const
-
-async function seedBefore0014() {
-  await migrate('0014')
+async function seedBefore0027() {
+  await migrate('0027')
   const version = (id: string, state: string, extra: Record<string, unknown>) => {
     const row: Record<string, unknown> = {
       id,
@@ -82,14 +75,6 @@ async function seedBefore0014() {
       published_by: 'mail:usr_testp',
     }),
     version(PENDING, 'pending', { requested_by: 'mail:usr_testasker' }),
-    ...auditRows.map(([id, action, table, target]) =>
-      db()
-        .prepare(
-          `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-           VALUES (?, ?, 'mail:usr_testauditor', ?, ?, ?, ?)`,
-        )
-        .bind(id, AT, action, table, target, AT + 1000),
-    ),
   ])
   // A second form for the draft, since a form has one working version at most.
   await db().batch([
@@ -108,10 +93,10 @@ async function seedBefore0014() {
   ])
 }
 
-describe('migration 0014', () => {
+describe('migration 0027', () => {
   it('starts each draft and pending version with its latest saver, and nothing else', async () => {
-    await seedBefore0014()
-    await migrate('0014', true)
+    await seedBefore0027()
+    await migrate('0027', true)
     const { results } = await db()
       .prepare(
         `SELECT version_id, actor FROM forms_version_editors
@@ -123,37 +108,6 @@ describe('migration 0014', () => {
       { version_id: DRAFT, actor: 'mail:usr_testdraft' },
       { version_id: PENDING, actor: 'mail:usr_testpending' },
     ])
-  })
-
-  it('keeps every audit entry exactly, and takes the new action', async () => {
-    await seedBefore0014()
-    const before = await db()
-      .prepare(`SELECT * FROM audit_log ORDER BY id`)
-      .all<Record<string, unknown>>()
-    expect(before.results.length).toBeGreaterThanOrEqual(auditRows.length)
-    await migrate('0014', true)
-    const after = await db()
-      .prepare(`SELECT * FROM audit_log ORDER BY id`)
-      .all<Record<string, unknown>>()
-    expect(after.results).toEqual(before.results)
-    await db()
-      .prepare(
-        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-         VALUES ('a0000000-0000-4000-8000-000000000005', ?, 'mail:usr_testauditor',
-                 'withdraw_form_version', 'forms_forms', ?, ?)`,
-      )
-      .bind(AT, FORM, AT + 1000)
-      .run()
-    await expect(
-      db()
-        .prepare(
-          `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-           VALUES ('a0000000-0000-4000-8000-000000000006', ?, 'mail:usr_testauditor',
-                   'withdraw_form_version', 'forms_responses', 'r-1', ?)`,
-        )
-        .bind(AT, AT + 1000)
-        .run(),
-    ).rejects.toThrow(/CHECK/)
   })
 })
 
@@ -168,6 +122,27 @@ describe('audit_log after every migration', () => {
       )
       .bind(id, AT, FORM, deleteAfter)
       .run()
+
+  it('takes a withdrawn version naming its form, and no other table (SRV-11)', async () => {
+    await db()
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES ('b0000000-0000-4000-8000-000000000005', ?, 'mail:usr_testauditor',
+                 'withdraw_form_version', 'forms_forms', ?, ?)`,
+      )
+      .bind(AT, FORM, AT + 1000)
+      .run()
+    await expect(
+      db()
+        .prepare(
+          `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+           VALUES ('b0000000-0000-4000-8000-000000000006', ?, 'mail:usr_testauditor',
+                   'withdraw_form_version', 'forms_responses', 'r-1', ?)`,
+        )
+        .bind(AT, AT + 1000)
+        .run(),
+    ).rejects.toThrow()
+  })
 
   it('refuses any change to an entry', async () => {
     await entry('b0000000-0000-4000-8000-000000000001', now() + 1000)

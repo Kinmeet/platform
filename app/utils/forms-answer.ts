@@ -59,7 +59,9 @@ export function answerWords(t: Translate, q: Question, value: Value, other?: str
     case 'choice.dropdown':
     case 'choice.multiple':
     case 'choice.ranking': {
-      const ids = Array.isArray(value) ? value : [String(value)]
+      const ids = Array.isArray(value)
+        ? value.filter((v): v is string => typeof v === 'string')
+        : [String(value)]
       return {
         text: ids.map(label).join(q.type === 'choice.ranking' ? '\n' : ', '),
         authors: authored(ids),
@@ -84,6 +86,12 @@ export function answerWords(t: Translate, q: Question, value: Value, other?: str
     case 'datetime': {
       const [date, time] = String(value).split('T')
       return ours(time ? `${ukDate(date!)}, ${time.slice(0, 5)}` : ukDate(date!))
+    }
+    // Files by the names the person gave them: their words, not the author's.
+    case 'file': {
+      if (!Array.isArray(value)) return none()
+      const names = value.flatMap((f) => (typeof f === 'object' && f !== null ? [f.name] : []))
+      return names.length ? ours(names.join('\n')) : none()
     }
     case 'address': {
       if (typeof value !== 'object') return none()

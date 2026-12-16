@@ -5,7 +5,17 @@ import { conditionsOf, questionsOf } from './engine/definition'
 import { textEntries, translationGaps } from './engine/text'
 import { TEXT_MAX } from './engine/validation'
 import { DATA_CLASSES, SOURCE_LOCALE } from './engine/types'
-import type { DataClass, Definition, Locale, QuestionType, TranslatedLocale } from './engine/types'
+import type { CheckOptions } from './engine/checks'
+import type {
+  Condition,
+  DataClass,
+  Definition,
+  Expression,
+  Locale,
+  Operand,
+  QuestionType,
+  TranslatedLocale,
+} from './engine/types'
 import { copyProblems, hasSensitiveTerm } from './copy'
 
 /**
@@ -47,6 +57,9 @@ export interface PolicyProblem {
     | 'free-text-not-allowed'
     | 'special-category'
     | 'class-below-minimum'
+    | 'file-storage-missing'
+    | 'file-not-public'
+    | 'facts-internal-only'
     | 'length-limit-too-long'
     | 'reader-not-allowed'
     | 'no-readers'
@@ -67,7 +80,7 @@ export interface PolicyProblem {
 /**
  * The engine's question types each P3 field type covers. A purpose lists field types in P3's own
  * words; a question is allowed when its engine type is covered by one of them. A type that no
- * field type covers (a date, a number, an address) can't be collected until a purpose allows it.
+ * field type covers (a file, a date, a number, an address) can't be collected until a purpose allows it.
  */
 const COVERS: Record<FieldType, readonly QuestionType[]> = {
   short_text: ['text.short'],
@@ -78,8 +91,11 @@ const COVERS: Record<FieldType, readonly QuestionType[]> = {
   confirm: ['consent'],
 }
 
-/** Question types where people write their own words. A form with any needs "pass to safeguarding" (SG6). */
-const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long']
+/**
+ * Question types where people send their own words or content. A form with any needs "pass to
+ * safeguarding" (SG6). A file is whatever the person chose to send, so it counts too.
+ */
+const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long', 'file']
 
 /**
  * The least sensitive data class each question type may carry (FE-02). The class decides how an
@@ -98,6 +114,8 @@ const MINIMUM_CLASS: Partial<Record<QuestionType, DataClass>> = {
   phone: 'personal',
   url: 'personal',
   address: 'personal',
+  // A file is free content like long text, so the same floor (SG6).
+  file: 'free-text',
 }
 
 /** Where a class sits from least (`public`) to most (`special`) sensitive. */
@@ -114,6 +132,48 @@ export function minimumClass(type: QuestionType): DataClass {
 export function classesFor(type: QuestionType): DataClass[] {
   const floor = classRank(minimumClass(type))
   return DATA_CLASSES.filter((cls) => cls !== 'special' && classRank(cls) >= floor)
+}
+
+/**
+ * What the platform runs of the engine's optional parts, for `checkDefinition` on publish and in
+ * the builder alike (ADR-0011, amendment of 15 December 2026):
+ *
+ * - a free pattern (`regex`), once it passes the guard in `engine/pattern-guard.ts`;
+ * - no facts and no attributes yet. The server resolves none, so a condition on one could never
+ *   hold. Naming one is refused as `unknown-fact` until the server resolves it and it is listed here.
+ */
+export const PLATFORM_CHECKS = {
+  allowRegex: true,
+  facts: [],
+  attributes: [],
+} as const satisfies CheckOptions
+
+/**
+ * Whether the server can store an uploaded file. It can't yet: files will come with the planned
+ * drive work (R2, a permission check on every read, size and type checks, P5). Until then a `file`
+ * question is refused on every form, whatever its purpose allows (`file-storage-missing`).
+ */
+export const FILE_STORAGE_READY = false
+
+/** Whether a definition reads a fact or an attribute anywhere: a condition or a calculation. */
+export function readsFacts(def: Definition): boolean {
+  const operand = (o: Operand) => 'fact' in o || 'attribute' in o
+  const condition = (c: Condition): boolean => {
+    if ('all' in c) return c.all.some(condition)
+    if ('any' in c) return c.any.some(condition)
+    if ('none' in c) return c.none.some(condition)
+    const right = Array.isArray(c.right) ? c.right : c.right ? [c.right] : []
+    return operand(c.left) || right.some(operand)
+  }
+  const expression = (e: Expression): boolean => {
+    if (!('fn' in e)) return operand(e)
+    if (e.fn === 'choose') return condition(e.when) || expression(e.then) || expression(e.else)
+    return 'args' in e && e.args.some(expression)
+  }
+  return (
+    conditionsOf(def).some(({ condition: c }) => condition(c)) ||
+    (def.calculations ?? []).some((c) => expression(c.expression))
+  )
 }
 
 export function allowedTypes(purpose: Purpose): Set<QuestionType> {
@@ -170,6 +230,12 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
       )
         add('length-limit-too-long', question.id, { most: String(cap) })
     }
+    // A file question needs the purpose to allow files (above), somewhere to keep them, and a form
+    // that is not open to anyone: an upload from an unknown person is a separate decision.
+    if (question.type === 'file') {
+      if (!FILE_STORAGE_READY) add('file-storage-missing', question.id)
+      if (settings.audience === 'anyone') add('file-not-public', question.id)
+    }
     if (question.dataClass === 'special') add('special-category', question.id)
     else if (classRank(question.dataClass) < classRank(minimumClass(question.type)))
       add('class-below-minimum', question.id, { minimum: minimumClass(question.type) })
@@ -177,6 +243,9 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   // The respondent item (the address of somebody signed out) is the "about you" contact every
   // purpose already includes, as in ADR-0010, so it is not one of the purpose's field types.
   if (hasFreeText(def) && !purpose.freeText) add('free-text-not-allowed', 'form')
+  // Facts and attributes describe the person answering or a record of ours, so only staff forms
+  // (opened by named roles) may use them: the founder's decision of 15 December 2026.
+  if (readsFacts(def) && settings.audience !== 'role') add('facts-internal-only', 'form')
 
   if (settings.readers.length === 0) add('no-readers', 'settings.readers')
   for (const reader of settings.readers) {

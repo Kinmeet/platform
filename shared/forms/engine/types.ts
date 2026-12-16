@@ -24,6 +24,7 @@ export const QUESTION_TYPES = [
   'rating',
   'scale',
   'address',
+  'file',
   'consent',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
@@ -45,6 +46,8 @@ export type Literal = string | number | boolean
 export type Operand =
   | { answer: string }
   | { calculation: string }
+  | { fact: string }
+  | { attribute: string }
   | { today: true }
   | { option: string }
   | { value: Literal }
@@ -98,9 +101,16 @@ export const RULES = [
   'minChosen',
   'maxChosen',
   'pattern',
+  'regex',
+  'fileTypes',
+  'maxFileSize',
+  'maxFiles',
 ] as const
 export type RuleName = (typeof RULES)[number]
-/** Patterns an author may pick by name. There is no free regular expression (FE-06). */
+/**
+ * Patterns an author may pick by name. A free `regex` is a separate rule, allowed only where the
+ * platform's check options allow it and only once it passes the guard in `pattern-guard.ts` (FE-06).
+ */
 export const PATTERNS = {
   letters: /^[\p{L}\s'-]+$/u,
   digits: /^\d+$/,
@@ -111,8 +121,11 @@ export type PatternName = keyof typeof PATTERNS
 
 export interface Rule {
   rule: RuleName
-  /** A number, a date, a pattern name, or `{ today: n }` for n days from today. */
-  value?: string | number | { today: number }
+  /**
+   * A number, a date, a pattern name, a regular expression (`regex`), a list of file types
+   * (`fileTypes`), or `{ today: n }` for n days from today.
+   */
+  value?: string | number | string[] | { today: number }
   /** The author's own words when the rule fails. Without it the platform's default is shown. */
   message?: string
 }
@@ -130,6 +143,12 @@ export interface Question {
   /** The readable name used in exports. Unique within a form. */
   key: string
   type: QuestionType
+  /**
+   * A short name for the question. When set, it is the question's heading (the fieldset legend)
+   * and the label is the statement beside it, as for a consent box; the review page names the
+   * answer by it.
+   */
+  heading?: string
   label: string
   help?: string
   /** `choice.*`: the options. Each id is unique within its question and never reused. */
@@ -366,7 +385,14 @@ export interface Address {
   postcode: string
   country?: string
 }
-export type Value = string | number | boolean | string[] | Address | null | undefined
+/** A file someone attached, as the browser describes it. The file itself is stored elsewhere. */
+export interface FileRef {
+  id: string
+  name: string
+  size: number
+  type: string
+}
+export type Value = string | number | boolean | string[] | Address | FileRef[] | null | undefined
 /** A repeating group's answer: one object per entry, keyed by question id. */
 export type Entry = Record<string, Value>
 /** Answers by question id; a group's by group id; an "Other" answer's text by `otherKey(id)`. */
@@ -375,6 +401,13 @@ export type Answers = Record<string, Value | Entry[]>
 export interface Context {
   /** The operating day in UK time (Europe/London), `YYYY-MM-DD`. The engine never reads a clock. */
   today: string
+  /**
+   * Facts about the person answering, resolved by the server. The browser is sent them, never
+   * asked. Left out, every fact is empty, so a comparison with one is false.
+   */
+  facts?: Record<string, Literal | null>
+  /** Attributes of the record the form is attached to, resolved by the server. Left out, all are empty. */
+  attributes?: Record<string, Literal | null>
   /** The person answering is signed out, so the form asks for their address (its respondent item). Left out, nobody is asked. */
   guest?: boolean
 }

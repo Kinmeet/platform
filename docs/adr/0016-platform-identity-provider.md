@@ -87,7 +87,8 @@ New permission strings, added to `shared/auth/permissions.ts` as a P4 change wit
   - Managed accounts must use a passkey.
 - **PRF is not relied on yet.** WebAuthn lets any page under `kinmeet.org.uk`, including a Preview running unreviewed branch code, ask for an assertion for the live RP ID. A server origin check stops it signing in, but a PRF output goes to the page's own script. So PRF is requested at registration (so it is ready, plan 22) but **must not unlock sealed data** while unreviewed code is served under `kinmeet.org.uk`. Moving Previews to their own registrable domain changes ADR-0014, so it goes to the Head of Delivery as a question before M2c, not decided here.
 - **Email link, for own-email helpers only:**
-  - It lasts 15 minutes, is single use, and only its hash is kept, in KV, with a 15-minute expiry.
+  - It lasts 15 minutes, is single use, and only its hash is kept, in D1 (`email_sign_in_links`), not KV. **Amended in #333:** KV is eventually consistent, so it can't guarantee single use: two clicks, or a link preview and the person, could both sign in. In D1 one statement checks the link and deletes its row, so a used link leaves nothing behind.
+  - The per-address limit counts the same rows: at most 3 links an hour per person, checked and written in one conditional `INSERT … SELECT … WHERE`, as ADR-0006 does for its per-inbox limit. An unused row is kept for that hour as the count.
   - The request **always gives the same response and status, in a similar time**, whether or not the address has an account, so nobody can find out who helps Kinmeet. Rate limiting is keyed by the address HMAC and gives that same response when it applies. A test checks both.
   - Own-email accounts never hold a permission that needs a fresh passkey, because the link is only as safe as the helper's own inbox.
 - **Managed accounts never sign in or recover by email link.** Their sign-in address is their own `name@` inbox, which they open through the platform, so a link would go round in a circle, and it would let anyone who controls the mailbox replace a passkey. Instead:
@@ -96,7 +97,7 @@ New permission strings, added to `shared/auth/permissions.ts` as a P4 change wit
   - **At the switch-over,** a managed account still signed in through Kinmeet mail (two-step, within the last 5 minutes) may enrol its platform passkey from that session, so nobody needs a link to move across. This works only while the person has no platform passkey, and the route closes at the switch-over.
   - **The founder's and the lead's own recovery** follows the two-people rule above; until there are two people, the break-glass record (18.5).
 - **No passwords and no authenticator codes.** The fork's password, authenticator code and recovery code code is not ported.
-- **Sending the link.** The own-email link is a fixed template under ADR-0006's rules, sent through a Cloudflare Email Service `send_email` binding restricted to one sender address. Onboarding `kinmeet.org.uk` for sending is a founder step. Until then the capture transport is used. Full mail sending is chunk 3.
+- **Sending the link.** The own-email link is a fixed template under ADR-0006's rules, sent through a Cloudflare Email Service `send_email` binding restricted to one sender address. Only live has the binding; local runs, tests, Previews and staging use the capture transport, which keeps nothing and logs the template id only (#333). Onboarding `kinmeet.org.uk` for sending is a founder step; until then a live send fails and is logged as a code. Full mail sending is chunk 3.
 - **Sessions.** One `sessions` table serves both mail-signed-in and platform-signed-in people.
   - Sessions last 12 hours for managed accounts and 7 days for own-email helpers.
   - The cookie (`__Host-kinmeet_session`) and the hash-only storage are unchanged.
@@ -127,19 +128,19 @@ Kinmeet mail then becomes a client of the platform. That change is on the mail s
 
 Every row has a deletion date from the start, and each table has a retention test.
 
-| What                                | Kept until                                                                                                                         |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `people`, invited                   | 30 days after the invitation, if never accepted                                                                                    |
-| `people`, active or suspended       | 13 months after the last sign-in: 12 months idle, then the 30 days a closed account is kept. A suspension doesn't move the date on |
-| `people`, closed                    | 30 days after closing                                                                                                              |
-| Passkeys                            | Deleted when revoked, and with the person                                                                                          |
-| `role_assignments`                  | Kept as the person's role history while they exist; deleted with them. `granted_by` is an opaque id                                |
-| Group memberships                   | Deleted when removed, and with the person                                                                                          |
-| Sessions                            | 12 hours (managed) or 7 days (own-email), then deleted by the daily job                                                            |
-| Own-email sign-in link hashes       | 15 minutes (KV expiry)                                                                                                             |
-| Rate-limit counts for link requests | 1 hour (KV expiry), keyed by the address HMAC                                                                                      |
-| Managed enrolment links             | 24 hours, then deleted by the daily job                                                                                            |
-| Provider codes and refresh tokens   | Codes 60 seconds; refresh tokens no longer than the session they came from; both purged daily                                      |
+| What                                | Kept until                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `people`, invited                   | 30 days after the invitation, if never accepted                                                                                                     |
+| `people`, active or suspended       | 13 months after the last sign-in: 12 months idle, then the 30 days a closed account is kept. A suspension doesn't move the date on                  |
+| `people`, closed                    | 30 days after closing                                                                                                                               |
+| Passkeys                            | Deleted when revoked, and with the person                                                                                                           |
+| `role_assignments`                  | Kept as the person's role history while they exist; deleted with them. `granted_by` is an opaque id                                                 |
+| Group memberships                   | Deleted when removed, and with the person                                                                                                           |
+| Sessions                            | 12 hours (managed) or 7 days (own-email), then deleted by the daily job                                                                             |
+| Own-email sign-in link hashes       | Usable for 15 minutes; deleted when used, otherwise kept as the rate-limit count (next row). In D1, not KV (#333)                                   |
+| Rate-limit counts for link requests | Unused link rows, 1 hour, per person found by the address's blind index; then deleted by the next request or the daily job (about 25 hours at most) |
+| Managed enrolment links             | 24 hours, then deleted by the daily job                                                                                                             |
+| Provider codes and refresh tokens   | Codes 60 seconds; refresh tokens no longer than the session they came from; both purged daily                                                       |
 
 **Own-email addresses.** The sealed address in `people` is the account's copy; the volunteer record keeps its own under its own P3 rule (D-47). Closing the account deletes the `people` copy 30 days later. If the volunteer record is deleted first, the account linked to it is closed the same day, so the `people` copy never outlives the record it came from.
 

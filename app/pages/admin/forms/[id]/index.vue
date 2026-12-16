@@ -11,9 +11,15 @@ import {
   type Definition,
   type Locale,
 } from '#shared/forms/engine'
-import { allowedTypes, policyProblems, type FormSettings } from '#shared/forms/policy'
+import {
+  PLATFORM_CHECKS,
+  allowedTypes,
+  policyProblems,
+  type FormSettings,
+} from '#shared/forms/policy'
 import { findPurpose } from '#shared/privacy/purposes'
 import { backToArea } from '#shared/forms/areas'
+import { ukToday } from '#shared/dates'
 
 /** The builder's tabs: plain when not chosen, white on the site's green when chosen. */
 const TAB_TRIGGER =
@@ -64,6 +70,8 @@ useHead({
 // The draft is made once, from the first load: later loads refresh the form's state, never the
 // words someone is typing.
 const draft = shallowRef<FormDraft | null>(null)
+// Counts the drafts made, so the panels are drawn afresh for each one (FormsBuilderDraft).
+const draftNumber = ref(0)
 let scope = effectScope()
 watch(
   data,
@@ -71,6 +79,7 @@ watch(
     if (!loaded || draft.value) return
     const from = loaded.working ?? loaded.live
     if (!from) return
+    draftNumber.value++
     draft.value = scope.run(() =>
       useFormDraft(loaded.form.id, {
         definition: from.definition,
@@ -159,10 +168,6 @@ async function reloadForm() {
   draft.value = null
   await refresh()
 }
-provide(
-  FORM_DRAFT,
-  new Proxy({} as FormDraft, { get: (_, key) => draft.value?.[key as keyof FormDraft] }),
-)
 
 // Someone who reviews without editing (#165) reads the form as if it were locked.
 const readOnly = computed(() => (data.value ? !data.value.can.edit : undefined))
@@ -172,7 +177,7 @@ const purpose = computed(() =>
 )
 const allowed = computed(() => (purpose.value ? [...allowedTypes(purpose.value)] : []))
 const engineProblems = computed(() =>
-  draft.value ? checkDefinition(draft.value.definition.value) : [],
+  draft.value ? checkDefinition(draft.value.definition.value, PLATFORM_CHECKS) : [],
 )
 const ruleProblems = computed(() =>
   draft.value ? policyProblems(draft.value.definition.value, draft.value.settings.value) : [],
@@ -234,7 +239,7 @@ const tabs = computed(() => [
 
 const previewLocale = ref<Locale>(SOURCE_LOCALE)
 const previewKey = ref(0)
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+const today = ukToday()
 const previewed = computed(() =>
   draft.value ? localise(draft.value.definition.value, previewLocale.value) : null,
 )
@@ -281,7 +286,7 @@ function onKey(event: KeyboardEvent) {
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
-    <template v-else-if="data && draft">
+    <FormsBuilderDraft v-else-if="data && draft" :key="draftNumber" :draft="draft">
       <header class="forms-builder__head">
         <h1>{{ draft.definition.value.presentation?.title || `/f/${data.form.slug}` }}</h1>
         <p class="forms-builder__address">
@@ -438,6 +443,6 @@ function onKey(event: KeyboardEvent) {
           />
         </template>
       </UTabs>
-    </template>
+    </FormsBuilderDraft>
   </div>
 </template>

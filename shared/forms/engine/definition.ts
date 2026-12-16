@@ -66,6 +66,8 @@ const review = z.strictObject({
 const operand = z.union([
   z.strictObject({ answer: id }),
   z.strictObject({ calculation: id }),
+  z.strictObject({ fact: z.string().min(1).max(100) }),
+  z.strictObject({ attribute: z.string().min(1).max(100) }),
   z.strictObject({ today: z.literal(true) }),
   z.strictObject({ option: id }),
   z.strictObject({ value: literal }),
@@ -91,7 +93,12 @@ const condition: z.ZodType<Condition> = z.lazy(() =>
 const rule = z.strictObject({
   rule: z.enum(RULES),
   value: z
-    .union([z.string().max(500), z.number(), z.strictObject({ today: z.number().int() })])
+    .union([
+      z.string().max(500),
+      z.number(),
+      z.array(z.string().max(100)).max(30),
+      z.strictObject({ today: z.number().int() }),
+    ])
     .optional(),
   message: z.string().max(300).optional(),
 })
@@ -102,6 +109,7 @@ const question = z
     id,
     key,
     type: z.enum(QUESTION_TYPES),
+    heading: z.string().min(1).max(120).optional(),
     label: text,
     help: text.optional(),
     options: z

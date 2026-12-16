@@ -1,40 +1,19 @@
--- Migration number: 0014
--- Second approval that means something (#165, M0 audit SRV-03 and SRV-11).
+-- Migration number: 0022
+-- The volunteer directory (#234). Each read of the directory is audited as `view_directory`
+-- against `people`, with the reader's opaque id and no target row, before anything is read: it
+-- shows every active person's roles, including who holds the safeguarding lead's role (Ezra,
+-- #334). Like the other list views, the entry names no row, so the log never becomes a second
+-- index of the directory.
 --
--- `forms_version_editors`: everyone who saved any revision of a draft, one row per person and
--- version, written in the same batch as the save (and as the blank draft a new form starts with).
--- `approve` refuses anyone listed here, not only the latest saver in `forms_versions.edited_by`,
--- so someone holding two roles cannot have a colleague make a small save and then approve their
--- own change.
+-- SQLite cannot change a CHECK in place, so `audit_log` is rebuilt as in 0012 and 0013: create
+-- the new table, copy every entry unchanged, drop, rename, then recreate its indexes and
+-- append-only triggers. Every action name 0013 allows stays valid, so every existing entry is
+-- kept as it was.
 --
--- Retention: the rows are needed only while their version is a draft or pending, for that one
--- check. Publishing a version deletes its rows in the same batch (`publishStatements` in
--- server/forms/store.ts), so the table never holds anyone for a published or superseded version;
--- `approved_by` and `published_by` on `forms_versions` already say who was accountable. A row also
--- goes with its version (`ON DELETE CASCADE`). The ids are staff ids (`mail:<subject>` or
--- `person:<id>`), never a name or address; `approve` checks every id the approver signs in as.
---
--- Existing drafts and pending versions start with their latest saver, the only one on record.
---
--- The audit log gains `withdraw_form_version`, naming the form, for taking a pending version
--- back to draft: that clears who asked for it, so it is recorded with who did it. SQLite cannot
--- change a CHECK in place, so `audit_log` is rebuilt exactly as in 0012 and 0013: create the new
--- table, copy every entry unchanged, drop, rename, then recreate its indexes and append-only
--- triggers. The old action names stay valid, so every existing entry is kept as it was.
---
--- This runs after 0013 (#196, reviewing responses), so its CHECK keeps the three actions 0013
--- adds (`review_form_response`, `declare_review_conflict`, `release_form_reviews`) as well.
--- Staging already has 0015 and 0017 to 0019, so it applies 0013 and 0014 after them. None of
--- those touch `audit_log` or the forms tables, so the order makes no difference to the schema.
-
-CREATE TABLE forms_version_editors (
-  version_id TEXT NOT NULL REFERENCES forms_versions (id) ON DELETE CASCADE,
-  actor TEXT NOT NULL CHECK (length(actor) BETWEEN 1 AND 128),
-  PRIMARY KEY (version_id, actor)
-) STRICT, WITHOUT ROWID;
-
-INSERT INTO forms_version_editors (version_id, actor)
-SELECT id, edited_by FROM forms_versions WHERE state IN ('draft', 'pending');
+-- Other open pull requests rebuild the table too: 0021 (#233, open as #336: the app actions)
+-- and 0023 (#230, open as #342: the people admin actions). Their actions, with the same rules,
+-- are allowed here as well, so this list is a superset whichever order they merge in. Whichever
+-- rebuild runs last must still list every action the others add, `view_directory` included.
 
 CREATE TABLE audit_log_new (
   id TEXT PRIMARY KEY NOT NULL,
@@ -55,7 +34,6 @@ CREATE TABLE audit_log_new (
       'close_form',
       'request_second_approval',
       'approve_form_version',
-      'withdraw_form_version',
       'view_form_responses',
       'view_form_response',
       'move_form_response',
@@ -63,7 +41,25 @@ CREATE TABLE audit_log_new (
       'export_form_responses',
       'review_form_response',
       'declare_review_conflict',
-      'release_form_reviews'
+      'release_form_reviews',
+      'withdraw_form_version',
+      'register_oidc_client',
+      'rotate_oidc_client_secret',
+      'remove_oidc_client',
+      'view_people',
+      'view_person',
+      'invite_person',
+      'suspend_person',
+      'reinstate_person',
+      'close_person',
+      'issue_enrolment_link',
+      'grant_role',
+      'end_role',
+      'create_group',
+      'view_group',
+      'set_group_member',
+      'remove_group_member',
+      'view_directory'
     )
   ),
   target_table TEXT NOT NULL CHECK (
@@ -82,9 +78,9 @@ CREATE TABLE audit_log_new (
       action IN (
         'request_second_approval',
         'approve_form_version',
-        'withdraw_form_version',
         'view_form_responses',
-        'export_form_responses'
+        'export_form_responses',
+        'withdraw_form_version'
       )
       AND target_table = 'forms_forms'
     )
@@ -103,10 +99,35 @@ CREATE TABLE audit_log_new (
       action IN ('pass_to_safeguarding', 'open_safeguarding_item')
       AND target_table = 'safeguarding_items'
     )
+    OR (
+      action IN ('register_oidc_client', 'rotate_oidc_client_secret', 'remove_oidc_client')
+      AND target_table = 'oidc_clients'
+    )
+    OR (
+      action IN (
+        'view_people',
+        'view_person',
+        'invite_person',
+        'suspend_person',
+        'reinstate_person',
+        'close_person',
+        'issue_enrolment_link',
+        'view_directory'
+      )
+      AND target_table = 'people'
+    )
+    OR (action IN ('grant_role', 'end_role') AND target_table = 'role_assignments')
+    OR (action IN ('create_group', 'view_group') AND target_table = 'groups')
+    OR (
+      action IN ('set_group_member', 'remove_group_member') AND target_table = 'group_members'
+    )
   ),
   target_id TEXT,
   delete_after INTEGER NOT NULL CHECK (delete_after > at),
-  CHECK ((action IN ('view_hello_messages', 'view_applications')) = (target_id IS NULL))
+  CHECK (
+    (action IN ('view_hello_messages', 'view_applications', 'view_people', 'view_directory'))
+    = (target_id IS NULL)
+  )
 ) STRICT;
 
 INSERT INTO audit_log_new (id, at, actor, action, target_table, target_id, delete_after)

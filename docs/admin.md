@@ -27,6 +27,28 @@ Variables (not secrets), set per environment in `wrangler.jsonc` because Preview
 
 Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once when the app is registered) and `AUTH_SECRET` (at least 32 random characters; changing it signs everyone out).
 
+## People and groups
+
+`/admin/people` and `/admin/groups` (#230 part 2, [ADR-0016](adr/0016-platform-identity-provider.md) "Who may do what") manage the platform's own record of who signs in. They call the functions in `server/identity/` through the routes under `/api/admin/people` and `/api/admin/groups`; the shared checks are in `server/utils/admin/people.ts`.
+
+| Permission       | Held by                                             | Fresh passkey | Used for                                                                        |
+| ---------------- | --------------------------------------------------- | ------------- | ------------------------------------------------------------------------------- |
+| `people.read`    | secretary, trustee, safeguarding lead, central team | No            | The list, one person, the groups and one group's members                        |
+| `people.invite`  | secretary, trustee                                  | No            | Adding a person as `invited`                                                    |
+| `passkeys.reset` | secretary, trustee                                  | Yes           | A one-time passkey link, made when a managed account is added or on its page    |
+| `people.suspend` | safeguarding lead                                   | Yes           | Suspending (ends sessions at once) and reinstating                              |
+| `people.close`   | secretary, trustee                                  | Yes           | Closing: roles end, sessions end, deleted 30 days later                         |
+| `roles.grant`    | secretary, trustee                                  | Yes           | Giving and ending roles, and joining or leaving a team that carries roles       |
+| `groups.manage`  | secretary, central team                             | No            | Creating groups and teams, and adding or removing members of ones without roles |
+
+- **What is shown:** community names, the kind of account, a managed account's `name@` mailbox, status, roles and groups. Never a legal name, and never an own-email address.
+- **Audited:** opening the list, a person or a group, and every action, by opaque id (migration 0023 adds the actions). A change and its audit entry run in one D1 batch, so neither commits without the other. For `set_group_member` and `remove_group_member`, `target_id` is the group's id and the person's id joined with `/` (`<group id>/<person id>`), because a membership has no id of its own.
+- **Passkey links** are shown once to the person who made them, to give out of band (in person, by phone or on Discord), never by email. A link for someone who already has a passkey is a recovery link: using it replaces their passkeys.
+- **Nobody acts on their own account:** suspending, reinstating, closing, links, giving or ending roles, and joining or leaving a team that carries roles are refused for yourself (`own_account`).
+- **Nobody gives or ends more than they hold:** giving or ending a network-wide role whose permissions the granter doesn't hold themselves is refused (`role_beyond_granter`), directly or through a team. Roles that act in one local group are not compared.
+- **Two people** are needed to suspend, close, reset or change any role of the safeguarding lead or deputy, whether they hold that role directly or through the `safeguarding` team. These screens don't offer the second confirmation yet, so those are refused (`two_people_required`); until then they follow the break-glass record (plan 18.5).
+- **Board approval (F3, F4):** organiser and group safeguarding contact roles, and the board's officer roles (secretary, treasurer, trustee, chair), are reserved matters. Until board decisions are recorded on the platform (plan 11.2), a grant of one of these needs a short reference to the approval (`approval_ref` on `role_assignments`, `shared/auth/board-approval.ts`), such as the meeting date and item: letters, numbers and simple punctuation only. In Phase 1 the founder records their own approval this way. Adding someone to a team that carries one of these roles is refused for now.
+
 ## Forms
 
 - `/admin/forms` still lists every form, but nothing links to it any more (#321); `/admin/forms/<id>` is the builder, with publishing and the second approver; `/admin/forms/<id>/responses` lists a form's responses, newest first, and opens one at a time. Both lead back to the form's area. Their routes are in the [admin forms API](api/admin-forms.md).
@@ -49,6 +71,17 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 - The admin home shows the link to anyone holding `safeguarding.read`, and asks `/api/admin/me` for the count of unopened items (`safeguardingUnopened`). It needs no passkey check and no key, so the lead learns something is waiting even when the key is missing. It is `"unknown"` when the count can't be read (the page says it couldn't check) and `null` for anyone else.
 - The route is `/admin/safeguarding`, not the `/safeguarding` of plan 09.4, so the admin sign-in middleware guards it with no new path rules.
 - Routes: `GET /api/admin/safeguarding` (`{ ok: true, items: [{ id, handedOverAt, opened }] }`) and `GET /api/admin/safeguarding/<id>` (`{ ok: true, item }`). Without the key either answers `503 unavailable`; an id of the wrong shape or an item that is not there answers `404 not_found` and writes no audit entry; one that cannot be decrypted, or whose audit entry can't be written, answers `503 unavailable` with a code-and-id log.
+
+## Directory
+
+`/admin/directory` lists colleagues, and `/admin/directory/groups` lists local groups and teams (#234, plan 08.3, identity 2d).
+
+- Needs `directory.read`, which only the network-wide P4 roles hold: central team, secretary, treasurer, safeguarding lead and deputy, trustee and chair. The developer doesn't (plan 5.6: no personal data), nor do helpers (P4 says they can't read other people's data), nor organisers and group safeguarding contacts: they act in their own group only (plan 5.4, ADR-0016), and the directory covers the whole network (Ezra, #334). A view limited to their own group is a later ticket. It needs no passkey check.
+- Every read is audited first: one `view_directory` entry against `people`, with the reader's opaque id and no target row, written before anything is read (migration 0022). If it can't be written, nothing is shown. A refused or unavailable read writes no entry.
+- People are listed by community name only, with their roles (their own and those that come with a team they are in, nested groups included, by the same rules as `activeGrants`) and the groups they were added to. Only `active` accounts appear: invited, suspended and closed accounts are left out. No sign-in address, mailbox, legal name, photo, phone number or location is ever read or sent; the sign-in address column is not even selected.
+- The groups page shows each group's managers, members, the roles its members hold through it, the groups inside it and the groups it sits inside.
+- Route: `GET /api/admin/directory` (`{ ok: true, people: [{ id, callName, roles, groups }], groups: [{ id, slug, name, kind, roles, managers, members, subgroups, parents }] }`), read in a fixed handful of queries however many people there are. Without the data key or blind index key it answers `503 unavailable`. Every reply is `Cache-Control: no-store`.
+- There is no org chart yet: whether one is wanted goes to the founder (#234).
 
 ## Audit log
 

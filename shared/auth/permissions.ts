@@ -35,6 +35,8 @@ export const permissions = [
   /** Opens handed-over disclosures. Lead and deputy only (SG6). Fresh. */
   'safeguarding.read',
   'audit.read',
+  /** Colleagues by community name, roles and groups only (#234). */
+  'directory.read',
   'system.health',
   /** The group's upcoming meets. In one group only (#231). */
   'meets.read_upcoming',
@@ -47,6 +49,31 @@ export const permissions = [
   'incidents.report',
   /** The person's own training record, and nobody else's. */
   'training.read_own',
+  /**
+   * People admin (ADR-0016 "Who may do what", #230): the list of people, with
+   * community names, status, roles and groups, never an own-email address.
+   * Not in the ADR's table, which assumed a list; kept to the roles that act
+   * on people or groups.
+   */
+  'people.read',
+  /** Creates an `invited` person. */
+  'people.invite',
+  /** Suspends and reinstates; ends sessions at once. Fresh. */
+  'people.suspend',
+  /** Closes an account and ends its roles; deleted 30 days later. Fresh. */
+  'people.close',
+  /** Grants and ends roles, and moves people in or out of teams that carry roles. Fresh. */
+  'roles.grant',
+  /** Creates groups and adds or removes members of groups that carry no roles. */
+  'groups.manage',
+  /** Issues a one-time passkey enrolment link, given out of band. Fresh. */
+  'passkeys.reset',
+  /**
+   * Registers, re-keys and removes the apps people sign in to through the
+   * platform (#233, ADR-0016). Registering, re-keying and
+   * removing need a fresh passkey.
+   */
+  'apps.manage',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -58,6 +85,10 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'submissions.export',
   'submissions.delete',
   'safeguarding.read',
+  'people.suspend',
+  'people.close',
+  'roles.grant',
+  'passkeys.reset',
 ])
 
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
@@ -88,12 +119,20 @@ const helperPermissions: readonly Permission[] = [
 // Group-scoped roles act in their own group only (`accessFor`). Organisers
 // and group safeguarding contacts get their wider portal permissions with
 // M2a; until then they have what a helper in their group has, so a helper
-// never sees more than the people running the group.
+// never sees more than the people running the group. Not the directory: it
+// covers the whole network (Ezra, #334); a view of their own group is later.
 export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = {
   organiser: helperPermissions,
   group_safeguarding_contact: helperPermissions,
   helper: helperPermissions,
-  central_team: ['submissions.read', 'submissions.move', 'safeguarding.hand_over'],
+  central_team: [
+    'submissions.read',
+    'submissions.move',
+    'safeguarding.hand_over',
+    'people.read',
+    'groups.manage',
+    'directory.read',
+  ],
   secretary: [
     'forms.create',
     'forms.edit',
@@ -105,21 +144,47 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.export',
     'submissions.delete',
     'safeguarding.hand_over',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'groups.manage',
+    'passkeys.reset',
+    'directory.read',
   ],
-  treasurer: [],
+  treasurer: ['directory.read'],
   // A reader of trustee applications (P4, purposes.ts), so it may read responses.
   safeguarding_lead: [
     'submissions.read',
     'safeguarding.read',
     'safeguarding.hand_over',
     'audit.read',
+    'people.read',
+    'people.suspend',
+    'directory.read',
   ],
   // Reviews what it approves. Records an outcome only on forms whose readers include one of the
   // person's roles, such as the chair, which P4 gives to a trustee.
-  trustee: ['forms.review', 'forms.approve_second', 'submissions.decide'],
+  trustee: [
+    'forms.review',
+    'forms.approve_second',
+    'submissions.decide',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'passkeys.reset',
+    'directory.read',
+  ],
   // A reader of trustee applications (P4, purposes.ts), which have free text, so it can pass a
   // disclosure to the safeguarding lead (SG6). It cannot read handed-over items.
-  chair: ['submissions.read', 'safeguarding.hand_over', 'audit.read'],
+  chair: [
+    'submissions.read',
+    'safeguarding.hand_over',
+    'audit.read',
+    'directory.read',
+    'apps.manage',
+  ],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

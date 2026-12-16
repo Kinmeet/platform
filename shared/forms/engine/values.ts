@@ -135,6 +135,8 @@ export function kindOfQuestion(q: Pick<Question, 'type' | 'multiple'>): ValueKin
     'choice.multiple': 'multiple',
     'choice.ranking': 'multiple',
     address: 'other',
+    // Files have no options or text to compare, so a condition can only ask whether any were attached.
+    file: 'other',
   }
   return kinds[q.type]
 }
@@ -156,5 +158,5 @@ const BY_KIND: Record<ValueKind, Operator[]> = {
   other: [...PRESENCE],
   any: [],
 }
-/** The comparisons the builder offers for a kind of value. `any` (a fixed value or an option) takes them all. */
+/** The comparisons the builder offers for a kind of value. `any` (a fact, an attribute, a fixed value or an option) takes them all. */
 export const operatorsFor = (kind: ValueKind): readonly Operator[] => BY_KIND[kind]
