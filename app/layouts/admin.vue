@@ -86,7 +86,10 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
     )
   }
   if (can('directory.read')) {
-    people.push(entry('directory', '/admin/directory', 'i-lucide-book-user'))
+    people.push(
+      entry('directory', '/admin/directory', 'i-lucide-book-user'),
+      entry('org_chart', '/admin/directory/org-chart', 'i-lucide-network'),
+    )
   }
   if (people.length)
     groups.push([{ label: t('admin.shell.groups.people'), type: 'label' }, ...people])
@@ -107,6 +110,8 @@ const areaOfPath: [string, string][] = [
   ['/admin/safeguarding', 'safeguarding'],
   ['/admin/people', 'people'],
   ['/admin/groups', 'groups'],
+  // Before the directory, whose path it starts with.
+  ['/admin/directory/org-chart', 'org_chart'],
   ['/admin/directory', 'directory'],
   ['/admin/apps', 'apps'],
   ['/admin/passkey', 'passkey'],

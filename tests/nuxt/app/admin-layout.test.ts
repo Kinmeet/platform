@@ -197,6 +197,27 @@ describe('the admin layout', () => {
     expect(area.value).toBeNull()
   })
 
+  it('lists the directory and its org chart, each with its own trail (#234)', async () => {
+    permissions = ['directory.read']
+    const wrapper = await mountLayout('/admin/directory/org-chart')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Org chart'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/admin',
+      '/admin/directory',
+      '/admin/directory/org-chart',
+      '/admin/passkey',
+    ])
+    expect(menu.findAll('[aria-current="page"]').map((a) => a.attributes('href'))).toEqual([
+      '/admin/directory/org-chart',
+    ])
+    const trail = wrapper.get('header nav')
+    expect(trail.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/admin',
+      '/admin/directory/org-chart',
+    ])
+  })
+
   it('shows the trail back to the area of the page', async () => {
     const wrapper = await mountLayout('/admin/people/new')
     const trail = wrapper.get('header nav')

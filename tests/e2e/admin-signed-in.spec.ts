@@ -115,6 +115,36 @@ test('The directory shows active colleagues by community name, role and group on
   await expect(page.getByText('Nobody manages All group volunteers yet.')).toBeVisible()
 })
 
+test('The org chart shows who reports to whom, with a gap where nobody manages a group (#234)', async ({
+  page,
+}) => {
+  await open(page, '/admin/directory')
+  await page
+    .getByRole('navigation', { name: 'Admin areas' })
+    .getByRole('link', { name: 'Org chart' })
+    .click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory/org-chart')
+  const chart = page.getByRole('region', { name: 'Reporting lines' })
+  // Test Ash manages Sample Group, so Test Birch sits under them.
+  await expect(chart.getByRole('button', { name: /Test Ash/ })).toBeVisible()
+  await expect(chart.getByRole('button', { name: /Test Birch/ })).toBeVisible()
+  await expect(page.getByText('Test Suspended')).toHaveCount(0)
+  await expect(page.locator('main')).not.toContainText('@')
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('searchbox', { name: 'Find someone' }).fill('Birch')
+  await expect(page.getByText('1 person matches.')).toBeVisible()
+  await page.getByRole('switch', { name: 'Show who takes safeguarding concerns' }).click()
+  await expect(
+    page.getByText('Safeguarding concerns go straight to the safeguarding lead'),
+  ).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await chart.getByRole('button', { name: /Test Birch/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Test Birch' })).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
   page,
 }) => {

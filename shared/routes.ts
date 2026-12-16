@@ -141,8 +141,9 @@ export const accessRoutes: readonly string[] = [
   '/admin/groups/00000000-0000-4000-8000-0000000f0301',
   // Registered apps for the platform's sign-in provider (#233).
   '/admin/apps',
-  // The volunteer directory (#234).
+  // The volunteer directory and its org chart (#234).
   '/admin/directory',
+  '/admin/directory/org-chart',
 ]
 
 /**
