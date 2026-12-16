@@ -12,7 +12,6 @@ const links = liveLinks(footerNav)
       <div class="site-footer__about">
         <SiteWordmark />
         <p>{{ t('site.footer.tagline') }}</p>
-        <p class="small">{{ t('site.footer.no_tracking') }}</p>
         <i18n-t keypath="site.footer.fonts" tag="p" class="small" scope="global">
           <template #fredoka>
             <a href="/fonts/Fredoka-OFL.txt">{{ t('site.footer.fonts_fredoka') }}</a>

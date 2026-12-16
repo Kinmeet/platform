@@ -99,6 +99,7 @@ describe('privacy notice', () => {
         label: copy('privacy.collect.trustee_application_label'),
       }),
       copy('privacy.draft.scrambled_ip'),
+      copy('privacy.draft.never_cookies'),
       `${copy('privacy.draft.safety_what')}${copy('privacy.draft.safety_why')}`,
       copy('privacy.draft.keep_say_hello', { months: String(purposes.say_hello.retention.months) }),
       copy('privacy.draft.keep_email_log'),
