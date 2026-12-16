@@ -1,4 +1,4 @@
-# ADR-0020: Drag and drop on the responses board with dnd-kit
+# ADR-0021: Drag and drop on the responses board with dnd-kit
 
 - **Status:** Proposed
 - **Date:** 16 December 2026

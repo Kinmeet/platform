@@ -24,6 +24,7 @@ None of these is under the admin guard, so its same-origin rule doesn't apply. T
 - Every other error goes back to the registered redirect URL with `error`, `state` and `iss` (RFC 9207).
 - Signed out: to `/sign-in?next=<this request>`. `safeNext` accepts `/oauth/authorize?…` with a query as `URLSearchParams` writes it, up to 2,048 characters, so both passkey and Kinmeet mail sign-in come back here.
 - `prompt=login`, or a sign-in older than `max_age`: someone with a platform session confirms with their passkey (`/passkey/confirm`, which sets `auth_time` again) and keeps their session; anyone else signs in again. Either way they come back without `prompt` and `max_age`, so it can't loop. The ID token's `auth_time` shows when they last proved who they are.
+- The sign-in page always shows for a `next` back to this endpoint, even to someone already signed in, so a fresh sign-in or a switch of account (from `/oauth/blocked`) is never skipped. Only an admin `next` is sent straight on (`server/middleware/15.signed-in-sign-in.ts`).
 - `prompt=none` never shows a page: `login_required` or `access_denied` go back to the client.
 - The answer is a redirect reached by following a link, never a form submission, so the policy's `form-action 'self'` does not apply to the client's address and is not loosened.
 

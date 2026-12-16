@@ -38,7 +38,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 // dnd-kit adds one small style sheet while dragging; the page's nonce lets the policy allow it
-// (ADR-0020). Its accessibility plugin is left out: it would mark every card as a toggle button
+// (ADR-0021). Its accessibility plugin is left out: it would mark every card as a toggle button
 // and announce raw ids in English, and the cards are plain buttons whose drag has a keyboard
 // alternative (Robin, #403). Under reduced motion, a dropped card doesn't animate into place.
 const nonce = import.meta.client

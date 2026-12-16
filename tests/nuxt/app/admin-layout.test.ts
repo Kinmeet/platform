@@ -127,6 +127,15 @@ describe('the admin layout', () => {
     expect(menu.find('a[href="/admin/forms"]').exists()).toBe(false)
   })
 
+  it('lists volunteer roles under Website for someone who may edit them (ADR-0020)', async () => {
+    permissions = ['volunteer_roles.edit']
+    const wrapper = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Volunteer roles'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.text()).toContain('Website')
+    expect(menu.find('a[href="/admin/roles"]').text()).toContain('Volunteer roles')
+  })
+
   it('shows the central team say hello, which needs only submissions.read (Theo, #397)', async () => {
     permissions = ['submissions.read']
     const wrapper = await mountLayout()

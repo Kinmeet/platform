@@ -978,3 +978,28 @@ test('a draft page whose copy is not written stays a 404 even to a signed-in adm
   const response = await page.goto(promisePage.path)
   expect(response?.status()).toBe(404)
 })
+
+// Someone already signed in who opens the sign-in page goes straight on, to where `next` asks
+// if it is an admin page, otherwise to the admin's front page.
+test('the sign-in page sends someone already signed in on to the admin', async ({ page }) => {
+  const visits = [
+    ['/sign-in', '/admin'],
+    ['/sign-in?next=%2Fadmin%2Fpeople', '/admin/people'],
+    ['/sign-in?next=https%3A%2F%2Fexample.org%2F', '/admin'],
+  ] as const
+  for (const [path, to] of visits) {
+    const response = await page.request.get(path, { maxRedirects: 0 })
+    expect(response.status(), path).toBe(303)
+    expect(response.headers().location, path).toBe(to)
+    // The redirect belongs to this session: it carries the P5 headers and is never cached.
+    expect(response.headers()['cache-control'], path).toContain('no-store')
+    expect(response.headers()['content-security-policy'], path).toContain("default-src 'self'")
+  }
+  // A problem to explain still shows the page, so the person can read it.
+  const problem = await page.request.get('/sign-in?problem=expired', { maxRedirects: 0 })
+  expect(problem.status()).toBe(200)
+  // So does a registered app asking them to sign in again or to switch account.
+  const authorise = encodeURIComponent('/oauth/authorize?client_id=sample-app&scope=openid')
+  const again = await page.request.get(`/sign-in?next=${authorise}`, { maxRedirects: 0 })
+  expect(again.status()).toBe(200)
+})

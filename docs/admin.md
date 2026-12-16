@@ -7,6 +7,7 @@
 People sign in with a **platform passkey** (#232, ADR-0016) or, until the switch-over, through **Kinmeet mail** with their own `name@` address (#174, [ADR-0012](adr/0012-sign-in-through-kinmeet-mail.md)). See [api/passkeys.md](api/passkeys.md) for the passkey routes. Cloudflare Access is no longer what lets people in; staging may stay behind Access as an extra outer layer, but the app does not read its token.
 
 - `server/middleware/10.admin-sign-in.ts` runs on `/admin` and `/api/admin` after the security headers middleware, so a refusal still carries the P5 headers. It loads the session behind the `__Host-kinmeet_session` cookie and puts the person on the event as `event.context.actor`.
+- Signed in already: `server/middleware/15.signed-in-sign-in.ts` sends a `GET /sign-in` with a session that the same lookup accepts straight on with a `303`, to `next` when `safeNext` gives an admin page, otherwise to `/admin`. It shows the page instead when there is a `?problem=` to explain, when `next` is a registered app's `/oauth/authorize` request (the app wants a fresh sign-in or a different account), and on any error.
 - Signed out: an admin page redirects to `/sign-in?next=<page>`, which offers a passkey and Kinmeet mail; the API answers `401` with `{ ok: false, error: "signed_out", signIn: "/sign-in" }`.
 - Sign-in not set up (neither Kinmeet mail's client id, secret and AUTH_SECRET, nor the standard-tier keys for platform sessions), Kinmeet mail unreachable at a re-check, or the keys missing for a platform session: `503`. Nothing is let through.
 - Actions (`POST`, `PUT`) must also come from this environment's own origin (`SITE_ORIGIN`).
@@ -58,6 +59,17 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 - Each response's screen shows its answers against the version it was sent on, moves it through the form's stages (a decision needs a reason), records a reply or a told outcome (which moves its deletion date on as P3 says), passes free text to safeguarding, and deletes it early after a passkey check.
 - A trustee application's answer about knowing a founder is shown as the applicant gave it. It is never stored as a flag and never counted or summarised.
 - Every answer is shown as text, never as HTML.
+
+## Volunteer roles
+
+`/admin/roles` lists every volunteer role the site shows or could show, drafts too, in the site's order, and adds new ones; `/admin/roles/<id>` edits one ([ADR-0020](adr/0020-volunteer-roles-in-d1.md)). A role is a draft (admin only), listed (a card on the home page and `/roles`) or open (its own page and application at `/roles/<slug>/apply`). Its application is the stored form with the same slug, made in Forms; it must be published, for an application purpose, before the role opens, and it is held back everywhere while the role isn't open.
+
+| Permission                | Held by   | Fresh passkey | Used for                                                                                |
+| ------------------------- | --------- | ------------- | --------------------------------------------------------------------------------------- |
+| `volunteer_roles.edit`    | secretary | No            | The list, one role, adding a role, and saving, moving or deleting a draft               |
+| `volunteer_roles.publish` | secretary | Yes           | Anything the site shows: saving a listed or open role, changing status, moving past one |
+
+A draft with an application form can't be deleted, and forms have no delete: keep the role as a draft, which keeps it and its form off the site. Every change is in the audit log.
 
 ## Safeguarding
 
