@@ -1,5 +1,6 @@
 import { defineEventHandler, getRouterParam, setResponseStatus } from 'h3'
 import { readableForm, refuse, useSealedDb } from '../../../../../../forms/access'
+import { mailOf } from '../../../../../../forms/hello-replies'
 import { canHandOver, handoverContent, readResponse } from '../../../../../../forms/responses'
 import { reviewCommentsFor } from '../../../../../../forms/reviews'
 import { versionById } from '../../../../../../forms/store'
@@ -9,8 +10,8 @@ import { useDb } from '../../../../../../utils/db/env'
 
 /**
  * "Pass to safeguarding" (SG6): moves the response into the encrypted interim store and deletes
- * it here, with its answers, moves and reviews (#173). Reviewers' comments go across with the
- * answers (Ezra, #196). Any reader of a form with free text can.
+ * it here, with its answers, moves, reviews and mail (#173). Reviewers' comments and the replies go
+ * across with the answers (Ezra, #196 and #411). Any reader of a form with free text can.
  */
 export default defineEventHandler(async (event) => {
   const { form } = await readableForm(event, 'submissions.read', { stillAllowed: true })
@@ -28,7 +29,13 @@ export default defineEventHandler(async (event) => {
     event,
     {
       id,
-      content: handoverContent(form, version, detail, await reviewCommentsFor(sdb, id)),
+      content: handoverContent(
+        form,
+        version,
+        detail,
+        await reviewCommentsFor(sdb, id),
+        await mailOf(sdb, id, []),
+      ),
       receivedAt: detail.receivedAt,
     },
     actor,

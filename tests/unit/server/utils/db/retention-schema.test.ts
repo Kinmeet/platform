@@ -12,6 +12,8 @@ const OWN_DATE: Record<string, string> = {
   email_log: 'delete_after',
   email_sign_in_links: 'delete_after',
   forms_responses: 'delete_after',
+  // Also cascades with its response, and the job deletes it with the response (#396).
+  mail_messages: 'delete_after',
   people: 'delete_after',
   sessions: 'expires_at',
   enrolment_links: 'expires_at',

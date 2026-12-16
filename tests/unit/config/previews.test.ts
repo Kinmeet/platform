@@ -79,11 +79,12 @@ describe('Previews of the platform Worker', () => {
     expect(live.logpush).toBe(false)
   })
 
-  it('never send email: only live has the sign-in send binding (#232, ADR-0006 capture)', () => {
+  it('never send email: only live has the send bindings (#232, #396, ADR-0006 capture)', () => {
     expect(previews.send_email).toBeUndefined()
     expect(config.send_email).toBeUndefined()
     expect(live.send_email).toEqual([
       { name: 'SIGN_IN_EMAIL', allowed_sender_addresses: [live.vars?.SIGN_IN_EMAIL_FROM] },
+      { name: 'MAIL', allowed_sender_addresses: [live.vars?.HELLO_EMAIL_FROM] },
     ])
   })
 

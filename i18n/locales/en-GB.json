@@ -6,6 +6,7 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "policies_label": "Notices and statements",
       "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
@@ -24,11 +25,9 @@
     },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
-      "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
-      "fonts_fredoka": "Fredoka",
-      "fonts_atkinson": "Atkinson Hyperlegible Next",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
       "source_link": "the website's source code",
+      "source_code": "Source code",
       "volunteer_sign_in": "Volunteer sign-in"
     }
   },
@@ -1016,7 +1015,7 @@
   "hello": {
     "kept": {
       "heading": "What happens to your message",
-      "body": "Your message is stored securely by Kinmeet. We delete it automatically 12 months after our last reply to you, or 12 months after you sent it if we haven't replied.",
+      "body": "Your message and our replies to you are stored securely by Kinmeet. We delete them automatically 12 months after our last reply to you, or 12 months after you sent your message if we haven't replied.",
       "safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately. If someone needs protecting, they may share it with services that can help, such as the police.",
       "privacy": "The {link} has the details.",
       "privacy_link": "privacy notice"
@@ -1215,6 +1214,11 @@
       "unlabelled": "(No question)",
       "comments": "Reviewers' comments",
       "comment_by": "{reviewer}, reviewing at the {stage} stage",
+      "mail": "Emails with them",
+      "mail_out": "Kinmeet replied, {when}",
+      "mail_out_undated": "Kinmeet replied",
+      "mail_in": "They wrote, {when}",
+      "mail_in_undated": "They wrote",
       "handed_over_by": "Passed on by",
       "notes": {
         "title": "Your notes",
@@ -1627,7 +1631,7 @@
           "their_message": "{name}, {when}",
           "marked": "Marked as replied, {when}",
           "deletes_on": "Deleted on its own on {date}. Each reply starts the time again.",
-          "reply_note": "For now, write your reply from the hello mailbox in Kinmeet mail, then mark it here. Replying from this page comes next.",
+          "reply_note": "Write your reply from the hello mailbox in Kinmeet mail, then mark it here. Sending from this page isn't set up yet.",
           "mark": "Mark as replied",
           "mark_again": "Mark another reply sent",
           "marked_done": "Marked as replied. It now shows under Replied.",
@@ -1636,10 +1640,28 @@
           "delete_check": "Delete this message now, before its date? It can't be brought back. If we replied, it still counts under Replied.",
           "delete_yes": "Delete it",
           "gone": "This message has been deleted or passed on, so it can't be opened.",
-          "other_answers": "Other answers"
+          "other_answers": "Other answers",
+          "you_wrote": "You, {when}",
+          "team_wrote": "Kinmeet, {when}",
+          "reply_label": "Your reply",
+          "reply_hint": "Sent from {address}. If they answer, it comes back to that address.",
+          "reply_count": "{count} of {max} characters. Anything longer is cut off.",
+          "reply_test_site": "This is a test site, so nothing is really emailed. The reply is still kept here.",
+          "send": "Send reply",
+          "sent_done": "Reply sent. It now shows under Replied.",
+          "sent_captured_done": "Reply kept, but not emailed, because this is a test site.",
+          "reply_empty": "Write your reply first.",
+          "mark_elsewhere": "I replied another way",
+          "mark_elsewhere_note": "Use this if you answered from Kinmeet mail or by another route, so the message stops waiting."
         },
         "refusals": {
-          "step_up_required": "Closing or opening the form needs you to confirm it's you."
+          "step_up_required": "Closing or opening the form needs you to confirm it's you.",
+          "no_address": "They didn't leave an email address, so there's nowhere to send a reply.",
+          "sending_unavailable": "Sending from this page isn't set up yet. Reply from Kinmeet mail, then mark it as replied.",
+          "send_failed": "The reply couldn't be sent. Nothing was saved. Please try again in a few minutes.",
+          "not_hello": "Only say hello messages can be answered from this page.",
+          "invalid": "The reply has to be plain text, up to 10,000 characters. Check it and try again.",
+          "rate_limited": "You've sent a lot of replies in the last hour. Try again in an hour."
         }
       },
       "applications": {
@@ -2047,7 +2069,7 @@
     },
     "keep": {
       "heading": "How long we keep it",
-      "say_hello": "Say hello messages: {months} months after our last reply.",
+      "say_hello": "Say hello messages and our replies to them: {months} months after our last reply.",
       "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
       "volunteer_application": "Volunteer applications that are not taken forward: {months} months after we tell you.",
@@ -2289,6 +2311,10 @@
       "expiry": "It works once, for 15 minutes.",
       "ignore": "If you didn't ask for this, you can ignore this email. Nobody can sign in without the link.",
       "noReply": "Replies to this address aren't read."
+    },
+    "helloReply": {
+      "subject": "A reply to your message to Kinmeet",
+      "footer": "You're getting this because you sent Kinmeet a message through our website. To answer, just reply to this email."
     }
   }
 }
