@@ -527,8 +527,7 @@
         "open": "Open the form",
         "close": "Close the form",
         "now_open": "The form is open and taking answers.",
-        "now_closed": "The form is closed. Nobody can send answers until it opens again.",
-        "confirm": "Confirm it's you with your passkey, then try again"
+        "now_closed": "The form is closed. Nobody can send answers until it opens again."
       },
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -1090,7 +1089,6 @@
       "raw": "What was sent",
       "nothing": "Nothing was sent with it.",
       "step_up": "Confirm it's you with your passkey to see these.",
-      "confirm": "Confirm with your passkey",
       "try_again": "Try again",
       "refusals": {
         "forbidden": "Only the safeguarding lead and deputy can see this page.",
@@ -1149,7 +1147,6 @@
       "managed_address": "{mailbox}{'@'}",
       "manager": "manager",
       "try_again": "Try again",
-      "confirm": "Confirm it's you with your passkey",
       "back": "Back to people",
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -1332,7 +1329,6 @@
       "secret_once": "Copy this secret into the app now. It's shown only once and can't be shown again.",
       "secret": "Client secret",
       "step_up": "Confirm it's you with your passkey to do this.",
-      "confirm": "Confirm with your passkey",
       "try_again": "Try again",
       "refusals": {
         "forbidden": "You don't have permission to manage apps.",
