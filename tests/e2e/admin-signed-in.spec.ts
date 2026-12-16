@@ -738,9 +738,11 @@ test('the people list filters by status and search, and a person opens over it',
   await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
   await expectNoAxeFailures(page)
 
+  // Typing straight after choosing a filter builds on that filter, even while its change to the
+  // address is still on its way.
   await page.getByRole('button', { name: /Everyone/ }).click()
   await page.getByRole('searchbox', { name: 'Search people' }).fill('birch')
-  await expect(page).toHaveURL(/q=birch/)
+  await expect(page).toHaveURL((url) => url.search === '?q=birch')
   await expect(table.getByRole('rowheader', { name: /Test Birch/ })).toBeVisible()
   await expect(table.getByRole('rowheader', { name: /Test Ash/ })).toHaveCount(0)
 

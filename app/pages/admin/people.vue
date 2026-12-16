@@ -66,10 +66,16 @@ const filter = computed<Filter>(() => {
     : 'all'
 })
 const search = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
+// The route's query only changes once its navigation finishes, so a change made straight after
+// another (a filter, then typing) builds on the one still on its way, not on the old query.
+let comingQuery: LocationQueryRaw | null = null
 function setQuery(change: Record<string, string | undefined>) {
-  const merged: LocationQueryRaw = { ...route.query, ...change }
+  const merged: LocationQueryRaw = { ...(comingQuery ?? route.query), ...change }
   const query = Object.fromEntries(Object.entries(merged).filter(([, value]) => Boolean(value)))
-  router.replace({ query })
+  comingQuery = query
+  router.replace({ query }).finally(() => {
+    if (comingQuery === query) comingQuery = null
+  })
 }
 function onSearch(value: string | number) {
   setQuery({ q: String(value).trim() ? String(value) : undefined })
