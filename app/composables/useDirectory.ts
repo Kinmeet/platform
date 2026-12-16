@@ -43,7 +43,9 @@ export function useDirectory() {
   const { t, te } = useI18n()
   const fetched = useFetch<{ ok: true; people: DirectoryPerson[]; groups: DirectoryGroup[] }>(
     '/api/admin/directory',
-    { server: false, key: 'admin:directory' },
+    // The page and its slide-over both call this: `defer` makes the second call wait for the
+    // first request instead of cancelling it, so one visit is one read and one audit entry.
+    { server: false, key: 'admin:directory', dedupe: 'defer' },
   )
   const refusal = computed(() =>
     fetched.error.value ? (refusalOf(fetched.error.value) ?? 'failed') : null,

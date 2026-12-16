@@ -112,7 +112,9 @@ test('The directory shows active colleagues by community name, role and group on
 
   // A group nobody manages says so.
   await groups.getByRole('link', { name: /^All group volunteers\s*\d+ people$/ }).click()
-  await expect(page.getByText('Nobody manages All group volunteers yet.')).toBeVisible()
+  await expect(
+    page.getByText('Nobody manages All group volunteers yet.', { exact: true }),
+  ).toBeVisible()
 })
 
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({

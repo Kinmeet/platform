@@ -49,10 +49,34 @@ const DIRECTORY = {
   ],
 }
 
+// A group nobody manages between two that are managed, where the subgroup's manager sorts first
+// (Theo, #405): the note must name the manager above, not the one below.
+const TOP = { id: 'g-top', slug: 'top', name: 'Sample Top', kind: 'team' as const }
+const MID = { id: 'g-mid', slug: 'mid', name: 'Sample Middle', kind: 'team' as const }
+const maple = { id: 'p-maple', callName: 'Test Maple' }
+const aaron = { id: 'p-aaron', callName: 'Test Aaron' }
+const NESTED = {
+  ok: true,
+  people: [
+    { ...aaron, roles: [], groups: [{ ...GROUP, member: 'manager' }] },
+    { ...birch, roles: [], groups: [{ ...GROUP, member: 'member' }] },
+    { ...maple, roles: [], groups: [{ ...TOP, member: 'manager' }] },
+  ],
+  groups: [
+    { ...TOP, roles: [], managers: [maple], members: [], subgroups: [MID], parents: [] },
+    { ...MID, roles: [], managers: [], members: [], subgroups: [GROUP], parents: [TOP] },
+    { ...GROUP, roles: [], managers: [aaron], members: [birch], subgroups: [], parents: [MID] },
+  ],
+}
+
 let refusal: { status: number; error: string } | null
+let reads = 0
+let nested = false
 let wrappers: { unmount: () => void }[] = []
 beforeEach(() => {
   refusal = null
+  reads = 0
+  nested = false
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -66,7 +90,8 @@ registerEndpoint('/api/admin/directory', {
       setResponseStatus(event, refusal.status)
       return { ok: false, error: refusal.error }
     }
-    return DIRECTORY
+    reads++
+    return nested ? NESTED : DIRECTORY
   }),
 })
 
@@ -126,6 +151,20 @@ describe('the directory', () => {
     expect(page.text()).toContain(
       'Nobody manages Other Group yet. Its volunteers report to Test Cedar for now.',
     )
+  })
+
+  it('names the managers above a group nobody manages, not those below it (Theo, #405)', async () => {
+    nested = true
+    const page = await mount('/admin/directory?group=mid')
+    expect(page.text()).toContain(
+      'Nobody manages Sample Middle yet. Its volunteers report to Test Maple for now.',
+    )
+  })
+
+  it('reads the directory once for the page and its slide-over (Theo, #405)', async () => {
+    await mount('/admin/directory?person=p-birch')
+    await flushPromises()
+    expect(reads).toBe(1)
   })
 
   it('searches by name or role, and offers everyone when a group has no match', async () => {

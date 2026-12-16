@@ -93,4 +93,23 @@ describe('reportingLines', () => {
     expect(looped.reportsTo.get('x')).toEqual([{ managerId: 'y', viaGroupId: null }])
     expect(looped.lineUp('x')).toEqual(['x', 'y'])
   })
+
+  it('names who looks after a group nobody manages, from the group itself (Theo, #405)', () => {
+    const nested = [
+      group('top', ['maple']),
+      group('middle', [], ['top']),
+      group('inner', ['aaron'], ['middle']),
+    ]
+    const team = [
+      person('maple', [['top', 'manager']]),
+      person('aaron', [['inner', 'manager']]),
+      person('birch', [['inner', 'member']]),
+    ]
+    const lines = reportingLines(team, nested)
+    // Not the subgroup's own manager, whose name sorts first.
+    expect(lines.managersAbove('middle')).toEqual(['maple'])
+    expect(lines.managersAbove('inner')).toEqual(['maple'])
+    expect(lines.managersAbove('top')).toEqual([])
+    expect(lines.managersAbove('not-a-group')).toEqual([])
+  })
 })
