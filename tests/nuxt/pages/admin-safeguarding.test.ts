@@ -1,8 +1,9 @@
+import { nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, setResponseStatus } from 'h3'
 import axe from 'axe-core'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Safeguarding from '../../../app/pages/admin/safeguarding/index.vue'
 
 // The acting safeguarding lead's casework (#93; design D, 16 December 2026), against mocked admin
@@ -135,10 +136,58 @@ describe('the safeguarding lead’s view', () => {
     const pick = page.get(PICK)
     await pick.trigger('click')
     await pick.trigger('click')
-    expect(pick.attributes('disabled')).toBeDefined()
+    // The button stays focusable while it works, so focus isn't lost; it says it's busy instead.
+    expect(pick.attributes('aria-busy')).toBe('true')
     release()
     await flushPromises()
     expect(opens).toBe(1)
+  })
+
+  it('warns a minute before closing an idle item, and keeps it open when asked', async () => {
+    const page = await mount()
+    await page.get(PICK).trigger('click')
+    await flushPromises()
+    vi.useFakeTimers()
+    try {
+      // Opening started the timers with real time; use starts them again on fake time.
+      document
+        .querySelector('[role="dialog"] textarea')!
+        .dispatchEvent(new Event('focusin', { bubbles: true }))
+      vi.advanceTimersByTime(4 * 60 * 1000 + 1)
+      await nextTick()
+      const alert = document.querySelector('[role="dialog"] [role="alert"]')!
+      expect(alert.textContent).toContain('This will close in a minute')
+      const keep = [...alert.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Keep it open'),
+      )!
+      keep.click()
+      vi.advanceTimersByTime(4 * 60 * 1000)
+      await nextTick()
+      expect(everything()).toContain(DISCLOSURE)
+      vi.advanceTimersByTime(60 * 1000 + 1)
+      await nextTick()
+      expect(everything()).not.toContain(DISCLOSURE)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('moves focus to the note when it is empty, so the error is read out', async () => {
+    const page = await mount()
+    await page.get(PICK).trigger('click')
+    await flushPromises()
+    const add = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent?.includes('Add note'),
+    )!
+    add.click()
+    await flushPromises()
+    const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+    expect(document.activeElement).toBe(field)
+    const described = (field.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(described).toContain('Write the note first.')
   })
 
   it('shows a gate with the way to confirm, and nothing else, before a passkey check', async () => {

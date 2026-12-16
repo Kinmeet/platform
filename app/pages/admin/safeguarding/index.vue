@@ -44,6 +44,8 @@ interface Numbers {
 
 /** How long an open item may sit untouched before it leaves the screen. */
 const IDLE_MS = 5 * 60 * 1000
+// A minute's warning first, with a way to keep it open (WCAG 2.2.1).
+const WARN_MS = 60 * 1000
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -164,6 +166,19 @@ function sayRefusal(failure: unknown) {
   said.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
 }
 
+// What happened inside the open item, said inside the slide-over: the page behind it is hidden
+// from screen readers while it is open.
+const panelSaid = ref<{ text: string; stepUp: boolean; ok: boolean } | null>(null)
+function sayInPanel(failure: unknown) {
+  const code = refusalOf(failure) ?? 'failed'
+  const stepUp = code === 'step_up_required'
+  panelSaid.value = {
+    text: stepUp ? t('admin.safeguarding.step_up_again') : refusalText(code),
+    stepUp,
+    ok: false,
+  }
+}
+
 // The fetched list is shallow (Nuxt 4), so a change to one row replaces the list for the page to see it.
 function updateRow(id: string, change: Partial<Summary>) {
   if (!list.value) return
@@ -203,18 +218,37 @@ function closeItem() {
   number.value = null
   hidden.value = false
   noteText.value = ''
-  if (idle) clearTimeout(idle)
-  idle = null
+  panelSaid.value = null
+  warning.value = false
+  clearTimers()
 }
 
-// Five minutes without a key press or pointer in the slide-over closes it.
+// Five minutes without use in the slide-over (a key, a pointer, scrolling, focus moving or typing)
+// closes it, with a warning and a way to keep it open a minute before.
 let idle: ReturnType<typeof setTimeout> | null = null
-function touch() {
+let warn: ReturnType<typeof setTimeout> | null = null
+const warning = ref(false)
+function clearTimers() {
   if (idle) clearTimeout(idle)
-  idle = open.value ? setTimeout(closeItem, IDLE_MS) : null
+  if (warn) clearTimeout(warn)
+  idle = null
+  warn = null
 }
+function touch() {
+  clearTimers()
+  warning.value = false
+  if (!open.value) return
+  warn = setTimeout(() => (warning.value = true), IDLE_MS - WARN_MS)
+  idle = setTimeout(closeItem, IDLE_MS)
+}
+// Scrolling the slide-over is use too. Scroll events don't bubble, so they are caught on the way down.
+function scrolled() {
+  if (open.value) touch()
+}
+onMounted(() => document.addEventListener('scroll', scrolled, { capture: true, passive: true }))
 onBeforeUnmount(() => {
-  if (idle) clearTimeout(idle)
+  clearTimers()
+  document.removeEventListener('scroll', scrolled, { capture: true })
 })
 
 const changing = ref(false)
@@ -222,7 +256,7 @@ async function setStatus(next: CaseStatus) {
   const item = open.value
   if (!item || changing.value || item.status === next) return
   changing.value = true
-  said.value = null
+  panelSaid.value = null
   touch()
   try {
     await $fetch(`/api/admin/safeguarding/${encodeURIComponent(item.id)}/status`, {
@@ -232,8 +266,15 @@ async function setStatus(next: CaseStatus) {
     })
     item.status = next
     updateRow(item.id, { status: next })
+    panelSaid.value = {
+      text: t('admin.safeguarding.status_done', {
+        status: t(`admin.safeguarding.statuses.${next}`),
+      }),
+      stepUp: false,
+      ok: true,
+    }
   } catch (failure) {
-    sayRefusal(failure)
+    sayInPanel(failure)
   } finally {
     changing.value = false
   }
@@ -242,20 +283,23 @@ async function setStatus(next: CaseStatus) {
 const noteText = ref('')
 const noteError = ref<string | null>(null)
 const adding = ref(false)
+const noteField = ref<{ textareaRef?: HTMLTextAreaElement | null } | null>(null)
+// An error moves focus to the note, so its message (tied to the field) is read out.
+function noteProblem(text: string) {
+  noteError.value = text
+  nextTick(() => noteField.value?.textareaRef?.focus())
+}
 async function addNote() {
   const item = open.value
   if (!item || adding.value) return
   const text = noteText.value.trim()
   touch()
-  if (!text) {
-    noteError.value = t('admin.safeguarding.notes.empty')
-    return
-  }
+  if (!text) return noteProblem(t('admin.safeguarding.notes.empty'))
   if (text.length > NOTE_MAX) {
-    noteError.value = t('admin.safeguarding.notes.too_long', { n: NOTE_MAX })
-    return
+    return noteProblem(t('admin.safeguarding.notes.too_long', { n: NOTE_MAX }))
   }
   noteError.value = null
+  panelSaid.value = null
   adding.value = true
   try {
     const got = await $fetch<{ ok: true; note: Note }>(
@@ -265,9 +309,11 @@ async function addNote() {
     item.notes.push(got.note)
     noteText.value = ''
     updateRow(item.id, { lastNoteAt: got.note.addedAt })
+    panelSaid.value = { text: t('admin.safeguarding.note_done'), stepUp: false, ok: true }
   } catch (failure) {
     const code = refusalOf(failure) ?? 'failed'
-    noteError.value = refusalText(code)
+    if (code === 'step_up_required') sayInPanel(failure)
+    else noteProblem(refusalText(code))
   } finally {
     adding.value = false
   }
@@ -408,7 +454,7 @@ const statusColour = (value: CaseStatus) =>
           </thead>
           <tbody>
             <tr v-for="row in shown" :key="row.id">
-              <td class="sg-number">#{{ row.number }}</td>
+              <th scope="row" class="sg-number">#{{ row.number }}</th>
               <td class="tabular-nums">{{ at(row.handedOverAt) }}</td>
               <td>
                 <span class="flex flex-wrap gap-2">
@@ -433,8 +479,7 @@ const statusColour = (value: CaseStatus) =>
                   size="sm"
                   variant="outline"
                   color="neutral"
-                  :loading="opening === row.id"
-                  :disabled="opening !== null"
+                  :aria-busy="opening === row.id ? 'true' : undefined"
                   :label="t('admin.safeguarding.open', { n: row.number })"
                   @click="openItem(row)"
                 />
@@ -455,8 +500,27 @@ const statusColour = (value: CaseStatus) =>
       :ui="{ content: 'max-w-xl', title: 'text-2xl' }"
     >
       <template #body>
-        <div v-if="open && content" class="space-y-6" @pointerdown="touch" @keydown="touch">
+        <div
+          v-if="open && content"
+          class="space-y-6"
+          @pointerdown="touch"
+          @keydown="touch"
+          @focusin="touch"
+          @input="touch"
+        >
           <p class="text-sm text-muted">{{ t('admin.safeguarding.you_opened') }}</p>
+          <div role="status" aria-live="polite">
+            <UAlert
+              v-if="panelSaid"
+              :color="panelSaid.ok ? 'success' : 'error'"
+              variant="subtle"
+              :title="panelSaid.text"
+            >
+              <template v-if="panelSaid.stepUp" #description>
+                <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
+              </template>
+            </UAlert>
+          </div>
 
           <div class="flex flex-wrap items-center gap-2">
             <span id="sg-status-label" class="text-sm font-bold">
@@ -470,7 +534,7 @@ const statusColour = (value: CaseStatus) =>
                 :variant="open.status === value ? 'solid' : 'outline'"
                 :color="open.status === value ? 'primary' : 'neutral'"
                 :aria-pressed="open.status === value ? 'true' : 'false'"
-                :disabled="changing"
+                :aria-busy="changing ? 'true' : undefined"
                 :label="t(`admin.safeguarding.statuses.${value}`)"
                 @click="setStatus(value)"
               />
@@ -573,13 +637,19 @@ const statusColour = (value: CaseStatus) =>
                   :error="noteError ?? undefined"
                   name="note"
                 >
-                  <UTextarea v-model="noteText" :rows="3" :maxlength="NOTE_MAX" class="w-full" />
+                  <UTextarea
+                    ref="noteField"
+                    v-model="noteText"
+                    :rows="3"
+                    :maxlength="NOTE_MAX"
+                    class="w-full"
+                  />
                 </UFormField>
                 <UButton
                   type="submit"
                   variant="outline"
                   color="neutral"
-                  :loading="adding"
+                  :aria-busy="adding ? 'true' : undefined"
                   :label="t('admin.safeguarding.notes.add')"
                 />
               </form>
@@ -588,7 +658,18 @@ const statusColour = (value: CaseStatus) =>
         </div>
       </template>
       <template #footer>
-        <p class="text-sm text-muted">{{ t('admin.safeguarding.idle') }}</p>
+        <div role="alert" class="w-full">
+          <div v-if="warning" class="flex flex-wrap items-center gap-3">
+            <p class="text-sm font-bold">{{ t('admin.safeguarding.idle_warning') }}</p>
+            <UButton
+              size="sm"
+              color="primary"
+              :label="t('admin.safeguarding.keep_open')"
+              @click="touch"
+            />
+          </div>
+        </div>
+        <p v-if="!warning" class="text-sm text-muted">{{ t('admin.safeguarding.idle') }}</p>
       </template>
     </USlideover>
   </div>

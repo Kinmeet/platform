@@ -15,8 +15,10 @@ import {
  * The acting safeguarding lead's view (#93, plan 09.4, SG6): the list of handed-over items and
  * one item opened. Only `safeguarding.read` reaches it, which the lead and deputy alone hold, and
  * always with a passkey check in the last five minutes (`safeguarding.read` is a fresh
- * permission). Reading one item is audited before anything is decrypted (`store.open`). There is
- * no search, export, change or delete, and nothing is cached.
+ * permission). Reading one item is audited before anything is decrypted (`store.open`). The
+ * lead's casework (design D) may set an item's status and add sealed notes, each audited; the same
+ * permission gates those writes, because only the lead and deputy work on items. There is no
+ * search, export, editing of what was passed on, or delete, and nothing is cached.
  */
 
 /** Item ids: a response's UUID for older items, `hi_` and base64url since #117. Nothing else. */
