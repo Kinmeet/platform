@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { publicRoutes } from '../../shared/routes'
+import { allowedOrigins, watchPage } from './helpers'
 
 // The Kinmeet mail sign-in on /sign-in must be a link, not a form. The server
 // answers /api/auth/sign-in with a redirect to Kinmeet mail, on another
@@ -19,4 +21,83 @@ test('the Kinmeet mail link keeps where to go back to', async ({ page }) => {
     'href',
     '/api/auth/sign-in?next=%2Fadmin%2Fpeople',
   )
+})
+
+// Every sign-in page sits in the same framed panel (the `sign-in` layout, #364): the sticker
+// saying who it is for, one heading, and the wordmark as the way home. The site shell spec
+// covers its landmarks, skip link and 320px reflow.
+const signInPages = publicRoutes.filter((route) => route.signIn).map((route) => route.path)
+
+test('the sign-in layout covers every sign-in page', () => {
+  expect([...signInPages].sort()).toEqual(
+    ['/oauth/blocked', '/passkey/confirm', '/passkey/enrol', '/sign-in', '/sign-in-link'].sort(),
+  )
+})
+
+for (const path of signInPages) {
+  test(`${path} sits in the sign-in panel with a way home`, async ({ page }) => {
+    await page.goto(path)
+    const main = page.getByRole('main')
+    await expect(main.getByText('For volunteers')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(main.getByRole('link', { name: 'Kinmeet', exact: true })).toHaveAttribute(
+      'href',
+      '/',
+    )
+  })
+}
+
+test('on a phone the heading sits above the way in', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/sign-in')
+  const heading = await page.getByRole('heading', { level: 1 }).boundingBox()
+  const passkey = await page
+    .getByRole('button', { name: 'Sign in with your passkey' })
+    .boundingBox()
+  expect(heading && passkey && heading.y + heading.height <= passkey.y).toBe(true)
+})
+
+// A Kinmeet mail sign-in that did not work comes back with `?problem=`. Its message is an
+// alert with an icon, drawn on the server, so this also checks that the icon's markup passes
+// the CSP (an empty style attribute did not, #364). An unknown code gets the general words.
+for (const [code, words] of [
+  ['refused', "Kinmeet mail didn't confirm who you are"],
+  ['not-a-code', "Kinmeet mail didn't confirm who you are"],
+  ['no_role', "Your account doesn't have a role here yet"],
+] as const) {
+  test(`a Kinmeet mail problem (${code}) is shown above the way in, within the policy`, async ({
+    page,
+    baseURL,
+  }) => {
+    const route = publicRoutes.find((entry) => entry.path === '/sign-in')!
+    const problems = await watchPage(
+      page,
+      allowedOrigins(route, baseURL!),
+      new URL(baseURL!).origin,
+    )
+    await page.goto(`/sign-in?problem=${code}`)
+    const message = page.getByText(words)
+    await expect(message).toBeVisible()
+    await expect(page.getByText("We couldn't sign you in")).toBeVisible()
+    const messageBox = await message.boundingBox()
+    const passkey = await page
+      .getByRole('button', { name: 'Sign in with your passkey' })
+      .boundingBox()
+    expect(messageBox && passkey && messageBox.y < passkey.y).toBe(true)
+    expect(problems.cspViolations).toEqual([])
+    expect(problems.pageErrors).toEqual([])
+  })
+}
+
+// Guards the order the page already had: the passkey first, then the email link, then mail.
+test('the passkey comes first, then the email link, then Kinmeet mail', async ({ page }) => {
+  await page.goto('/sign-in')
+  const main = page.getByRole('main')
+  const names = await main.getByRole('button').or(main.getByRole('link')).allInnerTexts()
+  const passkey = names.findIndex((name) => name.includes('Sign in with your passkey'))
+  const email = names.findIndex((name) => name.includes('Email me a link'))
+  const mail = names.findIndex((name) => name.includes('Sign in through Kinmeet mail'))
+  expect(passkey).toBeGreaterThanOrEqual(0)
+  expect(email).toBeGreaterThan(passkey)
+  expect(mail).toBeGreaterThan(email)
 })
