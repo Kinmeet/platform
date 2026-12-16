@@ -946,17 +946,39 @@
       "stage_received": "Received",
       "queue": {
         "title": "Reviews",
-        "lead": "Responses at a stage your role reviews, oldest first. Open one to vote or mark it.",
-        "none": "Nothing is waiting for your review.",
+        "lead": "Responses at a stage your role reviews, oldest first.",
+        "oldest": "Review the oldest",
+        "none": "Nothing is waiting for your review",
+        "none_help": "Responses show up here when they reach a stage your role reviews.",
+        "none_waiting": "Nothing is waiting for your review here.",
+        "none_done": "You haven't reviewed anything that is still waiting for others.",
         "waiting": "Waiting for your review",
         "done": "Reviewed, waiting for others",
-        "item": "{form}: received {when}",
-        "stage": "{stage} · {mode}",
-        "modes": {
-          "vote": "vote",
-          "scores": "marks"
+        "tabs": {
+          "waiting": "Waiting for you ({n})",
+          "done": "Reviewed, waiting for others ({n})"
         },
-        "released": "Result released"
+        "filter": "Show reviews for",
+        "all_forms": "All forms",
+        "columns": {
+          "form": "Form and stage",
+          "how": "How",
+          "waiting": "Waiting",
+          "open": "Review"
+        },
+        "stage_line": "{stage} stage",
+        "today": "Today",
+        "days": "{n} day | {n} days",
+        "since": "since {when}",
+        "open": "Review",
+        "change": "Change review",
+        "item": "{form}, {stage} stage: received {when}",
+        "modes": {
+          "vote": "Vote",
+          "scores": "Marks"
+        },
+        "released": "Result released",
+        "privacy": "This list names the form and when a response reached the stage, never an answer. Opening a response shows its answers and is written to the audit log."
       },
       "review": {
         "heading": "Reviews",
