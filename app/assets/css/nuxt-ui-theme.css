@@ -12,6 +12,9 @@
   /* Nuxt UI's own green is too light on cream (#173). Notices draw their words in bark
      (app.config.ts, #368); this is for anything else Nuxt UI colours as success. */
   --ui-success: var(--colour-wilder-green);
+  /* Nuxt UI's own blue is too light on cream. Info is the body text colour, so it stays apart
+     from success's green. */
+  --ui-info: var(--colour-text);
   --ui-text: var(--colour-text);
   --ui-text-muted: var(--colour-text-muted);
   --ui-text-toned: var(--colour-text);
