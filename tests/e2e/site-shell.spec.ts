@@ -70,6 +70,9 @@ for (const route of publicRoutes) {
   })
 }
 
+// The font licences are served next to the fonts and listed in NOTICE.md; the footer no longer
+// credits them (the founder's footer redesign). tests/unit/public/fonts/licences.test.ts still
+// checks the served copies.
 test('the footer has a way in for volunteers (#398)', async ({ page }) => {
   await page.goto('/')
   await expect(
@@ -79,25 +82,8 @@ test('the footer has a way in for volunteers (#398)', async ({ page }) => {
 
 test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
   await page.goto('/')
-  const link = page
-    .getByRole('contentinfo')
-    .getByRole('link', { name: "the website's source code" })
+  const link = page.getByRole('contentinfo').getByRole('link', { name: 'Source code', exact: true })
   await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
-})
-
-test('the footer links to both font licences', async ({ page, request }) => {
-  await page.goto('/')
-  const footer = page.getByRole('contentinfo')
-  for (const [name, path] of [
-    ['Fredoka', '/fonts/Fredoka-OFL.txt'],
-    ['Atkinson Hyperlegible Next', '/fonts/AtkinsonHyperlegibleNext-OFL.txt'],
-  ] as const) {
-    const link = footer.getByRole('link', { name, exact: true })
-    await expect(link).toHaveAttribute('href', path)
-    const response = await request.get(path)
-    expect(response.status()).toBe(200)
-    expect(await response.text()).toContain('SIL OPEN FONT LICENSE')
-  }
 })
 
 /** The link's underline, as the browser draws it. */

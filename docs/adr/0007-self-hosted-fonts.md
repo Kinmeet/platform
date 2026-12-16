@@ -38,6 +38,10 @@ Serve both fonts from our own origin through the Fontsource npm packages, pinned
 - When Welsh pages arrive, ŵ and ŷ in display headings will be drawn in Atkinson. The Web squad should check how that looks before the Welsh launch and decide whether to keep it, ask for Fredoka to be extended (it is open source), or change the display font. That is a design decision, not one to make silently in code.
 - Upgrading a font package means copying its `LICENSE` into `public/fonts/` again; the unit test fails until we do.
 
+## Amendment: no font credit in the footer (footer redesign, 16 December 2026)
+
+The founder's footer redesign takes out the visible "Fonts" credit. The OFL does not ask for one: condition 2 is met by serving each font's copyright notice and licence next to it, which `public/fonts/` still does, with the unit test that checks the copies. The licences are also listed in `NOTICE.md` in the repository, which the footer's "Source code" link reaches.
+
 ## Sources
 
 - Fontsource Fredoka and Atkinson Hyperlegible Next packages, version 5.3.0: `LICENSE`, `unicode.json` and the font files in `node_modules`, inspected with fontTools on 26 October 2026.

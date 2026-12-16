@@ -6,6 +6,7 @@
     "nav": {
       "main_label": "Main",
       "footer_label": "Footer",
+      "policies_label": "Policies",
       "about": "About Kinmeet",
       "roles": "Roles",
       "say_hello": "Say hello",
@@ -24,11 +25,9 @@
     },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
-      "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
-      "fonts_fredoka": "Fredoka",
-      "fonts_atkinson": "Atkinson Hyperlegible Next",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
       "source_link": "the website's source code",
+      "source_code": "Source code",
       "volunteer_sign_in": "Volunteer sign-in"
     }
   },

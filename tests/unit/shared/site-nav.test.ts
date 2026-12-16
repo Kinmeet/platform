@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import en from '../../../i18n/locales/en-GB.json'
 import { publicRoutes } from '../../../shared/routes'
-import { footerNav, linkHref, liveLinks, mainNav } from '../../../shared/site-nav'
+import {
+  footerMainNav,
+  footerNav,
+  footerPolicyNav,
+  linkHref,
+  liveLinks,
+  mainNav,
+} from '../../../shared/site-nav'
 
 const all = [...mainNav, ...footerNav]
 
@@ -42,6 +49,13 @@ describe('site nav', () => {
     expect(publicRoutes).toContainEqual({ path: '/roles', form: false })
   })
 
+  // The footer's main links come first, then the notice and statements (footer redesign).
+  it('splits the footer into main links and policy links, in that order', () => {
+    expect(footerMainNav.map((link) => link.id)).toEqual(['roles', 'say_hello', 'about', 'promise'])
+    expect(footerPolicyNav.map((link) => link.id)).toEqual(['privacy', 'data', 'accessibility'])
+    expect(footerNav).toEqual([...footerMainNav, ...footerPolicyNav])
+  })
+
   it('builds hrefs with the section', () => {
     expect(linkHref({ id: 'roles', path: '/', hash: 'roles' })).toBe('/#roles')
     expect(linkHref({ id: 'say_hello', path: '/say-hello' })).toBe('/say-hello')
@@ -52,10 +66,5 @@ describe('site wording', () => {
   it('puts the site name after each page title', () => {
     expect(en.site.title_pattern).toContain('{page}')
     expect(en.site.title_pattern).toContain('{site}')
-  })
-
-  it('names both font licences in one sentence', () => {
-    expect(en.site.footer.fonts).toContain('{fredoka}')
-    expect(en.site.footer.fonts).toContain('{atkinson}')
   })
 })
