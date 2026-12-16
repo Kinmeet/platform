@@ -28,7 +28,13 @@ import { authEnv } from '../auth/config'
 import { auditLogDeleteAfter } from '../retention'
 
 export type AppAuditAction =
-  'register_oidc_client' | 'rotate_oidc_client_secret' | 'remove_oidc_client'
+  | 'register_oidc_client'
+  | 'rotate_oidc_client_secret'
+  | 'remove_oidc_client'
+  | 'change_oidc_client_redirects'
+  | 'change_oidc_client_access'
+  | 'switch_on_oidc_client'
+  | 'switch_off_oidc_client'
 
 /** The identity store, or a 503 when this environment's keys are not set up. */
 export async function appsStore(event: H3Event): Promise<{ store: IdentityStore }> {
@@ -84,6 +90,7 @@ export function appSummary(client: OidcClient) {
     allowedGroups: allowedGroups(client),
     disabled: client.disabled,
     createdAt: client.createdAt,
+    updatedAt: client.updatedAt,
   }
 }
 

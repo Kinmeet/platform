@@ -117,6 +117,19 @@ export default defineAppConfig({
       ],
     },
 
+    // A small dialog (the passkey re-check, #377) is a patch on the page: a 3px bark outline,
+    // rounded patch corners and the hero's hard shadow, because it sits above everything else.
+    modal: {
+      slots: {
+        content:
+          'max-w-md rounded-(--radius-patch) border-3 border-(--colour-outline) bg-(--colour-elevated) shadow-(--shadow-hero) ring-0 divide-y-0',
+        header: 'pb-0',
+        title: 'font-(family-name:--font-display) text-(length:--text-card) leading-tight',
+        description: 'text-(length:--text-body) text-(--colour-text)',
+        body: 'pt-4',
+      },
+    },
+
     // Notices (#368): drawn as the site's patches rather than Nuxt UI's faint tinted boxes. A
     // 3px outline in the notice's colour, a pale tint of it behind, 16px corners (the `.note`
     // radius), bark words with a bold title, and the icon in the notice's colour. The words stay

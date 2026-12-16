@@ -106,8 +106,21 @@ function isCurrent(item: NavigationMenuItem) {
       </UNavigationMenu>
     </div>
 
-    <div v-if="name && !collapsed" class="shrink-0 border-t border-default px-4 py-3">
-      <p class="min-w-0 truncate text-sm text-muted">
+    <div class="shrink-0 border-t border-default py-3" :class="collapsed ? 'px-3' : 'px-4'">
+      <!-- A plain way back to the public site; the wordmark above goes there too, but few people
+           read a logo as a link (the founder, #398). Narrowed, it is drawn like the menu's icon
+           links, with its name in a tooltip and for screen readers. -->
+      <UTooltip v-if="collapsed" :text="t('admin.shell.site_link')" :content="{ side: 'right' }">
+        <NuxtLink to="/" class="admin-sidebar__icon-link">
+          <UIcon name="i-lucide-house" class="size-5" aria-hidden="true" />
+          <span class="sr-only">{{ t('admin.shell.site_link') }}</span>
+        </NuxtLink>
+      </UTooltip>
+      <NuxtLink v-else to="/" class="admin-sidebar__site inline-flex items-center gap-2 text-sm">
+        <UIcon name="i-lucide-house" class="size-4 shrink-0" aria-hidden="true" />
+        {{ t('admin.shell.site_link') }}
+      </NuxtLink>
+      <p v-if="name && !collapsed" class="mt-2 min-w-0 truncate text-sm text-muted">
         {{ t('admin.bar.signed_in_as', { name }) }}
       </p>
     </div>

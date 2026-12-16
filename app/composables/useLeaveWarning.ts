@@ -1,11 +1,14 @@
+import { FormsLeaveConfirm } from '#components'
+
 /**
  * Asks before someone leaves a page holding answers they typed but haven't sent (APP-17, #216).
  * The answers live only in the page's memory, so leaving loses them.
  *
  * - Closing the tab, reloading, or going to another site: the browser asks its own question
  *   (`beforeunload`). Browsers choose that wording themselves.
- * - Following a link within the site: we ask, in the site's language.
- * - A link that reloads this page on purpose, such as a form's language switch, asks in our words
+ * - Following a link within the site, the application's Cancel link included: we ask in the
+ *   site's own dialog and words (`FormsLeaveConfirm`, #373).
+ * - A link that reloads this page on purpose, such as a form's language switch, asks the same way
  *   through `askBefore`, so the reload doesn't fall through to the browser's question.
  *
  * `shouldWarn` is read at the moment of leaving, so it can follow answers as they change.
@@ -13,16 +16,27 @@
  * update rather than a leave; no link does that today.
  */
 export function useLeaveWarning(shouldWarn: () => boolean) {
-  const { t } = useI18n()
   const allowed = useLeaveAllowed()
   const warns = () => shouldWarn() && !allowed.value
+  const overlay = useOverlay()
 
-  /** Asks with the text under `key`. True to go on; a yes also stops the reload asking again. */
-  const ask = (key: string): boolean => {
-    if (!warns()) return true
-    if (!window.confirm(t(key))) return false
-    allowed.value = true
-    return true
+  // The question still open, if any. A second leave while it is open (the browser's Back button
+  // while the Cancel dialog shows) gets the same answer instead of a second dialog on top.
+  let open: Promise<boolean> | undefined
+
+  /** Asks in the dialog. True to go on; a yes also stops the reload asking again. */
+  const ask = (kind: 'leave' | 'language'): Promise<boolean> => {
+    if (!warns()) return Promise.resolve(true)
+    open ??= (async () => {
+      // A dialog for each question: one created with `destroyOnClose` can't be opened again.
+      const dialog = overlay.create(FormsLeaveConfirm, { destroyOnClose: true, props: { kind } })
+      const leave = Boolean(await dialog.open())
+      if (leave) allowed.value = true
+      return leave
+    })().finally(() => {
+      open = undefined
+    })
+    return open
   }
 
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -36,32 +50,29 @@ export function useLeaveWarning(shouldWarn: () => boolean) {
 
   // A yes here matters too: a link off a form page loads a new document (#20), and that must not
   // ask a second time.
-  onBeforeRouteLeave(() => (ask('forms.fill.leave_warning') ? undefined : false))
+  onBeforeRouteLeave(async () => ((await ask('leave')) ? undefined : false))
 
   return {
-    /** For a click on a link that reloads this page: asks first, and stays when told to. */
-    askBefore: (event: MouseEvent, key: string) => {
-      if (!ask(key)) event.preventDefault()
+    /**
+     * For a click on a link that reloads this page, such as the language switch: holds the click,
+     * asks, and follows the link only on a yes. A click that opens a new tab is left alone.
+     */
+    askBefore: async (event: MouseEvent, kind: 'leave' | 'language') => {
+      if (
+        !warns() ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return
+      event.preventDefault()
+      const href = (event.currentTarget as HTMLAnchorElement | null)?.href
+      if (href && (await ask(kind))) window.location.assign(href)
     },
   }
 }
 
-/**
- * True once leaving needs no question: someone already said yes, or followed a link whose own
- * words say the answers won't be kept, such as the application's Leave link.
- */
+/** True once leaving needs no question: someone already said yes. */
 export const useLeaveAllowed = () => useState<boolean>('form-leave-allowed', () => false)
-
-/**
- * For a link that already says the answers won't be kept: following it asks nothing. Call in
- * setup; the handler it gives goes on the link's click. A Ctrl, Cmd, Shift or Alt click opens the
- * link in a new tab or window and leaves this page as it is, so the page still warns later.
- */
-export function useAllowLeaving() {
-  const allowed = useLeaveAllowed()
-  return (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return
-    allowed.value = true
-  }
-}
