@@ -179,29 +179,43 @@ const collapsed = ref(false)
 // After moving to another admin page in the browser, focus goes to the new page's heading, so a
 // screen reader reads where the person now is and the next Tab starts in the page (Robin, #372).
 // A page that has already put focus inside itself keeps it; the first load is left alone.
-let loaded = false
-const removePageHook = useNuxtApp().hook('page:finish', () => {
-  if (!loaded) {
-    loaded = true
-    return
-  }
-  nextTick(() => {
-    const main = document.getElementById('main')
-    if (!main || main.contains(document.activeElement)) return
-    const heading = main.querySelector<HTMLElement>('h1')
-    const target = heading ?? main
-    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
-    target.focus({ preventScroll: true })
+/** Puts focus on the page's heading, unless the page already put it somewhere inside itself. */
+function focusPage() {
+  const main = document.getElementById('main')
+  if (!main || main.contains(document.activeElement)) return
+  const heading = main.querySelector<HTMLElement>('h1')
+  if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+  ;(heading ?? main).focus({ preventScroll: true })
+}
+if (import.meta.client) {
+  let loaded = false
+  const removePageHook = useNuxtApp().hook('page:finish', () => {
+    if (!loaded) {
+      loaded = true
+      return
+    }
+    nextTick(focusPage)
   })
-})
-onUnmounted(removePageHook)
+  onUnmounted(removePageHook)
+}
+
+// The phone menu closes once a link in it is followed. Closing would hand focus back to the menu
+// button; after a link, it goes to the new page's heading instead (Robin, #372).
 const menuOpen = ref(false)
+let closedByLink = false
 watch(
   () => route.fullPath,
   () => {
+    if (menuOpen.value) closedByLink = true
     menuOpen.value = false
   },
 )
+function onMenuCloseAutoFocus(event: Event) {
+  if (!closedByLink) return
+  closedByLink = false
+  event.preventDefault()
+  nextTick(focusPage)
+}
 </script>
 
 <template>
@@ -222,6 +236,7 @@ watch(
     <!-- On a phone, the same menu slides over the page from the top bar's menu button. -->
     <USlideover
       v-model:open="menuOpen"
+      :content="{ onCloseAutoFocus: onMenuCloseAutoFocus }"
       side="left"
       :title="t('admin.shell.sidebar_label')"
       :ui="{

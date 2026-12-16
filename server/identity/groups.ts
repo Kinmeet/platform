@@ -270,7 +270,10 @@ export async function unnestGroup(
  * Every group a person counts as being in: the ones they were added to,
  * and every group above those.
  */
-export async function effectiveGroupIds(store: IdentityStore, personId: string): Promise<string[]> {
+export async function effectiveGroupIds(
+  store: Pick<IdentityStore, 'db'>,
+  personId: string,
+): Promise<string[]> {
   const rows = await store.db.all<{ id: string }>(sql`
     WITH RECURSIVE up(id) AS (
       SELECT group_id FROM group_members WHERE person_id = ${personId}

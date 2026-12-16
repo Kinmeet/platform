@@ -15,6 +15,7 @@ let permissions: string[]
 /** How many times the counts were asked for, and whether the forms list fails. */
 let countRequests = 0
 let formsFail = false
+let reviewsFail = false
 /** Made-up arrival times, a few days back from now. */
 const daysAgo = (days: number) => Math.floor(Date.now() / 1000) - days * 86_400 - 60
 let reviewsWaiting: { done: boolean; receivedAt: number }[]
@@ -28,6 +29,7 @@ beforeEach(() => {
   permissions = ['submissions.read']
   countRequests = 0
   formsFail = false
+  reviewsFail = false
   reviewsWaiting = [
     { done: false, receivedAt: daysAgo(1) },
     { done: true, receivedAt: daysAgo(9) },
@@ -77,8 +79,12 @@ registerEndpoint('/api/admin/f', {
 })
 registerEndpoint('/api/admin/f/reviews', {
   method: 'GET',
-  handler: defineEventHandler(() => {
+  handler: defineEventHandler((event) => {
     countRequests += 1
+    if (reviewsFail) {
+      setResponseStatus(event, 500)
+      return { ok: false, error: 'server' }
+    }
     return { ok: true, reviews: reviewsWaiting }
   }),
 })
@@ -211,11 +217,27 @@ describe('the admin home', () => {
   })
 
   it('asks for no count the person may not read (Kit, #372)', async () => {
-    permissions = ['safeguarding.read']
+    for (const [held, links] of [
+      [['safeguarding.read'], ['/admin/safeguarding', '/admin/passkey']],
+      [[], ['/admin/passkey']],
+    ] as const) {
+      clearNuxtData('admin:me')
+      permissions = [...held]
+      const page = await mountSuspended(AdminHome)
+      await flushPromises()
+      expect(hrefs(page)).toEqual(links)
+      expect(countRequests).toBe(0)
+      page.unmount()
+    }
+  })
+
+  it('keeps the reviews link, and says so, when its number could not be loaded', async () => {
+    permissions = ['submissions.read']
+    reviewsFail = true
     const page = await mountSuspended(AdminHome)
     await flushPromises()
-    expect(hrefs(page)).toEqual(['/admin/safeguarding', '/admin/passkey'])
-    expect(countRequests).toBe(0)
+    await vi.waitFor(() => expect(linkTo(page, '/admin/forms/reviews')).toContain("Couldn't"))
+    expect(linkTo(page, '/admin/forms/reviews')).toMatch(/^Reviews\s*Couldn't load the number$/)
     page.unmount()
   })
 

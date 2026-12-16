@@ -15,9 +15,15 @@
       "accessibility": "Accessibility statement"
     },
     "leave": "Leave the application (answers won't be kept)",
+    "cookie_note": {
+      "title": "A cookie notice, just because",
+      "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
+      "privacy": "Read the full {link}.",
+      "privacy_link": "privacy notice",
+      "close": "Fair enough"
+    },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
-      "no_tracking": "No tracking cookies and no trackers. The only outside script is a spam check on our forms.",
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
@@ -513,6 +519,24 @@
         "status": "State",
         "open_page": "Open /f/{slug}",
         "pending": "This version is waiting for a second approver: someone who did not ask for it and did not change it.",
+        "alone": {
+          "lead": "This version needs a second approver, but you're the only person who can approve forms. You can approve it yourself once you've checked these. It's recorded as approved without a second person.",
+          "lead_none": "Nobody else can approve forms yet, so you can approve this version yourself. It's recorded as approved without a second person.",
+          "checked": "I've checked each of these myself",
+          "reasons": {
+            "special_category": "It asks about things the law protects more closely, such as health, religion or sexuality.",
+            "sensitive_term": "Its wording mentions something sensitive, such as children, health or criminal records.",
+            "new_form": "It's a new form.",
+            "purpose_or_audience": "What it's for, or who can fill it in, has changed.",
+            "readers": "Who can read the answers has changed.",
+            "languages": "It's offered in a new language.",
+            "unchecked_language_text": "Its Welsh wording has changed, and we can't check Welsh for sensitive words yet.",
+            "questions": "A question was added, or what a question collects has changed.",
+            "logic": "Its logic has changed, such as where an answer leads or how answers move between stages.",
+            "other": "Something else that needs a second approver has changed."
+          },
+          "unchecked": "Tick the box to say you've checked each of these, then approve it."
+        },
         "nothing_waiting": "Nothing here is waiting for your approval.",
         "approve": "Approve and publish",
         "withdraw": "Withdraw it to make changes",
@@ -547,7 +571,8 @@
         "same_person": "Someone else must approve this: you asked for it or changed it.",
         "not_pending": "This version is no longer waiting for approval. Reload the page.",
         "pending": "This version is waiting for approval.",
-        "invalid": "That isn't allowed."
+        "invalid": "That isn't allowed.",
+        "confirm_required": "Reload the page. Nobody else can approve this now, so you can approve it yourself after checking each reason."
       },
       "problems": {
         "no-label": "Needs its wording.",
@@ -1638,6 +1663,7 @@
       "safety_why": "To keep people safe",
       "keep_say_hello": "Say hello messages: {months} months after our last reply, or {months} months after you sent it if we haven't replied.",
       "keep_email_log": "A scrambled record that we emailed you a receipt: 30 days.",
+      "never_cookies": "No tracking cookies. Any cookie used by us or by Turnstile is only there to make the site or a form work. If you close our cookie note, your browser remembers that in its own storage for this visit, not in a cookie. It holds only that you closed it, isn't sent to us, and is cleared when you close the tab.",
       "keep_safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately under our safeguarding policy. The website does not delete it automatically. If someone needs protecting, they may share it with services that can help, such as the police.",
       "under_18_private": "You only need to tell us what you want to. If you're worried about your safety or someone else's, you can tell us, and our safeguarding lead will deal with it carefully."
     }
