@@ -736,3 +736,9 @@
     flex-basis: 100%;
   }
 }
+
+/* A row's cells sit on their middle line, so the form's two lines and the age's two lines match. */
+.admin-shell .admin-reviews__table th,
+.admin-shell .admin-reviews__table td {
+  vertical-align: middle;
+}
