@@ -63,6 +63,12 @@ export const permissions = [
   'groups.manage',
   /** Issues a one-time passkey enrolment link, given out of band. Fresh. */
   'passkeys.reset',
+  /**
+   * Registers, re-keys and removes the apps people sign in to through the
+   * platform (#233, ADR-0016). Registering, re-keying and
+   * removing need a fresh passkey.
+   */
+  'apps.manage',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -159,7 +165,7 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'passkeys.reset',
     'directory.read',
   ],
-  chair: ['audit.read', 'directory.read'],
+  chair: ['audit.read', 'directory.read', 'apps.manage'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }
