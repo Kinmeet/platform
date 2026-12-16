@@ -130,6 +130,12 @@ export interface Question {
   /** The readable name used in exports. Unique within a form. */
   key: string
   type: QuestionType
+  /**
+   * A short name for the question. When set, it is the question's heading (the fieldset legend)
+   * and the label is the statement beside it, as for a consent box; the review page names the
+   * answer by it.
+   */
+  heading?: string
   label: string
   help?: string
   /** `choice.*`: the options. Each id is unique within its question and never reused. */

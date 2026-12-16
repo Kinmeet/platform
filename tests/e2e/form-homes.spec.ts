@@ -87,7 +87,7 @@ test.describe('say hello', () => {
     await expect(page.getByText(fill.sent_label, { exact: true })).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
-    expect(bodies[0]).toMatchObject({ version: 1, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
+    expect(bodies[0]).toMatchObject({ version: 2, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
     expect(bodies[0]!.answers).toEqual({
       call_name: 'Test Organiser',
       respondent: 'test.organiser@example.com',
