@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { findForm, liveVersion } from '../../../../server/forms/store'
 import { storeResponse } from '../../../../server/forms/responses'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // Migration 0013's constraints on reviews (#173). Made-up data only.
 async function round() {
   const { id } = await openForm(env.DB)
   const form = (await findForm(env.DB, id))!
   const version = (await liveVersion(env.DB, form))!
-  await storeResponse(env.DB, form, version, {
+  await storeResponse(await sealedDb(env.DB), form, version, {
     submissionId: crypto.randomUUID(),
     locale: 'en-GB',
     answers: trusteeAnswers() as never,
@@ -36,9 +37,19 @@ const insert = (
 ) =>
   env.DB.prepare(
     `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
-     VALUES (?, ?, ?, ?, 'Test Organiser', ?, ?, ?, ?, unixepoch())`,
+     VALUES (?, ?, ?, ?, 'p0.Test Organiser', ?, ?, ?, ?, unixepoch())`,
   )
-    .bind(crypto.randomUUID(), r.roundId, r.response, reviewer, status, vote, scores, comment)
+    // Rows written straight into the table, as migration 0016 leaves text it found in clear.
+    .bind(
+      crypto.randomUUID(),
+      r.roundId,
+      r.response,
+      reviewer,
+      status,
+      vote,
+      scores,
+      comment === null ? null : `p0.${comment}`,
+    )
     .run()
 
 describe('forms_reviews (migration 0013)', () => {

@@ -1,8 +1,7 @@
 import { defineEventHandler } from 'h3'
-import { readableForm, refuse, responseOf } from '../../../../../forms/access'
+import { readableForm, refuse, responseOf, useSealedDb } from '../../../../../forms/access'
 import { readResponse, retentionBaseOf } from '../../../../../forms/responses'
 import { roundView } from '../../../../../forms/reviews'
-import { useDb } from '../../../../../utils/db/env'
 
 /**
  * One response with the version it was given on, so its answers keep the labels they were asked
@@ -11,9 +10,9 @@ import { useDb } from '../../../../../utils/db/env'
  */
 export default defineEventHandler(async (event) => {
   const { actor, form } = await readableForm(event, 'submissions.read')
-  const db = useDb(event)
+  const sdb = await useSealedDb(event)
   const { id, version } = await responseOf(event, form, actor)
-  const response = await readResponse(db, form.id, id, actor.id)
+  const response = await readResponse(sdb, form.id, id, actor.id)
   if (!response) refuse(404, 'not_found')
   return {
     ok: true,
@@ -23,6 +22,6 @@ export default defineEventHandler(async (event) => {
       definition: version.definition,
       retentionBase: retentionBaseOf(version),
     },
-    review: await roundView(db, version.definition, id, actor),
+    review: await roundView(sdb, version.definition, id, actor),
   }
 })

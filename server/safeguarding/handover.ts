@@ -1,5 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
+import type { DataKeyring } from '../crypto/envelope'
+import { openStored, reviewPlace } from '../forms/sealing'
 import { nowSeconds, safeguardingAuditDeleteAfter } from '../utils/retention'
 import { storeFromEnv, type HandoverStore } from './store'
 
@@ -140,11 +142,13 @@ async function removeHandedOver(
  * second one that the insert-only table can never drop (Nadia, #264). The key-rotation task
  * (runbook step 6) runs this while both keys are set, and the previous key may only be removed
  * (step 7) once it has. Each finished hand-over is audited as `pass_to_safeguarding` in the name
- * of whoever first started it. Returns how many it finished.
+ * of whoever first started it. `keys` opens the reviewers' sealed comments (ADR-0015), so the
+ * task needs DATA_KEY as well. Returns how many it finished.
  */
 export async function finishInterruptedHandovers(
   main: D1Database,
   store: Pick<HandoverStore, 'idsFor' | 'readBack'>,
+  keys: DataKeyring,
   now = nowSeconds(),
 ): Promise<number> {
   let finished = 0
@@ -170,16 +174,18 @@ export async function finishInterruptedHandovers(
   for (;;) {
     const { results } = await main
       .prepare(
-        `SELECT id, comment FROM forms_reviews
+        `SELECT id, round_id, reviewer, comment FROM forms_reviews
          WHERE comment IS NOT NULL AND id > ? ORDER BY id LIMIT 100`,
       )
       .bind(after)
-      .all<{ id: string; comment: string }>()
-    for (const { id, comment } of results) {
+      .all<{ id: string; round_id: string; reviewer: string; comment: string }>()
+    for (const { id, round_id, reviewer, comment: stored } of results) {
+      // The comment is sealed here (ADR-0015); the item id and the copy hold its words.
+      const comment = await openStored(keys, reviewPlace(round_id, reviewer, 'comment'), stored)
       for (const candidate of await store.idsFor(commentSource(id, comment))) {
         const copy = await store.readBack(candidate)
         if (!copy?.handedOverBy || commentIn(copy.content) !== comment) continue
-        if (await blankHandedOver(main, id, comment, candidate, copy.handedOverBy.id, now))
+        if (await blankHandedOver(main, id, stored, candidate, copy.handedOverBy.id, now))
           finished++
         break
       }
@@ -232,14 +238,14 @@ export async function handOverResponseFromEvent(
 export async function handOverReviewComment(
   main: D1Database,
   store: HandoverStore,
-  item: { id: string; content: string; receivedAt: number; comment: string },
+  item: { id: string; content: string; receivedAt: number; comment: string; stored: string },
   actor: { id: string; name: string },
   now = nowSeconds(),
 ): Promise<'handed_over' | 'not_found'> {
   // Nothing goes into the store, which never deletes, for a comment that is not here any more.
   const there = await main
     .prepare('SELECT 1 FROM forms_reviews WHERE id = ? AND comment = ?')
-    .bind(item.id, item.comment)
+    .bind(item.id, item.stored)
     .first()
   if (!there) return 'not_found'
   const candidates = await store.idsFor(commentSource(item.id, item.comment))
@@ -276,7 +282,7 @@ export async function handOverReviewComment(
       throw new Error('handover_copy_mismatch')
     }
   }
-  return (await blankHandedOver(main, item.id, item.comment, itemId, actor.id, now))
+  return (await blankHandedOver(main, item.id, item.stored, itemId, actor.id, now))
     ? 'handed_over'
     : 'not_found'
 }
@@ -299,12 +305,13 @@ function commentIn(content: string): string | null {
  * The last step of a comment's hand-over: the audit entry and the blanking, in one batch. The entry
  * goes first, and only while the copied comment is still here, so there is exactly one entry for
  * each comment blanked, as for a response (Nadia, #264). Only the comment that was copied is
- * blanked: a new one written meanwhile stays, to be passed on itself.
+ * blanked: a new one written meanwhile stays, to be passed on itself. `stored` is the comment as the
+ * table holds it, sealed (ADR-0015) or marked as left in clear by migration 0016.
  */
 async function blankHandedOver(
   main: D1Database,
   reviewId: string,
-  comment: string,
+  stored: string,
   itemId: string,
   actorId: string,
   now: number,
@@ -323,11 +330,11 @@ async function blankHandedOver(
         itemId,
         safeguardingAuditDeleteAfter(now),
         reviewId,
-        comment,
+        stored,
       ),
     main
       .prepare('UPDATE forms_reviews SET comment = NULL WHERE id = ? AND comment = ?')
-      .bind(reviewId, comment),
+      .bind(reviewId, stored),
   ])
   return (blanked?.meta.changes ?? 0) === 1
 }
@@ -335,7 +342,7 @@ async function blankHandedOver(
 /** The comment hand-over for an admin route. Fails closed, as the response's does. */
 export async function handOverReviewCommentFromEvent(
   event: H3Event,
-  item: { id: string; content: string; receivedAt: number; comment: string },
+  item: { id: string; content: string; receivedAt: number; comment: string; stored: string },
   actor: { id: string; name: string },
 ): Promise<HandoverResult> {
   const env = (event.context as { cloudflare?: { env?: HandoverEnv } }).cloudflare?.env

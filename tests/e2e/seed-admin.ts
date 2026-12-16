@@ -59,7 +59,7 @@ process.stdout.write(
     ...answers.map(
       ([field, cls, value]) =>
         `INSERT INTO forms_answers (response_id, field_id, data_class, value)
-         VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(JSON.stringify(value))});`,
+         VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(`p0.${JSON.stringify(value)}`)});`,
     ),
     `INSERT INTO groups (id, kind, slug, name, created_at, created_by)
      VALUES (${quote(SAMPLE_GROUP)}, 'local_group', 'sample-group', 'Sample Group', ${now},

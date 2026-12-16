@@ -33,6 +33,16 @@ import {
   reviewAt,
   unlinkSecretStatements,
 } from './reviews'
+import { seal } from '../crypto/envelope'
+import {
+  addressIndex,
+  addressPlace,
+  answerPlace,
+  openStored,
+  openStoredOptional,
+  reasonPlace,
+  type SealedDb,
+} from './sealing'
 import type { StoredForm, StoredVersion } from './store'
 
 /**
@@ -195,7 +205,7 @@ export type StoreOutcome =
  * constraint refuses the one past the cap, so the last place is taken once.
  */
 export async function storeResponse(
-  db: D1Database,
+  sdb: SealedDb,
   form: StoredForm,
   version: StoredVersion,
   input: { submissionId: string; locale: Locale; answers: Answers },
@@ -218,12 +228,19 @@ export async function storeResponse(
   if (address !== null && address.length > ADDRESS_MAX)
     tooLong.respondent = [{ rule: 'maxLength', params: { max: ADDRESS_MAX } }]
   if (Object.keys(tooLong).length) return { result: 'invalid', issues: tooLong }
+  // Sealed before anything is written, so a failure leaves nothing behind (ADR-0015).
+  const { db, keys } = sdb
+  const sealedAddress = address === null ? null : await seal(keys, addressPlace(id), address)
+  const index = address === null ? null : await addressIndex(sdb, address)
+  const sealedAnswers = await Promise.all(
+    answers.map(async (a) => ({ ...a, value: await seal(keys, answerPlace(id, a.id), a.value) })),
+  )
   const stmts = [
     db
       .prepare(
-        `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage,
-                                     received_at, delete_after)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING`,
+        `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale,
+                                     address_ciphertext, address_index, stage, received_at, delete_after)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (submission_id) DO NOTHING`,
       )
       .bind(
         id,
@@ -231,12 +248,13 @@ export async function storeResponse(
         form.id,
         version.id,
         input.locale,
-        address,
+        sealedAddress,
+        index,
         firstStage(def).key,
         now,
         deleteAfterReceived(form, version, now),
       ),
-    ...answers.map((a) =>
+    ...sealedAnswers.map((a) =>
       db
         .prepare(
           `INSERT INTO forms_answers (response_id, field_id, data_class, value)
@@ -330,6 +348,17 @@ export async function listResponses(
   }))
 }
 
+/** A response's reply address: sealed, or in clear if stored before migration 0016. */
+function openAddress(
+  sdb: SealedDb,
+  responseId: string,
+  row: { address: string | null; address_ciphertext: string | null },
+): Promise<string | null> {
+  if (row.address_ciphertext !== null)
+    return openStored(sdb.keys, addressPlace(responseId), row.address_ciphertext)
+  return Promise.resolve(row.address)
+}
+
 /**
  * One response, with the audit entry written before anything is returned. `audit: false` is only
  * for the hand-over, which reads the row to encrypt it rather than to show it to anyone, and is
@@ -337,17 +366,18 @@ export async function listResponses(
  * link the item's unlinkable id back to the response (Ezra, #264).
  */
 export async function readResponse(
-  db: D1Database,
+  sdb: SealedDb,
   formId: string,
   responseId: string,
   actor: string,
   now = nowSeconds(),
   { audit = true }: { audit?: boolean } = {},
 ): Promise<ResponseDetail | null> {
+  const { db, keys } = sdb
   const row = await db
     .prepare(
-      `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
-       WHERE id = ? AND form_id = ?`,
+      `SELECT id, stage, received_at, version_id, locale, address, address_ciphertext
+       FROM forms_responses WHERE id = ? AND form_id = ?`,
     )
     .bind(responseId, formId)
     .first<{
@@ -357,6 +387,7 @@ export async function readResponse(
       version_id: string
       locale: Locale
       address: string | null
+      address_ciphertext: string | null
     }>()
   if (!row) return null
   const results = await db.batch([
@@ -373,7 +404,7 @@ export async function readResponse(
     db.prepare(`SELECT field_id, value FROM forms_answers WHERE response_id = ?`).bind(responseId),
     db
       .prepare(
-        `SELECT transition, from_stage, to_stage, reason, at FROM forms_moves
+        `SELECT id, transition, from_stage, to_stage, reason, at FROM forms_moves
          WHERE response_id = ? ORDER BY at`,
       )
       .bind(responseId),
@@ -385,28 +416,36 @@ export async function readResponse(
     receivedAt: row.received_at,
     versionId: row.version_id,
     locale: row.locale,
-    address: row.address,
+    address: await openAddress(sdb, row.id, row),
     answers: Object.fromEntries(
-      ((answers?.results ?? []) as { field_id: string; value: string }[]).map((a) => [
-        a.field_id,
-        JSON.parse(a.value) as unknown,
-      ]),
+      await Promise.all(
+        ((answers?.results ?? []) as { field_id: string; value: string }[]).map(
+          async (a) =>
+            [
+              a.field_id,
+              JSON.parse(await openStored(keys, answerPlace(row.id, a.field_id), a.value)),
+            ] as const,
+        ),
+      ),
+    ) as Record<string, unknown>,
+    moves: await Promise.all(
+      (
+        (moves?.results ?? []) as {
+          id: string
+          transition: string
+          from_stage: string
+          to_stage: string
+          reason: string | null
+          at: number
+        }[]
+      ).map(async (m) => ({
+        transition: m.transition,
+        from: m.from_stage,
+        to: m.to_stage,
+        reason: await openStoredOptional(keys, reasonPlace(m.id), m.reason),
+        at: m.at,
+      })),
     ),
-    moves: (
-      (moves?.results ?? []) as {
-        transition: string
-        from_stage: string
-        to_stage: string
-        reason: string | null
-        at: number
-      }[]
-    ).map((m) => ({
-      transition: m.transition,
-      from: m.from_stage,
-      to: m.to_stage,
-      reason: m.reason,
-      at: m.at,
-    })),
   }
 }
 
@@ -428,11 +467,12 @@ const NOT_CONFLICTED = `NOT EXISTS (SELECT 1 FROM forms_reviews AS c WHERE c.res
                         AND c.reviewer = ? AND c.status = 'conflicted')`
 
 export async function exportResponses(
-  db: D1Database,
+  sdb: SealedDb,
   formId: string,
   actor: string,
   now = nowSeconds(),
 ): Promise<{ responses: ExportedResponse[]; complete: boolean }> {
+  const { db, keys } = sdb
   const [, rows, answers] = await db.batch([
     db
       .prepare(
@@ -442,7 +482,8 @@ export async function exportResponses(
       .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
     db
       .prepare(
-        `SELECT id, stage, received_at, version_id, locale, address FROM forms_responses
+        `SELECT id, stage, received_at, version_id, locale, address, address_ciphertext
+         FROM forms_responses
          WHERE form_id = ? AND delete_after > ? AND ${NOT_CONFLICTED}
          ORDER BY received_at DESC, id LIMIT ?`,
       )
@@ -466,6 +507,7 @@ export async function exportResponses(
     version_id: string
     locale: Locale
     address: string | null
+    address_ciphertext: string | null
   }[]
   const byResponse = new Map<string, Record<string, unknown>>()
   for (const a of (answers?.results ?? []) as {
@@ -474,20 +516,23 @@ export async function exportResponses(
     value: string
   }[]) {
     const into = byResponse.get(a.response_id) ?? {}
-    into[a.field_id] = JSON.parse(a.value) as unknown
+    const plain = await openStored(keys, answerPlace(a.response_id, a.field_id), a.value)
+    into[a.field_id] = JSON.parse(plain) as unknown
     byResponse.set(a.response_id, into)
   }
   return {
     complete: found.length <= EXPORT_MAX,
-    responses: found.slice(0, EXPORT_MAX).map((r) => ({
-      id: r.id,
-      stage: r.stage,
-      receivedAt: r.received_at,
-      versionId: r.version_id,
-      locale: r.locale,
-      address: r.address,
-      answers: byResponse.get(r.id) ?? {},
-    })),
+    responses: await Promise.all(
+      found.slice(0, EXPORT_MAX).map(async (r) => ({
+        id: r.id,
+        stage: r.stage,
+        receivedAt: r.received_at,
+        versionId: r.version_id,
+        locale: r.locale,
+        address: await openAddress(sdb, r.id, r),
+        answers: byResponse.get(r.id) ?? {},
+      })),
+    ),
   }
 }
 
@@ -501,13 +546,14 @@ export type MoveResult =
  * deletion date: only the event the purpose counts from does (`recordEvent`).
  */
 export async function moveResponse(
-  db: D1Database,
+  sdb: SealedDb,
   version: StoredVersion,
   responseId: string,
   input: { transition: unknown; reason: unknown },
   actor: { id: string; canMove: boolean; canDecide: boolean },
   now = nowSeconds(),
 ): Promise<MoveResult> {
+  const { db } = sdb
   const row = await db
     .prepare(`SELECT stage FROM forms_responses WHERE id = ? AND version_id = ?`)
     .bind(responseId, version.id)
@@ -525,6 +571,8 @@ export async function moveResponse(
       ? input.reason.trim().slice(0, 2000)
       : null
   if ((decision || move.needsReason) && reason === null) return 'reason_needed'
+  const moveId = crypto.randomUUID()
+  const sealedReason = reason === null ? null : await seal(sdb.keys, reasonPlace(moveId), reason)
   const [updated] = await db.batch([
     db
       .prepare(
@@ -539,12 +587,12 @@ export async function moveResponse(
          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
       )
       .bind(
-        crypto.randomUUID(),
+        moveId,
         responseId,
         move.key,
         row.stage,
         move.to,
-        reason,
+        sealedReason,
         actor.id,
         now,
         responseId,

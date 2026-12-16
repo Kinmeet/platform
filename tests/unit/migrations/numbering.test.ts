@@ -22,8 +22,6 @@ interface Reservation {
   requiredBy?: number
 }
 const reserved: Record<number, Reservation> = {
-  // Stream 4's sealing of form data. 0017 to 0019 don't touch its tables.
-  16: { file: '0016_seal_form_data.sql', pr: 269, until: '2027-01-31' },
   // Audit actions as rows (SRV-14), stacked on #269.
   24: { file: '0024_audit_actions.sql', pr: 352, until: '2027-01-31' },
   // A form's opening and closing times and its cap (SRV-06), stacked on #352.

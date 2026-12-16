@@ -14,6 +14,7 @@ import type { RateLimiter } from '../../../../server/utils/forms/rate-limit'
 import { p4Roles, type P4Role } from '../../../../shared/privacy/roles'
 import { openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from '../safeguarding/test-key'
+import { SEALING_ENV } from '../../helpers/sealed-db'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
 
 // The acting safeguarding lead's view (#93, SRV-01): the list and one item, behind the real admin
@@ -97,6 +98,7 @@ async function call(
           FORM_RATE_LIMITER: allow,
           FORM_GLOBAL_RATE_LIMITER: allow,
           SAFEGUARDING_KEY: key,
+          ...SEALING_ENV,
           ...AUTH_ENV,
           ...more,
         },
