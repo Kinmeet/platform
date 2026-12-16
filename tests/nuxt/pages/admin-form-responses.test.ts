@@ -313,7 +313,7 @@ describe('a form’s responses', () => {
     expect(posts).toHaveLength(0)
     await button(wrapper, 'Yes, delete them').trigger('click')
     await vi.waitFor(() =>
-      expect(wrapper.text()).toContain('Deleting needs you to confirm it is you.'),
+      expect(wrapper.text()).toContain("Deleting needs you to confirm it's you."),
     )
     const link = wrapper.find('a[href^="/api/auth/sign-in?confirm=1"]')
     expect(link.attributes('href')).toContain(
