@@ -22,6 +22,10 @@ const lead = computed(() => me.value?.permissions.includes('safeguarding.read') 
 const directory = computed(() => me.value?.permissions.includes('directory.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
 const managesApps = computed(() => me.value?.permissions.includes('apps.manage') ?? false)
+// The volunteer roles the site lists (ADR-0020).
+const volunteerRoles = computed(
+  () => me.value?.permissions.includes('volunteer_roles.edit') ?? false,
+)
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
 // view is its own ticket (#325).
@@ -37,6 +41,7 @@ const nothing = computed(
     !reviews.value &&
     !peopleReader.value &&
     !managesApps.value &&
+    !volunteerRoles.value &&
     !directory.value,
 )
 </script>
@@ -73,6 +78,10 @@ const nothing = computed(
           <p class="text-sm">{{ t('admin.groups_help') }}</p>
         </li>
       </template>
+      <li v-if="volunteerRoles">
+        <NuxtLink to="/admin/roles" class="underline">{{ t('admin.roles_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.roles_help') }}</p>
+      </li>
       <li v-if="directory">
         <NuxtLink to="/admin/directory" class="underline">{{ t('admin.directory_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.directory_help') }}</p>

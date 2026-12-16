@@ -53,125 +53,6 @@
     "questions": "Questions first? {link}",
     "next": "What happens after you apply"
   },
-  "roles": {
-    "trustee": {
-      "title": "Trustee",
-      "summary": "Hold the keys with us: co-sign for the bank account, vote on big decisions, and say no when something's wrong.",
-      "tags": {
-        "volunteer": "Volunteer",
-        "how_many": "3 to 5 people",
-        "time": "An evening a month"
-      },
-      "page": {
-        "apply": "Apply to be a trustee",
-        "sections": {
-          "involves": {
-            "heading": "What it involves",
-            "body": "Trustees hold Kinmeet to account. You'll co-sign for the bank account with one other trustee, vote on the decisions that go in the decisions log, and read the minutes and the accounts with a critical eye. If something's wrong, you're one of the people who can say so and make it stop."
-          },
-          "asks": {
-            "heading": "What it asks",
-            "body": "An evening a month for a video meeting. Replying to messages within a week. Reading the minutes and the accounts when they're published."
-          },
-          "gets": {
-            "heading": "What you get",
-            "body": "A say in how Kinmeet works from the very beginning, a written role description and a handover note, and a first meeting with the agenda already written."
-          },
-          "good_to_know": {
-            "heading": "Good to know",
-            "body": "We're registering Kinmeet as a charity (a CIO) straight away. We'll ask the Charity Commission to keep trustees' names off its public register, but it only agrees where there's evidence of risk. If it says no, your legal name will be on the register. That's the one place it would appear, and we'll talk it through before you commit. If you'd personally be at risk, you can ask for your own name to be withheld too, and we'll help with that."
-          }
-        },
-        "glance": {
-          "paid": {
-            "label": "Paid?",
-            "value": "Volunteer"
-          },
-          "how_many": {
-            "label": "How many",
-            "value": "3 to 5 people"
-          },
-          "time": {
-            "label": "Time",
-            "value": "An evening a month, plus replies within a week"
-          },
-          "checks": {
-            "label": "Checks",
-            "value": "A basic DBS (criminal record) check, which we arrange and pay for, or enhanced if our checking body confirms the role is eligible"
-          },
-          "you_need": {
-            "label": "You need to be",
-            "value": "18 or over, and not related to, in a relationship with, or living with anyone already on the founding team"
-          }
-        },
-        "next": {
-          "reply": {
-            "title": "We reply within seven days",
-            "body": "Even if it's to say we need a bit longer."
-          },
-          "chat": {
-            "title": "A 30-minute chat",
-            "body": "On video or in a café, your choice. Bring questions; it's for you too."
-          },
-          "references": {
-            "title": "References, then we decide",
-            "body": "We ask two people who know you for a short reference. If it's a no, we tell you why."
-          },
-          "yes": {
-            "title": "If it's a yes",
-            "body": "A basic DBS check, which we arrange and pay for, a handover pack, and your appointment recorded in the minutes by role title."
-          }
-        }
-      }
-    },
-    "artist-mark": {
-      "title": "Artist: the mark",
-      "summary": "Draw our open-ring logo: leaves, stones and prints in a circle, with a gap for the door.",
-      "tags": {
-        "paid": "Paid",
-        "how_many": "1 person",
-        "time": "One commission"
-      }
-    },
-    "artist-illustration": {
-      "title": "Artist: illustration",
-      "summary": "The picnic scene on the front page, and a set of small spot drawings to go with it.",
-      "tags": {
-        "paid": "Paid",
-        "how_many": "1 or 2 people",
-        "time": "Paid per piece"
-      }
-    },
-    "safeguarding-lead": {
-      "title": "Safeguarding lead",
-      "summary": "The person anyone can turn to with a worry about someone's safety, including young people themselves. Trained before your first case, with a deputy to share the load.",
-      "tags": {
-        "volunteer": "Volunteer",
-        "trustee": "A trustee role",
-        "how_many": "1 person",
-        "time": "On call for concerns, with a deputy"
-      }
-    },
-    "treasurer": {
-      "title": "Treasurer",
-      "summary": "Keep the accounts, and publish a money summary by category every quarter, so anyone can see where it goes.",
-      "tags": {
-        "volunteer": "Volunteer",
-        "trustee": "A trustee role",
-        "how_many": "1 person",
-        "time": "Minutes a week"
-      }
-    },
-    "pilot-group-lead": {
-      "title": "Pilot group lead",
-      "summary": "Run one of our first meets near you, with friends if you've got them. We haven't picked any places yet: tell us where you are and we'll choose from who applies.",
-      "tags": {
-        "volunteer": "Volunteer",
-        "how_many": "A few people, plus friends",
-        "time": "One Saturday a month"
-      }
-    }
-  },
   "forms": {
     "turnstile": {
       "notice": "A Cloudflare spam check runs when you press Send. It's the only outside script on this site.",
@@ -1421,6 +1302,152 @@
         "inside": "Sits inside",
         "subgroups": "Groups inside it"
       }
+    },
+    "roles_link": "Volunteer roles",
+    "roles_help": "The roles we're looking for: what each says on the site, the order they're in, and when applications open.",
+    "roles": {
+      "title": "Volunteer roles",
+      "lead": "These are the roles listed on the site. A draft is only seen here. A listed role shows as a card on the home page and the roles page. An open role also gets its own page and takes applications. Changing anything people can see on the site needs you to confirm it's you.",
+      "loading": "Loading roles…",
+      "none": "There are no roles yet.",
+      "caption": "Volunteer roles, in the order the site lists them",
+      "role": "Role",
+      "address": "Page",
+      "shows_as": "Shows as",
+      "form": "Application form",
+      "order": "Order",
+      "status": {
+        "draft": "Draft",
+        "listed": "Listed",
+        "open": "Open"
+      },
+      "form_state": {
+        "none": "Not made yet",
+        "draft": "Not published yet",
+        "open": "Published, taking answers",
+        "closed": "Published, closed"
+      },
+      "move_up": "Move {role} up",
+      "move_down": "Move {role} down",
+      "moved": "{role} has moved.",
+      "new_heading": "Add a role",
+      "new_title": "Title",
+      "new_title_help": "What the role is called on the site, such as Treasurer.",
+      "new_slug": "Web address",
+      "new_slug_help": "Lower-case letters, numbers and dashes, such as treasurer. Its page will be at /roles/ followed by this. It can't be changed later.",
+      "create": "Add as a draft",
+      "creating": "Adding…",
+      "created": "{role} has been added as a draft.",
+      "back": "Back to volunteer roles",
+      "edit_lead": "Write the role in plain English. Everything here is shown on the site exactly as you type it.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Saved.",
+      "saved_live": "Saved. The site shows the new words now.",
+      "unsaved": "You have changes that aren't saved yet.",
+      "card_heading": "The card",
+      "card_help": "What people see in the list of roles.",
+      "title_label": "Title",
+      "summary": "Summary",
+      "summary_help": "One or two sentences on what the role is.",
+      "tags": "Tags",
+      "tags_help": "Short facts shown under the summary, such as Volunteer or 1 person. Up to 6.",
+      "tag": "Tag {number}",
+      "paid": "Paid (shown in green)",
+      "add_tag": "Add a tag",
+      "remove_tag": "Remove tag {number}",
+      "page_heading": "The role's page",
+      "page_help": "Needed before the role can open.",
+      "apply": "Apply button",
+      "apply_help": "Such as Apply to be a trustee.",
+      "sections": "Sections",
+      "section": "Section {number}",
+      "heading": "Heading",
+      "body": "Text",
+      "add_section": "Add a section",
+      "remove_section": "Remove section {number}",
+      "glance": "At a glance",
+      "glance_help": "Short rows beside the sections, such as Time or Checks.",
+      "row": "Row {number}",
+      "label": "Label",
+      "value": "Value",
+      "add_row": "Add a row",
+      "remove_row": "Remove row {number}",
+      "next": "What happens after you apply",
+      "step": "Step {number}",
+      "step_title": "Title",
+      "step_body": "Text",
+      "add_step": "Add a step",
+      "remove_step": "Remove step {number}",
+      "item_up": "Move {item} up",
+      "item_down": "Move {item} down",
+      "status_heading": "On the site",
+      "status_now": "This role shows as: {status}.",
+      "status_help": {
+        "draft": "Only people in the admin can see it.",
+        "listed": "It shows as a card on the site, with no page yet.",
+        "open": "It has a card, its own page and takes applications."
+      },
+      "to": {
+        "draft": "Take it off the site",
+        "listed": "List it on the site",
+        "open": "Open applications"
+      },
+      "status_changed": {
+        "draft": "{role} is a draft again and has left the site.",
+        "listed": "{role} is listed on the site.",
+        "open": "{role} is open for applications."
+      },
+      "save_first": "Save your changes before you change where the role shows.",
+      "form_heading": "Application form",
+      "form_none": "This role has no application form yet. Make one in applications, with the web address {slug}. It needs to be published before the role can open.",
+      "form_made": "The application form is {state}.",
+      "form_open_link": "Edit the application form",
+      "applications_link": "Go to applications",
+      "delete_heading": "Delete this role",
+      "delete_help": "Only a draft can be deleted. Its application form, if it has one, is kept.",
+      "delete": "Delete this role",
+      "delete_check": "Delete {role}? This can't be undone.",
+      "delete_confirm": "Yes, delete it",
+      "cancel": "Cancel",
+      "deleted": "{role} has been deleted.",
+      "step_up": "Confirm it's you with your passkey to change what the site shows.",
+      "confirm": "Confirm with your passkey",
+      "problems_title": "Some things need fixing before this can be saved:",
+      "where": {
+        "title": "Title",
+        "summary": "Summary",
+        "tags": "Tag {number}",
+        "page_apply": "Apply button",
+        "page_sections": "Sections",
+        "page_glance": "At a glance",
+        "page_next": "What happens after you apply",
+        "section_heading": "Section {number} heading",
+        "section_body": "Section {number} text",
+        "glance_label": "At a glance row {number} label",
+        "glance_value": "At a glance row {number} value",
+        "next_title": "Step {number} title",
+        "next_body": "Step {number} text"
+      },
+      "problem": {
+        "required": "{where}: this is needed.",
+        "banned_term": "{where}: this uses a word we don't use. Check the words list in the handbook.",
+        "us_spelling": "{where}: use the British spelling.",
+        "asks_for_credentials": "{where}: this asks for passwords, codes or bank details, which we never ask for."
+      },
+      "refusals": {
+        "forbidden": "You don't have permission to manage volunteer roles.",
+        "not_found": "That role isn't there any more.",
+        "slug_invalid": "That web address can't be used. Use lower-case letters, numbers and dashes, 2 to 32 characters, and not a word the site already uses.",
+        "slug_taken": "That web address is already taken by a role or a form.",
+        "checks_failed": "Some things need fixing first.",
+        "changed": "Someone else changed this role since you opened it. Reload the page to see their changes.",
+        "form_not_ready": "The role can't open until its application form is published.",
+        "not_draft": "Only a draft can be deleted. Take it off the site first.",
+        "invalid": "Something in the role isn't in the right shape. Reload the page and try again.",
+        "failed": "That didn't work. Try again, and if it keeps happening, tell the founder."
+      },
+      "tag_text": "Words"
     }
   },
   "error_page": {

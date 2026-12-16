@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { publishedRoles } from '#shared/forms/roles'
 import { hasPage } from '#shared/site-nav'
 
-// The pre-launch home page (W3, #12). Only published roles are listed (Q3).
+// The pre-launch home page (W3, #12). Roles are listed as the admin sets them (ADR-0020).
 // Buttons to pages that aren't built yet stay hidden until their route is
 // listed, so the page never shows a dead link (W10).
 const { t } = useI18n()
@@ -13,9 +12,11 @@ useHead({
 })
 
 // The art button points at an artist role, so it waits until one is open.
-const artRole = publishedRoles()
-  .map((role) => ({ ...role, path: `/roles/${role.slug}` }))
-  .find((role) => role.slug.startsWith('artist-') && hasPage(role.path))
+const listed = await useListedRoles()
+const artRole = computed(() => {
+  const role = listed.value.find((r) => r.slug.startsWith('artist-') && r.status === 'open')
+  return role && { ...role, path: `/roles/${role.slug}` }
+})
 const sayHello = hasPage('/say-hello')
 const promise = hasPage('/all-ages-promise')
 </script>

@@ -26,7 +26,7 @@ describe('Drizzle schemas match the migrated database', () => {
     expect(Object.keys(schemaFiles).length).toBeGreaterThan(0)
   })
 
-  it('describes at least the identity, passkey, session, provider and audit action tables', () => {
+  it('describes at least the identity, passkey, session, provider, audit action and volunteer role tables', () => {
     expect(tables.map((table) => getTableConfig(table).name).sort()).toEqual([
       'audit_actions',
       'email_sign_in_links',
@@ -42,6 +42,7 @@ describe('Drizzle schemas match the migrated database', () => {
       'people',
       'role_assignments',
       'sessions',
+      'volunteer_roles',
       'webauthn_ceremonies',
     ])
   })
