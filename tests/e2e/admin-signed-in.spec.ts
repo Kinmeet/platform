@@ -74,7 +74,8 @@ test('The directory shows active colleagues by community name, role and group on
   page,
 }) => {
   await open(page, '/admin')
-  await page.getByRole('link', { name: 'Directory' }).click()
+  // The page's own links, not the sidebar's, which names the same areas.
+  await page.getByRole('main').getByRole('link', { name: 'Directory' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
   const table = page.getByRole('table')
   await expect(table.getByRole('rowheader', { name: 'Test Ash' })).toBeVisible()
@@ -87,7 +88,7 @@ test('The directory shows active colleagues by community name, role and group on
   await expect(page.locator('main')).not.toContainText('@')
   await expectNoAxeFailures(page)
 
-  await page.getByRole('link', { name: 'Groups and teams' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Groups and teams' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/directory/groups')
   const sample = page.getByRole('region', { name: /Sample Group/ })
   await expect(sample.getByRole('link', { name: 'All group volunteers' })).toBeVisible()
@@ -96,6 +97,62 @@ test('The directory shows active colleagues by community name, role and group on
   const team = page.getByRole('region', { name: /All group volunteers/ })
   await expect(team.getByRole('link', { name: 'Sample Group' })).toBeVisible()
   await expectNoAxeFailures(page)
+})
+
+test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
+  page,
+}) => {
+  await open(page, '/admin/people')
+  const menu = page.getByRole('navigation', { name: 'Admin areas' })
+  await expect(menu.getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page')
+  await expect(menu.getByRole('link', { name: 'Applications' })).toBeVisible()
+  // No general forms entry: forms are reached through their area (the founder's ruling).
+  await expect(menu.locator('a[href="/admin/forms"]')).toHaveCount(0)
+  // The trail leads back to the overview.
+  const trail = page.getByRole('navigation', { name: 'You are here' })
+  await expect(trail.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/admin')
+
+  // A phone: the sidebar is hidden, the menu button opens it, and nothing scrolls sideways.
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(menu).toBeHidden()
+  await page.getByRole('button', { name: 'Open the admin menu' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Admin areas' })
+  await expect(dialog.getByRole('link', { name: 'Directory' })).toBeVisible()
+  await expectNoAxeFailures(page)
+  await dialog.getByRole('link', { name: 'Directory' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
+  await expect(dialog).toBeHidden()
+  // Focus goes to the new page's heading, not back to the menu button (Robin, #372).
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  // The page scrolls inside the dashboard's panel, so that is what must not scroll sideways
+  // (Kit, #372); a wide table scrolls in its own box instead.
+  const panel = page.locator('[data-slot="body"]:has(> main#main)')
+  const { scrollWidth, clientWidth } = await panel.evaluate((body) => ({
+    scrollWidth: body.scrollWidth,
+    clientWidth: body.clientWidth,
+  }))
+  expect(clientWidth).toBeGreaterThan(0)
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
+})
+
+test('the sidebar keeps its names when narrowed, and moving page puts focus on its heading', async ({
+  page,
+}) => {
+  await open(page, '/admin')
+  await page.getByRole('button', { name: 'Show the menu as icons only' }).click()
+  const menu = page.getByRole('navigation', { name: 'Admin areas' })
+  // Narrowed to icons, every link still has its name (Robin, #372).
+  const people = menu.getByRole('link', { name: 'People', exact: true })
+  await expect(people).toBeVisible()
+  await expectNoAxeFailures(page)
+  // Following a sidebar link reads out the new page: focus moves to its heading.
+  await people.click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/people')
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  await expect(menu.getByRole('link', { name: 'People', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
 })
 
 test('Sign out ends the session and leaves the admin screens', async ({ page, context }) => {

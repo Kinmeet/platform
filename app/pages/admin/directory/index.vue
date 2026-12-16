@@ -14,9 +14,6 @@ const people = computed(() => data.value?.people ?? [])
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.directory.title') }}</h1>
     <p>{{ t('admin.directory.lead') }}</p>
     <p>
@@ -33,41 +30,43 @@ const people = computed(() => data.value?.people ?? [])
       </template>
     </UAlert>
     <p v-else-if="people.length === 0">{{ t('admin.directory.none') }}</p>
-    <table v-else class="forms-table">
-      <thead>
-        <tr>
-          <th scope="col">{{ t('admin.directory.name') }}</th>
-          <th scope="col">{{ t('admin.directory.roles') }}</th>
-          <th scope="col">{{ t('admin.directory.groups') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="person in people" :key="person.id">
-          <th scope="row">{{ visibleText(person.callName) }}</th>
-          <td>
-            <ul v-if="person.roles.length > 0">
-              <li v-for="held in person.roles" :key="`${held.role}:${held.group?.id ?? ''}`">
-                {{ roleTitle(held) }}
-              </li>
-            </ul>
-            <template v-else>{{ t('admin.directory.no_roles') }}</template>
-          </td>
-          <td>
-            <ul v-if="person.groups.length > 0">
-              <li v-for="group in person.groups" :key="group.id">
-                <NuxtLink :to="`/admin/directory/groups#group-${group.slug}`">
-                  {{
-                    group.member === 'manager'
-                      ? t('admin.directory.manages', { group: visibleText(group.name) })
-                      : visibleText(group.name)
-                  }}
-                </NuxtLink>
-              </li>
-            </ul>
-            <template v-else>{{ t('admin.directory.no_groups') }}</template>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div v-else class="admin-table-scroll">
+      <table class="forms-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ t('admin.directory.name') }}</th>
+            <th scope="col">{{ t('admin.directory.roles') }}</th>
+            <th scope="col">{{ t('admin.directory.groups') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="person in people" :key="person.id">
+            <th scope="row">{{ visibleText(person.callName) }}</th>
+            <td>
+              <ul v-if="person.roles.length > 0">
+                <li v-for="held in person.roles" :key="`${held.role}:${held.group?.id ?? ''}`">
+                  {{ roleTitle(held) }}
+                </li>
+              </ul>
+              <template v-else>{{ t('admin.directory.no_roles') }}</template>
+            </td>
+            <td>
+              <ul v-if="person.groups.length > 0">
+                <li v-for="group in person.groups" :key="group.id">
+                  <NuxtLink :to="`/admin/directory/groups#group-${group.slug}`">
+                    {{
+                      group.member === 'manager'
+                        ? t('admin.directory.manages', { group: visibleText(group.name) })
+                        : visibleText(group.name)
+                    }}
+                  </NuxtLink>
+                </li>
+              </ul>
+              <template v-else>{{ t('admin.directory.no_groups') }}</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </template>

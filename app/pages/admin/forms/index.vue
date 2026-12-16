@@ -58,29 +58,31 @@ const purposeIds = Object.keys(purposes) as PurposeId[]
       <p v-else-if="forms.length === 0">
         {{ t(canCreate ? 'forms.builder.list.empty' : 'forms.builder.list.empty_review') }}
       </p>
-      <table v-else class="forms-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ t('forms.builder.list.address') }}</th>
-            <th scope="col">{{ t('forms.builder.list.state') }}</th>
-            <th scope="col">{{ t('forms.builder.list.responses') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="form in forms" :key="form.id">
-            <td>
-              <NuxtLink :to="`/admin/forms/${form.id}`">/f/{{ form.slug }}</NuxtLink>
-            </td>
-            <td>
-              {{ t(`forms.builder.status.${form.status}`) }}
-              <template v-if="form.liveVersion !== null">
-                ({{ t('forms.builder.version', { n: form.liveVersion }) }})
-              </template>
-            </td>
-            <td>{{ form.responseCount }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="admin-table-scroll">
+        <table class="forms-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ t('forms.builder.list.address') }}</th>
+              <th scope="col">{{ t('forms.builder.list.state') }}</th>
+              <th scope="col">{{ t('forms.builder.list.responses') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="form in forms" :key="form.id">
+              <td>
+                <NuxtLink :to="`/admin/forms/${form.id}`">/f/{{ form.slug }}</NuxtLink>
+              </td>
+              <td>
+                {{ t(`forms.builder.status.${form.status}`) }}
+                <template v-if="form.liveVersion !== null">
+                  ({{ t('forms.builder.version', { n: form.liveVersion }) }})
+                </template>
+              </td>
+              <td>{{ form.responseCount }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section v-if="canCreate" aria-labelledby="forms-new">
