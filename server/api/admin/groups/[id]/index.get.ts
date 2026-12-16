@@ -1,13 +1,21 @@
 import { eq, inArray } from 'drizzle-orm'
 import { defineEventHandler, setResponseHeader, setResponseStatus } from 'h3'
 import { groupMembers, people } from '../../../../db/schema/identity'
-import { getGroup, rolesConferredBy } from '../../../../identity/groups'
+import { boardApprovedRoles } from '../../../../../shared/auth/board-approval'
+import { getGroup, nestingOf, rolesConferredBy } from '../../../../identity/groups'
 import { requirePermission } from '../../../../utils/auth/actor'
-import { audit, idParam, peopleContext, summarise } from '../../../../utils/admin/people'
+import {
+  audit,
+  idParam,
+  listGroups,
+  peopleContext,
+  summarise,
+} from '../../../../utils/admin/people'
 
 /**
- * One group: its members by community name, whether each manages it, and
- * the roles being in it gives (#230). Audited, since it lists people.
+ * One group: its members by community name, whether each manages it, the
+ * roles being in it gives (#230), and the groups it sits inside and that sit
+ * inside it (#395). Audited, since it lists people.
  */
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')
@@ -37,10 +45,21 @@ export default defineEventHandler(async (event) => {
     )
   }
   const summaries = await summarise(store, rows)
+  const roles = await rolesConferredBy(store, id)
+  const nesting = await nestingOf(store, id)
+  const all = await listGroups(store)
+  const named = (ids: string[]) =>
+    all
+      .filter((other) => ids.includes(other.id))
+      .map((other) => ({ id: other.id, kind: other.kind, name: other.name }))
   return {
     ok: true,
     group: { id: group.id, kind: group.kind, slug: group.slug, name: group.name },
-    roles: await rolesConferredBy(store, id),
+    roles,
+    // Joining needs a recorded board decision, which this page can't take (F4).
+    approvalRequired: roles.some((role) => boardApprovedRoles.has(role)),
+    parents: named(nesting.parentIds),
+    subgroups: named(nesting.childIds),
     members: summaries
       .map((person) => ({
         id: person.id,

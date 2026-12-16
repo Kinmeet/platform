@@ -31,27 +31,33 @@ const listedPaths = [
   storedFormExample,
 ]
 
-/** Turns a page file name into its route pattern, e.g. groups/[slug].vue → /groups/:slug */
+/**
+ * Turns a page file name into its route pattern, e.g. groups/[slug].vue → /groups/:slug, and an
+ * optional parameter, groups/[[id]].vue, into /groups/:id? (it matches /groups too).
+ */
 function routePattern(file: string): string {
   const path = file
     .replace(/^.*\/app\/pages/, '')
     .replace(/\.vue$/, '')
     .replace(/\/index$/, '')
     .replace(/\[\.\.\.[^\]]+\]/g, '*')
-    .replace(/\[\[?([^\]]+)\]?\]/g, ':$1')
+    .replace(/\[\[([^\]]+)\]\]/g, ':$1?')
+    .replace(/\[([^\]]+)\]/g, ':$1')
   return path || '/'
 }
 
 function matches(pattern: string, path: string): boolean {
   const source = pattern
     .split('/')
+    .slice(1)
     .map((part) => {
-      if (part === '*') return '.+'
-      if (part.startsWith(':')) return '[^/]+'
-      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (part === '*') return '/.+'
+      if (part.startsWith(':') && part.endsWith('?')) return '(?:/[^/]+)?'
+      if (part.startsWith(':')) return '/[^/]+'
+      return `/${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
     })
-    .join('/')
-  return new RegExp(`^${source}$`).test(path)
+    .join('')
+  return new RegExp(`^${source || '/'}$`).test(path)
 }
 
 describe('route list', () => {
@@ -65,6 +71,10 @@ describe('route list', () => {
     expect(routePattern('../../../app/pages/groups/index.vue')).toBe('/groups')
     expect(routePattern('../../../app/pages/groups/[slug].vue')).toBe('/groups/:slug')
     expect(routePattern('../../../app/pages/[...path].vue')).toBe('/*')
+    expect(routePattern('../../../app/pages/groups/[[id]].vue')).toBe('/groups/:id?')
+    expect(matches('/groups/:id?', '/groups')).toBe(true)
+    expect(matches('/groups/:id?', '/groups/sample')).toBe(true)
+    expect(matches('/groups/:id?', '/groups/sample/more')).toBe(false)
   })
 
   it('lists every page in shared/routes.ts', () => {
