@@ -1432,7 +1432,7 @@
     },
     "failed": {
       "page_title": "Something went wrong",
-      "sticker": "Sorry",
+      "sticker": "Oops",
       "title": "Something went wrong",
       "body": "This page didn't load properly. Please try again in a minute."
     },
