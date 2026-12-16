@@ -21,7 +21,9 @@
       "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
       "privacy": "Read the full {link}.",
       "privacy_link": "privacy notice",
-      "close": "Fair enough"
+      "close": "Fair enough",
+      "open": "About cookies",
+      "hide": "Hide the cookie notice"
     },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",

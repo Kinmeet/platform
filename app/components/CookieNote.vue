@@ -1,40 +1,47 @@
 <script setup lang="ts">
 // A light-hearted cookie note on public pages (#366). The site sets no
 // tracking cookies, so no consent banner is needed; the founder wanted one
-// anyway, to say so. It is not a dialog: it never takes focus or blocks the
-// page. On wide screens it floats in a corner; on phones and when zoomed in
-// it sits in the page just above the footer (cookie-note.css), below the
-// fold, so it neither covers anything nor pushes the page down when it
-// appears after the app loads.
+// anyway, to say so. It starts as a small "About cookies" button that rides in
+// the bottom corner while the page scrolls and comes to rest just above the
+// footer at the end (position: sticky, cookie-note.css). Pressing it grows the
+// button into the note; "Fair enough" puts it away for the visit. It never
+// takes focus on its own or blocks the page, and the footer never makes room
+// for it, so the footer stays the same size.
 //
 // Closing it is remembered in sessionStorage, never a cookie, so it lasts
 // until the tab is closed and leaves nothing behind on a shared device.
 // Nothing is sent anywhere.
 //
-// While it floats, its height (plus its gap from the window's edge) is kept
-// in --cookie-note-space on <html>, so the page can scroll focused controls
-// and the footer's last links clear of it (WCAG 2.4.11).
+// Its height (plus its gap from the window's edge) is kept in
+// --cookie-note-space on <html>, so the page scrolls focused controls clear of
+// it (WCAG 2.4.11).
 import { privacyPage } from '#shared/pages/privacy'
 import { hasPage } from '#shared/site-nav'
 
 const STORAGE_KEY = 'kinmeet-cookie-note-closed'
 const SPACE_VAR = '--cookie-note-space'
+// How long the button takes to grow into the note, or shrink back.
+const MORPH_MS = 320
 
 const { t } = useI18n()
 // The privacy notice link waits for its page, as on Say hello: a draft page has no public link.
 const privacyLink = hasPage(privacyPage.path)
+// Shown only once the app has loaded and checked sessionStorage.
+const shown = ref(false)
 const open = ref(false)
-const section = useTemplateRef<HTMLElement>('section')
+const shell = useTemplateRef<HTMLElement>('shell')
+const toggle = useTemplateRef<HTMLButtonElement>('toggle')
+const panel = useTemplateRef<HTMLElement>('panel')
 let observer: ResizeObserver | undefined
 
-// Also runs while the note sits in the page on phones. The variable is only used inside the
-// wide-screen media query, so there it does nothing.
 function measure() {
-  const element = section.value
+  const element = shell.value
   if (!element) return
-  const offset = window.innerHeight - element.getBoundingClientRect().bottom
-  const space = element.offsetHeight + Math.max(offset, 0)
-  document.documentElement.style.setProperty(SPACE_VAR, `${Math.ceil(space)}px`)
+  const gap = parseFloat(getComputedStyle(element).bottom) || 0
+  document.documentElement.style.setProperty(
+    SPACE_VAR,
+    `${Math.ceil(element.offsetHeight + gap)}px`,
+  )
 }
 
 function stopMeasuring() {
@@ -43,7 +50,7 @@ function stopMeasuring() {
   document.documentElement.style.removeProperty(SPACE_VAR)
 }
 
-watch(section, (element) => {
+watch(shell, (element) => {
   stopMeasuring()
   if (!element || typeof ResizeObserver === 'undefined') return
   observer = new ResizeObserver(measure)
@@ -52,16 +59,66 @@ watch(section, (element) => {
 
 onMounted(() => {
   try {
-    open.value = sessionStorage.getItem(STORAGE_KEY) !== 'yes'
+    shown.value = sessionStorage.getItem(STORAGE_KEY) !== 'yes'
   } catch {
-    // Storage can be switched off. Show the note; closing then lasts for this page only.
-    open.value = true
+    // Storage can be switched off. Show it; closing then lasts for this page only.
+    shown.value = true
   }
 })
 
 onBeforeUnmount(stopMeasuring)
 
+/**
+ * Switch between the button and the note, growing or shrinking the shell from
+ * its old size to its new one (a FLIP animation with the Web Animations API,
+ * so no inline style attribute is written). Skipped when motion is reduced.
+ */
+async function morph(next: boolean) {
+  const element = shell.value
+  const before = element?.getBoundingClientRect()
+  open.value = next
+  await nextTick()
+  const after = element?.getBoundingClientRect()
+  if (!element || !before || !after || typeof element.animate !== 'function') return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const timing = { duration: MORPH_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+  // A second press during the morph starts afresh. The old animation's handlers are cleared
+  // first, because its cancel event arrives later and would take the clip off the new one.
+  for (const animation of element.getAnimations({ subtree: true })) {
+    animation.onfinish = animation.oncancel = null
+    animation.cancel()
+  }
+  element.classList.add('is-morphing')
+  const growing = element.animate(
+    [
+      { width: `${before.width}px`, height: `${before.height}px` },
+      { width: `${after.width}px`, height: `${after.height}px` },
+    ],
+    timing,
+  )
+  element.querySelector('.cookie-note__content')?.animate([{ opacity: 0 }, { opacity: 1 }], {
+    ...timing,
+    duration: MORPH_MS * 0.6,
+    delay: MORPH_MS * 0.4,
+    fill: 'backwards',
+  })
+  growing.onfinish = growing.oncancel = () => element.classList.remove('is-morphing')
+}
+
+async function expand() {
+  await morph(true)
+  // Move to the note, so a screen reader reads it and Tab carries on inside it. Without
+  // preventScroll the window would jump to where the note rests above the footer.
+  panel.value?.focus({ preventScroll: true })
+}
+
+async function collapse() {
+  await morph(false)
+  toggle.value?.focus({ preventScroll: true })
+}
+
 function close() {
+  shown.value = false
   open.value = false
   try {
     sessionStorage.setItem(STORAGE_KEY, 'yes')
@@ -74,25 +131,54 @@ function close() {
 </script>
 
 <template>
-  <section v-if="open" ref="section" class="cookie-note" aria-labelledby="cookie-note-title">
-    <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
-    <div class="cookie-note__text">
-      <p id="cookie-note-title" class="cookie-note__title">{{ t('site.cookie_note.title') }}</p>
-      <p>{{ t('site.cookie_note.body') }}</p>
-      <i18n-t
-        v-if="privacyLink"
-        keypath="site.cookie_note.privacy"
-        tag="p"
-        class="small"
-        scope="global"
+  <div v-if="shown" ref="shell" class="cookie-note" :class="{ 'is-open': open }">
+    <section
+      v-if="open"
+      id="cookie-note-panel"
+      ref="panel"
+      class="cookie-note__content cookie-note__panel"
+      aria-labelledby="cookie-note-title"
+      tabindex="-1"
+      @keydown.esc.stop="collapse"
+    >
+      <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
+      <div class="cookie-note__text">
+        <p id="cookie-note-title" class="cookie-note__title">{{ t('site.cookie_note.title') }}</p>
+        <p>{{ t('site.cookie_note.body') }}</p>
+        <i18n-t
+          v-if="privacyLink"
+          keypath="site.cookie_note.privacy"
+          tag="p"
+          class="small"
+          scope="global"
+        >
+          <template #link>
+            <NuxtLink :to="privacyPage.path">{{ t('site.cookie_note.privacy_link') }}</NuxtLink>
+          </template>
+        </i18n-t>
+      </div>
+      <button
+        type="button"
+        class="cookie-note__hide"
+        :aria-label="t('site.cookie_note.hide')"
+        @click="collapse"
       >
-        <template #link>
-          <NuxtLink :to="privacyPage.path">{{ t('site.cookie_note.privacy_link') }}</NuxtLink>
-        </template>
-      </i18n-t>
-    </div>
-    <button type="button" class="button button--small button--primary" @click="close">
-      {{ t('site.cookie_note.close') }}
+        <UIcon name="i-lucide-x" aria-hidden="true" />
+      </button>
+      <button type="button" class="button button--small button--primary" @click="close">
+        {{ t('site.cookie_note.close') }}
+      </button>
+    </section>
+    <button
+      v-else
+      ref="toggle"
+      type="button"
+      class="cookie-note__content cookie-note__toggle"
+      aria-expanded="false"
+      @click="expand"
+    >
+      <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
+      <span>{{ t('site.cookie_note.open') }}</span>
     </button>
-  </section>
+  </div>
 </template>
