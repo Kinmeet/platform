@@ -565,7 +565,8 @@
         "same_person": "Someone else must approve this: you asked for it or changed it.",
         "not_pending": "This version is no longer waiting for approval. Reload the page.",
         "pending": "This version is waiting for approval.",
-        "invalid": "That isn't allowed."
+        "invalid": "That isn't allowed.",
+        "confirm_required": "Reload the page. Nobody else can approve this now, so you can approve it yourself after checking each reason."
       },
       "problems": {
         "no-label": "Needs its wording.",

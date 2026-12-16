@@ -100,9 +100,11 @@ const publish = () =>
         ? t('forms.builder.publish.awaiting')
         : t('forms.builder.publish.published', { n: Number(r.number) }),
   )
-const approve = () => {
+const approve = async () => {
   if (aloneReasons.value.length > 0 && !checkedAlone.value) {
     aloneUnchecked.value = true
+    // After the error and its aria-describedby are on the page, so it is read with the focus.
+    await nextTick()
     document.getElementById('forms-publish-alone-check')?.focus()
     return
   }
