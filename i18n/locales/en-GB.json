@@ -965,7 +965,7 @@
           "form": "Form and stage",
           "how": "How",
           "waiting": "Waiting",
-          "open": "Open"
+          "open": "Review"
         },
         "stage_line": "{stage} stage",
         "today": "Today",
@@ -973,7 +973,7 @@
         "since": "since {when}",
         "open": "Review",
         "change": "Change review",
-        "item": "{form}: received {when}",
+        "item": "{form}, {stage} stage: received {when}",
         "modes": {
           "vote": "Vote",
           "scores": "Marks"

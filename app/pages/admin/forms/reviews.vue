@@ -86,11 +86,14 @@ const oldest = computed(() => waiting.value[0] ?? null)
 const when = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
+  year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
   timeZone: 'Europe/London',
 })
 const at = (seconds: number) => when.format(new Date(seconds * 1000))
+// Read once when the page opens: ages that drift by a day in a tab left open overnight are fine
+// here, and a reload brings them up to date.
 const now = Math.floor(Date.now() / 1000)
 /** Whole days at this stage, so the column reads "Today", "1 day", "9 days". */
 const daysWaiting = (r: Waiting) => Math.max(0, Math.floor((now - r.openedAt) / 86_400))
@@ -98,6 +101,26 @@ const age = (r: Waiting) => {
   const days = daysWaiting(r)
   return days === 0 ? t('forms.responses.queue.today') : t('forms.responses.queue.days', days)
 }
+/** How a response is reviewed, and whether its result is out: drawn in the How column, or under
+ * the form name on a phone, from this one list so the two never differ. */
+const badges = (r: Waiting) => [
+  {
+    key: 'mode',
+    label: t(`forms.responses.queue.modes.${r.mode}`),
+    color: r.mode === 'vote' ? ('primary' as const) : ('neutral' as const),
+    variant: 'subtle' as const,
+  },
+  ...(r.released
+    ? [
+        {
+          key: 'released',
+          label: t('forms.responses.queue.released'),
+          color: 'neutral' as const,
+          variant: 'outline' as const,
+        },
+      ]
+    : []),
+]
 /** A week or more is worth noticing: it is drawn bold, and the words already say how long. */
 const OVERDUE_DAYS = 7
 
@@ -126,7 +149,7 @@ const link = (r: Waiting) =>
       />
     </div>
 
-    <div v-if="loading" class="space-y-3" aria-busy="true">
+    <div v-if="loading" class="space-y-3">
       <span class="sr-only" role="status">{{ t('forms.fill.loading') }}</span>
       <USkeleton class="h-10 w-80 max-w-full" />
       <USkeleton class="h-64 w-full rounded-(--radius-note)" />
@@ -146,7 +169,6 @@ const link = (r: Waiting) =>
       icon="i-lucide-list-checks"
       :title="t('forms.responses.queue.none')"
       :description="t('forms.responses.queue.none_help')"
-      class="admin-reviews__empty"
     />
     <template v-else>
       <UTabs
@@ -157,7 +179,6 @@ const link = (r: Waiting) =>
           list: 'border-b border-(--colour-rule)',
           label: 'font-semibold whitespace-normal text-start',
         }"
-        class="admin-reviews__tabs"
       >
         <template #rows>
           <div
@@ -170,6 +191,7 @@ const link = (r: Waiting) =>
               size="sm"
               variant="outline"
               :aria-pressed="formFilter === null"
+              :icon="formFilter === null ? 'i-lucide-check' : undefined"
               :class="{ [CHIP_ON]: formFilter === null }"
               :label="t('forms.responses.queue.all_forms')"
               @click="pickForm(null)"
@@ -180,6 +202,7 @@ const link = (r: Waiting) =>
               size="sm"
               variant="outline"
               :aria-pressed="formFilter === form.formId"
+              :icon="formFilter === form.formId ? 'i-lucide-check' : undefined"
               :class="{ [CHIP_ON]: formFilter === form.formId }"
               :label="form.title"
               @click="pickForm(form.formId)"
@@ -228,30 +251,22 @@ const link = (r: Waiting) =>
                     <!-- On a phone the How column is hidden, so its words sit here instead. -->
                     <span class="mt-1 flex flex-wrap gap-2 sm:hidden">
                       <UBadge
-                        variant="subtle"
-                        :color="r.mode === 'vote' ? 'primary' : 'neutral'"
-                        :label="t(`forms.responses.queue.modes.${r.mode}`)"
-                      />
-                      <UBadge
-                        v-if="r.released"
-                        variant="outline"
-                        color="neutral"
-                        :label="t('forms.responses.queue.released')"
+                        v-for="badge in badges(r)"
+                        :key="badge.key"
+                        :variant="badge.variant"
+                        :color="badge.color"
+                        :label="badge.label"
                       />
                     </span>
                   </th>
                   <td class="max-sm:hidden">
                     <span class="flex flex-wrap gap-2">
                       <UBadge
-                        variant="subtle"
-                        :color="r.mode === 'vote' ? 'primary' : 'neutral'"
-                        :label="t(`forms.responses.queue.modes.${r.mode}`)"
-                      />
-                      <UBadge
-                        v-if="r.released"
-                        variant="outline"
-                        color="neutral"
-                        :label="t('forms.responses.queue.released')"
+                        v-for="badge in badges(r)"
+                        :key="badge.key"
+                        :variant="badge.variant"
+                        :color="badge.color"
+                        :label="badge.label"
                       />
                     </span>
                   </td>
@@ -273,6 +288,7 @@ const link = (r: Waiting) =>
                         {{
                           t('forms.responses.queue.item', {
                             form: visibleText(r.title),
+                            stage: visibleText(r.stage),
                             when: at(r.receivedAt),
                           })
                         }}
