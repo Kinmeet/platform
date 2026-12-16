@@ -67,8 +67,8 @@ test('The directory shows active colleagues by community name, role and group on
   page,
 }) => {
   await open(page, '/admin')
-  // The page's own links, not the sidebar's, which names the same areas.
-  await page.getByRole('main').getByRole('link', { name: 'Directory' }).click()
+  // The overview's quick action, not the sidebar's link, which leads to the same place.
+  await page.getByRole('main').getByRole('link', { name: 'Find a volunteer' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
   const table = page.getByRole('table')
   await expect(table.getByRole('rowheader', { name: 'Test Ash' })).toBeVisible()
@@ -642,17 +642,18 @@ test.describe('the admin areas', () => {
     page,
   }) => {
     await open(page, '/admin')
-    const main = page.locator('main')
-    await expect(main.getByRole('link', { name: 'Say hello messages' })).toHaveAttribute(
+    // The overview's numbers: each tile is one link, named by its area first.
+    const tiles = page.locator('main .admin-tiles')
+    await expect(tiles.getByRole('link', { name: /^Say hello/ })).toHaveAttribute(
       'href',
       '/admin/hello',
     )
-    await expect(main.getByRole('link', { name: 'Applications' })).toHaveAttribute(
+    await expect(tiles.getByRole('link', { name: /^Applications/ })).toHaveAttribute(
       'href',
       '/admin/applications',
     )
     await expect(page.locator('a[href="/admin/forms"]')).toHaveCount(0)
-    await main.getByRole('link', { name: 'Say hello messages' }).click()
+    await tiles.getByRole('link', { name: /^Say hello/ }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
     await expect(page.locator('h1')).toHaveText('Say hello messages')
   })

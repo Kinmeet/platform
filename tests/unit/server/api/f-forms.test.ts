@@ -696,6 +696,9 @@ describe('admin routes', () => {
     const listed = (list.body.forms as { id: string }[]).map((f) => f.id)
     expect(listed).toContain(id)
     expect(listed).not.toContain(other.body.id)
+    // A reviewer who may not read responses is never told when any arrived (Ezra, #388).
+    for (const form of list.body.forms as Record<string, unknown>[])
+      expect(form).not.toHaveProperty('oldestWaitingAt')
 
     const loaded = await call('GET', `/api/admin/f/${id}`, { session: trustee })
     expect(loaded).toMatchObject({
@@ -1631,7 +1634,15 @@ describe('admin routes on responses', () => {
           unknown
         >[]
       ).find((form) => form.id === id)
-    expect(await listed()).toMatchObject({ kept: 1, waiting: 1 })
+    const received = (
+      await env.DB.prepare(`SELECT received_at FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ received_at: number }>()
+    )?.received_at
+    // The overview's "oldest waiting" line: the UTC day the oldest undecided one arrived, never
+    // its exact time (Ezra, #388).
+    const day = received! - (received! % 86_400)
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 1, oldestWaitingAt: day })
     // Moving on without a decision leaves it waiting.
     expect(
       (
@@ -1651,7 +1662,7 @@ describe('admin routes on responses', () => {
         })
       ).status,
     ).toBe(200)
-    expect(await listed()).toMatchObject({ kept: 1, waiting: 0 })
+    expect(await listed()).toMatchObject({ kept: 1, waiting: 0, oldestWaitingAt: null })
   })
 
   it('leaves out responses past their deletion date, as the export does (#322)', async () => {
@@ -1672,6 +1683,7 @@ describe('admin routes on responses', () => {
     expect(forms.find((form) => form.id === id)).toMatchObject({
       kept: 0,
       waiting: 0,
+      oldestWaitingAt: null,
       responseCount: 1,
     })
   })
