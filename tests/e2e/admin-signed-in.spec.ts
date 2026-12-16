@@ -266,10 +266,28 @@ async function openTab(page: Page, tab: string) {
 
 test('each tab of the builder passes the scan', async ({ page }) => {
   await open(page, FORM)
-  for (const tab of ['Settings', 'Languages', 'Preview', 'Publish']) {
+  for (const tab of ['Settings', 'Languages']) {
     await openTab(page, tab)
     await expectNoAxeFailures(page)
   }
+})
+
+/** Waits for colours and slide-overs to settle, so the scan sees the finished page. */
+const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().length === 0)
+
+test('the builder with its details closed, and its preview, pass the scan', async ({ page }) => {
+  await open(page, FORM)
+  await page.getByRole('button', { name: 'Close the details' }).click()
+  await expect(page.locator('.forms-builder__details')).toHaveCount(0)
+  await settled(page)
+  await expectNoAxeFailures(page)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Preview', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await settled(page)
+  await expectNoAxeFailures(page)
 })
 
 test('a response, and the check before deleting it, pass the scan', async ({ page }) => {
@@ -284,10 +302,12 @@ test('a response, and the check before deleting it, pass the scan', async ({ pag
   await expectNoAxeFailures(page)
 })
 
-test('the Publish tab, with a problem listed, passes the scan', async ({ page }) => {
+test('the publish panel, with a problem listed, passes the scan', async ({ page }) => {
   await open(page, DRAFT)
-  await openTab(page, 'Publish')
-  const panel = page.getByRole('tabpanel', { name: /Publish/ })
+  await page.getByRole('button', { name: /^Publish/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Publish' })
+  await expect(panel).toBeVisible()
+  await settled(page)
   await expect(
     panel.getByRole('listitem').filter({ hasText: 'Answers can be kept for 6 months at most.' }),
   ).toBeVisible()
@@ -763,7 +783,11 @@ test.describe('the admin areas', () => {
 
     await page.getByRole('link', { name: 'Change the form at /f/hello' }).click()
     await expect(page).toHaveURL(/^[^?]*\/admin\/forms\/[0-9a-f-]{36}$/)
-    await page.getByRole('link', { name: 'Back to say hello messages' }).click()
+    // The builder's way back is the admin bar's trail.
+    await page
+      .getByRole('navigation', { name: 'You are here' })
+      .getByRole('link', { name: 'Say hello' })
+      .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/hello')
   })
 
@@ -793,7 +817,10 @@ test.describe('the admin areas', () => {
 
     await row.getByRole('link', { name: 'Change the questions' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
-    await page.getByRole('link', { name: 'Back to applications' }).click()
+    await page
+      .getByRole('navigation', { name: 'You are here' })
+      .getByRole('link', { name: 'Applications' })
+      .click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
   })
 
