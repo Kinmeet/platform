@@ -77,6 +77,14 @@ registerEndpoint(`/api/admin/safeguarding/${ITEM}`, {
   }),
 })
 
+registerEndpoint(`/api/admin/safeguarding/${ITEM}/notes`, {
+  method: 'POST',
+  handler: defineEventHandler((event) => {
+    setResponseStatus(event, 403)
+    return { ok: false, error: 'step_up_required' }
+  }),
+})
+
 const PICK = 'table button'
 const everything = () => document.body.textContent ?? ''
 
@@ -167,9 +175,33 @@ describe('the safeguarding lead’s view', () => {
       vi.advanceTimersByTime(60 * 1000 + 1)
       await nextTick()
       expect(everything()).not.toContain(DISCLOSURE)
+      // The close is said on the page, which the slide-over no longer hides.
+      expect(page.get('[role="status"]').text()).toContain(
+        'Item 1 was closed after 5 minutes without use.',
+      )
     } finally {
       vi.useRealTimers()
     }
+    // Focus goes back to the button the item was opened from.
+    await vi.waitFor(() => expect(document.activeElement).toBe(page.get(PICK).element))
+  })
+
+  it('says to copy a note first when the passkey check has run out', async () => {
+    const page = await mount()
+    await page.get(PICK).trigger('click')
+    await flushPromises()
+    const field = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+    field.value = 'A made-up note.'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    const add = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent?.includes('Add note'),
+    )!
+    add.click()
+    const dialog = document.querySelector('[role="dialog"]')!
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Your passkey check has run out'))
+    expect(dialog.textContent).toContain("your note isn't kept")
+    expect(dialog.querySelector('a[href*="confirm=1"]')).not.toBeNull()
   })
 
   it('moves focus to the note when it is empty, so the error is read out', async () => {

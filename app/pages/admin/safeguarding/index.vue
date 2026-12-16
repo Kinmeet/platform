@@ -220,7 +220,15 @@ const lastOpened = ref<string | null>(null)
 function focusRow() {
   const id = lastOpened.value
   if (!id) return
-  nextTick(() => document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)?.focus())
+  nextTick(() => {
+    const row = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`)
+    if (row) return row.focus()
+    // The row may have left the filter (closed under "Open"): fall back to the page heading.
+    const heading = document.querySelector<HTMLElement>('main h1')
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus()
+  })
 }
 
 function closeItem() {
