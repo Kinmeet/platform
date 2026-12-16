@@ -97,6 +97,8 @@ let cursors: string[]
 let stageAsked: (string | null)[]
 /** The version the listed responses were sent on; the live one is version-1. */
 let listVersion: string
+/** While set, reading a response waits for it, as a slow network would. */
+let gate: Promise<void> | null
 let wrappers: { unmount: () => void }[] = []
 /** A secretary may do everything here. */
 const ALL = { move: true, decide: true, export: true, delete: true, handOver: true }
@@ -121,6 +123,7 @@ beforeEach(() => {
   cursors = []
   stageAsked = []
   listVersion = 'version-1'
+  gate = null
   can = { ...ALL }
 })
 afterEach(() => {
@@ -175,7 +178,8 @@ registerEndpoint(`${base}/responses`, {
 for (const id of [RESPONSE_ID, other(1), other(2)]) {
   registerEndpoint(`${base}/responses/${id}`, {
     method: 'GET',
-    handler: defineEventHandler(() => ({
+    handler: defineEventHandler(async () => ({
+      ...(gate ? await gate.then(() => ({})) : {}),
       ok: true,
       response: {
         id,
@@ -547,7 +551,12 @@ describe('a form’s responses', () => {
     stage = 'old_stage'
     const wrapper = await mount()
     expect(wrapper.findAll('.forms-tile').map((t) => t.text())).toEqual(
-      expect.arrayContaining([expect.stringContaining('old_stage')]),
+      expect.arrayContaining([expect.stringContaining('From an earlier version of the form')]),
+    )
+    wrapper.unmount()
+    const board = await mount('?view=board')
+    expect(board.find('.forms-board__column[data-stage="old_stage"]').text()).toContain(
+      'Response 1',
     )
   })
 
@@ -683,6 +692,24 @@ describe('pages of a long list (#226)', () => {
     await button('Older').trigger('click')
     await vi.waitFor(() => expect(reader().text()).toContain('2 of 2 shown'))
     expect(page().find('[role="dialog"]').text()).toContain('Response 1')
+  })
+
+  it('stays closed when it is closed while the next response is still loading (Theo, #403)', async () => {
+    pages = { '': { ids: [other(1), other(2)], total: 2, newer: 0, next: null } }
+    const wrapper = await mount()
+    await openFirst(wrapper)
+    let release = () => {}
+    gate = new Promise((done) => (release = done))
+    await button('Older').trigger('click')
+    await page().find('[role="dialog"] [data-slot="close"]').trigger('click')
+    await vi.waitFor(() => expect(reader().exists()).toBe(false))
+    release()
+    gate = null
+    await flushPromises()
+    await new Promise((done) => setTimeout(done, 50))
+    expect(reader().exists()).toBe(false)
+    for (const read of wrapper.findAll('.forms-responses__read button'))
+      expect(read.attributes('disabled')).toBeUndefined()
   })
 
   it('steps back a page when the last answer on a later page goes, rather than saying there are none (Robin)', async () => {

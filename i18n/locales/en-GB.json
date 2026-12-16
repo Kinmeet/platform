@@ -1043,7 +1043,8 @@
           "returned": "Sent back",
           "approved": "Decided: yes",
           "declined": "Decided: no",
-          "closed": "Finished"
+          "closed": "Finished",
+          "earlier": "From an earlier version of the form"
         }
       },
       "table": {

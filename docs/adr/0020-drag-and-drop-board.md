@@ -23,14 +23,16 @@ The server decides every move; a drop is only a way to choose one.
 
 ## Options considered
 
-| Option              | For                                                                  | Against                                              |
-| ------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
-| dnd-kit (chosen)    | The founder's choice; maintained; no requests; small; works with CSP | Pre-1.0 API; its style element needs our nonce       |
-| Native HTML5 drag   | No dependency                                                        | Doesn't work on touch screens; awkward drop feedback |
-| No drag (open only) | Least code                                                           | Not what the founder asked for                       |
+| Option                                                                                  | For                                                                  | Against                                                                                              |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| dnd-kit (chosen)                                                                        | The founder's choice; maintained; no requests; small; works with CSP | Pre-1.0 API; its style element needs our nonce                                                       |
+| Native HTML5 drag                                                                       | No dependency                                                        | Doesn't work on touch screens; awkward drop feedback                                                 |
+| dnd-kit with its sheet copied into `forms-responses.css` and `StyleInjector` turned off | No nonce hand-off                                                    | The sheet is internal to dnd-kit and changes between releases; a stale copy breaks dragging silently |
+| No drag (open only)                                                                     | Least code                                                           | Not what the founder asked for                                                                       |
 
 ## Consequences
 
+- Only fixed CSS may ever be registered with `StyleInjector`: never a string built from data.
 - One more place uses the page's nonce. It is only handed to dnd-kit's own style element, never to text we didn't write. A change to how nonces are made must keep `script[nonce]` readable on the client, or the board's drag styles are refused (the drag still works; the card doesn't follow the pointer).
 - dnd-kit is pre-1.0: upgrades need the board's end-to-end drag test, which fails on any CSP violation.
 - Removing the board later means removing two dependencies and three components.

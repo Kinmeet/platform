@@ -79,7 +79,12 @@ watch(form, (loaded) => (adminArea.value = formAreaOf(loaded)), { immediate: tru
 const queryText = (name: string) =>
   typeof route.query[name] === 'string' ? (route.query[name] as string) : null
 const view = computed<'table' | 'board'>(() => (queryText('view') === 'board' ? 'board' : 'table'))
-const stageFilter = computed(() => (view.value === 'table' ? queryText('stage') : null))
+// A stage key as the server accepts one; anything else in the address is no filter (Nadia, #403).
+const STAGE_KEY = /^[A-Za-z0-9_-]{1,64}$/
+const stageFilter = computed(() => {
+  const asked = view.value === 'table' ? queryText('stage') : null
+  return asked && STAGE_KEY.test(asked) ? asked : null
+})
 const asked = computed(() => queryText('response'))
 function setQuery(changes: Record<string, string | null>) {
   const query = Object.fromEntries(
@@ -178,16 +183,18 @@ const stageName = (def: Definition | undefined, key: string) =>
   (def && stageOf(def, key)?.name) || (key === RECEIVED ? t('forms.responses.stage_received') : key)
 // Every stage of the newest version, then any stage responses still sit at that it no longer
 // has (a response kept from before the stages changed), so none is left without a tile or column.
-const stages = computed<{ key: string; kind: StageKind }[]>(() => {
+/** A stage's kind, or `earlier` for a stage only an earlier version of the form has. */
+type Kind = StageKind | 'earlier'
+const stages = computed<{ key: string; kind: Kind }[]>(() => {
   const known = listDefinition.value ? workflowOf(listDefinition.value).stages : []
   const keys = new Set(known.map((s) => s.key))
   const left = Object.keys(list.value?.stages ?? {})
     .filter((key) => !keys.has(key))
-    .map((key) => ({ key, kind: 'closed' as StageKind }))
+    .map((key) => ({ key, kind: 'earlier' as Kind }))
   return [...known.map((s) => ({ key: s.key, kind: s.kind })), ...left]
 })
-const kindOf = (key: string): StageKind =>
-  (listDefinition.value && stageOf(listDefinition.value, key)?.kind) || 'closed'
+const kindOf = (key: string): Kind =>
+  (listDefinition.value && stageOf(listDefinition.value, key)?.kind) || 'earlier'
 
 // ---- the stage tiles over the table ----
 const tiles = computed(() =>
@@ -316,6 +323,7 @@ async function show(summary: Summary, { focus = true, keepSaid = false } = {}) {
 }
 function close() {
   ticket++
+  opening.value = null
   open.value = null
   resetReader()
   setQuery({ response: null })
@@ -389,16 +397,17 @@ function closedFocus(event: Event) {
   else void focusFirst('responses-list')
 }
 // What a stage tile did, for screen readers: the table under it changes without a page load.
-const shownText = computed(() =>
-  list.value
-    ? stageFilter.value
-      ? t('forms.responses.table.shown_at', {
-          stage: stageName(listDefinition.value, stageFilter.value),
-          count: list.value.total,
-        })
-      : t('forms.responses.table.shown_every', { count: list.value.total })
-    : '',
-)
+// Set once a list has loaded, so it never announces the count of the list it replaces (Robin, #403).
+const shownText = ref('')
+watch(list, (got) => {
+  if (!got) return
+  shownText.value = stageFilter.value
+    ? t('forms.responses.table.shown_at', {
+        stage: stageName(listDefinition.value, stageFilter.value),
+        count: got.total,
+      })
+    : t('forms.responses.table.shown_every', { count: got.total })
+})
 const historyText = (m: Detail['moves'][number]) =>
   m.transition.startsWith('@')
     ? t(`forms.responses.events.${m.transition.slice(1)}_history`, { when: at(m.at) })
