@@ -40,6 +40,8 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
   expect(new URL(page.url()).pathname).toBe(path)
   await expect(page.locator('h1')).toBeVisible()
+  // The page itself, not the site's error page, which has an h1 of its own (#384).
+  await expect(page.getByRole('heading', { level: 1, name: 'Something went wrong' })).toHaveCount(0)
 }
 
 async function expectNoAxeFailures(page: Page) {
