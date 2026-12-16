@@ -6,12 +6,13 @@ import { SOURCE_CODE_URL } from '../../shared/site-nav'
 // can't drop the skip link, landmarks or title pattern.
 for (const route of publicRoutes) {
   test.describe(`${route.path} shell`, () => {
-    // The apply flow's focused layout has no footer, to keep the form clear (W6).
-    test(`has one header and main landmark, and ${route.focused ? 'no' : 'one'} footer`, async ({
+    // The apply flow's focused layout has no footer, to keep the form clear (W6). The sign-in
+    // layout has no site header: its panel carries the wordmark as the way home (#364).
+    test(`has ${route.signIn ? 'no' : 'one'} header, one main landmark, and ${route.focused ? 'no' : 'one'} footer`, async ({
       page,
     }) => {
       await page.goto(route.path)
-      await expect(page.getByRole('banner')).toHaveCount(1)
+      await expect(page.getByRole('banner')).toHaveCount(route.signIn ? 0 : 1)
       await expect(page.getByRole('main')).toHaveCount(1)
       await expect(page.getByRole('contentinfo')).toHaveCount(route.focused ? 0 : 1)
     })
