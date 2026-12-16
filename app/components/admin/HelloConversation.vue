@@ -48,7 +48,9 @@ const draftProblem = ref<string | null>(null)
 const REPLY_MAX = 10_000
 const HELLO_ADDRESS = 'hello@kinmeet.org.uk'
 const loading = ref(false)
-const busy = ref(false)
+// What is under way, so only its own button shows a spinner while every button waits.
+const busyWith = ref<'send' | 'mark' | 'confirm' | null>(null)
+const busy = computed(() => busyWith.value !== null)
 const problem = ref<{ text: string; stepUp?: boolean } | null>(null)
 // What was just done, said inside the panel: the page behind it is hidden while it is open.
 const done = ref<string | null>(null)
@@ -69,13 +71,14 @@ const refusalText = (code: string | null) =>
     BUILDER_REFUSALS,
   ])
 
-async function load() {
-  detail.value = null
+/** Loads the message. `keep` refreshes it in place, without clearing what is on screen. */
+async function load({ keep = false } = {}) {
+  if (!keep) detail.value = null
   problem.value = null
   done.value = null
   confirm.value = null
   if (!props.messageId) return
-  loading.value = true
+  if (!keep) loading.value = true
   try {
     const got = await $fetch<{
       ok: true
@@ -182,14 +185,14 @@ async function cancel() {
 
 async function act(path: string, body: Record<string, unknown> | undefined, said: string) {
   if (!props.messageId || busy.value) return
-  busy.value = true
+  busyWith.value = path === 'event' ? 'mark' : 'confirm'
   problem.value = null
   try {
     await $fetch(`${base.value}/${path}`, { method: 'POST', body })
     const gone = path !== 'event'
     emit('changed', said, gone)
     if (!gone) {
-      await load()
+      await load({ keep: true })
       done.value = said
       await focusFirst(`${uid}-mark`, `${uid}-thread`)
     }
@@ -198,7 +201,7 @@ async function act(path: string, body: Record<string, unknown> | undefined, said
     problem.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
     await focusFirst(`${uid}-problem`)
   } finally {
-    busy.value = false
+    busyWith.value = null
   }
 }
 const mark = () =>
@@ -213,12 +216,13 @@ async function send() {
   if (!props.messageId || busy.value) return
   const text = draft.value.trim()
   if (!text) {
+    problem.value = null
     draftProblem.value = t('admin.areas.hello.conversation.reply_empty')
     await focusFirst(`${uid}-reply`)
     return
   }
   draftProblem.value = null
-  busy.value = true
+  busyWith.value = 'send'
   problem.value = null
   try {
     const sent = await $fetch<{ ok: true; captured: boolean }>(`${base.value}/reply`, {
@@ -230,17 +234,29 @@ async function send() {
       : t('admin.areas.hello.conversation.sent_done')
     draft.value = ''
     emit('changed', said, false)
-    await load()
+    await load({ keep: true })
     done.value = said
+    await showLatest()
     await focusFirst(`${uid}-reply`)
   } catch (failure) {
     const code = refusalOf(failure)
     problem.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
     await focusFirst(`${uid}-problem`)
   } finally {
-    busy.value = false
+    busyWith.value = null
   }
 }
+/** Scrolls our newest reply into view, smoothly unless reduced motion is asked for. */
+async function showLatest() {
+  await nextTick()
+  const ours = document.getElementById(`${uid}-thread`)?.querySelectorAll('.hello-conv__ours')
+  const latest = ours?.[ours.length - 1]
+  if (!latest || typeof latest.scrollIntoView !== 'function') return
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
+  latest.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
+}
+// Near the limit, say how much room is left, so a long paste isn't cut short without a word.
+const nearLimit = computed(() => draft.value.length >= REPLY_MAX * 0.9)
 const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_over'))
 const remove = () => act('delete', undefined, t('forms.responses.deleted'))
 
@@ -259,7 +275,10 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
       content: 'max-w-xl bg-(--colour-cream)',
       header: 'bg-(--colour-sand) border-b border-(--colour-rule)',
       body: 'p-0 sm:p-0',
-      footer: 'block bg-(--colour-elevated) border-t border-(--colour-rule)',
+      // Capped and scrolling, so on a short screen or with a phone keyboard open the buttons are
+      // never cut off (Robin, #411).
+      footer:
+        'block max-h-[60dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule)',
     }"
     @update:open="(open: boolean) => !open && emit('close')"
   >
@@ -365,7 +384,8 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
             <UButton
               :id="`${uid}-${confirm}-yes`"
               :color="confirm === 'delete' ? 'error' : 'primary'"
-              :loading="busy"
+              :loading="busyWith === 'confirm'"
+              :disabled="busy"
               :aria-describedby="`${uid}-${confirm}-text`"
               :label="
                 confirm === 'delete'
@@ -385,28 +405,41 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
               :description="
                 t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS })
               "
+              :help="
+                nearLimit
+                  ? t('admin.areas.hello.conversation.reply_count', {
+                      count: draft.length.toLocaleString('en-GB'),
+                      max: REPLY_MAX.toLocaleString('en-GB'),
+                    })
+                  : undefined
+              "
               :error="draftProblem ?? undefined"
               :name="`${uid}-reply`"
               :ui="{ description: 'text-(--colour-text-muted)' }"
             >
+              <!-- The test-site note is part of the box's description, so it is read with it. -->
+              <template #description>
+                {{ t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS }) }}
+                <template v-if="sending === 'capture'">
+                  {{ t('admin.areas.hello.conversation.reply_test_site') }}
+                </template>
+              </template>
               <UTextarea
                 :id="`${uid}-reply`"
                 v-model="draft"
                 autoresize
                 :rows="3"
-                :maxrows="10"
+                :maxrows="6"
                 :maxlength="REPLY_MAX"
                 class="w-full"
                 @input="draftProblem = null"
               />
             </UFormField>
-            <p v-if="sending === 'capture'" class="hello-conv__note">
-              {{ t('admin.areas.hello.conversation.reply_test_site') }}
-            </p>
             <div class="hello-conv__buttons">
               <UButton
                 type="submit"
-                :loading="busy"
+                :loading="busyWith === 'send'"
+                :disabled="busy"
                 :label="t('admin.areas.hello.conversation.send')"
               />
             </div>
@@ -422,7 +455,8 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
             <UButton
               v-if="can.reply"
               :id="`${uid}-mark`"
-              :loading="busy"
+              :loading="busyWith === 'mark'"
+              :disabled="busy"
               :variant="canSend ? 'outline' : 'solid'"
               :label="
                 canSend

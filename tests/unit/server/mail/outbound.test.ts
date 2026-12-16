@@ -69,6 +69,13 @@ describe('the address backstop', () => {
   it('refuses an address that could add a header', async () => {
     expect(() => checkRecipient('sample@example.org\r\nBcc: other@example.org')).toThrow()
     expect(() => checkRecipient('a@b@example.org')).toThrow()
+    for (const list of [
+      'sample@example.org, other@example.org',
+      'sample@example.org;other@example.org',
+      '"Sample" <sample@example.org>',
+      'sample @example.org',
+    ])
+      expect(() => checkRecipient(list)).toThrow()
     expect(() => checkRecipient('sample@example.org')).not.toThrow()
     const binding = { send: vi.fn() }
     const sender = mailboxSender(

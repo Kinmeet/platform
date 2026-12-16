@@ -1,6 +1,7 @@
 import { defineEventHandler, readBody } from 'h3'
 import { readableForm, refuse, responseOf, useSealedDb } from '../../../../../../forms/access'
-import { cleanReply, sendHelloReply } from '../../../../../../forms/hello-replies'
+import { cleanReply, overReplyLimit, sendHelloReply } from '../../../../../../forms/hello-replies'
+import { sameSignInIds } from '../../../../../../forms/store'
 import { mailboxSenderOf } from '../../../../../../mail/outbound'
 
 /**
@@ -11,7 +12,8 @@ import { mailboxSenderOf } from '../../../../../../mail/outbound'
  *
  * Refusals: `422 invalid` for an empty, too long or unprintable reply, `422 not_hello` for another
  * form, `409 no_address` when the sender left no email address, `503 sending_unavailable` when
- * sending isn't set up, `502 send_failed` when the send fails (nothing is stored).
+ * sending isn't set up, `429 rate_limited` after `REPLIES_PER_HOUR` replies from one person in an
+ * hour, `502 send_failed` when the send fails (nothing is stored).
  */
 export default defineEventHandler(async (event) => {
   const { actor, form } = await readableForm(event, 'submissions.move')
@@ -23,6 +25,8 @@ export default defineEventHandler(async (event) => {
   if (text === null) refuse(422, 'invalid')
   const sender = mailboxSenderOf(event, 'hello')
   if (!sender) refuse(503, 'sending_unavailable')
+  if (await overReplyLimit(sdb.db, await sameSignInIds(sdb.db, actor.id)))
+    refuse(429, 'rate_limited')
   const outcome = await sendHelloReply(sdb, sender, {
     version,
     responseId: id,

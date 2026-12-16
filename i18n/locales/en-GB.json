@@ -1038,7 +1038,7 @@
   "hello": {
     "kept": {
       "heading": "What happens to your message",
-      "body": "Your message is stored securely by Kinmeet. We delete it automatically 12 months after our last reply to you, or 12 months after you sent it if we haven't replied.",
+      "body": "Your message and our replies to you are stored securely by Kinmeet. We delete them automatically 12 months after our last reply to you, or 12 months after you sent your message if we haven't replied.",
       "safety": "If your message tells us someone may be at risk, we pass it to our safeguarding lead, who keeps it securely and separately. If someone needs protecting, they may share it with services that can help, such as the police.",
       "privacy": "The {link} has the details.",
       "privacy_link": "privacy notice"
@@ -1502,6 +1502,7 @@
           "team_wrote": "Kinmeet, {when}",
           "reply_label": "Your reply",
           "reply_hint": "Sent from {address}. If they answer, it comes back to that address.",
+          "reply_count": "{count} of {max} characters. Anything longer is cut off.",
           "reply_test_site": "This is a test site, so nothing is really emailed. The reply is still kept here.",
           "send": "Send reply",
           "sent_done": "Reply sent. It now shows under Replied.",
@@ -1516,7 +1517,8 @@
           "sending_unavailable": "Sending from this page isn't set up yet. Reply from Kinmeet mail, then mark it as replied.",
           "send_failed": "The reply couldn't be sent. Nothing was saved. Please try again in a few minutes.",
           "not_hello": "Only say hello messages can be answered from this page.",
-          "invalid": "The reply is empty, too long or has characters that can't be sent. Check it and try again."
+          "invalid": "The reply has to be plain text, up to 10,000 characters. Check it and try again.",
+          "rate_limited": "You've sent a lot of replies in the last hour. Wait a while, then try again."
         }
       },
       "applications": {
@@ -1699,7 +1701,7 @@
     },
     "keep": {
       "heading": "How long we keep it",
-      "say_hello": "Say hello messages: {months} months after our last reply.",
+      "say_hello": "Say hello messages and our replies to them: {months} months after our last reply.",
       "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."

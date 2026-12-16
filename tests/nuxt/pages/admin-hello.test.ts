@@ -254,6 +254,7 @@ describe('say hello messages', () => {
     const send = Array.from(dialog.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Send reply',
     )!
+    const thread = dialog.querySelector('ol')
     send.click()
     await vi.waitFor(() =>
       expect(posted).toEqual([
@@ -265,6 +266,8 @@ describe('say hello messages', () => {
         'Yes, there is one by the beach.',
       ),
     )
+    // The conversation was refreshed in place, not cleared and drawn again (Robin, #411).
+    expect(dialog.querySelector('ol')).toBe(thread)
     expect(dialog.querySelector('[role="status"]')?.textContent).toContain('Reply sent.')
     expect(dialog.textContent).toContain('You, ')
     expect(document.activeElement).toBe(dialog.querySelector('textarea'))
@@ -281,6 +284,10 @@ describe('say hello messages', () => {
     )
     const dialog = document.querySelector('[role="dialog"]')!
     expect(dialog.textContent).toContain('This is a test site, so nothing is really emailed.')
+    // The note is read out with the box, as part of its description.
+    expect(describedBy(dialog.querySelector('textarea')!)).toContain(
+      'This is a test site, so nothing is really emailed.',
+    )
   })
 
   it('asks for some words before sending, and says when sending fails', async () => {
@@ -297,19 +304,47 @@ describe('say hello messages', () => {
     send()
     await vi.waitFor(() => expect(dialog.textContent).toContain('Write your reply first.'))
     expect(posted).toEqual([])
-    expect(document.activeElement).toBe(dialog.querySelector('textarea'))
+    const box = dialog.querySelector('textarea')!
+    expect(document.activeElement).toBe(box)
+    // The box says it is wrong, and the error is read out with it.
+    expect(box.getAttribute('aria-invalid')).toBe('true')
+    expect(describedBy(box)).toContain('Write your reply first.')
 
     replyRefusal = 'send_failed'
-    const box = dialog.querySelector('textarea')!
     box.value = 'Hello.'
     box.dispatchEvent(new Event('input'))
     await flushPromises()
+    // Typing clears the error.
+    expect(box.getAttribute('aria-invalid')).not.toBe('true')
+    expect(describedBy(box)).not.toContain('Write your reply first.')
     send()
     await vi.waitFor(() =>
       expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
         "The reply couldn't be sent. Nothing was saved.",
       ),
     )
+
+    // An empty send after that shows only the new error, not the old one as well.
+    box.value = ''
+    box.dispatchEvent(new Event('input'))
+    await flushPromises()
+    send()
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Write your reply first.'))
+    expect(dialog.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('says how much room is left near the limit', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const box = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+    expect(box.maxLength).toBe(10_000)
+    box.value = 'a'.repeat(9_500)
+    box.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(describedBy(box)).toContain('9,500 of 10,000 characters.')
   })
 
   it('offers no reply box where sending is not set up', async () => {
@@ -415,3 +450,12 @@ describe('say hello messages', () => {
     expect(wrapper.findAll('button').some((b) => b.text() === 'Try again')).toBe(true)
   })
 })
+
+/** The text of everything an element's aria-describedby points to. */
+function describedBy(element: Element) {
+  return (element.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join(' ')
+}

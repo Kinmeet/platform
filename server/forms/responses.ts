@@ -750,6 +750,7 @@ export function handoverContent(
   version: StoredVersion,
   detail: Pick<ResponseDetail, 'address' | 'answers'>,
   reviewComments: readonly { reviewer: string; stage: string; comment: string }[] = [],
+  mail: readonly { direction: 'out' | 'in'; at: number; text: string }[] = [],
 ): string {
   const labels = new Map(
     questionsOf(version.definition).map(({ question }) => [question.id, question.label]),
@@ -763,6 +764,11 @@ export function handoverContent(
       .map((id) => ({ question: labels.get(id) ?? id, answer: detail.answers[id] })),
     // Reviewers' comments are words about the person, so they go across too (Ezra, #196).
     ...(reviewComments.length ? { review_comments: reviewComments } : {}),
+    // So do the replies we sent and any that came back: the lead needs to know what the person
+    // was already told, and the general copy is deleted (Ezra, #411).
+    ...(mail.length
+      ? { mail: mail.map(({ direction, at, text }) => ({ direction, at, text })) }
+      : {}),
   })
 }
 

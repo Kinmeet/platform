@@ -716,6 +716,26 @@ test.describe('the admin areas', () => {
     await expect(page).not.toHaveURL(/message=/)
   })
 
+  test('every part of a conversation can be reached on a very small screen', async ({ page }) => {
+    // 320 by 256: a 1280 by 1024 screen zoomed to 400% (WCAG 1.4.10), or a phone with its
+    // keyboard open. Nothing in the conversation may be cut off (Robin, #411).
+    await page.setViewportSize({ width: 320, height: 256 })
+    await open(page, '/admin/hello')
+    await page.getByRole('button', { name: 'Open the conversation with Test Kestrel' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Test Kestrel' })
+    for (const control of [
+      dialog.getByRole('textbox', { name: 'Your reply' }),
+      dialog.getByRole('button', { name: 'Send reply' }),
+      dialog.getByRole('button', { name: 'I replied another way' }),
+      dialog.getByRole('button', { name: 'Pass to safeguarding' }),
+      dialog.getByRole('button', { name: 'Delete now' }),
+    ]) {
+      await control.scrollIntoViewIfNeeded()
+      await expect(control).toBeInViewport({ ratio: 1 })
+    }
+    await page.keyboard.press('Escape')
+  })
+
   test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
     // Sample Wren was already replied to, so the waiting counts other tests check don't change.
     await open(page, '/admin/hello')

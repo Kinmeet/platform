@@ -53,7 +53,9 @@ const FROM_NAME = 'Kinmeet'
 
 /** Refuses an address that could add a header (ADR-0006's backstop). */
 export function checkRecipient(to: string): void {
-  if (/\p{Cc}/u.test(to) || to.split('@').length !== 2 || to.length > 254)
+  // One address only: no control characters, no second @, nothing that makes a list or a
+  // display name (Nadia, #411).
+  if (/[\p{Cc}<>",;\s]/u.test(to) || to.split('@').length !== 2 || to.length > 254)
     throw Object.assign(new Error('email_invalid_address'), { code: 'E_INVALID_ADDRESS' })
 }
 

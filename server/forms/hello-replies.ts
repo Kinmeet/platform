@@ -1,6 +1,7 @@
+import type { D1Database } from '@cloudflare/workers-types'
 import messages from '../../i18n/locales/en-GB.json'
 import { seal } from '../crypto/envelope'
-import type { MailboxSender } from '../mail/outbound'
+import { sendFailureCode, type MailboxSender } from '../mail/outbound'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
 import { recordEvent, responseAddress, type EventResult } from './responses'
 import { mailPlace, openStored, type SealedDb } from './sealing'
@@ -38,6 +39,28 @@ export function helloReplyEmail(text: string): { subject: string; text: string }
   return { subject: copy.subject, text: `${text}\n\n--\n${copy.footer}` }
 }
 
+/** How many replies one person may send from the page in an hour (Nadia, #411). */
+export const REPLIES_PER_HOUR = 30
+
+/**
+ * Whether the person, under any of their sign-in ids, has already sent `REPLIES_PER_HOUR` replies
+ * in the last hour. Counted from the stored replies, so a deleted message stops counting.
+ */
+export async function overReplyLimit(
+  db: D1Database,
+  actorIds: readonly string[],
+  now = nowSeconds(),
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT count(*) AS n FROM mail_messages
+       WHERE direction = 'out' AND at > ? AND actor IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(now - 60 * 60, JSON.stringify(actorIds))
+    .first<{ n: number }>()
+  return (row?.n ?? 0) >= REPLIES_PER_HOUR
+}
+
 export type ReplyResult =
   | { result: 'sent'; id: string }
   | { result: 'no_address' }
@@ -65,11 +88,7 @@ export async function sendHelloReply(
   try {
     ;({ providerId } = await sender.send({ to, ...helloReplyEmail(input.text) }))
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code
-    return {
-      result: 'send_failed',
-      code: typeof code === 'string' && /^E_[A-Z_]{1,40}$/.test(code) ? code : 'unknown',
-    }
+    return { result: 'send_failed', code: sendFailureCode(error) }
   }
   const recorded = await recordEvent(
     db,

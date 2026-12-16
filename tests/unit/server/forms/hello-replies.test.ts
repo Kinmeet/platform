@@ -12,7 +12,16 @@ import {
   type MailBindingMessage,
   type MailboxSender,
 } from '../../../../server/mail/outbound'
-import { deleteResponse, recordEvent, storeResponse } from '../../../../server/forms/responses'
+import {
+  deleteResponse,
+  handoverContent,
+  readResponse,
+  recordEvent,
+  storeResponse,
+} from '../../../../server/forms/responses'
+import { handOverResponse } from '../../../../server/safeguarding/handover'
+import { storeFromEnv } from '../../../../server/safeguarding/store'
+import { makeTestKey } from '../safeguarding/test-key'
 import { findForm, liveVersion } from '../../../../server/forms/store'
 import { resealForms } from '../../../../server/forms/sealing'
 import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
@@ -220,7 +229,7 @@ describe('keeping and deleting replies', () => {
     expect(await rows(byJob.id)).toEqual([])
   })
 
-  it('goes with its response however the row is deleted, as a safeguarding hand-over does', async () => {
+  it('goes with its response if the row is deleted some other way, by the cascade', async () => {
     const hello = await helloMessage()
     await sendHelloReply(
       await sealedDb(env.DB),
@@ -228,13 +237,51 @@ describe('keeping and deleting replies', () => {
       { version: hello.version, responseId: hello.id, actor: EDITOR, text: 'Hello.' },
       NOW,
     )
-    // The hand-over deletes the response row itself (server/safeguarding/handover.ts).
     await env.DB.batch([
       env.DB.prepare('DELETE FROM forms_answers WHERE response_id = ?').bind(hello.id),
       env.DB.prepare('DELETE FROM forms_moves WHERE response_id = ?').bind(hello.id),
       env.DB.prepare('DELETE FROM forms_responses WHERE id = ?').bind(hello.id),
     ])
     expect(await rows(hello.id)).toEqual([])
+  })
+
+  it('goes across to the safeguarding lead in a hand-over, which succeeds and deletes it here', async () => {
+    const hello = await helloMessage()
+    const sdb = await sealedDb(env.DB)
+    await sendHelloReply(
+      sdb,
+      captureSender('hello'),
+      {
+        version: hello.version,
+        responseId: hello.id,
+        actor: EDITOR,
+        text: 'Thanks for writing. Sample reply.',
+      },
+      NOW,
+    )
+    const detail = (await readResponse(sdb, hello.form.id, hello.id, EDITOR, NOW))!
+    const content = handoverContent(
+      hello.form,
+      hello.version,
+      detail,
+      [],
+      await mailOf(sdb, hello.id, []),
+    )
+    expect(JSON.parse(content).mail).toEqual([
+      { direction: 'out', at: NOW, text: 'Thanks for writing. Sample reply.' },
+    ])
+    const store = (await storeFromEnv({ DB: env.DB, SAFEGUARDING_KEY: makeTestKey() }))!
+    const result = await handOverResponse(
+      env.DB,
+      store,
+      { id: hello.id, content, receivedAt: detail.receivedAt },
+      { id: EDITOR, name: 'Test Editor' },
+      NOW,
+    )
+    expect(result).toBe('handed_over')
+    expect(await rows(hello.id)).toEqual([])
+    const copy = await store.readBack((await store.idsFor(`forms_responses:${hello.id}`))[0]!)
+    expect(copy!.content).toBe(content)
   })
 
   it('deletes a message past its own date even if its response were kept', async () => {

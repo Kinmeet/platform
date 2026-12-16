@@ -5,14 +5,15 @@ import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import replyHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/reply.post'
 import responseHandler from '../../../../server/api/admin/f/[id]/responses/[rid].get'
 import helloHandler from '../../../../server/api/admin/hello.get'
+import { REPLIES_PER_HOUR } from '../../../../server/forms/hello-replies'
 import { storeResponse } from '../../../../server/forms/responses'
 import { findForm, liveVersion } from '../../../../server/forms/store'
 import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
 import { trusteeApplication } from '../../../../shared/forms/seeds/trustee-application'
 import type { P4Role } from '../../../../shared/privacy/roles'
-import { addOtherApprover, openForm } from '../../helpers/forms-v2'
+import { addOtherApprover, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { SEALING_ENV, sealedDb } from '../../helpers/sealed-db'
-import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
+import { AUTH_ENV, TEST_SUBJECT, cookie, signedIn } from '../utils/auth/signed-in'
 
 // POST /api/admin/f/:id/responses/:rid/reply (ADR-0021, #396), behind the real admin middleware.
 // Made-up test data only.
@@ -184,12 +185,101 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
 
   it('answers only say hello messages', async () => {
     const made = await openForm(env.DB, { definition: trusteeApplication })
-    const { status } = await call(
+    const form = (await findForm(env.DB, made.id))!
+    const version = (await liveVersion(env.DB, form))!
+    const submissionId = crypto.randomUUID()
+    await storeResponse(await sealedDb(env.DB), form, version, {
+      submissionId,
+      locale: 'en-GB',
+      answers: trusteeAnswers() as never,
+    })
+    const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE submission_id = ?`)
+      .bind(submissionId)
+      .first<{ id: string }>()
+    const binding = { send: vi.fn() }
+    const { status, body } = await call(
+      replyPath({ formId: made.id, id: row!.id }),
+      ['secretary'],
+      { body: { text: 'Hello.' }, env: { MAIL: binding } },
+    )
+    expect(status).toBe(422)
+    expect((body.data as { error?: string }).error).toBe('not_hello')
+    expect(binding.send).not.toHaveBeenCalled()
+    // No such response on that form: the same 404 as for any other.
+    const missing = await call(
       `/api/admin/f/${made.id}/responses/00000000-0000-4000-8000-000000000396/reply`,
       ['secretary'],
       { body: { text: 'Hello.' } },
     )
-    // No such response on that form: the same 404 as for any other.
-    expect(status).toBe(404)
+    expect(missing.status).toBe(404)
+  })
+
+  it('refuses someone with a conflict of interest on the message, and sends nothing', async () => {
+    const m = await message()
+    const round = crypto.randomUUID()
+    const now = Math.floor(Date.now() / 1000)
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'Sample stage', ?)`,
+      ).bind(round, m.id, now),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
+         VALUES (?, ?, ?, ?, 'p0.Test Organiser', 'conflicted', ?)`,
+      ).bind(crypto.randomUUID(), round, m.id, `mail:${TEST_SUBJECT}`, now),
+    ])
+    const binding = { send: vi.fn() }
+    const { status, body } = await call(replyPath(m), ['central_team'], {
+      body: { text: 'Hello.' },
+      env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
+    })
+    expect(status).toBe(403)
+    expect((body.data as { error?: string }).error).toBe('conflicted')
+    expect(binding.send).not.toHaveBeenCalled()
+    expect(await stored(m.id)).toBe(0)
+  })
+
+  it(`stops one person after ${REPLIES_PER_HOUR} replies in an hour`, async () => {
+    const m = await message()
+    expect((await call(replyPath(m), ['central_team'], { body: { text: 'Hello.' } })).status).toBe(
+      200,
+    )
+    // Made-up earlier replies by the same person, copied from the one just sent.
+    const fill = REPLIES_PER_HOUR - (await sentThisHour())
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+       INSERT INTO mail_messages (id, mailbox, direction, response_id, body, actor, provider_id, at, delete_after)
+       SELECT lower(hex(randomblob(18))), mailbox, direction, response_id, body, actor, NULL, at, delete_after
+       FROM mail_messages, n WHERE response_id = ?`,
+    )
+      .bind(fill, m.id)
+      .run()
+    const binding = { send: vi.fn() }
+    const { status, body } = await call(replyPath(m), ['central_team'], {
+      body: { text: 'One more.' },
+      env: { MAIL: binding },
+    })
+    expect(status).toBe(429)
+    expect((body.data as { error?: string }).error).toBe('rate_limited')
+    // Tidy up, so the made-up replies don't count against the other tests.
+    await env.DB.prepare(`DELETE FROM mail_messages WHERE response_id = ?`).bind(m.id).run()
+  })
+
+  it("never puts the person's address in an answer", async () => {
+    const m = await message()
+    const sent = await call(replyPath(m), ['central_team'], { body: { text: 'Hello.' } })
+    const page = await call(`/api/admin/hello?form=${m.formId}&show=replied`, ['central_team'])
+    for (const answer of [sent, page]) expect(JSON.stringify(answer.body)).not.toContain('otter@')
   })
 })
+
+const stored = async (responseId: string) =>
+  (await env.DB.prepare(`SELECT count(*) AS n FROM mail_messages WHERE response_id = ?`)
+    .bind(responseId)
+    .first<{ n: number }>())!.n
+
+const sentThisHour = async () =>
+  (await env.DB.prepare(
+    `SELECT count(*) AS n FROM mail_messages WHERE direction = 'out' AND actor = ? AND at > ?`,
+  )
+    .bind(`mail:${TEST_SUBJECT}`, Math.floor(Date.now() / 1000) - 3600)
+    .first<{ n: number }>())!.n

@@ -41,7 +41,7 @@ Send replies through a small, general sending module, `server/mail/outbound.ts`,
 
 - **Founder step before live sending:** onboard `kinmeet.org.uk` for Email Sending with hello@ as a sender (the same step as for no-reply@). Until then, live answers 503 and the page keeps the "mark as replied" route.
 - Mail stays in Kinmeet mail as well for now: replies to hello@ arrive there until chunk 4 moves hello@'s routing to the platform. The team should read replies there in the meantime.
-- A safeguarding hand-over takes the response only: our replies are deleted with the general copy, not handed over. If the safeguarding lead needs them, a later change adds them to the hand-over (raised with the Privacy and Safeguarding Reviewer).
+- A safeguarding hand-over takes our replies with the response (`handoverContent`), as it takes reviewers' comments (#196): the lead needs to know what the person was already told, and the general copy, replies included, is then deleted (the Privacy and Safeguarding Reviewer, #411).
 - `mail_messages` is personal data with its own `delete_after`, listed in the retention schema test, and deleted by the daily job.
 - Free text sent to a member of the public: there is no copy check on what the team writes, by design (it's a personal reply), but it is sent as plain text only and the address backstop refuses header injection.
 
