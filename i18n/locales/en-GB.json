@@ -15,9 +15,16 @@
       "accessibility": "Accessibility statement"
     },
     "leave": "Leave the application (answers won't be kept)",
+    "cookie_note": {
+      "label": "About cookies",
+      "title": "A cookie notice, just because",
+      "body": "We don't use tracking cookies, so we don't need this. We're showing it anyway. The only outside script here is a spam check on our forms.",
+      "privacy": "The {link} has the details.",
+      "privacy_link": "privacy notice",
+      "close": "Fair enough"
+    },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. Being founded in the open, autumn 2026.",
-      "no_tracking": "No cookies, no trackers. The only outside script is a spam check on our forms.",
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",

@@ -1,0 +1,54 @@
+/* The light-hearted cookie note (#366): a small patch in the bottom corner,
+   tilted like a sticker, that never covers more than a strip of the page. */
+.cookie-note {
+  position: fixed;
+  z-index: 40;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  left: var(--space-4);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+  max-width: 26rem;
+  margin-left: auto;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border);
+  border-radius: var(--radius-patch);
+  background: var(--colour-cream);
+  box-shadow: var(--shadow-patch);
+  color: var(--colour-text);
+  transform: rotate(-1deg);
+}
+
+.cookie-note__icon {
+  width: 2rem;
+  height: 2rem;
+  color: var(--colour-sunwarm);
+}
+
+.cookie-note__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cookie-note__text p {
+  margin: 0;
+}
+
+.cookie-note__title {
+  color: var(--colour-heading);
+  font: var(--weight-display) var(--text-body-large) / 1.2 var(--font-display);
+}
+
+.cookie-note .button {
+  grid-column: 2;
+  justify-self: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cookie-note {
+    transform: none;
+  }
+}
