@@ -1,4 +1,4 @@
-import type { D1Database } from '@cloudflare/workers-types'
+import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import {
   checkDefinition,
   parseDefinition,
@@ -16,7 +16,7 @@ import {
 import { RESERVED_SLUGS, SLUG_PATTERN, settingsSchema } from '../../shared/forms/settings'
 import { findPurpose } from '../../shared/privacy/purposes'
 import { logFormCode } from '../utils/forms/handler'
-import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
+import { auditLogDeleteAfter, nowSeconds, retentionRule } from '../utils/retention'
 
 /**
  * Forms and their versions in D1 (ADR-0011 phase 2). Every function takes the database and the
@@ -634,7 +634,101 @@ export async function withdraw(
   return (withdrawn?.meta.changes ?? 0) === 1
 }
 
-/** Opens or closes a published form. */
+/**
+ * `months` after the Unix time `f` in SQL, as `addMonths` does it: the same calendar month on, or
+ * the last day of the month when it is shorter, at the same time of day. `f` is fixed SQL text.
+ */
+const monthsAfterSql = (f: string) =>
+  `min(unixepoch(${f}, 'unixepoch', '+' || ?1 || ' months'),
+       unixepoch(${f}, 'unixepoch', 'start of month', '+' || (?1 + 1) || ' months', '-1 day')
+         + ${f} % 86400)`
+
+/**
+ * How a change to a form moves the round-close dates: `to` is the round's close as it is now, or
+ * `null` to count from receipt. With `from`, only responses of the round now running (received
+ * since `round_started_at`) and still dated from that close are re-dated, so a finished round's
+ * responses, or ones dated from an early close, keep their dates.
+ * With `earlierOnly`, any response may move, but only to an earlier date.
+ */
+type Redate = { to: number | null } & ({ from: number | null } | { earlierOnly: true })
+
+/**
+ * Re-dates the kept responses whose deletion date counts from the round's close (the
+ * `round_close` backstop, D-12), so the date follows the round's close as it is now, not as it was
+ * when each response arrived (Ezra, #225). Only responses whose outcome has not been told are
+ * moved: once it has, the date counts from that. A response already past its date stays gone, even
+ * if the deletion job has not reached it yet. Each statement runs only while the form still has the
+ * `guard` status and closing time, so a statement that lost a race changes nothing.
+ */
+function redateStatements(
+  db: D1Database,
+  versions: StoredVersion[],
+  formId: string,
+  move: Redate,
+  guard: { status: StoredForm['status']; closesAt: number | null },
+  now: number,
+): D1PreparedStatement[] {
+  const matching = 'from' in move
+  return versions.flatMap((version) => {
+    const purpose = findPurpose(version.settings.purpose)
+    if (!purpose) return []
+    const rule = retentionRule(purpose, version.settings.retentionMonths)
+    if (rule.backstop !== 'round_close') return []
+    return [
+      db
+        .prepare(
+          `UPDATE forms_responses SET delete_after = (
+             SELECT CASE WHEN ?9 THEN n ELSE min(forms_responses.delete_after, n) END
+             FROM (
+               SELECT ${monthsAfterSql('f')} AS n
+               FROM (SELECT max(received_at, coalesce(?2, received_at)) AS f)
+             )
+           )
+           WHERE version_id = ?3 AND outcome_told_at IS NULL AND delete_after > ?7
+             AND (?9 = 0 OR (
+               delete_after = (
+                 SELECT ${monthsAfterSql('g')}
+                 FROM (SELECT max(received_at, coalesce(?8, received_at)) AS g)
+               )
+               AND received_at >= coalesce(
+                 (SELECT round_started_at FROM forms_forms WHERE id = ?4), 0
+               )
+             ))
+             AND EXISTS (
+               SELECT 1 FROM forms_forms WHERE id = ?4 AND status = ?5 AND closes_at IS ?6
+             )`,
+        )
+        .bind(
+          rule.months,
+          move.to,
+          version.id,
+          formId,
+          guard.status,
+          guard.closesAt,
+          now,
+          matching ? move.from : null,
+          matching ? 1 : 0,
+        ),
+    ]
+  })
+}
+
+/**
+ * How opening or closing a form moves the round-close dates (Ezra, #225). Closing it early ends the
+ * round now, so the responses dated from its closing time are re-dated from this moment; closing it
+ * after its closing time changes nothing. Opening it again never moves a date later: the closing
+ * time may by then be the next round's, and a finished round's responses must not follow it.
+ */
+function statusRedate(status: 'open' | 'closed', closesAt: number | null, now: number): Redate {
+  return status === 'closed'
+    ? { from: closesAt, to: closesAt === null ? null : Math.min(closesAt, now) }
+    : { earlierOnly: true, to: closesAt }
+}
+
+/**
+ * Opens or closes a published form, and moves the round-close dates as `statusRedate` says.
+ * Setting the status it already has re-dates nothing.
+ */
 export async function setStatus(
   db: D1Database,
   formId: string,
@@ -643,10 +737,36 @@ export async function setStatus(
   now = nowSeconds(),
 ): Promise<'ok' | 'invalid' | 'not_found'> {
   if (status !== 'open' && status !== 'closed') return 'invalid'
-  const [changed] = await db.batch([
+  const form = await findForm(db, formId)
+  if (!form) return 'not_found'
+  const versions = await publishedVersions(db, formId)
+  // Re-dated before the status changes, guarded on the status read here, so a close that repeats
+  // one already made, or loses a race to another, moves nothing.
+  const redates =
+    form.status === status
+      ? []
+      : redateStatements(
+          db,
+          versions,
+          formId,
+          statusRedate(status, form.closesAt, now),
+          {
+            status: form.status,
+            closesAt: form.closesAt,
+          },
+          now,
+        )
+  const results = await db.batch([
+    ...redates,
     db
-      .prepare(`UPDATE forms_forms SET status = ? WHERE id = ? AND live_version IS NOT NULL`)
-      .bind(status, formId),
+      // Opening a form that was not open starts a new round (Ezra, #225).
+      .prepare(
+        `UPDATE forms_forms SET status = ?1,
+           round_started_at = CASE WHEN ?1 = 'open' AND status <> 'open' THEN ?3
+                                   ELSE round_started_at END
+         WHERE id = ?2 AND live_version IS NOT NULL`,
+      )
+      .bind(status, formId, now),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -664,5 +784,100 @@ export async function setStatus(
         status,
       ),
   ])
-  return (changed?.meta.changes ?? 0) === 1 ? 'ok' : 'not_found'
+  return (results[redates.length]?.meta.changes ?? 0) === 1 ? 'ok' : 'not_found'
+}
+
+/** The latest a form may open or close, from now: a window further out is a mistake, not a plan. */
+export const WINDOW_LIMIT_SECONDS = 2 * 366 * 24 * 60 * 60
+/** The largest response cap a form may set. */
+export const RESPONSE_CAP_MAX = 100_000
+
+export type WindowError =
+  'not_found' | 'invalid' | 'closes_before_opens' | 'closes_in_past' | 'cap_below_count' | 'changed'
+
+const whenOrNull = (value: unknown, now: number): number | null | undefined => {
+  if (value === null) return null
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return undefined
+  return Math.abs(value - now) <= WINDOW_LIMIT_SECONDS ? value : undefined
+}
+
+/**
+ * Sets when a form opens and closes, and how many responses it takes (SRV-06, #225), from
+ * `{ opensAt, closesAt, responseCap }`: Unix seconds or `null`, and a whole number or `null`. Every
+ * field must be given, so a missing one is never read as "remove". Each is checked here, and the
+ * table's own CHECKs stand behind them. The closing time is also the backstop the retention rule
+ * counts from (`deleteAfterFor`, D-12), so it must be in the future: to close a form now, close it.
+ * A cap below the number of responses the form has received is refused. Writes `set_form_window`
+ * once for each accepted call, even one that repeats the values already set. A save that another
+ * changed the closing time under is refused as `changed`, so the caller reads the form again.
+ * While the round is running, its responses dated from the old closing time are re-dated from the
+ * new one. A window set after the round ended starts the next round.
+ */
+export async function setWindow(
+  db: D1Database,
+  formId: string,
+  input: Record<string, unknown>,
+  actor: string,
+  now = nowSeconds(),
+): Promise<{ ok: true } | { ok: false; error: WindowError }> {
+  const opensAt = whenOrNull(input.opensAt, now)
+  const closesAt = whenOrNull(input.closesAt, now)
+  const cap =
+    input.responseCap === null
+      ? null
+      : Number.isSafeInteger(input.responseCap) &&
+          (input.responseCap as number) >= 1 &&
+          (input.responseCap as number) <= RESPONSE_CAP_MAX
+        ? (input.responseCap as number)
+        : undefined
+  if (opensAt === undefined || closesAt === undefined || cap === undefined)
+    return { ok: false, error: 'invalid' }
+  if (opensAt !== null && closesAt !== null && closesAt <= opensAt)
+    return { ok: false, error: 'closes_before_opens' }
+  if (closesAt !== null && closesAt <= now) return { ok: false, error: 'closes_in_past' }
+  const form = await findForm(db, formId)
+  if (!form) return { ok: false, error: 'not_found' }
+  if (cap !== null && cap < form.responseCount) return { ok: false, error: 'cap_below_count' }
+  const versions = await publishedVersions(db, formId)
+  // A round still running moves with its closing time. Once it has ended, by closing or by its
+  // closing time passing, a new window is for the next round, and the finished round's responses
+  // keep their dates (Ezra, #225). So a window set after the round ended starts the next round,
+  // as opening a closed form does. Matching on the date alone isn't enough: `addMonths` clamps to
+  // the month's end, so two different closes can give the same date.
+  const roundRunning = form.status === 'open' && (form.closesAt === null || form.closesAt > now)
+  const [changed] = await db.batch([
+    // The count guard keeps a response that arrived since the read from breaking the cap's CHECK.
+    // The closing-time guard refuses a save that another one beat, so the dates always follow the
+    // closing time that stands (Theo, #225).
+    db
+      .prepare(
+        `UPDATE forms_forms SET opens_at = ?1, closes_at = ?2, response_cap = ?3,
+           round_started_at = CASE WHEN ?6 THEN round_started_at ELSE ?7 END
+         WHERE id = ?4 AND (?3 IS NULL OR response_count <= ?3) AND closes_at IS ?5`,
+      )
+      .bind(opensAt, closesAt, cap, formId, form.closesAt, roundRunning ? 1 : 0, now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         SELECT ?, ?, ?, 'set_form_window', 'forms_forms', ?, ? WHERE changes() = 1`,
+      )
+      .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
+    // The closing time is the round-close backstop: re-date what was kept under the old one (Ezra).
+    ...(roundRunning
+      ? redateStatements(
+          db,
+          versions,
+          formId,
+          { from: form.closesAt, to: closesAt },
+          { status: 'open', closesAt },
+          now,
+        )
+      : []),
+  ])
+  if ((changed?.meta.changes ?? 0) === 1) return { ok: true }
+  const after = await findForm(db, formId)
+  return {
+    ok: false,
+    error: after && after.closesAt !== form.closesAt ? 'changed' : 'cap_below_count',
+  }
 }
