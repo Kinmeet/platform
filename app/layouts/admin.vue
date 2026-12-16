@@ -53,11 +53,17 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
     [entry('overview', '/admin', 'i-lucide-layout-dashboard', { exact: true })],
   ]
   const inbox: NavigationMenuItem[] = []
-  if (can('forms.edit')) {
+  // Say hello needs only `submissions.read`, so the central team, who read but don't edit forms,
+  // can find it too (Theo, #397). Applications still read the forms list, which needs `forms.edit`.
+  if (can('submissions.read')) {
     inbox.push(
       entry('hello', '/admin/hello', 'i-lucide-message-circle-heart', {
         active: area.value === 'hello' || undefined,
       }),
+    )
+  }
+  if (can('forms.edit')) {
+    inbox.push(
       entry('applications', '/admin/applications', 'i-lucide-clipboard-list', {
         active: area.value === 'applications' || undefined,
       }),

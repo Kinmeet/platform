@@ -69,11 +69,15 @@ describe('the encrypted store', () => {
       content: item(ids[0]!, 0).content,
       receivedAt: RECEIVED,
     })
-    expect(await s.open(ids[0]!, ACTOR, RECEIVED + 30)).toEqual(item(ids[0]!, RECEIVED + 10))
+    expect(await s.open(ids[0]!, ACTOR, RECEIVED + 30)).toEqual({
+      ...item(ids[0]!, RECEIVED + 10),
+      status: 'new',
+      notes: [],
+    })
     const listed = (await s.list()).filter((summary) => ids.includes(summary.id))
     expect(listed).toEqual([
-      { id: ids[1], handedOverAt: RECEIVED + 20, opened: false },
-      { id: ids[0], handedOverAt: RECEIVED + 10, opened: true },
+      { id: ids[1], handedOverAt: RECEIVED + 20, opened: false, status: 'new', lastNoteAt: null },
+      { id: ids[0], handedOverAt: RECEIVED + 10, opened: true, status: 'new', lastNoteAt: null },
     ])
   })
 

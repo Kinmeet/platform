@@ -22,10 +22,9 @@ interface Reservation {
   requiredBy?: number
 }
 const reserved: Record<number, Reservation> = {
-  // Volunteer roles in the admin, and the say hello replied count, both open while the apps page
-  // settings audit (0031, #400) was written.
+  // Volunteer roles in the admin, open while say hello (0030, #397) and the apps page settings
+  // audit (0031, #400) landed.
   29: { file: '0029_volunteer_roles.sql', pr: 383, until: '2026-12-23' },
-  30: { file: '0030_forms_replied_count.sql', pr: 397, until: '2026-12-23' },
 }
 
 // Numbers given up before they reached `main`, so no database ever recorded them. Never reuse one.
