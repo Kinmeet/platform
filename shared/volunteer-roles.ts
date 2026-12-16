@@ -1,4 +1,4 @@
-import { copyProblems } from './forms/copy'
+import { copyProblems, normaliseForChecks } from './forms/copy'
 
 /**
  * Volunteer roles: the roles we're recruiting for, as the public site lists them (#19, ADR-0020).
@@ -138,10 +138,11 @@ export interface RoleProblem {
 /**
  * The one phrase the credentials check lets through in a role's words (Ezra, #383): "bank
  * account", but only when no word that asks for its details follows, so "bank account number" or
- * "bank account details" is still refused.
+ * "bank account details" is still refused. The text is normalised first, as the checks read it,
+ * so hidden or full-width characters can't hide the word that follows.
  */
 const ROLE_WORDS_ALLOWED =
-  /\bbank accounts?\b(?!(?:'s)?[\s\p{Cf}]*(?:numbers?|nos?\b|details?|info(?:rmation)?|log[- ]?ins?|sign[- ]?ins?|passwords?|pins?))/giu
+  /\bbank accounts?\b(?![\s'’:(\-–—]*s?[\s'’:(\-–—]*(?:numbers?|nos?\b|details?|info(?:rmation)?|log[- ]?ins?|sign[- ]?ins?|passwords?|pins?|usernames?))/giu
 
 /**
  * What stops a role being saved as it is, or shown at this status. Copy problems (banned terms and
@@ -155,7 +156,7 @@ export function roleProblems(content: RoleContent, status: RoleStatus): RoleProb
   const problems: RoleProblem[] = []
   for (const [locale, role] of Object.entries(content) as [string, RoleText][]) {
     for (const { where, value } of textsOf(role))
-      for (const code of copyProblems(value.replace(ROLE_WORDS_ALLOWED, '')))
+      for (const code of copyProblems(normaliseForChecks(value).replace(ROLE_WORDS_ALLOWED, '')))
         problems.push({ locale, where, code })
     // A paid tag is shown in green, so its words must say so too: colour alone isn't enough
     // (WCAG 1.4.1).

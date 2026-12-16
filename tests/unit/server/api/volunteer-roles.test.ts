@@ -366,6 +366,8 @@ describe('saving a role', () => {
     ])
     text.page.sections[0]!.body = 'Co-sign for the bank accounts.'
     expect((await save(session, id, 1, text)).status).toBe(200)
+    text.page.sections[0]!.body = 'Co-sign for the bank account, no overdraft.'
+    expect((await save(session, id, 2, text)).status).toBe(200)
   })
 
   it.each([
@@ -374,6 +376,14 @@ describe('saving a role', () => {
     'We need bank account numbers.',
     "Tell us your bank account's number.",
     'Bank account no. please.',
+    'Tell us your bank account’s number.',
+    "Send the bank accounts' details.",
+    'Bank account: number.',
+    'Bank account (number) please.',
+    'Bank account-number please.',
+    'Bank account n\u200Bumber please.',
+    'Bank account ｎｕｍｂｅｒ please.',
+    'Bank account username please.',
   ])('still refuses a role that asks for bank account details: %s', async (body) => {
     const session = await secretary()
     const { id } = await addRole(session)
