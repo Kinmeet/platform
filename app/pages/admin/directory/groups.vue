@@ -14,9 +14,6 @@ const anchor = (slug: string) => `group-${slug}`
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.directory.group_page.title') }}</h1>
     <p>{{ t('admin.directory.group_page.lead') }}</p>
     <p>

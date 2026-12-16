@@ -1,0 +1,307 @@
+/*
+ * The admin dashboard (layouts/admin.vue): the sidebar, the top bar and the page area around
+ * every admin screen. The pages keep their own markup; this sets them on the dashboard's scale,
+ * with smaller headings than the public site's and tables drawn as one patch each. Colours and
+ * sizes come from tokens.css, so the contrast test still covers them.
+ */
+
+/* The page area scrolls inside the panel, so the page itself never does. */
+.admin-shell {
+  background: var(--colour-cream);
+}
+
+.admin-shell__home {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.admin-shell__home .wordmark {
+  font-size: 1.625rem;
+}
+
+/* The collapsed sidebar's way home: a round patch with the wordmark's first letter. */
+.admin-shell__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: var(--border-thin);
+  border-radius: var(--radius-pill);
+  background: var(--colour-elevated);
+  color: var(--colour-heading);
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: var(--weight-display);
+}
+
+.admin-shell__content {
+  flex: 1 0 auto;
+}
+
+.admin-shell__footer {
+  margin-top: var(--space-7);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--colour-rule);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+
+/* Headings on the dashboard's scale: the page title leads, without the public site's display size. */
+.admin-shell h1 {
+  font-size: clamp(1.75rem, 1.55rem + 0.6vw, 2.25rem);
+}
+.admin-shell h2 {
+  font-size: clamp(1.375rem, 1.3rem + 0.3vw, 1.625rem);
+}
+.admin-shell h3 {
+  font-size: 1.25rem;
+}
+
+/* Every admin page sits on the same left edge as the top bar's trail, at a readable width. */
+.admin-shell .admin-page {
+  max-width: 72rem;
+  margin: 0;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+}
+
+/* The page's lead sentence sits just under its title, quieter than the content. */
+.admin-shell .admin-page > h1 + p {
+  margin-top: var(--space-2);
+  color: var(--colour-text-muted);
+}
+
+/* A table is one patch: a thin outline, white rows, a sand header and room to scan. */
+.admin-shell .forms-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-top: var(--space-4);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  overflow: hidden;
+}
+.admin-shell .forms-table thead th {
+  background: var(--colour-sand);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+}
+.admin-shell .forms-table th,
+.admin-shell .forms-table td {
+  padding: var(--space-3) var(--space-4);
+  vertical-align: top;
+}
+.admin-shell .forms-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.admin-shell .forms-table ul {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+/* A number column: right-aligned, with figures that line up. */
+.admin-shell .admin-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone a wide table scrolls on its own, rather than the page scrolling sideways. */
+.admin-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The overview's numbers: one white patch per area, the number large, its meaning under it. */
+.admin-tile {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-elevated);
+  color: var(--colour-text);
+  text-decoration: none;
+  transition:
+    transform var(--press-duration),
+    box-shadow var(--press-duration);
+}
+.admin-tile:hover {
+  color: var(--colour-text);
+  border-color: var(--colour-outline);
+  box-shadow: var(--shadow-button-small);
+}
+/* Something waiting: a full patch, the bark outline and the wilder-green shadow. */
+.admin-tile--urgent {
+  border: var(--border);
+  box-shadow: var(--shadow-patch);
+}
+.admin-tile--urgent:hover {
+  transform: translate(2px, 2px);
+  box-shadow: 4px 4px 0 var(--colour-wilder-green);
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-tile--urgent:hover {
+    transform: none;
+  }
+}
+/* While a number loads: a quiet block in its place. Not a live region; the words for screen
+   readers sit beside it (Robin, #388). */
+.admin-tile__skeleton {
+  display: block;
+  width: 3.5rem;
+  height: 3rem;
+  border-radius: var(--radius-field);
+  background: var(--colour-sand);
+}
+.admin-tile__name {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  color: var(--colour-heading);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+.admin-tile__count {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 3rem;
+  font-weight: var(--weight-display);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--colour-text);
+}
+/* A nought is quiet: the same size, in the muted text colour. */
+.admin-tile__count--none {
+  color: var(--colour-text-muted);
+}
+.admin-tile__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+
+/* Safeguarding, for the lead and deputy: a band of its own above the numbers. Sunwarm when
+   something hasn't been opened, sand when there is nothing new. */
+.admin-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-sand);
+}
+.admin-band--waiting {
+  border: var(--border);
+  background: var(--colour-sunwarm-light);
+  box-shadow: var(--shadow-button);
+}
+.admin-band__icon {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 3rem;
+  height: 3rem;
+  border: var(--border-thin);
+  border-radius: var(--radius-pill);
+  background: var(--colour-elevated);
+  color: var(--colour-bark);
+}
+.admin-shell .admin-band__title {
+  color: var(--colour-bark);
+  font-size: 1.375rem;
+}
+.admin-band__text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* Quick actions: small patch buttons that wrap, never a second menu. */
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Lists drawn as menus or tiles carry no bullets (there is no preflight reset, #209). */
+.admin-shell [data-slot='list'],
+.admin-sidebar [data-slot='list'],
+.admin-sidebar [data-slot='childList'],
+.admin-shell .admin-tiles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Menu and trail links are known as links by where they are: no underline until hovered. */
+.admin-shell [data-slot='link'],
+.admin-sidebar [data-slot='link'] {
+  text-decoration: none;
+}
+.admin-shell [data-slot='link']:hover,
+.admin-sidebar [data-slot='link']:hover {
+  text-decoration: underline;
+}
+
+/* The wide screen's sidebar: sand, full height, its own scroll. */
+.admin-shell__sidebar {
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 100svh;
+  border-inline-end: 1px solid var(--colour-rule);
+  background: var(--colour-sand);
+}
+
+/* The sidebar narrowed to its icons: one square link per area, groups split by a rule. */
+.admin-sidebar__icons {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-sidebar__icons-start {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--colour-rule);
+}
+.admin-sidebar__icon-link {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius-note);
+  color: var(--colour-text);
+}
+.admin-sidebar__icon-link:hover {
+  background: var(--colour-cream);
+  color: var(--colour-text);
+}
+.admin-sidebar__icon-link[aria-current='page'] {
+  background: var(--colour-selected);
+  color: var(--colour-heading);
+}
+/* Something waits in safeguarding: a dot, with the count said in words. */
+.admin-sidebar__dot {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid var(--colour-bark);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sunwarm);
+}

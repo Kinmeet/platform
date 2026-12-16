@@ -17,6 +17,7 @@ export default defineEventHandler(async (event) => {
     address: actor.address,
     roles: actor.roles,
     permissions: [...actor.permissions],
+    // The general 30-minute window. Strict permissions (`freshWindowFor`) may still ask again.
     fresh: isFresh(actor),
     safeguardingUnopened: await unopenedFor(event, actor),
   }

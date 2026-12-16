@@ -1,4 +1,5 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
+import { anotherApproverExists } from './approvers'
 import {
   checkDefinition,
   parseDefinition,
@@ -70,6 +71,8 @@ interface VersionRow {
   requested_by: string | null
 }
 
+/** Seconds in a day: the forms list gives arrival days, never times (#388). */
+const DAY = 86_400
 const FORM_COLUMNS = `id, slug, status, live_version, opens_at, closes_at, response_cap, response_count`
 const VERSION_COLUMNS = `id, form_id, state, number, definition, settings, edit_revision, edited_by, requested_by`
 
@@ -110,7 +113,7 @@ function toVersion(row: VersionRow): StoredVersion {
 /** An audit entry written only if the version did get published in the same batch. */
 const publishedAudit = (
   db: D1Database,
-  action: 'publish_form_version' | 'approve_form_version',
+  action: 'publish_form_version' | 'approve_form_version' | 'approve_form_version_alone',
   formId: string,
   versionId: string,
   actor: string,
@@ -170,6 +173,12 @@ export interface ListedForm extends StoredForm {
   kept: number
   /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
   waiting: number
+  /**
+   * The UTC day the oldest of the waiting ones arrived (Unix seconds at that day's start), or
+   * `null` when none waits. A day only, for the overview's "oldest waiting" line: never the exact
+   * time, whose it is or what it says (Ezra, #388).
+   */
+  oldestWaitingAt: number | null
 }
 
 /**
@@ -194,7 +203,10 @@ export async function listForms(
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?) AS kept,
          (SELECT COUNT(*) FROM forms_responses r
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?
-            AND r.decided_at IS NULL) AS waiting
+            AND r.decided_at IS NULL) AS waiting,
+         (SELECT MIN(r.received_at) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.decided_at IS NULL) AS oldest_waiting_at
        FROM forms_forms
        ${
          pendingOnly
@@ -204,13 +216,22 @@ export async function listForms(
        }
        ORDER BY slug`,
     )
-    .bind(now, now)
-    .all<FormRow & { purpose: unknown; kept: number; waiting: number }>()
+    .bind(now, now, now)
+    .all<
+      FormRow & {
+        purpose: unknown
+        kept: number
+        waiting: number
+        oldest_waiting_at: number | null
+      }
+    >()
   return results.map((row) => ({
     ...toForm(row),
     purpose: typeof row.purpose === 'string' ? row.purpose : null,
     kept: row.kept,
     waiting: row.waiting,
+    oldestWaitingAt:
+      row.oldest_waiting_at === null ? null : row.oldest_waiting_at - (row.oldest_waiting_at % DAY),
   }))
 }
 
@@ -428,7 +449,13 @@ export type PublishResult =
   | { ok: true; result: 'awaiting_approval' }
   | {
       ok: false
-      error: 'not_found' | 'changed' | 'checks_failed' | 'same_person' | 'not_pending'
+      error:
+        | 'not_found'
+        | 'changed'
+        | 'checks_failed'
+        | 'same_person'
+        | 'not_pending'
+        | 'confirm_required'
       problems?: Problems
     }
 
@@ -440,7 +467,9 @@ function publishStatements(
   actor: string,
   now: number,
   approvedBy: string | null,
-  options: { audit: 'publish_form_version' | 'approve_form_version' } = {
+  options: {
+    audit: 'publish_form_version' | 'approve_form_version' | 'approve_form_version_alone'
+  } = {
     audit: 'publish_form_version',
   },
 ) {
@@ -564,43 +593,71 @@ export async function sameSignInIds(db: D1Database, actor: string): Promise<stri
 }
 
 /**
+ * Whether the person signing in as any of `ids` (`sameSignInIds`) asked for this version, last
+ * saved it or saved any revision of it (`forms_version_editors`). Such a person may not give its
+ * second approval, unless nobody else can (`approve`).
+ */
+export async function ownsVersion(
+  db: D1Database,
+  version: { id: string; requestedBy: string | null; editedBy: string | null },
+  ids: readonly string[],
+): Promise<boolean> {
+  if (ids.some((id) => id === version.requestedBy || id === version.editedBy)) return true
+  const edited = await db
+    .prepare(
+      `SELECT 1 FROM forms_version_editors
+       WHERE version_id = ? AND actor IN (${ids.map(() => '?').join(', ')})`,
+    )
+    .bind(version.id, ...ids)
+    .first()
+  return Boolean(edited)
+}
+
+/**
  * The second person's approval. They must be someone other than whoever asked to publish and
  * whoever saved any revision of it (`forms_version_editors`), under any id they sign in as
  * (`sameSignInIds`), and they approve exactly the version they were shown.
+ *
+ * The one exception (the founder, 16 December 2026): while nobody else holds
+ * `forms.approve_second` (`anotherApproverExists`), the person who asked for it or changed it may
+ * approve it themselves, once they confirm they have checked each reason it needed a second
+ * person (`confirmedAlone`, or `confirm_required`), and it is audited as
+ * `approve_form_version_alone`.
  */
 export async function approve(
   db: D1Database,
   formId: string,
   revision: unknown,
   actor: string,
-  now = nowSeconds(),
+  { confirmedAlone = false, now = nowSeconds() }: { confirmedAlone?: boolean; now?: number } = {},
 ): Promise<PublishResult> {
   const form = await findForm(db, formId)
   const working = form ? await workingVersion(db, formId) : null
   if (!form || !working) return { ok: false, error: 'not_found' }
   if (working.state !== 'pending') return { ok: false, error: 'not_pending' }
   if (working.editRevision !== revision) return { ok: false, error: 'changed' }
-  // One person can act as `mail:<sub>` and as `person:<id>` while sign-in moves to the platform
-  // (#280, #282), so check every id they sign in as, not only this session's.
   const ids = await sameSignInIds(db, actor)
-  if (ids.some((id) => id === working.requestedBy || id === working.editedBy))
-    return { ok: false, error: 'same_person' }
-  const edited = await db
-    .prepare(
-      `SELECT 1 FROM forms_version_editors
-       WHERE version_id = ? AND actor IN (${ids.map(() => '?').join(', ')})`,
-    )
-    .bind(working.id, ...ids)
-    .first()
-  if (edited) return { ok: false, error: 'same_person' }
+  const own = await ownsVersion(db, working, ids)
+  if (own && (await anotherApproverExists(db, ids, now))) return { ok: false, error: 'same_person' }
+  if (own && !confirmedAlone) return { ok: false, error: 'confirm_required' }
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }
   // The approver publishes, so the version records them, with the person who asked already on
   // record as `requested_by` and in the `request_second_approval` entry.
-  const { number, statements } = publishStatements(db, form, working, actor, now, actor, {
-    audit: 'approve_form_version',
-  })
+  // Approving alone records no second approver (`approved_by` stays empty, and the table refuses
+  // one equal to `requested_by`); the audit action says it was approved alone.
+  const { number, statements } = publishStatements(
+    db,
+    form,
+    working,
+    actor,
+    now,
+    own ? null : actor,
+    {
+      audit: own ? 'approve_form_version_alone' : 'approve_form_version',
+    },
+  )
   const results = await db.batch(statements)
   if ((results[1]?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
   return { ok: true, result: 'published', number }
