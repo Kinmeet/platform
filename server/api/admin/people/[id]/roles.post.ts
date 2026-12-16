@@ -11,6 +11,7 @@ import {
   identityCall,
   peopleContext,
   refuseSelf,
+  refuseTwoPersonSubject,
   requireHoldsRoles,
 } from '../../../../utils/admin/people'
 
@@ -46,6 +47,8 @@ export default defineEventHandler(async (event) => {
   const { store } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const now = nowSeconds()
+  // Changing the roles of the safeguarding lead or deputy needs two people (Nadia, #356).
+  await refuseTwoPersonSubject(store, actor, id, now)
   if (isP4Role(input.role)) requireHoldsRoles(actor, [input.role])
   // The assignment, its approval reference and the audit entry commit together.
   const assignment = await identityCall(() =>

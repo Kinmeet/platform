@@ -18,7 +18,7 @@ import setMemberRoute from '../../../../server/api/admin/groups/[id]/members.pos
 import removeMemberRoute from '../../../../server/api/admin/groups/[id]/members/[pid]/remove.post'
 import { people as peopleTable } from '../../../../server/db/schema/identity'
 import { peekEnrolmentLink } from '../../../../server/identity/passkeys/enrolment'
-import { createGroup } from '../../../../server/identity/groups'
+import { createGroup, setMember } from '../../../../server/identity/groups'
 import { getPerson, invitePerson } from '../../../../server/identity/people'
 import { activeGrants, grantRoleToPerson, grantRoleToTeam } from '../../../../server/identity/roles'
 import { startPersonSession } from '../../../../server/utils/auth/sessions'
@@ -411,6 +411,82 @@ describe('suspending, reinstating and closing', () => {
   })
 })
 
+describe('the safeguarding lead through the safeguarding team (Nadia, #356)', () => {
+  // A lead who holds the role only through the team, with no direct assignment, which
+  // `endAllRoles` and `endRole` would not see.
+  async function teamLead() {
+    const team = await createGroup(
+      store,
+      { kind: 'team', slug: 'safeguarding', name: 'Sample Safeguarding Team' },
+      SEEDER,
+    )
+    await grantRoleToTeam(
+      store,
+      team,
+      { role: 'safeguarding_lead', confirmedBy: 'mail:test-deputy' },
+      SEEDER,
+    )
+    const lead = await person('managed', 'Test Team Lead')
+    await setMember(store, team, lead, 'member', SEEDER, {
+      roleGrant: true,
+      confirmedBy: 'mail:test-deputy',
+    })
+    expect(await activeGrants(store, lead)).toEqual([{ role: 'safeguarding_lead', groupId: null }])
+    return lead
+  }
+
+  it('refuses closing them without a second person', async () => {
+    const lead = await teamLead()
+    const reply = await call('POST', `/api/admin/people/${lead}/close`, {
+      session: await as(['trustee']),
+    })
+    expect(reply.status).toBe(403)
+    expect(reply.body.error).toBe('two_people_required')
+    expect((await getPerson(store, lead))?.status).toBe('invited')
+    expect(await activeGrants(store, lead)).toEqual([{ role: 'safeguarding_lead', groupId: null }])
+    expect(await audited(lead, 'close_person')).toBe(0)
+  })
+
+  it('refuses suspending them, or making them a passkey link, without a second person', async () => {
+    const lead = await teamLead()
+    const suspended = await call('POST', `/api/admin/people/${lead}/suspend`, {
+      session: await as(['safeguarding_lead']),
+    })
+    expect(suspended.status).toBe(403)
+    expect(suspended.body.error).toBe('two_people_required')
+    expect((await getPerson(store, lead))?.status).toBe('invited')
+    const link = await call('POST', `/api/admin/people/${lead}/enrolment-link`, {
+      session: await as(['secretary']),
+    })
+    expect(link.status).toBe(403)
+    expect(link.body.error).toBe('two_people_required')
+    expect(await audited(lead, 'issue_enrolment_link')).toBe(0)
+  })
+
+  it('refuses giving or ending their other roles without a second person', async () => {
+    const lead = await teamLead()
+    const given = await call('POST', `/api/admin/people/${lead}/roles`, {
+      session: await as(['secretary']),
+      body: { role: 'central_team' },
+    })
+    expect(given.status).toBe(403)
+    expect(given.body.error).toBe('two_people_required')
+    expect(await activeGrants(store, lead)).toEqual([{ role: 'safeguarding_lead', groupId: null }])
+
+    const held = await grantRoleToPerson(store, lead, { role: 'central_team' }, SEEDER)
+    const ended = await call('POST', `/api/admin/people/${lead}/roles/${held}/end`, {
+      session: await as(['secretary']),
+    })
+    expect(ended.status).toBe(403)
+    expect(ended.body.error).toBe('two_people_required')
+    expect((await activeGrants(store, lead)).map((grant) => grant.role).sort()).toEqual([
+      'central_team',
+      'safeguarding_lead',
+    ])
+    expect(await audited(held, 'end_role')).toBe(0)
+  })
+})
+
 describe('roles', () => {
   it('grants and ends a role, with a fresh passkey, audited', async () => {
     const id = await person()
@@ -587,6 +663,18 @@ describe('board appointments and what a granter holds', () => {
     })
     expect(done.status).toBe(200)
     expect(await activeGrants(store, id)).toEqual([{ role: 'trustee', groupId: null }])
+  })
+
+  it('refuses ending a role beyond the granter, as with giving one (Theo, #356)', async () => {
+    const id = await person()
+    const held = await grantRoleToPerson(store, id, { role: 'developer' }, SEEDER)
+    const reply = await call('POST', `/api/admin/people/${id}/roles/${held}/end`, {
+      session: await as(['secretary']),
+    })
+    expect(reply.status).toBe(403)
+    expect(reply.body.error).toBe('role_beyond_granter')
+    expect(await activeGrants(store, id)).toEqual([{ role: 'developer', groupId: null }])
+    expect(await audited(held, 'end_role')).toBe(0)
   })
 })
 
@@ -766,6 +854,26 @@ describe('groups', () => {
     expect(join.status).toBe(403)
     expect(join.body.error).toBe('role_beyond_granter')
     expect(await activeGrants(store, id)).toEqual([])
+  })
+
+  it('refuses leaving a team whose roles reach further than the granter (Kit, #356)', async () => {
+    const team = await createGroup(
+      store,
+      { kind: 'team', slug: 'developers', name: 'Sample Developers' },
+      SEEDER,
+    )
+    await grantRoleToTeam(store, team, { role: 'developer' }, SEEDER)
+    const id = await person()
+    await setMember(store, team, id, 'member', SEEDER, { roleGrant: true })
+    // A secretary manages groups and gives roles, but doesn't hold the developer's system.health.
+    // (A trustee, as first suggested, is refused earlier: it lacks groups.manage.)
+    const leave = await call('POST', `/api/admin/groups/${team}/members/${id}/remove`, {
+      session: await as(['secretary']),
+    })
+    expect(leave.status).toBe(403)
+    expect(leave.body.error).toBe('role_beyond_granter')
+    expect(await activeGrants(store, id)).toEqual([{ role: 'developer', groupId: null }])
+    expect(await audited(`${team}/${id}`, 'remove_group_member')).toBe(0)
   })
 
   it('refuses joining a team that carries a role needing board approval (F4)', async () => {

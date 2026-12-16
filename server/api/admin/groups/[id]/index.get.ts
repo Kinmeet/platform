@@ -25,18 +25,17 @@ export default defineEventHandler(async (event) => {
     .from(groupMembers)
     .where(eq(groupMembers.groupId, id))
   const roleOf = new Map(members.map((member) => [member.personId, member.role]))
-  const rows =
-    members.length === 0
-      ? []
-      : await store.db
-          .select()
-          .from(people)
-          .where(
-            inArray(
-              people.id,
-              members.map((member) => member.personId),
-            ),
-          )
+  // D1 limits bound parameters per query, so look up in slices, as `summarise` does (Theo, #356).
+  const ids = members.map((member) => member.personId)
+  const rows: (typeof people.$inferSelect)[] = []
+  for (let start = 0; start < ids.length; start += 50) {
+    rows.push(
+      ...(await store.db
+        .select()
+        .from(people)
+        .where(inArray(people.id, ids.slice(start, start + 50)))),
+    )
+  }
   const summaries = await summarise(store, rows)
   return {
     ok: true,

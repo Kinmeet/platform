@@ -24,7 +24,8 @@ import { groupScopedRoles, type P4Role } from '../../../shared/privacy/roles'
 import { groupMembers, groups, roleAssignments, type Person } from '../../db/schema/identity'
 import { listPasskeys } from '../../identity/passkeys/passkeys'
 import { actorIdsOf, readPerson } from '../../identity/people'
-import { isP4Role } from '../../identity/roles'
+import { activeGrants, isP4Role } from '../../identity/roles'
+import { requireTwoPeople } from '../../identity/rules'
 import {
   IdentityError,
   identityStoreFromEnv,
@@ -197,6 +198,23 @@ export async function refuseSelf(
 ): Promise<void> {
   if (actor.personId === personId) refuse(403, 'own_account')
   if ((await actorIdsOf(store, personId)).includes(actor.id)) refuse(403, 'own_account')
+}
+
+/**
+ * Refuses one person acting on someone who holds a two-person role (the
+ * safeguarding lead or deputy), whether they hold it directly or through a
+ * team such as `safeguarding` (ADR-0016; Nadia, #356). Every route that acts
+ * on a person calls this, not only the ones that end that role, because
+ * `endAllRoles` and `endRole` see direct assignments only.
+ */
+export async function refuseTwoPersonSubject(
+  store: IdentityStore,
+  actor: Actor,
+  personId: string,
+  now: number,
+): Promise<void> {
+  const roles = (await activeGrants(store, personId, now)).map((grant) => grant.role)
+  await identityCall(async () => requireTwoPeople(roles, actor.id, { confirmedBy: null }))
 }
 
 /** A 404 with the code `not_found`. */

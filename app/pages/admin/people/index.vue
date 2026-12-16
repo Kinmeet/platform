@@ -46,10 +46,11 @@ function roleText(held: RoleHeld) {
   return group ? t('admin.people.role_in_group', { role, group }) : role
 }
 
+// Not `warning`: its subtle badge text fails the contrast check (WCAG 1.4.3).
 const statusColour = {
   invited: 'info',
   active: 'success',
-  suspended: 'warning',
+  suspended: 'error',
   closed: 'neutral',
 } as const
 </script>

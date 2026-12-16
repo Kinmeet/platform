@@ -548,6 +548,14 @@ test('adding a person shows them on the list and their page, which pass the scan
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
   await expectNoAxeFailures(page)
 
+  // After any action the button pressed may be gone, so focus moves to what was said (Robin,
+  // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
+  await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
+  await page.getByRole('button', { name: 'Close this account' }).click()
+  const notice = page.locator('[role="status"][tabindex="-1"]')
+  await expect(notice).toContainText('This needs you to confirm it is you, with your passkey.')
+  await expect(notice).toBeFocused()
+
   await open(page, '/admin/people')
   await expect(page.getByRole('link', { name: 'Test Helper' }).first()).toBeVisible()
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)

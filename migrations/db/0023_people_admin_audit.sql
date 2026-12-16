@@ -149,9 +149,10 @@ BEGIN
   SELECT RAISE(ABORT, 'audit_log_append_only');
 END;
 
--- F4 (#230): granting an organiser or group safeguarding contact role is a reserved matter for
--- the board. Until board decisions are recorded on the platform (plan 11.2), the grant carries a
--- short reference to the approval, required by the route for those roles. It is part of the
+-- F3 and F4 (#230): granting an organiser, group safeguarding contact or officer role (secretary,
+-- treasurer, trustee, chair) is a reserved matter for the board. Until board decisions are recorded
+-- on the platform (plan 11.2), the grant carries a short reference to the approval, required by the
+-- route for those roles (shared/auth/board-approval.ts). It is part of the
 -- assignment's history and is deleted with the person.
 ALTER TABLE role_assignments ADD COLUMN approval_ref TEXT CHECK (
   approval_ref IS NULL OR length(approval_ref) BETWEEN 3 AND 120

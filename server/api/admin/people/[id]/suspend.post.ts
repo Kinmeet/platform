@@ -1,7 +1,5 @@
 import { defineEventHandler } from 'h3'
 import { suspendPerson } from '../../../../identity/people'
-import { activeGrants } from '../../../../identity/roles'
-import { requireTwoPeople } from '../../../../identity/rules'
 import { nowSeconds } from '../../../../identity/store'
 import { requirePermission } from '../../../../utils/auth/actor'
 import {
@@ -10,6 +8,7 @@ import {
   identityCall,
   peopleContext,
   refuseSelf,
+  refuseTwoPersonSubject,
 } from '../../../../utils/admin/people'
 
 /**
@@ -24,10 +23,9 @@ export default defineEventHandler(async (event) => {
   const { store } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const now = nowSeconds()
-  const roles = (await activeGrants(store, id, now)).map((grant) => grant.role)
-  await identityCall(async () => {
-    requireTwoPeople(roles, actor.id, { confirmedBy: null })
-    await suspendPerson(store, id, now, [auditEntry(store, actor, 'suspend_person', id, now)])
-  })
+  await refuseTwoPersonSubject(store, actor, id, now)
+  await identityCall(() =>
+    suspendPerson(store, id, now, [auditEntry(store, actor, 'suspend_person', id, now)]),
+  )
   return { ok: true }
 })
