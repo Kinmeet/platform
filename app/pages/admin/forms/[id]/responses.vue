@@ -680,7 +680,10 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               <span class="forms-stage-dot" :class="`forms-stage-dot--${tile.kind}`" />
               {{ tile.name }}
             </span>
-            <span class="forms-tile__count">{{ tile.count }}</span>
+            <span class="forms-tile__count">
+              <span aria-hidden="true">{{ tile.count }}</span>
+              <span class="sr-only">{{ t('forms.responses.board.count', { n: tile.count }) }}</span>
+            </span>
             <span v-if="te(`forms.responses.tiles.kinds.${tile.kind}`)" class="forms-tile__hint">
               {{ t(`forms.responses.tiles.kinds.${tile.kind}`) }}
             </span>
@@ -688,7 +691,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
         </div>
 
         <p class="sr-only" role="status">{{ shownText }}</p>
-        <div class="admin-table-scroll">
+        <div v-if="(list?.responses.length ?? 0) > 0" class="admin-table-scroll">
           <table class="forms-table forms-responses__table">
             <caption>
               {{
@@ -724,7 +727,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
                 :class="{ 'forms-responses__row--open': open?.response.id === summary.id }"
               >
                 <th scope="row" class="forms-responses__number">
-                  {{ t('forms.responses.number', { n: summary.number }) }}
+                  {{ summary.number }}
                 </th>
                 <td class="forms-responses__when">{{ at(summary.receivedAt) }}</td>
                 <td>
@@ -814,11 +817,16 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
       :title="open ? t('forms.responses.number_long', { n: open.summary.number }) : ''"
       :description="
         open
-          ? t('forms.responses.reader_facts', {
-              when: at(open.response.receivedAt),
-              version: open.version ?? '',
-              day: day(open.summary.deleteAfter),
-            })
+          ? open.version === null
+            ? t('forms.responses.reader_facts_unversioned', {
+                when: at(open.response.receivedAt),
+                day: day(open.summary.deleteAfter),
+              })
+            : t('forms.responses.reader_facts', {
+                when: at(open.response.receivedAt),
+                version: open.version,
+                day: day(open.summary.deleteAfter),
+              })
           : ''
       "
       :ui="{

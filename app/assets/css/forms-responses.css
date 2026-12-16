@@ -258,7 +258,7 @@
   background: var(--colour-selected);
 }
 .forms-board__column--faded {
-  opacity: 0.45;
+  opacity: 0.6;
 }
 .forms-board__empty {
   margin: 0;

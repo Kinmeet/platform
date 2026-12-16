@@ -254,7 +254,12 @@ const reader = () => page().find('.forms-responses__detail')
  * modal dialog should be, so the dialog is what is checked. */
 const dialog = () => page().find('[role="dialog"]').element
 const rows = (wrapper: Wrapper) =>
-  wrapper.findAll('.forms-responses__table tbody tr').map((tr: { text: () => string }) => tr.text())
+  wrapper.findAll('.forms-responses__table tbody tr').map((tr: DOMWrapper<Element>) =>
+    tr
+      .findAll('th, td')
+      .map((cell: DOMWrapper<Element>) => cell.text())
+      .join(' | '),
+  )
 /** axe on the mounted screen; colour contrast needs real layout, so the e2e scan covers it. */
 async function expectNoAxeViolations(element: Element) {
   const results = await axe.run(element, {
@@ -314,7 +319,7 @@ describe('a form’s responses', () => {
     expect(wrapper.find('h1').text()).toBe('Sample trustee form')
     expect(wrapper.text()).toContain('/f/sample-form')
     const [row] = rows(wrapper)
-    expect(row).toContain('No. 1')
+    expect(row).toMatch(/^1\b/)
     expect(row).toContain('New')
     expect(row).toContain('28 December 2027')
     await expectNoAxeViolations(wrapper.element)
@@ -339,7 +344,7 @@ describe('a form’s responses', () => {
     await vi.waitFor(() => expect(stageAsked.at(-1)).toBe('checking'))
     await vi.waitFor(() => expect(rows(wrapper)).toHaveLength(0))
     expect(wrapper.text()).toContain('No responses are at this stage.')
-    expect(wrapper.find('caption').text()).toContain('Responses at Checking')
+    expect(wrapper.find('table').exists()).toBe(false)
     expect(
       wrapper
         .findAll('.forms-tile')
@@ -583,7 +588,7 @@ describe('the board (#387)', () => {
       'Accepted',
       'Not taken forward',
     ])
-    expect(columns[0]!.find('.forms-board__card').text()).toContain('No. 1')
+    expect(columns[0]!.find('.forms-board__card').text()).toContain('Response 1')
     expect(columns[1]!.text()).toContain('None at this stage.')
     // The tiles would only repeat the columns' counts.
     expect(wrapper.find('.forms-tile').exists()).toBe(false)
@@ -650,22 +655,22 @@ describe('pages of a long list (#226)', () => {
       'cursor-1': { ids: [RESPONSE_ID], total: 3, newer: 2, next: null },
     }
     const wrapper = await mount()
-    expect(rows(wrapper)[0]).toContain('No. 3')
-    expect(rows(wrapper)[1]).toContain('No. 2')
+    expect(rows(wrapper)[0]).toMatch(/^3\b/)
+    expect(rows(wrapper)[1]).toMatch(/^2\b/)
     expect(wrapper.text()).toContain('Showing 2 of 3 answers.')
     expect(() => button('Newer answers')).toThrow()
 
     await button('Older answers').trigger('click')
     await vi.waitFor(() => expect(rows(wrapper)).toHaveLength(1))
     expect(cursors.at(-1)).toBe('cursor-1')
-    expect(rows(wrapper)[0]).toContain('No. 1')
+    expect(rows(wrapper)[0]).toMatch(/^1\b/)
     expect(document.activeElement?.id).toBe('responses-list')
     expect(() => button('Older answers')).toThrow()
 
     await button('Newer answers').trigger('click')
     await vi.waitFor(() => expect(rows(wrapper)).toHaveLength(2))
     expect(cursors.at(-1)).toBe('')
-    expect(rows(wrapper)[0]).toContain('No. 3')
+    expect(rows(wrapper)[0]).toMatch(/^3\b/)
     expect(document.activeElement?.id).toBe('responses-list')
   })
 
@@ -687,7 +692,7 @@ describe('pages of a long list (#226)', () => {
     }
     const wrapper = await mount()
     await button('Older answers').trigger('click')
-    await vi.waitFor(() => expect(rows(wrapper)[0]).toContain('No. 1'))
+    await vi.waitFor(() => expect(rows(wrapper)[0]).toMatch(/^1\b/))
     await openFirst(wrapper)
     // Once deleted, the later page is empty and the newest page holds the one answer left.
     pages = {

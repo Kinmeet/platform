@@ -1057,7 +1057,6 @@
         "shown_at": "Responses at {stage}: {count}.",
         "shown_every": "Responses at every stage: {count}."
       },
-      "number": "No. {n}",
       "number_long": "Response {n}",
       "read": "Read",
       "read_label": "Read response {n}",
@@ -1077,7 +1076,8 @@
         "count": "Responses at this stage: {n}",
         "empty": "None at this stage.",
         "cannot": "This response can't move to that stage. Its next steps are at the foot of the response."
-      }
+      },
+      "reader_facts_unversioned": "Received {when}. Deleted on {day}."
     }
   },
   "hello": {

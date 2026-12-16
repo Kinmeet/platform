@@ -36,7 +36,7 @@ const { isDragSource } = useDraggable({
     >
       <span class="forms-board__card-top">
         <span class="forms-board__card-number">
-          {{ t('forms.responses.number', { n: card.number }) }}
+          {{ t('forms.responses.number_long', { n: card.number }) }}
         </span>
         <span class="forms-board__card-when">{{ at(card.receivedAt) }}</span>
       </span>
