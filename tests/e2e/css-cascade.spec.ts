@@ -127,3 +127,31 @@ test('a tick box on a stored form rings its whole tile with the site’s focus r
   expect(await style(tile, 'outline-offset')).toBe('3px')
   expect(await style(tick, 'outline-style')).toBe('none')
 })
+
+// Notices are drawn as patches by the `alert` override in app.config.ts (#368). This checks that
+// the override beats Nuxt UI's own subtle alert (a faint tint and an inset ring) in the browser,
+// on a notice anyone can reach: the sign-in page's Kinmeet mail problem.
+test('an error notice is a patch: a 3px error outline on its tint, with bark words', async ({
+  page,
+}) => {
+  await page.goto('/sign-in?problem=no_role')
+  const notice = page.locator('[data-slot="root"]').filter({ hasText: en.signIn.problem.no_role })
+  await expect(notice).toBeVisible()
+  const token = (name: string) =>
+    page.evaluate((n) => {
+      // Resolve a token to the browser's own rgb() form, as getComputedStyle gives it.
+      const probe = document.createElement('span')
+      probe.style.color = `var(--colour-${n})`
+      document.body.append(probe)
+      const value = getComputedStyle(probe).color
+      probe.remove()
+      return value
+    }, name)
+  expect(await style(notice, 'border-top-width')).toBe('3px')
+  expect(await style(notice, 'border-top-color')).toBe(await token('error-base'))
+  expect(await style(notice, 'background-color')).toBe(await token('error-tint'))
+  expect(await style(notice, 'color')).toBe(await token('text'))
+  // No inset ring left over from Nuxt UI's own subtle alert: `ring-0` leaves Tailwind's ring
+  // shadows in place, but every one of them 0px wide.
+  expect(await style(notice, 'box-shadow')).not.toMatch(/[1-9][\d.]*px/)
+})
