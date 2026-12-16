@@ -295,6 +295,10 @@ describe('applications', () => {
       'Another form uses its address',
     )
     expect(link(wrapper, 'See that form')?.attributes('href')).toBe(`/admin/forms/${OTHER_FORM}`)
+    // Its name starts with the words people see (WCAG 2.5.3).
+    expect(link(wrapper, 'See that form')?.attributes('aria-label')).toBe(
+      'See that form, which uses the address for Sample artist',
+    )
     expect(items.find((item) => item.includes('Form at /f/sample-draft'))).toContain(
       'Questions not published yet',
     )

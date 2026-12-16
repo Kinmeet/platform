@@ -1596,7 +1596,7 @@
         "not_yet_lead": "Nobody can apply for these yet. Each one says what it's waiting for.",
         "address_taken": "Another form uses its address",
         "see_other": "See that form",
-        "see_other_named": "See the form that uses the address for {role}",
+        "see_other_named": "See that form, which uses the address for {role}",
         "no_form": "No questions yet",
         "unpublished": "Questions not published yet",
         "start": "Start the questions",
