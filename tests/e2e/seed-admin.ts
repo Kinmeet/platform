@@ -1,7 +1,8 @@
 // Seeds the signed-in end-to-end Worker's local D1 (#192) with a made-up secretary's session, one
 // made-up response to the trustee application form that seed-forms.ts adds, and a draft form
 // that can't be published yet, so the admin scan can load the forms list, the builder, its
-// problems and a response, and a made-up local group for the groups admin (#230). Run by playwright.config.ts after seed-forms.ts, local only. Prints
+// problems and a response, a made-up local group for the groups admin (#230), and a made-up chair
+// with one made-up app for the apps page. Run by playwright.config.ts after seed-forms.ts, local only. Prints
 // the SQL.
 import { createHash } from 'node:crypto'
 import {
@@ -9,8 +10,10 @@ import {
   trusteeApplicationSettings,
 } from '../../shared/forms/seeds/trustee-application'
 import {
+  APPS_SESSION_VALUE,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
+  SAMPLE_APP,
   SAMPLE_GROUP,
   SESSION_VALUE,
   SIGN_OUT_SESSION_VALUE,
@@ -39,12 +42,12 @@ const answers: [string, string, unknown][] = [
 // `checked_at` is set twelve hours ahead, the session's whole life, so it is never due for the
 // 15-minute re-check and the made-up provider is never asked. Three sessions: the second and third
 // are the ones the sign-out tests end, with and without JavaScript (#208, #249).
-const session = (value: string) =>
+const session = (value: string, role = 'secretary') =>
   `INSERT INTO sessions (id_hash, subject, address, display_name, roles, amr, auth_time,
      reasserted_at, refresh_ciphertext, checked_at, created_at, expires_at)
    VALUES (${quote(createHash('sha256').update(value).digest('hex'))},
      'mail:e2e-test-organiser', 'test.organiser@example.org', 'Test Organiser',
-     '["secretary"]', '["pwd","otp"]', ${now}, NULL, 'unused', ${now + HOURS_12}, ${now},
+     ${quote(JSON.stringify([role]))}, '["pwd","otp"]', ${now}, NULL, 'unused', ${now + HOURS_12}, ${now},
      ${now + HOURS_12});`
 
 process.stdout.write(
@@ -52,6 +55,13 @@ process.stdout.write(
     session(SESSION_VALUE),
     session(SIGN_OUT_SESSION_VALUE),
     session(NO_JS_SIGN_OUT_SESSION_VALUE),
+    session(APPS_SESSION_VALUE, 'chair'),
+    // Made-up: the hash is of nothing, so no secret opens it.
+    `INSERT INTO oidc_clients (id, client_id, name, redirect_uris, client_secret_hash,
+       client_secret_prefix, disabled, created_by, created_at, updated_at)
+     VALUES (${quote(SAMPLE_APP)}, 'kmc_e2eMadeUpSampleClient0', 'Sample Mail',
+       '["https://app-test.example.org/auth/callback"]', ${quote('0'.repeat(64))}, 'kmcs_e2e0',
+       0, 'e2e-seed', ${now}, ${now});`,
     `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage,
        received_at, delete_after)
      VALUES (${quote(RESPONSE)}, ${quote(RESPONSE)}, ${quote(FORM)}, ${quote(VERSION)}, 'en-GB',

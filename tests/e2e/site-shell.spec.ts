@@ -70,6 +70,13 @@ for (const route of publicRoutes) {
   })
 }
 
+test('the footer has a way in for volunteers (#398)', async ({ page }) => {
+  await page.goto('/')
+  await expect(
+    page.getByRole('contentinfo').getByRole('link', { name: 'Volunteer sign-in', exact: true }),
+  ).toHaveAttribute('href', '/sign-in')
+})
+
 test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
   await page.goto('/')
   const link = page

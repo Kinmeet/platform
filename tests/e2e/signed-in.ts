@@ -16,6 +16,15 @@ export const SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-for-local
 /** A third, which the sign-out test with JavaScript off ends (#249). */
 export const NO_JS_SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-without-js-local-only'
 
+/**
+ * A fourth, for a made-up chair, who may manage apps (P4) where the secretary may not, so the
+ * apps page can be scanned with its details open.
+ */
+export const APPS_SESSION_VALUE = 'e2e-made-up-chair-session-for-the-apps-page-local-only'
+
+/** A made-up app registered with the platform's sign-in provider, for the apps page scan. */
+export const SAMPLE_APP = '00000000-0000-4000-8000-0000000f0401'
+
 /** A made-up data key (ADR-0015 form), for local end-to-end runs only. */
 export const E2E_DATA_KEY = 'v1.e2eMadeUpDataKeyForLocalRunsOnly00000000000='
 

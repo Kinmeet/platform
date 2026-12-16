@@ -4,6 +4,7 @@ import { accessRoutes, draftRoutes } from '../../shared/routes'
 import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
+  APPS_SESSION_VALUE,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SESSION_VALUE,
@@ -163,6 +164,25 @@ test('The org chart shows who reports to whom, with a gap where nobody manages a
   await chart.getByRole('button', { name: /Test Birch/ }).click()
   await expect(page.getByRole('dialog', { name: 'Test Birch' })).toBeVisible()
   await expectNoAxeFailures(page)
+
+  // Search narrows the list and says how many it shows.
+  await page.getByRole('searchbox', { name: 'Search Sample Group' }).fill('Birch')
+  await expect(page.getByText('Showing 1 of 2')).toBeVisible()
+
+  // A person opens in a slide-over, with their reporting line.
+  await members.getByRole('button', { name: 'Test Birch' }).click()
+  const profile = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(profile.getByRole('button', { name: 'Test Ash' }).first()).toBeVisible()
+  await expect(profile).not.toContainText('@')
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(profile).toHaveCount(0)
+
+  // A group nobody manages says so.
+  await groups.getByRole('link', { name: /^All group volunteers\s*\d+ people$/ }).click()
+  await expect(
+    page.getByText('Nobody manages All group volunteers yet.', { exact: true }),
+  ).toBeVisible()
 })
 
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
@@ -177,6 +197,12 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   // The trail leads back to the overview.
   const trail = page.getByRole('navigation', { name: 'You are here' })
   await expect(trail.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/admin')
+  // A plain way back to the public site, not only the wordmark (#398).
+  await expect(
+    page
+      .getByRole('complementary')
+      .getByRole('link', { name: 'Go to the Kinmeet website', exact: true }),
+  ).toHaveAttribute('href', '/')
 
   // A phone: the sidebar is hidden, the menu button opens it, and nothing scrolls sideways.
   await page.setViewportSize({ width: 320, height: 640 })
@@ -210,6 +236,13 @@ test('the sidebar keeps its names when narrowed, and moving page puts focus on i
   // Narrowed to icons, every link still has its name (Robin, #372).
   const people = menu.getByRole('link', { name: 'People', exact: true })
   await expect(people).toBeVisible()
+  // The way back to the public site keeps its name too, read out and in a tooltip (#398).
+  const site = page
+    .getByRole('complementary')
+    .getByRole('link', { name: 'Go to the Kinmeet website', exact: true })
+  await expect(site).toHaveAttribute('href', '/')
+  await site.focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Go to the Kinmeet website')
   await expectNoAxeFailures(page)
   // Following a sidebar link reads out the new page: focus moves to its heading.
   await people.click()
@@ -829,6 +862,39 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
     data: {},
   })
   expect(response.status()).not.toBe(500)
+})
+
+test('the apps page opens an app and registering in slide-overs, with nothing refused', async ({
+  page,
+  context,
+}) => {
+  // As the made-up chair, who may manage apps.
+  await context.setExtraHTTPHeaders({ Cookie: `__Host-kinmeet_session=${APPS_SESSION_VALUE}` })
+  await open(page, '/admin/apps')
+  await expect(page.getByText('/.well-known/openid-configuration')).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: /Sample Mail/ }).click()
+  const details = page.getByRole('dialog', { name: 'Sample Mail' })
+  await expect(details.getByText('kmc_e2eMadeUpSampleClient0')).toBeVisible()
+  await expect(details.getByRole('switch')).toBeChecked()
+  await expect(page).toHaveURL(/[?&]app=/)
+  await expectNoAxeFailures(page)
+  await details.getByRole('tab', { name: 'Redirect URIs' }).click()
+  await expect(details.getByText('Exact match only')).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  // Back on the row that opened it, not the top of the page.
+  await expect(page.getByRole('button', { name: /Sample Mail/ })).toBeFocused()
+
+  await page.getByRole('button', { name: 'Register an app' }).first().click()
+  const register = page.getByRole('dialog', { name: 'Register an app' })
+  await expect(register.getByRole('radio', { name: /Confidential/ })).toBeChecked()
+  await expectNoAxeFailures(page)
+  await register.getByRole('button', { name: 'Cancel' }).click()
+  await expect(register).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Register an app' })).toBeFocused()
 })
 
 // Each draft page as a signed-in admin reads it (the founder, 16 December 2026): the page with a

@@ -99,6 +99,8 @@ The founder has given a standing go-ahead for **anything non-destructive**, and 
 
 **Update, 16 December 2026:** the go-ahead also covers updating a pull request's branch, enabling auto-merge, squash-merging a pull request into `main` once its reviews are approved, its review threads are resolved and CI is green, and resolving review threads (a reviewer their own, a builder one they have fixed).
 
+It also covers a thread recording the persona reviewers' verdicts through the Review verdict workflow on a pull request it built, and resolving that pull request's review threads, once the persona review subagents have reviewed and approved. A verdict only ever records what that review concluded.
+
 These still need the founder each time:
 
 - other destructive actions;
