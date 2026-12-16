@@ -82,6 +82,8 @@ Already built, and unchanged in principle: routes check permission strings from 
 - `submissions.read`, `submissions.move`, `submissions.decide`, `submissions.export` (fresh), `submissions.delete` (fresh)
 - `safeguarding.hand_over`
 
+The volunteer roles permissions ([ADR-0020](../adr/0020-volunteer-roles-in-d1.md)), both held by the secretary, are `volunteer_roles.edit` and `volunteer_roles.publish` (fresh).
+
 `safeguarding.read` is for the lead and deputy only.
 
 **Rule that ties accounts to roles:** a role is either _sensitive or frequent_ (it needs a managed account) or it's the **`helper`** role (own-email allowed). `helper` gives only: the group's upcoming meets and safety notes, their own training, and recording an incident or passing on a concern (they can add records but can't read other people's data). Code refuses to grant any other role to an own-email account, and a permission test checks every route against the table.

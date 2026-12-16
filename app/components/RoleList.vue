@@ -1,19 +1,18 @@
 <script setup lang="ts">
-import { publishedRoles, roleKey } from '#shared/forms/roles'
-import { hasPage } from '#shared/site-nav'
-
-// The published roles as cards (#12, #301), on the home page and on /roles,
-// so the two lists can't drift. Only published roles are listed (Q3), and a
-// card links to its role page only once that page exists (W10).
+// The listed and open roles as cards (#12, #301), on the home page and on /roles, so the two
+// lists can't drift. They come from the admin (ADR-0020): drafts aren't listed, and a card links
+// to its role page only once the role is open (W10). The words are an admin's, shown as text.
 const props = withDefaults(defineProps<{ headingLevel?: 2 | 3 }>(), { headingLevel: 3 })
 
 const { t } = useI18n()
 
-const roles = publishedRoles().map((role) => ({
-  ...role,
-  key: roleKey(role.slug),
-  path: `/roles/${role.slug}`,
-}))
+const { roles: listed, failed } = await useListedRoles()
+const roles = computed(() =>
+  listed.value.map((role) => ({
+    ...role,
+    path: role.status === 'open' ? `/roles/${role.slug}` : null,
+  })),
+)
 const heading = `h${props.headingLevel}`
 </script>
 
@@ -21,26 +20,28 @@ const heading = `h${props.headingLevel}`
   <ul v-if="roles.length > 0" class="patch role-list">
     <li v-for="role in roles" :key="role.slug" class="role-list__item">
       <div class="role-list__about">
-        <component :is="heading">{{ t(`${role.key}.title`) }}</component>
-        <p>{{ t(`${role.key}.summary`) }}</p>
+        <component :is="heading">{{ role.title }}</component>
+        <p>{{ role.summary }}</p>
       </div>
       <ul class="tag-list">
         <li
-          v-for="tag in role.tags"
-          :key="tag.id"
-          :class="tag.style === 'paid' ? 'tag tag--paid' : 'tag'"
+          v-for="(tag, index) in role.tags"
+          :key="index"
+          :class="tag.paid ? 'tag tag--paid' : 'tag'"
         >
-          {{ t(`${role.key}.tags.${tag.id}`) }}
+          {{ tag.text }}
         </li>
       </ul>
       <NuxtLink
-        v-if="hasPage(role.path)"
+        v-if="role.path"
         :to="role.path"
         class="button button--secondary button--small role-list__link"
-        :aria-label="t('home.roles.read_more_label', { role: t(`${role.key}.title`) })"
+        :aria-label="t('home.roles.read_more_label', { role: role.title })"
       >
         {{ t('home.roles.read_more') }}
       </NuxtLink>
     </li>
   </ul>
+  <p v-else-if="failed" class="role-list__empty">{{ t('home.roles.unavailable') }}</p>
+  <p v-else class="role-list__empty">{{ t('home.roles.none') }}</p>
 </template>

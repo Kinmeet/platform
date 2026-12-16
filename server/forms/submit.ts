@@ -13,6 +13,7 @@ import { verifyTurnstile } from '../utils/forms/turnstile'
 import { hasSubmission, isOpen, storeResponse } from './responses'
 import { sealedDbFromEvent } from './sealing'
 import { findFormBySlug, usableLiveVersion } from './store'
+import { heldBackByRole } from '../volunteer-roles/store'
 
 /**
  * The largest body a response may have: the engine's own limit on what one person's answers
@@ -93,6 +94,8 @@ export async function submitResponse(event: H3Event): Promise<SubmitReply> {
     }
     const form = await findFormBySlug(db, slug)
     if (!form || form.liveVersion === null) return fail(404, 'not_found')
+    // A volunteer role's application is answered only while the role is open (ADR-0020).
+    if (await heldBackByRole(db, form.slug)) return fail(404, 'not_found')
     const version = await usableLiveVersion(db, form)
     // Forms for signed-in people are not answered here: this route has no sign-in, so they
     // wait for a route that checks it, rather than taking anyone without a spam check. Checked

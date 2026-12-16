@@ -294,6 +294,31 @@ describe('POST /api/f/<slug>', () => {
     expect(String((init as RequestInit).body)).not.toContain('192.0.2.10')
   })
 
+  it('refuses an application while its volunteer role is not open, and keeps nothing', async () => {
+    const { id, slug } = await openForm(env.DB)
+    siteverify.action = slug
+    // A made-up role with the form's slug: the form is its application (ADR-0020).
+    const roleId = crypto.randomUUID()
+    await env.DB.prepare(
+      `INSERT INTO volunteer_roles (id, slug, status, position, revision, content, created_at, updated_at)
+       VALUES (?, ?, 'draft', 900, 1, ?, 0, 0)`,
+    )
+      .bind(roleId, slug, JSON.stringify({ 'en-GB': { title: 'Sample role' } }))
+      .run()
+    for (const status of ['draft', 'listed']) {
+      await env.DB.prepare(`UPDATE volunteer_roles SET status = ? WHERE id = ?`)
+        .bind(status, roleId)
+        .run()
+      expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status, status).toBe(404)
+      expect(await responseIds(id), status).toEqual([])
+    }
+    await env.DB.prepare(`UPDATE volunteer_roles SET status = 'open' WHERE id = ?`)
+      .bind(roleId)
+      .run()
+    expect((await call('POST', `/api/f/${slug}`, { body: envelope() })).status).toBe(201)
+    expect(await responseIds(id)).toHaveLength(1)
+  })
+
   it('refuses a failed spam check and keeps nothing', async () => {
     const { id, slug } = await openForm(env.DB)
     siteverify = { success: false }
