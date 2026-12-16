@@ -1,5 +1,5 @@
 import { defineEventHandler, setResponseHeader } from 'h3'
-import { draftRoutes } from '../../shared/routes'
+import { isDraftPath } from '../../shared/routes'
 import { identityStoreFromEnv } from '../identity/store'
 import { lookUpActor } from '../utils/admin/guard'
 import { authConfig, authEnv } from '../utils/auth/config'
@@ -13,11 +13,12 @@ import { sessionToken } from '../utils/auth/sessions'
  * "Admin" means a role that gives any permission across the whole network, so a helper, whose
  * permissions are all in one group, does not count. Fails closed: no sign-in set up, no session
  * or an error leaves the page a 404.
+ *
+ * Opening a draft page with a session cookie runs the full sign-in lookup, as an admin page does:
+ * a Kinmeet mail session may be checked with mail again, and a suspended person's session ends.
+ * The `X-Robots-Tag` here is for the response as a whole; `useDraftPreview` sets it again while
+ * the page renders, after `@nuxtjs/robots` has set its own.
  */
-export function isDraftPath(path: string): boolean {
-  const clean = (path.split('?')[0] ?? '').replace(/\/+$/, '') || '/'
-  return draftRoutes.includes(clean)
-}
 
 export default defineEventHandler(async (event) => {
   if (event.method !== 'GET' || !isDraftPath(event.path) || !sessionToken(event)) return

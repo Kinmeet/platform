@@ -124,6 +124,7 @@ const fixedPairings: { what: string; text: string; background: string; minimum: 
     minimum: TEXT,
   },
   { what: 'success alert text', text: 'wilder-green', background: 'cream', minimum: TEXT },
+  { what: 'warning alert text', text: 'bark', background: 'cream', minimum: TEXT },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be

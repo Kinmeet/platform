@@ -1446,7 +1446,7 @@
   },
   "draft_preview": {
     "title": "Draft, not public",
-    "body": "You can see this page because you're signed in. Everyone else gets “page not found”, and nothing on the site links here yet."
+    "body": "You can see this page because you're signed in as someone who helps run Kinmeet. Everyone else gets “page not found”, and nothing on the site links here yet."
   },
   "promise": {
     "page_title": "",

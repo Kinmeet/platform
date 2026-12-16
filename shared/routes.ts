@@ -115,6 +115,12 @@ export const draftRoutes: readonly string[] = draftablePages
   .filter((page) => !page.published)
   .map((page) => page.path)
 
+/** Whether a request path is one of `draftRoutes`, with or without a trailing slash or query. */
+export function isDraftPath(path: string): boolean {
+  const clean = (path.split('?')[0] ?? '').replace(/\/+$/, '') || '/'
+  return draftRoutes.includes(clean)
+}
+
 /**
  * Pages that need a signed-in person (P4, #174), such as the admin pages.
  * They are never public, so they can't be loaded like the routes above.

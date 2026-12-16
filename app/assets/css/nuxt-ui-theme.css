@@ -9,6 +9,8 @@
   --ui-error: var(--colour-error-base);
   /* A success alert's words; Nuxt UI's own green is too light on cream (#173). */
   --ui-success: var(--colour-wilder-green);
+  /* A warning alert's words (the draft page notice); Nuxt UI's yellow is about 2:1 on cream. */
+  --ui-warning: var(--colour-bark);
   --ui-text: var(--colour-text);
   --ui-text-muted: var(--colour-text-muted);
   --ui-text-toned: var(--colour-text);

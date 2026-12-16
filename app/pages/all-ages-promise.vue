@@ -16,8 +16,11 @@ function blocks(id: PromiseSection) {
   return tm(`promise.sections.${id}.blocks`) as unknown as PromiseBlockMessage[]
 }
 
-// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
-const draftPreview = useDraftPreview(promisePage.published, promisePage.path)
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft once its
+// copy is written (an empty title and headings would be no use to read).
+const draftPreview = useDraftPreview(promisePage.published, promisePage.path, {
+  written: Boolean(t('promise.title')),
+})
 
 useHead({
   title: () => t('promise.page_title'),
