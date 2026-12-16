@@ -31,7 +31,7 @@ When `main` holds changes that should reach https://kinmeet.org.uk. Every live r
    - name any new secret the founder must set first, never its value.
 2. **Check staging.** Open https://preview.kinmeet.org.uk (it asks for the team's Access sign-in) and check the changed pages and admin screens work. Staging runs exactly the code on `main`, against made-up data.
 3. **Set any new secret first.** If the release needs a new live secret, the founder sets it on `platform` before merging (see [environments.md](../environments.md#secrets)). A secret listed in `secrets.required` that is missing makes the deploy fail, which is safe but wastes a build.
-4. **If the release holds a migration, record a Time Travel bookmark.** The founder runs, on their own machine, just before merging:
+4. **If the release drops data, record a Time Travel bookmark** (optional for other migrations; [migrations rule 5](migrations.md#the-rules)). The founder runs, on their own machine, just before merging:
 
    ```sh
    bunx wrangler d1 time-travel info kinmeet-live --env live --config wrangler.jsonc
