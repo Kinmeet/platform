@@ -1,7 +1,7 @@
 // Seeds the signed-in end-to-end Worker's local D1 (#192) with a made-up secretary's session, one
 // made-up response to the trustee application form that seed-forms.ts adds, and a draft form
 // that can't be published yet, so the admin scan can load the forms list, the builder, its
-// problems and a response. Run by playwright.config.ts after seed-forms.ts, local only. Prints
+// problems and a response, and a made-up local group for the groups admin (#230). Run by playwright.config.ts after seed-forms.ts, local only. Prints
 // the SQL.
 import { createHash } from 'node:crypto'
 import {
@@ -11,6 +11,7 @@ import {
 import {
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
+  SAMPLE_GROUP,
   SESSION_VALUE,
   SIGN_OUT_SESSION_VALUE,
 } from './signed-in'
@@ -60,6 +61,9 @@ process.stdout.write(
         `INSERT INTO forms_answers (response_id, field_id, data_class, value)
          VALUES (${quote(RESPONSE)}, ${quote(field)}, ${quote(cls)}, ${quote(JSON.stringify(value))});`,
     ),
+    `INSERT INTO groups (id, kind, slug, name, created_at, created_by)
+     VALUES (${quote(SAMPLE_GROUP)}, 'local_group', 'sample-group', 'Sample Group', ${now},
+       'e2e-seed');`,
     `UPDATE forms_forms SET response_count = 1 WHERE id = ${quote(FORM)};`,
     `INSERT INTO forms_forms (id, slug, status, live_version, created_at, created_by)
      VALUES (${quote(DRAFT_FORM)}, 'sample-draft', 'draft', NULL, ${now}, 'e2e-seed');`,

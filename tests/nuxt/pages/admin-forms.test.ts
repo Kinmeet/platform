@@ -15,6 +15,12 @@ import type { Definition } from '../../../shared/forms/engine'
 const FORM_ID = '00000000-0000-4000-8000-00000000f0aa'
 /** A published form with no draft, so the builder must start from the live revision. */
 const LIVE_ID = '00000000-0000-4000-8000-00000000f0bb'
+/** A version waiting for a second approver, as a trustee who only reviews sees it (#165). */
+const REVIEW_ID = '00000000-0000-4000-8000-00000000f0cc'
+/** What a secretary may do on a form. */
+const EDITOR_CAN = { edit: true, publish: true, approve: false }
+/** A form whose version waits for a second approver, so the builder is locked. */
+const PENDING_ID = '00000000-0000-4000-8000-00000000f0cd'
 
 const blank = (): Definition => ({
   format: 1,
@@ -29,6 +35,8 @@ let saveRefusal: string
 let listRefusal: { status: number; error: string } | null
 let publishRefusal: string | null
 let publishCount: (body: { revision?: number }) => void
+let listForms: { canCreate: boolean; forms: unknown[] }
+let approvals: unknown[]
 /** How many draft saves had arrived when each sign-out post came in. */
 let savesAtSignOut: number[]
 let wrappers: { unmount: () => void }[] = []
@@ -42,6 +50,11 @@ beforeEach(() => {
   listRefusal = null
   publishRefusal = null
   publishCount = () => {}
+  listForms = {
+    canCreate: true,
+    forms: [{ id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 }],
+  }
+  approvals = []
   savesAtSignOut = []
 })
 afterEach(() => {
@@ -56,12 +69,7 @@ registerEndpoint('/api/admin/f', {
       setResponseStatus(event, listRefusal.status)
       return { ok: false, error: listRefusal.error }
     }
-    return {
-      ok: true,
-      forms: [
-        { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 },
-      ],
-    }
+    return { ok: true, ...listForms }
   }),
 })
 registerEndpoint('/api/admin/f', {
@@ -92,6 +100,7 @@ registerEndpoint(`/api/admin/f/${FORM_ID}`, {
       editRevision: 4,
     },
     revision: 4,
+    can: EDITOR_CAN,
   })),
 })
 registerEndpoint(`/api/admin/f/${LIVE_ID}`, {
@@ -109,7 +118,33 @@ registerEndpoint(`/api/admin/f/${LIVE_ID}`, {
     },
     working: null,
     revision: 7,
+    can: EDITOR_CAN,
   })),
+})
+registerEndpoint(`/api/admin/f/${REVIEW_ID}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: { id: REVIEW_ID, slug: 'sample-review', status: 'open', liveVersion: 1 },
+    live: null,
+    working: {
+      id: 'version-pending',
+      state: 'pending',
+      number: null,
+      definition: start,
+      settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      editRevision: 9,
+    },
+    revision: 9,
+    can: { edit: false, publish: false, approve: true },
+  })),
+})
+registerEndpoint(`/api/admin/f/${REVIEW_ID}/approve`, {
+  method: 'POST',
+  handler: defineEventHandler(async (event) => {
+    approvals.push(await readBody(event))
+    return { ok: true, result: 'published', number: 2 }
+  }),
 })
 registerEndpoint(`/api/admin/f/${LIVE_ID}/draft`, {
   method: 'PUT',
@@ -118,6 +153,25 @@ registerEndpoint(`/api/admin/f/${LIVE_ID}/draft`, {
     saves.push(body)
     return { ok: true, revision: body.revision + 1 }
   }),
+})
+
+registerEndpoint(`/api/admin/f/${PENDING_ID}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: { id: PENDING_ID, slug: 'sample-pending', status: 'draft', liveVersion: null },
+    live: null,
+    working: {
+      id: 'version-pending',
+      state: 'pending',
+      number: null,
+      definition: start,
+      settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      editRevision: 5,
+    },
+    revision: 5,
+    can: EDITOR_CAN,
+  })),
 })
 
 /** axe on the mounted screen, for the WCAG 2.2 AA rules a DOM without layout can check (Kit, #182). */
@@ -233,6 +287,65 @@ describe('forms list', () => {
     await wrapper.find('input[name="slug"], input[autocomplete="off"]').setValue('admin')
     await flushPromises()
     expect(wrapper.text()).toContain('That address is used by the website.')
+  })
+})
+
+describe('reviewing without editing (#165)', () => {
+  it('lists the forms waiting for approval, and offers no new form', async () => {
+    listForms = { canCreate: false, forms: [] }
+    const wrapper = await mount(FormsList, '/admin/forms')
+    expect(wrapper.text()).toContain('No forms are waiting for a second approver.')
+    expect(wrapper.find('form.forms-new').exists()).toBe(false)
+  })
+
+  it('shows the pending version read only, and approves the revision it showed', async () => {
+    start.pages[0]!.items.push({
+      kind: 'question',
+      id: 'q-sample',
+      key: 'sample',
+      type: 'text.short',
+      label: 'A made-up question',
+      dataClass: 'personal',
+    })
+    const wrapper = await mount(FormBuilder, `/admin/forms/${REVIEW_ID}`)
+    expect(wrapper.text()).toContain('You can read this form but not change it.')
+    expect(wrapper.text()).toContain('you can approve it on the Publish tab')
+    expect(wrapper.find('.forms-builder__saving').exists()).toBe(false)
+    // It opens on the Preview, where every question can be reached and read (Robin, #254).
+    const preview = wrapper.find('#forms-preview-heading')
+    expect(preview.exists()).toBe(true)
+    expect(preview.isVisible()).toBe(true)
+    expect(wrapper.find('#forms-details-heading').isVisible()).toBe(false)
+    const field = wrapper.find('.forms-preview__page input')
+    expect(field.attributes('disabled')).toBeUndefined()
+    ;(field.element as HTMLInputElement).focus()
+    expect(document.activeElement).toBe(field.element)
+    await button(wrapper, 'Publish').trigger('click')
+    await flushPromises()
+    const publish = wrapper.find('.forms-publish')
+    expect(publish.text()).not.toContain('Withdraw it to make changes')
+    expect(publish.text()).not.toContain('Close the form')
+    await button(wrapper, 'Approve and publish').trigger('click')
+    await vi.waitFor(() => expect(approvals).toEqual([{ revision: 9 }]))
+    await expectNoAxeViolations(wrapper.element)
+  })
+
+  it('offers no approval to an editor who may not approve', async () => {
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        can: EDITOR_CAN,
+        working: { state: 'pending', editRevision: 4 },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4) } } },
+    })
+    wrappers.push(wrapper)
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels).toContain('Withdraw it to make changes')
+    expect(labels).not.toContain('Approve and publish')
   })
 })
 
@@ -388,6 +501,7 @@ describe('form builder', () => {
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {
         form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        can: { edit: true, publish: true, approve: false },
         working: { state: 'draft', editRevision: 4 },
         problems: [],
         publishable: true,
@@ -413,6 +527,7 @@ describe('form builder', () => {
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {
         form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        can: { edit: true, publish: true, approve: false },
         working: { state: 'draft', editRevision: 4 },
         problems: [],
         publishable: true,
@@ -443,6 +558,7 @@ describe('form builder', () => {
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {
         form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        can: EDITOR_CAN,
         working: { state: 'draft', editRevision: 4 },
         problems: [],
         publishable: true,
@@ -473,6 +589,7 @@ describe('form builder', () => {
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {
         form: { id: FORM_ID, slug: 'sample-form', status: 'draft', liveVersion: null },
+        can: EDITOR_CAN,
         working: { state: 'draft', editRevision: 4 },
         problems: [],
         publishable: true,
@@ -949,6 +1066,52 @@ describe('form builder', () => {
     await flushPromises()
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement?.id).toMatch(/-remove-received$/)
+  })
+
+  it('moves and removes a page from its row, and hides the row tools while locked (#215)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const outline = () => wrapper.find('.forms-outline')
+    // The page's name stays a word apart from anything after it in the button (Robin, #344).
+    expect(outline().find('.forms-outline__pick--page').element.textContent).toMatch(/^Page 1 /)
+    // The only page can't be removed.
+    expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeDefined()
+    await button(wrapper, 'Add a page').trigger('click')
+    await flushPromises()
+    expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeUndefined()
+    expect(button(wrapper, 'Remove Page 2').attributes('disabled')).toBeUndefined()
+    const second = outline().findAll('.forms-outline__pick--page')[1]!.attributes('id')!
+    const moved = second.slice(second.indexOf('-pick-') + '-pick-'.length)
+    expect(moved).not.toBe('page-1')
+    // Now first, its up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move Page 2 up').trigger('click')
+    await flushPromises()
+    expect(outline().find('[role="status"]').text()).toBe('Moved Page 2.')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(new RegExp(`-down-${moved}$`))
+
+    // While a version waits for a second approver, no row offers to move or remove anything.
+    const locked = await mount(FormBuilder, `/admin/forms/${PENDING_ID}`)
+    const labels = locked
+      .find('.forms-outline')
+      .findAll('button')
+      .map((b: { attributes: (name: string) => string | undefined }) => b.attributes('aria-label'))
+    expect(locked.find('.forms-outline__pick--page').exists()).toBe(true)
+    expect(labels.filter((l: string | undefined) => /^(Move|Remove) /.test(l ?? ''))).toEqual([])
+    expect(locked.find('.forms-outline .forms-outline__tools').exists()).toBe(false)
+  })
+
+  it('names the stage that moved, not the one that took its place (APP-10, #215)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const status = () => wrapper.find('.forms-stages [role="status"]').text()
+    await button(wrapper, 'Move Accepted up').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Accepted.')
+    await button(wrapper, 'Move Received down').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Received.')
   })
 
   it('keeps every decision asking for a reason, whatever made it one', async () => {

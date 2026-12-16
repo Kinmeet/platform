@@ -121,6 +121,10 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'cloudflare_module',
+    // Nitro treats every package as free of side effects unless it is listed here, so the
+    // `Reflect` metadata polyfill the passkey library needs was dropped from the build and every
+    // passkey route failed (server/plugins/reflect-metadata.ts). Added to Nitro's own defaults.
+    moduleSideEffects: ['reflect-metadata/'],
     // Scheduled jobs (ADR-0002: server/tasks/). Each cron here must also be
     // listed under `triggers.crons` in wrangler.jsonc, which is kept by hand.
     experimental: { tasks: true },

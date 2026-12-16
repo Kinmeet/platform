@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { findRole, roleKey, type PublishedRole } from '#shared/forms/roles'
+import { roleKey } from '#shared/forms/roles'
 import { hasPage } from '#shared/site-nav'
 
 // One page per published role (W4, #13). Draft and unknown roles are a 404,
@@ -7,11 +7,7 @@ import { hasPage } from '#shared/site-nav'
 const { t } = useI18n()
 const route = useRoute()
 
-const found = findRole(String(route.params.role))
-if (!found?.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
-const role: PublishedRole = found
+const role = requirePublishedRole(route.params.role)
 const key = roleKey(role.slug)
 
 // Hidden until their pages exist, so nothing here is a dead link (W10).

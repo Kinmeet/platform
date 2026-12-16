@@ -14,6 +14,7 @@
  * opened only by `readPerson`, for a screen that shows them; lookups go
  * through the blind index.
  */
+import type { BatchItem } from 'drizzle-orm/batch'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import { blindIndex, normaliseAddress } from '../crypto/blind-index'
 import { open, seal } from '../crypto/envelope'
@@ -118,6 +119,7 @@ export async function invitePerson(
   input: NewPerson,
   actorId: string,
   now: number = nowSeconds(),
+  also: (personId: string) => BatchItem<'sqlite'>[] = () => [],
 ): Promise<string> {
   const id = crypto.randomUUID()
   const callName = cleanCallName(input.callName)
@@ -141,23 +143,30 @@ export async function invitePerson(
     throw new IdentityError('mailbox_taken')
   }
 
-  await store.db.insert(people).values({
-    id,
-    kind: input.kind,
-    oidcSub: input.kind === 'managed' ? (input.oidcSub ?? null) : null,
-    callNameSealed: await seal(store.ring, { table: 'people', id, column: 'call_name' }, callName),
-    loginEmailSealed: await seal(
-      store.ring,
-      { table: 'people', id, column: 'login_email' },
-      address,
-    ),
-    loginEmailBidx: bidx,
-    mailboxLocal: mailbox,
-    status: 'invited',
-    createdAt: now,
-    createdBy: actorId,
-    deleteAfter: invitedDeleteAfter(now),
-  })
+  await store.db.batch([
+    store.db.insert(people).values({
+      id,
+      kind: input.kind,
+      oidcSub: input.kind === 'managed' ? (input.oidcSub ?? null) : null,
+      callNameSealed: await seal(
+        store.ring,
+        { table: 'people', id, column: 'call_name' },
+        callName,
+      ),
+      loginEmailSealed: await seal(
+        store.ring,
+        { table: 'people', id, column: 'login_email' },
+        address,
+      ),
+      loginEmailBidx: bidx,
+      mailboxLocal: mailbox,
+      status: 'invited',
+      createdAt: now,
+      createdBy: actorId,
+      deleteAfter: invitedDeleteAfter(now),
+    }),
+    ...also(id),
+  ])
   return id
 }
 
@@ -256,23 +265,39 @@ export async function suspendPerson(
   store: IdentityStore,
   id: string,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
-  const result = await store.db
-    .update(people)
-    .set({ status: 'suspended', suspendedAt: now })
-    .where(and(eq(people.id, id), ne(people.status, 'closed')))
-    .returning({ id: people.id })
+  // Checked first, so statements in `also` (an audit entry) never run for nothing.
+  const row = await getPerson(store, id)
+  if (!row || row.status === 'closed') throw new IdentityError('person_not_found')
+  const [result] = await store.db.batch([
+    store.db
+      .update(people)
+      .set({ status: 'suspended', suspendedAt: now })
+      .where(and(eq(people.id, id), ne(people.status, 'closed')))
+      .returning({ id: people.id }),
+    ...also,
+  ])
   if (result.length === 0) throw new IdentityError('person_not_found')
   await endSessionsFor(store, id)
 }
 
 /** Lifts a suspension; the person is active again from their next sign-in. */
-export async function unsuspendPerson(store: IdentityStore, id: string): Promise<void> {
-  const result = await store.db
-    .update(people)
-    .set({ status: 'active', suspendedAt: null })
-    .where(and(eq(people.id, id), eq(people.status, 'suspended')))
-    .returning({ id: people.id })
+export async function unsuspendPerson(
+  store: IdentityStore,
+  id: string,
+  also: BatchItem<'sqlite'>[] = [],
+): Promise<void> {
+  const row = await getPerson(store, id)
+  if (!row || row.status !== 'suspended') throw new IdentityError('person_not_found')
+  const [result] = await store.db.batch([
+    store.db
+      .update(people)
+      .set({ status: 'active', suspendedAt: null })
+      .where(and(eq(people.id, id), eq(people.status, 'suspended')))
+      .returning({ id: people.id }),
+    ...also,
+  ])
   if (result.length === 0) throw new IdentityError('person_not_found')
 }
 
@@ -282,18 +307,25 @@ export async function unsuspendPerson(store: IdentityStore, id: string): Promise
  * the caller runs in the same request, and which itself needs two people for
  * the safeguarding lead's role), and the record is deleted 30 days later
  * (D-47). Call `endAllRoles` first, so a refusal there leaves the account
- * open.
+ * open. Statements in `also` (ending the roles, the audit entry) commit in
+ * the same batch.
  */
 export async function closePerson(
   store: IdentityStore,
   id: string,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
-  const result = await store.db
-    .update(people)
-    .set({ status: 'closed', closedAt: now, deleteAfter: closedDeleteAfter(now) })
-    .where(and(eq(people.id, id), ne(people.status, 'closed')))
-    .returning({ id: people.id })
+  const row = await getPerson(store, id)
+  if (!row || row.status === 'closed') throw new IdentityError('person_not_found')
+  const [result] = await store.db.batch([
+    store.db
+      .update(people)
+      .set({ status: 'closed', closedAt: now, deleteAfter: closedDeleteAfter(now) })
+      .where(and(eq(people.id, id), ne(people.status, 'closed')))
+      .returning({ id: people.id }),
+    ...also,
+  ])
   if (result.length === 0) throw new IdentityError('person_not_found')
   await endSessionsFor(store, id)
 }

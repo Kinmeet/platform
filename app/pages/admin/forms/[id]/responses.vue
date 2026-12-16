@@ -4,7 +4,8 @@
 // every look is audited there. From here a response moves on through the form's stages, is passed
 // to safeguarding (SG6) or is deleted before its date, and every response can be exported to a
 // spreadsheet file, after a check that says what the file holds. A response at a stage that asks
-// for review shows its reviews, and lets its reviewers vote or mark it.
+// for review shows its reviews, and lets its reviewers vote or mark it. Only the actions the
+// reader's permissions allow are offered (#254); the server checks each one again.
 import {
   RECEIVED,
   isDecision,
@@ -29,6 +30,13 @@ interface Detail extends Summary {
   answers: Record<string, unknown>
   moves: { transition: string; from: string; to: string; reason: string | null; at: number }[]
 }
+interface Can {
+  move: boolean
+  decide: boolean
+  export: boolean
+  delete: boolean
+  handOver: boolean
+}
 interface Loaded {
   ok: true
   form: { id: string; slug: string }
@@ -51,10 +59,20 @@ const {
   error,
   status,
   refresh,
-} = useFetch<{ ok: true; responses: Summary[] }>(() => `${base.value}/responses`, {
+} = useFetch<{ ok: true; responses: Summary[]; can: Can }>(() => `${base.value}/responses`, {
   server: false,
   key: `admin:responses:${id.value}`,
 })
+const can = computed<Can>(
+  () =>
+    list.value?.can ?? {
+      move: false,
+      decide: false,
+      export: false,
+      delete: false,
+      handOver: false,
+    },
+)
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 useHead({
@@ -151,10 +169,17 @@ watch(
 const pages = computed(() =>
   open.value ? formsAnswerPages(open.value.definition, open.value.response.answers, t) : [],
 )
+// A decision is offered to those who may decide, any other move to those who may move.
 const moves = computed<Transition[]>(() =>
-  open.value ? movesFrom(open.value.definition, open.value.response.stage, 'staff') : [],
+  open.value
+    ? movesFrom(open.value.definition, open.value.response.stage, 'staff').filter((m) =>
+        isDecision(open.value!.definition, m) ? can.value.decide : can.value.move,
+      )
+    : [],
 )
-const canPass = computed(() => (open.value ? hasFreeText(open.value.definition) : false))
+const canPass = computed(
+  () => can.value.handOver && (open.value ? hasFreeText(open.value.definition) : false),
+)
 // Every decision needs a reason on the server, whatever its move says (Ezra, #182).
 const asksReason = (m: Transition) =>
   !!open.value && (isDecision(open.value.definition, m) || m.needsReason === true)
@@ -368,7 +393,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
             </button>
           </li>
         </ol>
-        <div v-if="(list?.responses.length ?? 0) > 0" class="forms-publish__actions">
+        <div v-if="can.export && (list?.responses.length ?? 0) > 0" class="forms-publish__actions">
           <UButton
             v-if="!confirmExport"
             :id="`${uid}-export`"
@@ -472,7 +497,8 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
 
         <template
           v-if="
-            retentionBase === 'replied' || (retentionBase === 'outcome_told' && decided && !told)
+            can.move &&
+            (retentionBase === 'replied' || (retentionBase === 'outcome_told' && decided && !told))
           "
         >
           <h3>{{ t('forms.responses.events.heading') }}</h3>
@@ -489,8 +515,8 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           </div>
         </template>
 
-        <h3>{{ t('forms.responses.other_actions') }}</h3>
-        <div class="forms-publish__actions">
+        <h3 v-if="canPass || can.delete">{{ t('forms.responses.other_actions') }}</h3>
+        <div v-if="canPass || can.delete" class="forms-publish__actions">
           <template v-if="canPass">
             <UButton
               v-if="!confirmHandOver"
@@ -516,29 +542,33 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               />
             </div>
           </template>
-          <UButton
-            v-if="!confirmDelete"
-            :id="`${uid}-delete`"
-            variant="outline"
-            color="error"
-            :disabled="busy"
-            :label="t('forms.responses.delete')"
-            @click="ask('delete')"
-          />
-          <div v-else role="group" :aria-labelledby="`${uid}-delete-check`">
-            <p :id="`${uid}-delete-check`" tabindex="-1">{{ t('forms.responses.delete_check') }}</p>
+          <template v-if="can.delete">
             <UButton
+              v-if="!confirmDelete"
+              :id="`${uid}-delete`"
+              variant="outline"
               color="error"
-              :loading="busy"
-              :label="t('forms.responses.delete_yes')"
-              @click="remove"
+              :disabled="busy"
+              :label="t('forms.responses.delete')"
+              @click="ask('delete')"
             />
-            <UButton
-              variant="ghost"
-              :label="t('forms.responses.cancel')"
-              @click="cancel('delete')"
-            />
-          </div>
+            <div v-else role="group" :aria-labelledby="`${uid}-delete-check`">
+              <p :id="`${uid}-delete-check`" tabindex="-1">
+                {{ t('forms.responses.delete_check') }}
+              </p>
+              <UButton
+                color="error"
+                :loading="busy"
+                :label="t('forms.responses.delete_yes')"
+                @click="remove"
+              />
+              <UButton
+                variant="ghost"
+                :label="t('forms.responses.cancel')"
+                @click="cancel('delete')"
+              />
+            </div>
+          </template>
         </div>
       </section>
     </div>

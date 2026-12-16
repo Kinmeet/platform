@@ -14,6 +14,7 @@ import {
   type Evaluation,
   type Locale,
 } from '../../shared/forms/engine'
+import { ukToday } from '../../shared/dates'
 import { hasFreeText } from '../../shared/forms/policy'
 import { findPurpose } from '../../shared/privacy/purposes'
 import type { P4Role } from '../../shared/privacy/roles'
@@ -39,11 +40,6 @@ import type { StoredForm, StoredVersion } from './store'
  * and its retention. The engine decides what is kept; nothing the browser sent is stored without
  * going through `evaluate` first.
  */
-
-/** Today in UK time, as the engine reads dates. The engine never reads a clock itself. */
-export function ukToday(now = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now)
-}
 
 /** Whether a form is taking responses at this moment. */
 export function isOpen(form: StoredForm, now = nowSeconds()): boolean {
@@ -496,11 +492,12 @@ export async function exportResponses(
 }
 
 export type MoveResult =
-  'moved' | 'not_found' | 'not_open' | 'reason_needed' | 'decide_needed' | 'changed'
+  'moved' | 'not_found' | 'not_open' | 'reason_needed' | 'decide_needed' | 'move_needed' | 'changed'
 
 /**
  * A staff move from the response's stage. A move to an approved or declined stage is a decision:
- * it needs `canDecide` and a reason, and records when it was decided. A move never changes the
+ * it needs `canDecide` and a reason, and records when it was decided. Any other move needs
+ * `canMove`, so someone who may only decide records outcomes and nothing else. A move never changes the
  * deletion date: only the event the purpose counts from does (`recordEvent`).
  */
 export async function moveResponse(
@@ -508,7 +505,7 @@ export async function moveResponse(
   version: StoredVersion,
   responseId: string,
   input: { transition: unknown; reason: unknown },
-  actor: { id: string; canDecide: boolean },
+  actor: { id: string; canMove: boolean; canDecide: boolean },
   now = nowSeconds(),
 ): Promise<MoveResult> {
   const row = await db
@@ -522,6 +519,7 @@ export async function moveResponse(
   if (!move) return 'not_open'
   const decision = isDecision(version.definition, move)
   if (decision && !actor.canDecide) return 'decide_needed'
+  if (!decision && !actor.canMove) return 'move_needed'
   const reason =
     typeof input.reason === 'string' && input.reason.trim()
       ? input.reason.trim().slice(0, 2000)

@@ -14,8 +14,12 @@ import type {
   Question,
   QuestionType,
   Row,
+  Stage,
+  Transition,
+  Workflow,
 } from '../engine/types'
 import { kindOfQuestion } from '../engine/values'
+import { isDecision } from '../engine/workflow'
 import { classRank, minimumClass } from '../policy'
 
 export const CHOICE_TYPES: readonly QuestionType[] = [
@@ -459,4 +463,158 @@ export function calculationInputs(
     (c) => c.id !== self && ['number', 'money', 'percent'].includes(c.type),
   )
   return { questions, groups, calculations }
+}
+
+// ---- stages and the moves between them ----
+
+/**
+ * A key no other stage or move uses, such as `stage_3`. Keys are made once and never follow the
+ * names, because stored responses keep them.
+ */
+export function freshKey(prefix: string, taken: readonly string[]): string {
+  let n = taken.length + 1
+  while (taken.includes(`${prefix}_${n}`)) n++
+  return `${prefix}_${n}`
+}
+
+/**
+ * Every decision asks for a reason, as the server requires (ADR-0011), so the author can't turn it
+ * off; any other move doesn't ask (Theo and Ezra, #183).
+ */
+function keepReason(def: Definition, w: Workflow, m: Transition) {
+  if (isDecision({ ...def, workflow: w }, m)) m.needsReason = true
+  else delete m.needsReason
+}
+
+/**
+ * Changes the workflow in place on a copy. Any change can make a move a decision or stop it being
+ * one (a stage's kind, a move's end), so every move is tidied after each change, not only the one
+ * edited (Theo, #183). A workflow left with no stages goes altogether.
+ */
+export function changeWorkflow(def: Definition, edit: (w: Workflow) => void): Definition {
+  const next = copy(def)
+  if (!next.workflow) next.workflow = { stages: [], transitions: [] }
+  edit(next.workflow)
+  for (const m of next.workflow.transitions) keepReason(next, next.workflow, m)
+  if (!next.workflow.stages.length) delete next.workflow
+  return next
+}
+
+/** The words of the starter workflow, by key; the builder gives them in the author's language. */
+export type StarterWords = (
+  key: 'received' | 'in_review' | 'approved' | 'declined' | 'start_review' | 'approve' | 'decline',
+) => string
+
+/** The stages most forms need: received, in review, then accepted or declined. */
+export const startWorkflow = (def: Definition, name: StarterWords): Definition =>
+  changeWorkflow(def, (w) => {
+    w.stages = [
+      { key: 'received', name: name('received'), kind: 'pending' },
+      { key: 'in_review', name: name('in_review'), kind: 'in_review' },
+      { key: 'approved', name: name('approved'), kind: 'approved' },
+      { key: 'declined', name: name('declined'), kind: 'declined' },
+    ]
+    w.transitions = [
+      {
+        key: 'start_review',
+        from: 'received',
+        to: 'in_review',
+        label: name('start_review'),
+        who: 'staff',
+      },
+      { key: 'approve', from: 'in_review', to: 'approved', label: name('approve'), who: 'staff' },
+      { key: 'decline', from: 'in_review', to: 'declined', label: name('decline'), who: 'staff' },
+    ]
+  })
+
+/** Takes every stage and move away, so responses are received and that is the end of it. */
+export const removeWorkflow = (def: Definition): Definition =>
+  changeWorkflow(def, (w) => {
+    w.stages = []
+    w.transitions = []
+  })
+
+/** Changes one stage in place on a copy. */
+export const changeStage = (def: Definition, key: string, edit: (s: Stage) => void): Definition =>
+  changeWorkflow(def, (w) => {
+    const s = w.stages.find((x) => x.key === key)
+    if (s) edit(s)
+  })
+
+/** A new, unnamed stage at the end, waiting by default. */
+export const addStage = (def: Definition): Definition =>
+  changeWorkflow(def, (w) => {
+    w.stages.push({
+      key: freshKey(
+        'stage',
+        w.stages.map((s) => s.key),
+      ),
+      name: '',
+      kind: 'pending',
+    })
+  })
+
+/** Moves a stage up or down the list. The first stage is where a response starts. */
+export function moveStage(def: Definition, key: string, by: number): Definition {
+  const stages = def.workflow?.stages ?? []
+  const from = stages.findIndex((s) => s.key === key)
+  const to = from + by
+  if (from < 0 || to < 0 || to >= stages.length) return def
+  return changeWorkflow(def, (w) => {
+    const [moved] = w.stages.splice(from, 1)
+    w.stages.splice(to, 0, moved!)
+  })
+}
+
+/** Takes a stage away. A move to or from a stage that is gone goes with it. */
+export function removeStage(def: Definition, key: string): Definition {
+  if (!def.workflow?.stages.some((s) => s.key === key)) return def
+  return changeWorkflow(def, (w) => {
+    w.stages = w.stages.filter((s) => s.key !== key)
+    w.transitions = w.transitions.filter((m) => m.from !== key && m.to !== key)
+  })
+}
+
+/** A stage's own status words, or none when left empty. */
+export const setStageStatus = (def: Definition, key: string, status: string): Definition =>
+  changeStage(def, key, (s) => {
+    if (status) s.status = status
+    else delete s.status
+  })
+
+/** Changes one move in place on a copy. */
+export const changeTransition = (
+  def: Definition,
+  key: string,
+  edit: (m: Transition) => void,
+): Definition =>
+  changeWorkflow(def, (w) => {
+    const m = w.transitions.find((x) => x.key === key)
+    if (m) edit(m)
+  })
+
+/** A new, unlabelled move made by staff, from the first stage to the second. Needs two stages. */
+export function addTransition(def: Definition): Definition {
+  const stages = def.workflow?.stages ?? []
+  if (stages.length < 2) return def
+  return changeWorkflow(def, (w) => {
+    w.transitions.push({
+      key: freshKey(
+        'move',
+        w.transitions.map((m) => m.key),
+      ),
+      from: stages[0]!.key,
+      to: stages[1]!.key,
+      label: '',
+      who: 'staff',
+    })
+  })
+}
+
+/** Takes a move away. */
+export function removeTransition(def: Definition, key: string): Definition {
+  if (!def.workflow?.transitions.some((m) => m.key === key)) return def
+  return changeWorkflow(def, (w) => {
+    w.transitions = w.transitions.filter((m) => m.key !== key)
+  })
 }
