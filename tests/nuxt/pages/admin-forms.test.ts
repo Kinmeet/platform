@@ -15,6 +15,8 @@ import type { Definition } from '../../../shared/forms/engine'
 const FORM_ID = '00000000-0000-4000-8000-00000000f0aa'
 /** A published form with no draft, so the builder must start from the live revision. */
 const LIVE_ID = '00000000-0000-4000-8000-00000000f0bb'
+/** A form whose version waits for a second approver, so the builder is locked. */
+const PENDING_ID = '00000000-0000-4000-8000-00000000f0cc'
 
 const blank = (): Definition => ({
   format: 1,
@@ -118,6 +120,24 @@ registerEndpoint(`/api/admin/f/${LIVE_ID}/draft`, {
     saves.push(body)
     return { ok: true, revision: body.revision + 1 }
   }),
+})
+
+registerEndpoint(`/api/admin/f/${PENDING_ID}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    form: { id: PENDING_ID, slug: 'sample-pending', status: 'draft', liveVersion: null },
+    live: null,
+    working: {
+      id: 'version-pending',
+      state: 'pending',
+      number: null,
+      definition: start,
+      settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      editRevision: 5,
+    },
+    revision: 5,
+  })),
 })
 
 /** axe on the mounted screen, for the WCAG 2.2 AA rules a DOM without layout can check (Kit, #182). */
@@ -949,6 +969,52 @@ describe('form builder', () => {
     await flushPromises()
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement?.id).toMatch(/-remove-received$/)
+  })
+
+  it('moves and removes a page from its row, and hides the row tools while locked (#215)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    const outline = () => wrapper.find('.forms-outline')
+    // The page's name stays a word apart from anything after it in the button (Robin, #344).
+    expect(outline().find('.forms-outline__pick--page').element.textContent).toMatch(/^Page 1 /)
+    // The only page can't be removed.
+    expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeDefined()
+    await button(wrapper, 'Add a page').trigger('click')
+    await flushPromises()
+    expect(button(wrapper, 'Remove Page 1').attributes('disabled')).toBeUndefined()
+    expect(button(wrapper, 'Remove Page 2').attributes('disabled')).toBeUndefined()
+    const second = outline().findAll('.forms-outline__pick--page')[1]!.attributes('id')!
+    const moved = second.slice(second.indexOf('-pick-') + '-pick-'.length)
+    expect(moved).not.toBe('page-1')
+    // Now first, its up arrow is off, so focus is on its down arrow.
+    await button(wrapper, 'Move Page 2 up').trigger('click')
+    await flushPromises()
+    expect(outline().find('[role="status"]').text()).toBe('Moved Page 2.')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement?.id).toMatch(new RegExp(`-down-${moved}$`))
+
+    // While a version waits for a second approver, no row offers to move or remove anything.
+    const locked = await mount(FormBuilder, `/admin/forms/${PENDING_ID}`)
+    const labels = locked
+      .find('.forms-outline')
+      .findAll('button')
+      .map((b: { attributes: (name: string) => string | undefined }) => b.attributes('aria-label'))
+    expect(locked.find('.forms-outline__pick--page').exists()).toBe(true)
+    expect(labels.filter((l: string | undefined) => /^(Move|Remove) /.test(l ?? ''))).toEqual([])
+    expect(locked.find('.forms-outline .forms-outline__tools').exists()).toBe(false)
+  })
+
+  it('names the stage that moved, not the one that took its place (APP-10, #215)', async () => {
+    const wrapper = await mount(FormBuilder, `/admin/forms/${FORM_ID}`)
+    await button(wrapper, 'Stages').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'Add stages').trigger('click')
+    const status = () => wrapper.find('.forms-stages [role="status"]').text()
+    await button(wrapper, 'Move Accepted up').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Accepted.')
+    await button(wrapper, 'Move Received down').trigger('click')
+    await flushPromises()
+    expect(status()).toBe('Moved Received.')
   })
 
   it('keeps every decision asking for a reason, whatever made it one', async () => {

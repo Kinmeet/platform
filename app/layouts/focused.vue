@@ -10,6 +10,7 @@ import { findRole } from '#shared/forms/roles'
 const { t } = useI18n()
 const route = useRoute()
 const sent = useFormSent()
+const allowLeaving = useAllowLeaving()
 const leaveTo = computed(() => {
   const slug = route.params.role
   const role = typeof slug === 'string' ? findRole(slug) : undefined
@@ -25,7 +26,8 @@ const leaveTo = computed(() => {
       <NuxtLink v-if="sent" to="/roles" class="site-header__leave">
         {{ t('apply.sent.back_to_roles') }}
       </NuxtLink>
-      <NuxtLink v-else :to="leaveTo" class="site-header__leave">
+      <!-- Its words already say the answers won't be kept, so it doesn't ask again (#216). -->
+      <NuxtLink v-else :to="leaveTo" class="site-header__leave" @click="allowLeaving">
         {{ t('site.leave') }}
       </NuxtLink>
     </header>
