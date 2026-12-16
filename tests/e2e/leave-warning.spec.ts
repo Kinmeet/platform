@@ -7,14 +7,19 @@ import { useTurnstileStandIn } from './turnstile'
 import { welshFormPath, welshText } from './welsh-form'
 
 // Leaving a public form with answers typed but not sent asks first (APP-17, #216). A link within
-// the site asks in our words; a reload or closing the tab gets the browser's own question. Nothing
-// asks when nothing was typed, once the answers are sent, on an ending, or from the application's
-// Leave link, whose words already say the answers won't be kept. A form's language switch reloads
-// the page, so it asks in our words first. Answers are made up.
+// the site, the application's Cancel link included, asks in the site's own dialog (#373); a
+// reload or closing the tab gets the browser's own question. Nothing asks when nothing was typed,
+// once the answers are sent, or on an ending. A form's language switch reloads the page, so it
+// asks in the dialog first. Answers are made up.
 const fill = en.forms.fill
 const hello = en.hello
 
-/** Every dialog the page opens, answered with `accept` (true leaves, false stays). */
+/** The site's own leave dialog. */
+const leaveDialog = (page: Page) => page.getByRole('dialog', { name: fill.leave_confirm.title })
+const languageDialog = (page: Page) =>
+  page.getByRole('dialog', { name: fill.language_confirm.title })
+
+/** Every browser dialog the page opens, answered with `accept` (true leaves, false stays). */
 function answerDialogs(page: Page, accept: boolean) {
   const seen: { type: string; message: string }[] = []
   page.on('dialog', async (dialog) => {
@@ -45,8 +50,26 @@ test.describe('say hello', () => {
     const name = page.getByLabel(/What should we call you/)
     await name.fill('Test Person')
     await firstBannerLink(page).click()
-    await expect.poll(() => dialogs.length).toBe(1)
-    expect(dialogs[0]).toEqual({ type: 'confirm', message: fill.leave_warning })
+    const dialog = leaveDialog(page)
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText(fill.leave_confirm.body)
+    // Staying is the safe choice, so it has the focus first.
+    const stay = dialog.getByRole('button', { name: fill.leave_confirm.stay, exact: true })
+    await expect(stay).toBeFocused()
+    await stay.click()
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL(/\/say-hello$/)
+    await expect(name).toHaveValue('Test Person')
+    expect(dialogs).toEqual([])
+  })
+
+  test('stays when the dialog is closed with Escape', async ({ page }) => {
+    const name = page.getByLabel(/What should we call you/)
+    await name.fill('Test Person')
+    await firstBannerLink(page).click()
+    await expect(leaveDialog(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(leaveDialog(page)).toBeHidden()
     await expect(page).toHaveURL(/\/say-hello$/)
     await expect(name).toHaveValue('Test Person')
   })
@@ -55,9 +78,10 @@ test.describe('say hello', () => {
     const dialogs = answerDialogs(page, true)
     await page.getByLabel(/What should we call you/).fill('Test Person')
     await firstBannerLink(page).click()
+    await leaveDialog(page).getByRole('button', { name: fill.leave_confirm.leave }).click()
     await expect(page).not.toHaveURL(/\/say-hello$/)
     await page.waitForLoadState('load')
-    expect(dialogs.map((d) => d.type)).toEqual(['confirm'])
+    expect(dialogs).toEqual([])
   })
 
   test('has the browser ask before a reload loses typed answers', async ({ page }) => {
@@ -116,16 +140,31 @@ test.describe('the trustee application', () => {
     await page.getByRole('checkbox').check()
   }
 
-  test('leaves by its Leave link without asking, since the link says so', async ({ page }) => {
+  test('Cancel leaves straight away when nothing was filled in', async ({ page }) => {
+    const dialogs = answerDialogs(page, false)
+    await page.getByRole('link', { name: en.site.leave }).click()
+    await expect(page).toHaveURL(/\/roles\/trustee$/)
+    await expect(leaveDialog(page)).toHaveCount(0)
+    expect(dialogs).toEqual([])
+  })
+
+  test('Cancel asks first once something is filled in, then leaves on a yes', async ({ page }) => {
     const dialogs = answerDialogs(page, false)
     await answerTheChecks(page, 'yes')
     await page.getByRole('link', { name: en.site.leave }).click()
+    const dialog = leaveDialog(page)
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: fill.leave_confirm.stay, exact: true }).click()
+    await expect(page).toHaveURL(/\/roles\/trustee\/apply$/)
+    await expect(page.getByRole('checkbox')).toBeChecked()
+    await page.getByRole('link', { name: en.site.leave }).click()
+    await dialog.getByRole('button', { name: fill.leave_confirm.leave }).click()
     await expect(page).toHaveURL(/\/roles\/trustee$/)
     await page.waitForLoadState('load')
     expect(dialogs).toEqual([])
   })
 
-  test('still asks on a reload after the Leave link is opened in a new tab', async ({ page }) => {
+  test('still asks on a reload after the Cancel link is opened in a new tab', async ({ page }) => {
     const dialogs = answerDialogs(page, true)
     await answerTheChecks(page, 'yes')
     const opened = page.context().waitForEvent('page')
@@ -188,20 +227,23 @@ test.describe('a form in two languages', () => {
     const dialogs = answerDialogs(page, false)
     await answer(page).check()
     await cymraeg(page).click()
-    await expect.poll(() => dialogs.length).toBe(1)
-    expect(dialogs[0]).toEqual({ type: 'confirm', message: fill.language_warning })
+    const dialog = languageDialog(page)
+    await expect(dialog).toContainText(fill.language_confirm.body)
+    await dialog.getByRole('button', { name: fill.leave_confirm.stay, exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`${welshFormPath}$`))
     await expect(answer(page)).toBeChecked()
+    expect(dialogs).toEqual([])
   })
 
   test('switches when told to, and the reload does not ask again', async ({ page }) => {
     const dialogs = answerDialogs(page, true)
     await answer(page).check()
     await cymraeg(page).click()
+    await languageDialog(page).getByRole('button', { name: fill.language_confirm.leave }).click()
     await expect(page).toHaveURL(/\?lang=cy$/)
     await waitForApp(page)
     await expect(page.getByText(welshText.question)).toBeVisible()
-    expect(dialogs.map((d) => d.type)).toEqual(['confirm'])
+    expect(dialogs).toEqual([])
   })
 
   test('switches without asking when nothing was chosen', async ({ page }) => {
