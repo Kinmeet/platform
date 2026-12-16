@@ -2338,6 +2338,21 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       ])
       const rows = await reviewRows(mixed)
       expect(rows).toHaveLength(1)
+      // The other way round: a vote then a conflict from the other sign-in, and two conflicts.
+      const reverse = await started()
+      const [mail3, person3] = await viewers('racereverse')
+      await Promise.all([
+        saveReview(env.DB, definition, reverse, person3!, { vote: 'for' }),
+        declareConflict(env.DB, definition, reverse, mail3!),
+      ])
+      expect(await reviewRows(reverse)).toHaveLength(1)
+      const twice = await started()
+      const [mail4, person4] = await viewers('racetwice')
+      await Promise.all([
+        declareConflict(env.DB, definition, twice, mail4!),
+        declareConflict(env.DB, definition, twice, person4!),
+      ])
+      expect(await reviewRows(twice)).toMatchObject([{ status: 'conflicted' }])
     })
 
     it('leaves a response out of an export, and refuses its deletion, under either sign-in', async () => {
