@@ -339,7 +339,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       ]"
       @update:model-value="model = $event === 'true'"
     />
-    <!-- The tile holds only the box, its statement and any hint, as before the engine. -->
+    <!-- The tile holds only the box, its statement and any hint, as before the engine. The
+         statement is in regular weight, as before the engine: it is a sentence to read, not a
+         short answer like a radio tile's. -->
     <UCheckbox
       v-else-if="q.type === 'consent'"
       :model-value="model === true"
@@ -347,7 +349,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :description="q.help"
       :required="required"
       :aria-invalid="error ? 'true' : undefined"
-      :ui="{ root: choiceUi }"
+      :ui="{ root: choiceUi, label: 'font-normal' }"
       @update:model-value="model = $event === true ? true : undefined"
     >
       <template #label>
@@ -548,7 +550,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :label="name"
       :description="q.help"
       :required="required"
-      :ui="{ root: choiceUi }"
+      :ui="{ root: choiceUi, label: 'font-normal' }"
       @update:model-value="model = $event === true ? true : undefined"
     >
       <template #label>
