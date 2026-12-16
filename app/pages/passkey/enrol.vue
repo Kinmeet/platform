@@ -57,43 +57,52 @@ async function enrol() {
   }
 }
 
-useHead({
-  title: () => t('passkey.enrol.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'sign-in' })
+
+useHead({ title: () => t('passkey.enrol.title') })
 </script>
 
 <template>
-  <div class="statement-page">
-    <h1>{{ t('passkey.enrol.title') }}</h1>
-    <p>{{ t('passkey.enrol.intro') }}</p>
-    <p v-if="kind === 'recovery' && !done">{{ t('passkey.enrol.recoveryNote') }}</p>
+  <SignInShell :title="t('passkey.enrol.title')">
+    <template #intro>
+      <p>{{ t('passkey.enrol.intro') }}</p>
+      <p v-if="kind === 'recovery' && !done">{{ t('passkey.enrol.recoveryNote') }}</p>
+    </template>
 
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
         variant="subtle"
+        icon="i-lucide-circle-alert"
         :title="t(`passkey.problem.${failure}`)"
       />
       <UAlert
         v-if="done"
         color="success"
         variant="subtle"
+        icon="i-lucide-circle-check"
         :title="done === 'recovery' ? t('passkey.enrol.doneRecovery') : t('passkey.enrol.done')"
       />
     </div>
 
-    <p v-if="done">
-      <UButton id="passkey-next" to="/sign-in" :label="t('passkey.enrol.signIn')" />
-    </p>
-    <p v-else-if="ready && token && failure !== 'link_expired'">
-      <UButton
-        id="passkey-button"
-        :loading="busy"
-        :label="t('passkey.enrol.button')"
-        @click="enrol"
-      />
-    </p>
-  </div>
+    <UButton
+      v-if="done"
+      id="passkey-next"
+      to="/sign-in"
+      block
+      size="lg"
+      :label="t('passkey.enrol.signIn')"
+    />
+    <UButton
+      v-else-if="ready && token && failure !== 'link_expired'"
+      id="passkey-button"
+      block
+      size="lg"
+      icon="i-lucide-key-round"
+      :loading="busy"
+      :label="t('passkey.enrol.button')"
+      @click="enrol"
+    />
+  </SignInShell>
 </template>

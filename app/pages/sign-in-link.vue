@@ -51,36 +51,40 @@ async function signIn() {
   }
 }
 
-useHead({
-  title: () => t('signInLink.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+definePageMeta({ layout: 'sign-in' })
+
+useHead({ title: () => t('signInLink.title') })
 </script>
 
 <template>
-  <div class="statement-page">
-    <h1>{{ t('signInLink.title') }}</h1>
-    <p>{{ t('signInLink.intro') }}</p>
-
+  <SignInShell :title="t('signInLink.title')" :intro="t('signInLink.intro')">
     <div id="sign-in-link-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
         v-if="failure"
         color="error"
         variant="subtle"
+        icon="i-lucide-circle-alert"
         :title="t(`signInLink.problem.${failure}`)"
       />
     </div>
 
-    <p v-if="token">
-      <UButton
-        id="sign-in-link-button"
-        :loading="busy"
-        :label="t('signInLink.button')"
-        @click="signIn"
-      />
-    </p>
-    <p v-else>
-      <UButton to="/sign-in" variant="outline" :label="t('signInLink.again')" />
-    </p>
-  </div>
+    <UButton
+      v-if="token"
+      id="sign-in-link-button"
+      block
+      size="lg"
+      icon="i-lucide-log-in"
+      :loading="busy"
+      :label="t('signInLink.button')"
+      @click="signIn"
+    />
+    <UButton
+      v-else
+      to="/sign-in"
+      block
+      size="lg"
+      variant="outline"
+      :label="t('signInLink.again')"
+    />
+  </SignInShell>
 </template>
