@@ -12,7 +12,7 @@ import { useDb } from '../../utils/db/env'
  * it. It lists the say hello forms this person may read (the live version has the say hello
  * purpose and names one of their roles as a reader) and gives the overview of one: the `form` asked
  * for, else the first open one, else the first. `show` is `waiting`, `replied` or `all`. The
- * overview is audited like the response list. `setup` names a say hello form not published yet,
+ * overview is audited as `view_say_hello`. `setup` names a say hello form not published yet,
  * for someone who may edit it. `can` tells the screen which actions to offer; each action's own
  * route checks again.
  */

@@ -4,7 +4,7 @@
 // over the list from the side, so the list stays where it was. The answers come from the
 // response's own route, which checks and audits the read; each action's route checks again.
 import { helloFields } from '#shared/forms/hello'
-import type { Definition } from '#shared/forms/engine'
+import { questionsOf, type Definition } from '#shared/forms/engine'
 
 interface Detail {
   id: string
@@ -35,6 +35,8 @@ const detail = ref<{ response: Detail; definition: Definition } | null>(null)
 const loading = ref(false)
 const busy = ref(false)
 const problem = ref<{ text: string; stepUp?: boolean } | null>(null)
+// What was just done, said inside the panel: the page behind it is hidden while it is open.
+const done = ref<string | null>(null)
 const confirm = ref<'delete' | 'hand_over' | null>(null)
 const base = computed(
   () =>
@@ -51,6 +53,7 @@ const refusalText = (code: string | null) =>
 async function load() {
   detail.value = null
   problem.value = null
+  done.value = null
   confirm.value = null
   if (!props.messageId) return
   loading.value = true
@@ -79,6 +82,25 @@ const answer = (id: string | null | undefined) => {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 const name = computed(() => answer(fields.value?.name) ?? t('admin.areas.hello.unnamed'))
+// Any answer besides the name and the message, so nothing someone wrote is missed before it is
+// passed to safeguarding, which hands over the whole response (SG6, Ezra, #397).
+const others = computed(() => {
+  if (!detail.value || !fields.value) return []
+  const shown = new Set([fields.value.name, fields.value.message])
+  return questionsOf(detail.value.definition)
+    .map(({ question }) => question)
+    .filter((q) => !shown.has(q.id))
+    .flatMap((q) => {
+      const value = detail.value!.response.answers[q.id]
+      if (value === undefined || value === null || value === '') return []
+      const text = Array.isArray(value)
+        ? value.join(', ')
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : String(value)
+      return [{ id: q.id, label: q.label, text }]
+    })
+})
 const replies = computed(
   () => detail.value?.response.moves.filter((m) => m.transition === '@replied') ?? [],
 )
@@ -113,16 +135,17 @@ async function cancel() {
   await focusFirst(`${uid}-${was}`)
 }
 
-async function act(path: string, body: Record<string, unknown> | undefined, done: string) {
+async function act(path: string, body: Record<string, unknown> | undefined, said: string) {
   if (!props.messageId || busy.value) return
   busy.value = true
   problem.value = null
   try {
     await $fetch(`${base.value}/${path}`, { method: 'POST', body })
     const gone = path !== 'event'
-    emit('changed', done, gone)
+    emit('changed', said, gone)
     if (!gone) {
       await load()
+      done.value = said
       await focusFirst(`${uid}-mark`, `${uid}-thread`)
     }
   } catch (failure) {
@@ -189,6 +212,17 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
             {{ answer(fields?.message) ?? t('admin.areas.hello.no_preview') }}
           </p>
         </li>
+        <li v-if="others.length" class="hello-conv__theirs">
+          <div class="hello-conv__others">
+            <p class="hello-conv__who">{{ t('admin.areas.hello.conversation.other_answers') }}</p>
+            <dl>
+              <div v-for="other in others" :key="other.id">
+                <dt>{{ other.label }}</dt>
+                <dd>{{ other.text }}</dd>
+              </div>
+            </dl>
+          </div>
+        </li>
         <li v-for="reply in replies" :key="reply.at" class="hello-conv__event">
           <time :datetime="iso(reply.at)">
             {{ t('admin.areas.hello.conversation.marked', { when: when(reply.at) }) }}
@@ -202,6 +236,9 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
 
     <template #footer>
       <div class="hello-conv__foot">
+        <div role="status" class="hello-conv__done">
+          <UAlert v-if="done" color="success" variant="subtle" :title="done" />
+        </div>
         <UAlert
           v-if="problem"
           :id="`${uid}-problem`"
@@ -306,6 +343,23 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
   border-radius: 18px 18px 18px 4px;
   background: var(--colour-elevated);
   box-shadow: var(--shadow-button-small);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.hello-conv__others {
+  max-width: 85%;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-field);
+  background: var(--colour-elevated);
+  font-size: var(--text-small);
+}
+.hello-conv__others dt {
+  font-weight: var(--weight-bold);
+}
+.hello-conv__others dd {
+  margin: 0 0 var(--space-2);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

@@ -1496,7 +1496,11 @@
           "hand_over_check": "Pass this message to the safeguarding lead? Only the lead and deputy will be able to read it, and the copy here is deleted. It can't be undone.",
           "delete_check": "Delete this message now, before its date? It can't be brought back. If we replied, it still counts under Replied.",
           "delete_yes": "Delete it",
-          "gone": "This message has been deleted or passed on, so it can't be opened."
+          "gone": "This message has been deleted or passed on, so it can't be opened.",
+          "other_answers": "Other answers"
+        },
+        "refusals": {
+          "step_up_required": "Closing or opening the form needs you to confirm it's you."
         }
       },
       "applications": {

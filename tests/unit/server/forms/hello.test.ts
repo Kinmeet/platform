@@ -4,6 +4,7 @@ import { HELLO_PAGE, helloOverview } from '../../../../server/forms/hello'
 import { PREVIEW_MAX, helloFields, previewOf } from '../../../../shared/forms/hello'
 import { deleteResponse, recordEvent, storeResponse } from '../../../../server/forms/responses'
 import { findForm, liveVersion } from '../../../../server/forms/store'
+import { openRoundStatement } from '../../../../server/forms/reviews'
 import { deleteExpiredRows } from '../../../../server/utils/db/deletion'
 import { addMonths } from '../../../../server/utils/retention'
 import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
@@ -56,7 +57,7 @@ async function send(
 const auditCount = async (formId: string) =>
   (
     await env.DB.prepare(
-      `SELECT count(*) AS n FROM audit_log WHERE action = 'view_form_responses' AND target_id = ?`,
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'view_say_hello' AND target_id = ?`,
     )
       .bind(formId)
       .first<{ n: number }>()
@@ -153,6 +154,25 @@ describe('helloOverview', () => {
       now: NOW,
     })
     expect(overview).toMatchObject({ waiting: 0, kept: 0, messages: [] })
+  })
+
+  it('leaves out a message the reader declared a conflict of interest on', async () => {
+    const hello = await helloForm()
+    const otter = await send(hello, 'Sample Otter', 'One.', NOW - DAY)
+    const kestrel = await send(hello, 'Test Kestrel', 'Two.', NOW)
+    await env.DB.batch([
+      openRoundStatement(env.DB, otter, 'received', NOW),
+      env.DB.prepare(
+        `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
+         SELECT ?, id, ?, ?, 'p0.Test Editor', 'conflicted', ? FROM forms_review_rounds
+         WHERE response_id = ?`,
+      ).bind(crypto.randomUUID(), otter, EDITOR, NOW, otter),
+    ])
+    const sdb = await sealedDb(env.DB)
+    const mine = await helloOverview(sdb, hello.form.id, EDITOR, { now: NOW })
+    expect(mine.messages.map((m) => m.id)).toEqual([kestrel])
+    const theirs = await helloOverview(sdb, hello.form.id, 'mail:usr_testother', { now: NOW })
+    expect(theirs.messages.map((m) => m.id)).toEqual([otter, kestrel])
   })
 
   it('audits each look at the list, naming the form', async () => {

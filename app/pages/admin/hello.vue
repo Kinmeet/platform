@@ -103,7 +103,10 @@ const nameOf = (m: HelloMessage) => m.callName ?? t('admin.areas.hello.unnamed')
 const openId = computed(() =>
   typeof route.query.message === 'string' ? route.query.message : null,
 )
-const said = ref<{ tone: 'success' | 'error'; text: string } | null>(null)
+const said = ref<{ tone: 'success' | 'error'; text: string; stepUp?: boolean } | null>(null)
+const confirmLink = computed(
+  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
+)
 function openMessage(id: string) {
   said.value = null
   void router.push({ query: { ...route.query, message: id } })
@@ -111,12 +114,17 @@ function openMessage(id: string) {
 async function closeMessage(focusId?: string) {
   const was = openId.value
   await router.push({ query: { ...route.query, message: undefined } })
-  await focusFirst(focusId ?? (was ? `hello-row-${was}` : undefined), 'hello-messages')
+  await focusFirst(focusId ?? (was ? `hello-row-${was}` : undefined), 'hello-messages-heading')
 }
+// The conversation says what happened itself while it is open, as the page behind a modal panel
+// is hidden from screen readers. Once a message is gone the panel closes first, so the page's
+// own status can be heard, and focus goes to the list's heading (Robin, #397).
 async function changed(text: string, gone: boolean) {
-  said.value = { tone: 'success', text }
+  if (gone) {
+    await closeMessage('hello-messages-heading')
+    said.value = { tone: 'success', text }
+  }
   await refresh()
-  if (gone) await closeMessage('hello-messages')
 }
 
 // Closing and opening the form, after a check that says what happens.
@@ -149,7 +157,13 @@ async function toggle() {
     confirming.value = false
     await focusFirst(toggleId)
   } catch (failure) {
-    said.value = { tone: 'error', text: refusalMessage(refusalOf(failure), { t, te }) }
+    // Opening and closing a form asks for a recent passkey check (Nadia, #397).
+    const code = refusalOf(failure)
+    said.value = {
+      tone: 'error',
+      text: refusalMessage(code, { t, te }, ['admin.areas.hello.refusals', BUILDER_REFUSALS]),
+      stepUp: code === 'step_up_required',
+    }
   } finally {
     toggling.value = false
   }
@@ -168,7 +182,11 @@ async function toggle() {
         variant="subtle"
         :title="said.text"
         class="mt-4"
-      />
+      >
+        <template v-if="said.stepUp" #description>
+          <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+        </template>
+      </UAlert>
     </div>
 
     <p v-if="loading" role="status" class="mt-6">{{ t('admin.areas.hello.loading') }}</p>
@@ -239,7 +257,9 @@ async function toggle() {
       </section>
 
       <section aria-labelledby="hello-messages-heading" class="mt-8">
-        <h2 id="hello-messages-heading">{{ t('admin.areas.hello.messages_heading') }}</h2>
+        <h2 id="hello-messages-heading" tabindex="-1">
+          {{ t('admin.areas.hello.messages_heading') }}
+        </h2>
         <nav :aria-label="t('admin.areas.hello.show')" class="hello-tabs">
           <NuxtLink
             v-for="s in SHOWS"
@@ -405,9 +425,6 @@ async function toggle() {
 </template>
 
 <style scoped>
-.hello-said:empty {
-  display: none;
-}
 .hello-tile__label {
   font-weight: var(--weight-bold);
   color: var(--colour-text-muted);

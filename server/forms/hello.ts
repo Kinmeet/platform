@@ -1,7 +1,7 @@
 import { helloFields, previewOf } from '../../shared/forms/hello'
 import { auditLogDeleteAfter, nowSeconds } from '../utils/retention'
 import { answerPlace, openStored, type SealedDb } from './sealing'
-import { publishedVersions } from './store'
+import { publishedVersions, sameSignInIds } from './store'
 
 /**
  * The say hello page (the founder's choice of 16 December 2026): how many messages are waiting
@@ -52,7 +52,7 @@ const showOf = (value: unknown): HelloShow =>
 
 /**
  * The say hello overview for one form. Messages past their deletion date are left out, as the
- * response list leaves them out (SRV-10, #226). Opening it is audited like the response list,
+ * response list leaves them out (SRV-10, #226). Opening it is audited as `view_say_hello` (migration 0029),
  * naming the form and never a row, before anything is read. Only the two answers the list shows
  * are opened; the address is not.
  */
@@ -65,11 +65,14 @@ export async function helloOverview(
   const { db, keys } = sdb
   const show = showOf(asked)
   const soon = now + SOON_DAYS * 24 * 60 * 60
+  // Someone who declared a conflict of interest on a message, under any id they sign in as, may
+  // not open it (#173, #340), so its name and start are not listed for them either (Nadia, #397).
+  const ids = JSON.stringify(await sameSignInIds(db, actor))
   const [, counts, form, rows] = await db.batch([
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-         VALUES (?, ?, ?, 'view_form_responses', 'forms_forms', ?, ?)`,
+         VALUES (?, ?, ?, 'view_say_hello', 'forms_forms', ?, ?)`,
       )
       .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
     db
@@ -90,12 +93,15 @@ export async function helloOverview(
         `SELECT id, version_id, received_at, replied_at, delete_after FROM forms_responses
          WHERE form_id = ?1 AND delete_after > ?2
            AND (?3 = 'all' OR (?3 = 'waiting') = (replied_at IS NULL))
+           AND NOT EXISTS (SELECT 1 FROM forms_reviews AS c WHERE c.response_id = forms_responses.id
+                           AND c.reviewer IN (SELECT value FROM json_each(?5))
+                           AND c.status = 'conflicted')
          ORDER BY CASE ?3 WHEN 'waiting' THEN received_at
                           WHEN 'replied' THEN -replied_at
                           ELSE -received_at END, id
          LIMIT ?4`,
       )
-      .bind(formId, now, show, HELLO_PAGE + 1),
+      .bind(formId, now, show, HELLO_PAGE + 1, ids),
   ])
   const count = (counts?.results?.[0] ?? {}) as {
     kept?: number

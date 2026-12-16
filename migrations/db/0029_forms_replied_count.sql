@@ -10,3 +10,9 @@ UPDATE forms_forms SET replied_count = (
   SELECT count(*) FROM forms_responses r
   WHERE r.form_id = forms_forms.id AND r.replied_at IS NOT NULL
 );
+
+-- The audit action for opening the say hello page's list, which shows each sender's call name
+-- and the start of their message, so it is told apart from the ids-only response list (Ezra,
+-- #397). One row, no rebuild (ADR-0019).
+INSERT INTO audit_actions (action, target_table, needs_target) VALUES
+  ('view_say_hello', 'forms_forms', 1);

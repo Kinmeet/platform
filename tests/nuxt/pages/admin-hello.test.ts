@@ -6,6 +6,18 @@ import { defineEventHandler, getQuery, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Hello from '../../../app/pages/admin/hello.vue'
 import { sayHello } from '../../../shared/forms/seeds/say-hello'
+import type { Definition } from '../../../shared/forms/engine'
+
+// Say hello with one more made-up question, to show an answer besides the name and message.
+const withExtra: Definition = structuredClone(sayHello)
+withExtra.pages[0]!.items.push({
+  kind: 'question',
+  id: 'extra',
+  key: 'extra',
+  type: 'text.short',
+  label: 'A made-up extra question',
+  dataClass: 'personal',
+})
 
 // The say hello page (the founder's choice of 16 December 2026): the tiles, the list and the
 // conversation, against made-up routes. Made-up names and messages only.
@@ -21,6 +33,7 @@ let setup: string | null
 let asked: Record<string, unknown>[]
 let posted: { path: string; body: unknown }[]
 let wrappers: { unmount: () => void }[] = []
+let answers: Record<string, unknown>
 
 const message = (id: string, callName: string, days: number, replied: number | null) => ({
   id,
@@ -33,6 +46,7 @@ const message = (id: string, callName: string, days: number, replied: number | n
 
 beforeEach(() => {
   clearNuxtData('admin:hello')
+  answers = { call_name: 'Sample Otter', message: 'Is there a meet\nnear the coast?' }
   refusal = null
   setup = null
   asked = []
@@ -80,10 +94,10 @@ registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}`, {
       id: OTTER,
       receivedAt: now() - 9 * DAY,
       address: 'sample.otter@example.org',
-      answers: { call_name: 'Sample Otter', message: 'Is there a meet\nnear the coast?' },
+      answers,
       moves: [],
     },
-    version: { number: 2, definition: sayHello },
+    version: { number: 2, definition: withExtra },
   })),
 })
 for (const path of ['event', 'safeguarding', 'delete'])
@@ -189,9 +203,49 @@ describe('say hello messages', () => {
     )!
     mark.click()
     await vi.waitFor(() => expect(posted).toEqual([{ path: 'event', body: { event: 'replied' } }]))
+    // Said inside the panel, as the page behind it is hidden while it is open.
     await vi.waitFor(() =>
-      expect(wrapper.text()).toContain('Marked as replied. It now shows under Replied.'),
+      expect(dialog.querySelector('[role="status"]')?.textContent).toContain(
+        'Marked as replied. It now shows under Replied.',
+      ),
     )
+    expect(wrapper.text()).not.toContain('Marked as replied. It now shows under Replied.')
+  })
+
+  it('shows every other answer, so nothing is missed before passing it on', async () => {
+    answers = { ...answers, extra: 'A made-up extra answer.' }
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        'A made-up extra answer.',
+      ),
+    )
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Other answers')
+  })
+
+  it('asks for the passkey again when closing the form needs it', async () => {
+    registerEndpoint(`/api/admin/f/${FORM}/status`, {
+      method: 'POST',
+      handler: defineEventHandler((event) => {
+        setResponseStatus(event, 403)
+        return { ok: false, error: 'step_up_required' }
+      }),
+    })
+    const wrapper = await mount()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Close the form for now')!
+      .trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Close it')!
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain(
+        "Closing or opening the form needs you to confirm it's you.",
+      ),
+    )
+    expect(wrapper.find('a[href^="/api/auth/sign-in?confirm=1"]').exists()).toBe(true)
   })
 
   it('asks for the passkey again when deleting needs it', async () => {
