@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { isFormRoute } from '#shared/routes'
 
-// The spam check on say hello and apply step 4 (S5, #20). The script loads
-// only when this component mounts, and only on a form route, because the
-// security policy allows Cloudflare's origin nowhere else. The form calls
+// The spam check on a form built in the forms builder, when its settings ask
+// for one (S5, #20, ADR-0011). The script loads only when this component
+// mounts, and only on a form route, because the security policy allows
+// Cloudflare's origin nowhere else. The form calls
 // getToken() when Send is pressed and reset() after every send. Place it
 // straight after the Send button, so the notice sits next to it.
 //
@@ -11,7 +12,7 @@ import { isFormRoute } from '#shared/routes'
 // confirmation as usual. This component only puts focus back on whatever
 // had it (normally Send) when the "tick the box" widget closes, so a
 // keyboard user isn't dropped at the top of the page (2.4.3).
-// `action` is the form's name: hello, apply, or a stored form's slug (ADR-0011).
+// `action` is the form's slug; the server checks the token was made for it.
 const props = defineProps<{ action: string }>()
 
 const { t, locale } = useI18n()
