@@ -1319,7 +1319,10 @@
         "edit_role": "Edit the role",
         "see_page": "See the application page",
         "not_yet": "Not taking applications yet ({n})",
-        "not_yet_lead": "These roles have no published application form, so nobody can apply for them yet.",
+        "not_yet_lead": "Nobody can apply for these yet. Each one says what it's waiting for.",
+        "address_taken": "Another form uses its address",
+        "see_other": "See that form",
+        "see_other_named": "See the form that uses the address for {role}",
         "no_form": "No questions yet",
         "unpublished": "Questions not published yet",
         "start": "Start the questions",
@@ -1332,12 +1335,13 @@
         "which_role_help": "Only roles without an application form are listed.",
         "address": "The form will be at /roles/{slug}/apply.",
         "purpose": "What kind of application?",
-        "purpose_help": "You can only choose a kind whose questions we've already agreed.",
+        "purpose_help": "Each kind is agreed for certain roles, and its privacy notice says which. Choose the one that covers this role. If none does, don't open applications yet: ask the trustees first.",
         "purpose_missing": "Choose the kind of application.",
         "empty_title": "No volunteer roles yet",
         "empty_lead": "Add a role first, then open applications for it here.",
+        "empty_lead_no_roles": "Someone who manages volunteer roles adds them. Once there is one, applications for it can be opened here.",
         "empty_action": "Go to volunteer roles",
-        "none": "No role has an application form yet."
+        "none": "Nothing is taking applications yet."
       }
     },
     "nothing_yet": "There's nothing here for your role yet.",

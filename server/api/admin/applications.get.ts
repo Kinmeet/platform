@@ -10,6 +10,9 @@ import { useDb } from '../../utils/db/env'
  * the page what to offer; every change is checked again on its own route.
  */
 export default defineEventHandler(async (event) => {
+  // The counts and the newest date are application activity, which P4 lets only an application
+  // purpose's readers see. Today `forms.edit` is held only by the secretary, who is one of them;
+  // widening `forms.edit` must check this route again (Privacy and Safeguarding review, #394).
   const actor = requirePermission(event, 'forms.edit')
   return {
     ok: true as const,

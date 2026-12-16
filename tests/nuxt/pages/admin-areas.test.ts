@@ -218,6 +218,9 @@ describe('applications', () => {
   const TRUSTEE_ROLE = '00000000-0000-4000-8000-0000000a0001'
   const TREASURER_ROLE = '00000000-0000-4000-8000-0000000a0005'
   const LEAD_ROLE = '00000000-0000-4000-8000-0000000a0004'
+  const ARTIST_ROLE = '00000000-0000-4000-8000-0000000a0006'
+  const OTHER_FORM = '00000000-0000-4000-8000-0000000b0009'
+  const UNKNOWN_DRAFT = '00000000-0000-4000-8000-0000000b0008'
   const role = (id: string, slug: string, title: string, status = 'draft') => ({
     id,
     slug,
@@ -248,7 +251,7 @@ describe('applications', () => {
     canCreate: boolean
     canEditRoles: boolean
     rows: { form: ReturnType<typeof form>; role: ReturnType<typeof role> | null }[]
-    rolesWithoutForm: ReturnType<typeof role>[]
+    rolesWithoutForm: (ReturnType<typeof role> & { takenBy: string | null })[]
   }
   const overview = (): Overview => ({
     canCreate: true,
@@ -265,7 +268,7 @@ describe('applications', () => {
       },
       { form: form(UNKNOWN, 'sample-check', { kept: 2 }), role: null },
     ],
-    rolesWithoutForm: [role(TREASURER_ROLE, 'treasurer', 'Treasurer')],
+    rolesWithoutForm: [{ ...role(TREASURER_ROLE, 'treasurer', 'Treasurer'), takenBy: null }],
   })
   let data: Overview
 
@@ -327,6 +330,74 @@ describe('applications', () => {
     expect(wrapper.findAll('tbody tr')[0]!.text()).toContain('Role not open')
   })
 
+  it('offers the role and the application page in the row menu only where they apply', async () => {
+    data.rows[1]!.form.liveVersion = 1
+    data.rows[1]!.form.status = 'closed'
+    const wrapper = await mount(Applications, '/admin/applications')
+    const items = async (role: string) => {
+      await wrapper.find(`button[aria-label="More for ${role}"]`).trigger('click')
+      await flushPromises()
+      const labels = [...document.body.querySelectorAll('[role="menuitem"]')].map((item) =>
+        item.textContent?.trim(),
+      )
+      await wrapper.find(`button[aria-label="More for ${role}"]`).trigger('click')
+      await flushPromises()
+      return labels
+    }
+    await vi.waitFor(async () =>
+      expect(await items('Trustee')).toEqual([
+        'Change the questions',
+        'Edit the role',
+        'See the application page',
+      ]),
+    )
+    // Closed: there is no application page to see.
+    await vi.waitFor(async () =>
+      expect(await items('Safeguarding lead')).toEqual(['Change the questions', 'Edit the role']),
+    )
+  })
+
+  it('offers no way to edit the role to someone who may not', async () => {
+    data.canEditRoles = false
+    const wrapper = await mount(Applications, '/admin/applications')
+    await wrapper.find('button[aria-label="More for Trustee"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(document.body.querySelectorAll('[role="menuitem"]').length).toBeGreaterThan(0),
+    )
+    expect(document.body.textContent).not.toContain('Edit the role')
+  })
+
+  it('opens the folded list by itself when nothing is taking applications', async () => {
+    data.rows = data.rows.filter((row) => row.form.liveVersion === null)
+    const wrapper = await mount(Applications, '/admin/applications')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Nothing is taking applications yet.'))
+    const toggle = wrapper.find('button[aria-controls="applications-not-yet-list"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+  })
+
+  it('lists an unpublished form with no role by its address, and a role whose address is taken', async () => {
+    data.rows.push({ form: form(UNKNOWN_DRAFT, 'sample-draft', { liveVersion: null }), role: null })
+    data.rolesWithoutForm.push({
+      ...role(ARTIST_ROLE, 'artist-mark', 'Sample artist'),
+      takenBy: OTHER_FORM,
+    })
+    const wrapper = await mount(Applications, '/admin/applications')
+    await wrapper.find('button[aria-controls="applications-not-yet-list"]').trigger('click')
+    const items = wrapper.findAll('#applications-not-yet-list li').map((li) => li.text())
+    expect(items.find((item) => item.includes('Sample artist'))).toContain(
+      'Another form uses its address',
+    )
+    expect(link(wrapper, 'See that form')?.attributes('href')).toBe(`/admin/forms/${OTHER_FORM}`)
+    expect(items.find((item) => item.includes('Form at /f/sample-draft'))).toContain(
+      'Questions not published yet',
+    )
+    // A role whose address is taken can't be chosen for a new application form.
+    expect(
+      wrapper.find('button[aria-label="Start the questions for Sample artist"]').exists(),
+    ).toBe(false)
+  })
+
   it('folds away the roles nobody can apply for yet, with the way on for each', async () => {
     const wrapper = await mount(Applications, '/admin/applications')
     const toggle = wrapper.find('button[aria-controls="applications-not-yet-list"]')
@@ -345,34 +416,39 @@ describe('applications', () => {
     await expectNoAxeViolations(wrapper.element as Element)
   })
 
-  it('opens applications for a role at its own address, from a side panel', async () => {
+  it('opens applications for a role at its own address, and asks for the kind', async () => {
     const wrapper = await mount(Applications, '/admin/applications')
     const open = wrapper.findAll('button').find((b) => b.text() === 'Open applications for a role')
     await open!.trigger('click')
     await flushPromises()
-    // Only one role has no form, so it is chosen already, and so is the only kind.
+    // Only one role has no form, so it is chosen already.
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain('The form will be at /roles/treasurer/apply.'),
     )
+    // The kind is never chosen for the admin, even when only one is offered: it decides the
+    // lawful basis, the readers, the retention and the privacy notice (P3).
     const form = document.body.querySelector('form.forms-new') as HTMLFormElement
     form.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
-    expect(created).toEqual([
-      {
-        slug: 'treasurer',
-        settings: {
-          purpose: 'trustee_application',
-          readers: ['secretary', 'safeguarding_lead', 'chair'],
-          audience: 'anyone',
-        },
-      },
-    ])
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+      'Choose the kind of application.',
+    )
+    expect(created).toEqual([])
   })
 
   it('offers no way to open applications to someone who may not start a form', async () => {
     data.canCreate = false
     const wrapper = await mount(Applications, '/admin/applications')
     expect(wrapper.text()).not.toContain('Open applications for a role')
+  })
+
+  it('tells someone who may not add roles who does', async () => {
+    data = { ...overview(), rows: [], rolesWithoutForm: [], canEditRoles: false }
+    const wrapper = await mount(Applications, '/admin/applications')
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain('Someone who manages volunteer roles adds them.'),
+    )
+    expect(link(wrapper, 'Go to volunteer roles')).toBeUndefined()
   })
 
   it('shows a designed empty state when there are no roles', async () => {

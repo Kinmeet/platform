@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import handler from '../../../../server/api/admin/applications.get'
 import { applicationsOverview } from '../../../../server/forms/applications'
-import { findForm, liveVersion } from '../../../../server/forms/store'
+import { createForm, findForm, liveVersion } from '../../../../server/forms/store'
 import { storeResponse } from '../../../../server/forms/responses'
 import type { P4Role } from '../../../../shared/privacy/roles'
 import { openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
@@ -52,6 +52,28 @@ describe('applicationsOverview', () => {
     expect(unnamed.form.newest).toBeNull()
     const named = after.rows.filter((r) => r.role)
     expect(after.rows.indexOf(unnamed)).toBeGreaterThan(after.rows.indexOf(named.at(-1)!))
+  })
+
+  it('keeps a role whose address another form uses, naming that form', async () => {
+    // Under ADR-0020 any form may take a role's address. A form that isn't an application still
+    // isn't a row, but its role stays on the page, with the form in the way.
+    const created = await createForm(
+      env.DB,
+      {
+        slug: 'artist-mark',
+        settings: { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' },
+      },
+      'Test Organiser',
+    )
+    if (!created.ok) throw new Error(created.error)
+    const overview = await applicationsOverview(env.DB, NOW)
+    expect(overview.rows.map((row) => row.form.id)).not.toContain(created.id)
+    expect(overview.rolesWithoutForm.find((role) => role.slug === 'artist-mark')).toMatchObject({
+      takenBy: created.id,
+    })
+    expect(
+      overview.rolesWithoutForm.find((role) => role.slug === 'artist-illustration'),
+    ).toMatchObject({ takenBy: null })
   })
 
   it('leaves out say hello and every other form that is not an application', async () => {

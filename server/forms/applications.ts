@@ -31,8 +31,11 @@ export interface ApplicationRow {
 export interface ApplicationsOverview {
   /** Every application form: those with a role in the site's order of roles, then the rest by address. */
   rows: ApplicationRow[]
-  /** Roles that have no application form yet, in the site's order. */
-  rolesWithoutForm: ApplicationRole[]
+  /**
+   * Roles that have no application form yet, in the site's order. `takenBy` names the form that
+   * already uses the role's address for something else (ADR-0020), so no application form can.
+   */
+  rolesWithoutForm: (ApplicationRole & { takenBy: string | null })[]
 }
 
 /**
@@ -45,12 +48,13 @@ export async function applicationsOverview(
   db: D1Database,
   now = nowSeconds(),
 ): Promise<ApplicationsOverview> {
-  const [forms, roles, newest] = await Promise.all([
-    listForms(db, { now }),
-    listRoles(db),
-    newestKept(db, now),
-  ])
+  const [forms, roles] = await Promise.all([listForms(db, { now }), listRoles(db)])
   const applications = forms.filter((form) => areaOf(form.purpose) === 'applications')
+  const newest = await newestKept(
+    db,
+    applications.map((form) => form.id),
+    now,
+  )
   const named = roles.map((role) => ({
     id: role.id,
     slug: role.slug,
@@ -77,18 +81,38 @@ export async function applicationsOverview(
       const right = order.get(b.form.slug) ?? Number.MAX_SAFE_INTEGER
       return left - right || a.form.slug.localeCompare(b.form.slug)
     })
-  const taken = new Set(forms.map((form) => form.slug))
-  return { rows, rolesWithoutForm: named.filter((role) => !taken.has(role.slug)) }
+  const withRole = new Set(applications.map((form) => form.slug))
+  const others = new Map(
+    forms.filter((form) => !withRole.has(form.slug)).map((form) => [form.slug, form.id]),
+  )
+  return {
+    rows,
+    rolesWithoutForm: named
+      .filter((role) => !withRole.has(role.slug))
+      .map((role) => ({ ...role, takenBy: others.get(role.slug) ?? null })),
+  }
 }
 
-/** When each form's newest kept response came in. */
-async function newestKept(db: D1Database, now: number): Promise<Map<string, number>> {
-  const { results } = await db
-    .prepare(
-      `SELECT form_id, MAX(received_at) AS newest FROM forms_responses
-       WHERE delete_after > ? GROUP BY form_id`,
-    )
-    .bind(now)
-    .all<{ form_id: string; newest: number }>()
-  return new Map(results.map((row) => [row.form_id, row.newest]))
+/** When each of these forms' newest kept response came in. Reads no other form's responses. */
+async function newestKept(
+  db: D1Database,
+  formIds: string[],
+  now: number,
+): Promise<Map<string, number>> {
+  const newest = new Map<string, number>()
+  // D1 takes at most 100 bound values a query, so the ids go in batches. One bound placeholder
+  // per id: the ids are never written into the SQL.
+  for (let start = 0; start < formIds.length; start += 90) {
+    const batch = formIds.slice(start, start + 90)
+    const placeholders = batch.map(() => '?').join(', ')
+    const { results } = await db
+      .prepare(
+        `SELECT form_id, MAX(received_at) AS newest FROM forms_responses
+         WHERE delete_after > ? AND form_id IN (${placeholders}) GROUP BY form_id`,
+      )
+      .bind(now, ...batch)
+      .all<{ form_id: string; newest: number }>()
+    for (const row of results) newest.set(row.form_id, row.newest)
+  }
+  return newest
 }

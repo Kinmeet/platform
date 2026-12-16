@@ -28,10 +28,9 @@ const purposeItems = computed(() =>
 )
 const typed = ref('')
 const slug = computed(() => props.fixedSlug ?? typed.value)
-// With only one purpose to choose from, it is chosen already.
-const purpose = ref<PurposeId | undefined>(
-  props.purposes.length === 1 ? props.purposes[0] : undefined,
-)
+// Never chosen for the admin, even when there is only one: the purpose decides the lawful basis,
+// the readers, the retention and the privacy notice (P3), so choosing it is a decision.
+const purpose = ref<PurposeId | undefined>(undefined)
 const creating = ref(false)
 const createProblem = ref<string | null>(null)
 

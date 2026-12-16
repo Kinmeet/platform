@@ -38,7 +38,7 @@ const { data, status, error, refresh } = useFetch<{
   canCreate: boolean
   canEditRoles: boolean
   rows: Row[]
-  rolesWithoutForm: Role[]
+  rolesWithoutForm: (Role & { takenBy: string | null })[]
 }>('/api/admin/applications', { server: false, key: 'admin:applications' })
 const loading = computed(() => status.value === 'pending' && !data.value)
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
@@ -48,10 +48,16 @@ const rows = computed(() => data.value?.rows ?? [])
 const published = computed(() => rows.value.filter((row) => row.form.liveVersion !== null))
 /** Roles nobody can apply for yet: no form, or questions not published. */
 const notYet = computed(() => [
-  ...rows.value
-    .filter((row) => row.form.liveVersion === null && row.role)
-    .map((row) => ({ role: row.role!, formId: row.form.id })),
-  ...(data.value?.rolesWithoutForm ?? []).map((role) => ({ role, formId: null })),
+  ...rows.value.flatMap((row) =>
+    row.form.liveVersion === null && row.role
+      ? [{ role: row.role, formId: row.form.id, takenBy: null }]
+      : [],
+  ),
+  ...(data.value?.rolesWithoutForm ?? []).map((role) => ({
+    role,
+    formId: null,
+    takenBy: role.takenBy,
+  })),
 ])
 const unnamedDrafts = computed(() =>
   rows.value.filter((row) => row.form.liveVersion === null && !row.role),
@@ -91,7 +97,7 @@ function menuFor(row: Row): DropdownMenuItem[] {
   if (stateOf(row) === 'open')
     items.push({
       label: t('admin.areas.applications.see_page'),
-      icon: 'i-lucide-external-link',
+      icon: 'i-lucide-eye',
       to: addressOf(row),
     })
   return items
@@ -100,22 +106,32 @@ function menuFor(row: Row): DropdownMenuItem[] {
 // Opening applications for a role: the role first, then the kind, in a side panel.
 const panelOpen = ref(false)
 const chosenSlug = ref<string | undefined>(undefined)
-const freeRoles = computed(() => data.value?.rolesWithoutForm ?? [])
+// A role whose address another form already uses can't have an application form (ADR-0020).
+const freeRoles = computed(() =>
+  (data.value?.rolesWithoutForm ?? []).filter((role) => role.takenBy === null),
+)
 const roleItems = computed(() =>
   freeRoles.value.map((role) => ({ value: role.slug, label: role.title })),
 )
 function openPanel(slug?: string) {
-  chosenSlug.value = slug ?? (freeRoles.value.length === 1 ? freeRoles.value[0]!.slug : undefined)
+  const [only, ...others] = freeRoles.value
+  chosenSlug.value = slug ?? (only && others.length === 0 ? only.slug : undefined)
   panelOpen.value = true
 }
 
 const notYetOpen = ref(false)
-watch(
-  () => published.value.length,
-  (count) => {
-    // With nothing taking applications, the roles waiting are the page's content.
-    if (count === 0) notYetOpen.value = true
+// With nothing taking applications, the roles waiting are the page's content, so they start open.
+// Decided once, when the list first arrives (the fetch is client-only, so it starts empty), and
+// after that the toggle is the admin's.
+const unwatchFirstLoad = watch(
+  data,
+  (value) => {
+    if (!value) return
+    notYetOpen.value = published.value.length === 0
+    // Called on a later tick: with `immediate`, the handle doesn't exist on the first run yet.
+    void nextTick(() => unwatchFirstLoad())
   },
+  { immediate: true },
 )
 </script>
 
@@ -155,7 +171,13 @@ watch(
       v-else-if="rows.length === 0 && notYet.length === 0"
       icon="i-lucide-clipboard-list"
       :title="t('admin.areas.applications.empty_title')"
-      :description="t('admin.areas.applications.empty_lead')"
+      :description="
+        t(
+          data?.canEditRoles
+            ? 'admin.areas.applications.empty_lead'
+            : 'admin.areas.applications.empty_lead_no_roles',
+        )
+      "
       :actions="
         data?.canEditRoles
           ? [{ label: t('admin.areas.applications.empty_action'), to: '/admin/roles' }]
@@ -253,7 +275,6 @@ watch(
               })
             "
             class="admin-applications__toggle"
-            :ui="{ base: 'px-0' }"
             @click="notYetOpen = !notYetOpen"
           />
         </h2>
@@ -268,7 +289,9 @@ watch(
                   {{
                     item.formId
                       ? t('admin.areas.applications.unpublished')
-                      : t('admin.areas.applications.no_form')
+                      : item.takenBy
+                        ? t('admin.areas.applications.address_taken')
+                        : t('admin.areas.applications.no_form')
                   }}
                 </span>
               </span>
@@ -278,6 +301,15 @@ watch(
                 :aria-label="t('admin.areas.applications.finish_named', { role: item.role.title })"
               >
                 {{ t('admin.areas.applications.finish') }}
+              </NuxtLink>
+              <NuxtLink
+                v-else-if="item.takenBy"
+                :to="`/admin/forms/${item.takenBy}`"
+                :aria-label="
+                  t('admin.areas.applications.see_other_named', { role: item.role.title })
+                "
+              >
+                {{ t('admin.areas.applications.see_other') }}
               </NuxtLink>
               <UButton
                 v-else-if="data?.canCreate"
