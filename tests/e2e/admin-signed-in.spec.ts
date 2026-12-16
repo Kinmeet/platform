@@ -553,7 +553,7 @@ test('adding a person shows them on the list and their page, which pass the scan
   await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
   await page.getByRole('button', { name: 'Close this account' }).click()
   const notice = page.locator('[role="status"][tabindex="-1"]')
-  await expect(notice).toContainText('This needs you to confirm it is you, with your passkey.')
+  await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
   await expect(notice).toBeFocused()
 
   await open(page, '/admin/people')
@@ -569,10 +569,10 @@ test('adding a managed account asks for a passkey check first, and the refusal p
   await page.getByRole('textbox', { name: 'Kinmeet address' }).fill('test.organiser')
   await page.getByRole('button', { name: 'Add this person' }).click()
   await expect(
-    page.getByText('This needs you to confirm it is you, with your passkey.'),
+    page.getByText("This needs you to confirm it's you, with your passkey."),
   ).toBeVisible()
   await expect(
-    page.getByRole('link', { name: 'Confirm it is you with your passkey' }),
+    page.getByRole('link', { name: "Confirm it's you with your passkey" }),
   ).toHaveAttribute('href', /^\/api\/auth\/sign-in\?confirm=1&next=%2Fadmin%2Fpeople%2Fnew$/)
   await expectNoAxeFailures(page)
 })
