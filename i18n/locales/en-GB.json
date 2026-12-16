@@ -71,7 +71,7 @@
           },
           "asks": {
             "heading": "What it asks",
-            "body": "An evening a month for a video meeting, replies to messages within a week, and reading the minutes and the accounts when they're published."
+            "body": "An evening a month for a video meeting, replying to messages within a week, and reading the minutes and the accounts when they're published."
           },
           "gets": {
             "heading": "What you get",
@@ -902,7 +902,7 @@
       "refusals": {
         "not_decided": "The outcome can only be told once a decision has been made.",
         "already_told": "The outcome has already been recorded as told.",
-        "not_counted": "This form doesn't count how long it keeps answers from that.",
+        "not_counted": "Recording this doesn't change how long this form keeps answers.",
         "reason_needed": "Write a reason for the record first.",
         "decide_needed": "Only someone who can make decisions can do this.",
         "move_needed": "Your role can record a decision, but this move is for the people who handle answers.",
@@ -1329,7 +1329,7 @@
       "saving": "Saving…",
       "created": "The app is registered.",
       "rotated": "The secret has been replaced. The old one no longer works.",
-      "secret_once": "Copy this secret into the app now. It is shown only once and can't be shown again.",
+      "secret_once": "Copy this secret into the app now. It's shown only once and can't be shown again.",
       "secret": "Client secret",
       "step_up": "Confirm it's you with your passkey to do this.",
       "confirm": "Confirm with your passkey",
@@ -1466,7 +1466,7 @@
         "heading": "What Kinmeet is",
         "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
         "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
-        "never": "Meets will never be paid events, held in someone's home or overnight, and they'll never involve alcohol. Kinmeet doesn't campaign.",
+        "never": "Meets will never be paid events. They'll never be held in someone's home, never run overnight and never involve alcohol. Kinmeet doesn't campaign.",
         "where": "We are starting in England and Wales."
       },
       "when": {
@@ -1477,8 +1477,8 @@
       "run": {
         "heading": "Who runs Kinmeet",
         "board": "A board of 3 to 5 trustees will run Kinmeet once they're appointed. They'll be adults who aren't related to each other.",
-        "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
-        "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
+        "roles": "The trustees will include a chair, a treasurer, a secretary and a safeguarding lead.",
+        "decisions": "The trustees will decide things together, by a majority vote, and only when enough of them are there.",
         "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
         "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
       },
@@ -1652,7 +1652,7 @@
     "lead": "We couldn't sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
-      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one that starts with your name.",
+      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one with your name before the {'@'}.",
       "no_role": "Your account doesn't have a role here yet. Ask the secretary if you think it should.",
       "passkey_required": "To do this, confirm it's you with your passkey. A password isn't enough for this step.",
       "expired": "Signing in took too long, or was started in another browser. Please try again.",
@@ -1735,7 +1735,7 @@
       "reasons": {
         "client_not_allowed": "Your Kinmeet account isn't one of the accounts this app is for. If you think it should be, ask the secretary.",
         "account_disabled": "This account can't sign in at the moment. If you think this is wrong, ask the secretary.",
-        "no_account": "You are signed in through Kinmeet mail, but your account isn't linked to an account here yet. Ask the secretary to link it.",
+        "no_account": "You're signed in through Kinmeet mail, but your account isn't linked to an account here yet. Ask the secretary to link it.",
         "unknown_client": "The app that sent you here isn't registered with Kinmeet. Go back to the app and tell whoever runs it.",
         "bad_redirect": "The app that sent you here asked to send you back to an address it hasn't registered, so we stopped. Go back to the app and tell whoever runs it.",
         "invalid_request": "The app that sent you here made a request we can't accept. Go back to the app and tell whoever runs it.",
