@@ -94,6 +94,7 @@ describe('privacy notice copy', () => {
             'safety_why',
             'keep_say_hello',
             'keep_email_log',
+            'never_cookies',
             'keep_safety',
             'under_18_private',
           ],
