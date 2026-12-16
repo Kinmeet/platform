@@ -1,4 +1,5 @@
 import type { D1Database } from '@cloudflare/workers-types'
+import { CASE_STATUSES, NOTE_MAX, type CaseStatus } from '../../shared/safeguarding/casework'
 import { nowSeconds, safeguardingAuditDeleteAfter } from '../utils/retention'
 import {
   decryptRecord,
@@ -22,6 +23,8 @@ import {
  */
 
 /** Where an item came from: the two ADR-0010 lists, or any ADR-0011 form (`form`). */
+export { CASE_STATUSES, NOTE_MAX, type CaseStatus }
+
 export type SourceForm = 'hello' | 'apply' | 'form'
 
 export interface HandedOverItem {
@@ -46,7 +49,36 @@ export interface HandedOverItem {
  * What the lead's list shows: the id and the hand-over time, which the database holds in clear,
  * and whether anyone has opened the item yet (from the `open_safeguarding_item` audit entries).
  */
-export type HandedOverSummary = Pick<HandedOverItem, 'id' | 'handedOverAt'> & { opened: boolean }
+export type HandedOverSummary = Pick<HandedOverItem, 'id' | 'handedOverAt'> & {
+  opened: boolean
+  /** Where the lead says it is up to; `new` until they set it. */
+  status: CaseStatus
+  /** When the lead last added a note, if ever. The note itself stays sealed. */
+  lastNoteAt: number | null
+}
+
+/** One of the lead's notes on an item, sealed like the item, with who wrote it inside. */
+export interface CaseNote {
+  id: string
+  text: string
+  addedAt: number
+  addedBy: { id: string; name: string }
+}
+
+/** An item as the lead opens it: the item, where it is up to, and the notes, oldest first. */
+export type OpenedItem = HandedOverItem & { status: CaseStatus; notes: CaseNote[] }
+
+/**
+ * The board's numbers (SG6): counts only, of the items passed on in a period and where those
+ * are up to now. Nothing else about them, so no key is needed and nothing identifies anyone.
+ */
+export interface BoardNumbers {
+  from: number
+  to: number
+  passedOn: number
+  open: number
+  closed: number
+}
 
 export interface SafeguardingStore {
   /**
@@ -69,7 +101,22 @@ export interface SafeguardingStore {
    * decrypted throws `safeguarding_key_unknown` or `safeguarding_decrypt_failed`
    * and writes no entry; a failed entry throws `safeguarding_audit_failed`.
    */
-  open(id: string, actor: string, now?: number): Promise<HandedOverItem | null>
+  open(id: string, actor: string, now?: number): Promise<OpenedItem | null>
+  /**
+   * Sets where an item is up to, and audits it in the same batch. `false` if there is no such
+   * item. Needs no decryption, but only the lead's view may call it.
+   */
+  setStatus(id: string, status: CaseStatus, actor: string, now?: number): Promise<boolean>
+  /**
+   * Seals and adds a note to an item, and audits it in the same batch, so a note is never stored
+   * without its entry. `null` if there is no such item. Notes are never changed or deleted.
+   */
+  addNote(
+    id: string,
+    text: string,
+    by: { id: string; name: string },
+    now?: number,
+  ): Promise<CaseNote | null>
 }
 
 /** The side of the store the admin hand-over may use: it writes and checks, never shows content. */
@@ -94,6 +141,36 @@ interface ItemRow {
  * Whether anyone has opened an item: an `open_safeguarding_item` audit entry names it. Read from
  * the audit log, so nothing new about who read what is stored.
  */
+/** Where an item is up to: its status row, else `new`. */
+const STATUS = `COALESCE(
+  (SELECT status FROM safeguarding_status WHERE item_id = safeguarding_items.id), 'new'
+)`
+
+/** When the last note on an item was added, if any. */
+const LAST_NOTE = `(
+  SELECT MAX(added_at) FROM safeguarding_notes WHERE item_id = safeguarding_items.id
+)`
+
+/** What is sealed for each note. */
+interface SealedNote {
+  text: string
+  by: { id: string; name: string }
+}
+
+interface NoteRow {
+  id: string
+  key_version: number
+  iv: ArrayBuffer | number[]
+  ciphertext: ArrayBuffer | number[]
+  added_at: number
+}
+
+/**
+ * The id a note's ciphertext is bound to: the item's id and the note's, so a note can't be moved
+ * to another item, or passed off as an item (the table is bound in too, in ./crypto.ts).
+ */
+const noteBinding = (itemId: string, noteId: string) => `${itemId}:${noteId}`
+
 const OPENED = `EXISTS (
   SELECT 1 FROM audit_log
   WHERE action = 'open_safeguarding_item' AND target_table = 'safeguarding_items'
@@ -121,6 +198,52 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
     const sealed = JSON.parse(plaintext) as SealedFields
     return { id, ...sealed, handedOverAt: row.handed_over_at }
   }
+
+  async function exists(id: string): Promise<boolean> {
+    const row = await db
+      .prepare(`SELECT 1 AS found FROM safeguarding_items WHERE id = ?`)
+      .bind(id)
+      .first<{ found: number }>()
+    return row !== null
+  }
+
+  async function notesOf(itemId: string): Promise<CaseNote[]> {
+    const { results } = await db
+      .prepare(
+        `SELECT id, key_version, iv, ciphertext, added_at FROM safeguarding_notes
+         WHERE item_id = ? ORDER BY added_at, id`,
+      )
+      .bind(itemId)
+      .all<NoteRow>()
+    return Promise.all(
+      results.map(async (row) => {
+        const plaintext = await decryptRecord(
+          keyring,
+          noteBinding(itemId, row.id),
+          { keyVersion: row.key_version, iv: bytes(row.iv), ciphertext: bytes(row.ciphertext) },
+          'safeguarding_notes',
+        )
+        const sealed = JSON.parse(plaintext) as SealedNote
+        return { id: row.id, text: sealed.text, addedAt: row.added_at, addedBy: sealed.by }
+      }),
+    )
+  }
+
+  async function statusOf(itemId: string): Promise<CaseStatus> {
+    const row = await db
+      .prepare(`SELECT status FROM safeguarding_status WHERE item_id = ?`)
+      .bind(itemId)
+      .first<{ status: CaseStatus }>()
+    return row?.status ?? 'new'
+  }
+
+  const auditInsert = (action: string, actor: string, id: string, now: number) =>
+    db
+      .prepare(
+        `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
+         VALUES (?, ?, ?, ?, 'safeguarding_items', ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), now, actor, action, id, safeguardingAuditDeleteAfter(now))
 
   return {
     async idsFor(source) {
@@ -158,14 +281,23 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
     async list() {
       const { results } = await db
         .prepare(
-          `SELECT id, handed_over_at, ${OPENED} AS opened
+          `SELECT id, handed_over_at, ${OPENED} AS opened, ${STATUS} AS status,
+             ${LAST_NOTE} AS last_note_at
            FROM safeguarding_items ORDER BY handed_over_at DESC, id`,
         )
-        .all<{ id: string; handed_over_at: number; opened: number }>()
+        .all<{
+          id: string
+          handed_over_at: number
+          opened: number
+          status: CaseStatus
+          last_note_at: number | null
+        }>()
       return results.map((row) => ({
         id: row.id,
         handedOverAt: row.handed_over_at,
         opened: row.opened === 1,
+        status: row.status,
+        lastNoteAt: row.last_note_at,
       }))
     },
 
@@ -173,20 +305,54 @@ export function encryptedStore(db: D1Database, keyring: SafeguardingKeyring): Sa
       // Decrypted in memory first, so an item that can't be read (a key missing after a
       // rotation) throws here, writes no entry and stays "not yet opened" (Ezra, #244). Nothing
       // leaves this function until the entry is written; if that write fails, nothing is shown.
+      // The notes are decrypted before the entry too, for the same reason.
       const item = await read(id)
       if (item === null) return null
+      const notes = await notesOf(id)
+      const status = await statusOf(id)
       try {
-        await db
-          .prepare(
-            `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-             VALUES (?, ?, ?, 'open_safeguarding_item', 'safeguarding_items', ?, ?)`,
-          )
-          .bind(crypto.randomUUID(), now, actor, id, safeguardingAuditDeleteAfter(now))
-          .run()
+        await auditInsert('open_safeguarding_item', actor, id, now).run()
       } catch {
         throw new Error('safeguarding_audit_failed')
       }
-      return item
+      return { ...item, status, notes }
+    },
+
+    async setStatus(id, status, actor, now = nowSeconds()) {
+      if (!(await exists(id))) return false
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO safeguarding_status (item_id, status, changed_at) VALUES (?, ?, ?)
+             ON CONFLICT (item_id) DO UPDATE SET status = excluded.status,
+               changed_at = excluded.changed_at`,
+          )
+          .bind(id, status, now),
+        auditInsert('set_safeguarding_status', actor, id, now),
+      ])
+      return true
+    },
+
+    async addNote(id, text, by, now = nowSeconds()) {
+      if (!(await exists(id))) return null
+      const noteId = crypto.randomUUID()
+      const sealed: SealedNote = { text, by: { id: by.id, name: by.name } }
+      const record = await encryptRecord(
+        keyring,
+        noteBinding(id, noteId),
+        JSON.stringify(sealed),
+        'safeguarding_notes',
+      )
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO safeguarding_notes (id, item_id, key_version, iv, ciphertext, added_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(noteId, id, record.keyVersion, record.iv, record.ciphertext, now),
+        auditInsert('add_safeguarding_note', by.id, id, now),
+      ])
+      return { id: noteId, text, addedAt: now, addedBy: sealed.by }
     },
   }
 }
@@ -200,6 +366,37 @@ export async function unopenedCount(db: D1Database): Promise<number> {
     .prepare(`SELECT COUNT(*) AS n FROM safeguarding_items WHERE NOT ${OPENED}`)
     .first<{ n: number }>()
   return row?.n ?? 0
+}
+
+/**
+ * The board's numbers for the period [from, to): how many items were passed on, and how many of
+ * those are still open or closed now. Counts only, read without the key.
+ */
+export async function boardNumbers(
+  db: D1Database,
+  from: number,
+  to: number,
+): Promise<BoardNumbers> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS passed_on,
+         COALESCE(SUM(CASE WHEN ${STATUS} = 'closed' THEN 1 ELSE 0 END), 0) AS closed
+       FROM safeguarding_items WHERE handed_over_at >= ? AND handed_over_at < ?`,
+    )
+    .bind(from, to)
+    .first<{ passed_on: number; closed: number }>()
+  const passedOn = row?.passed_on ?? 0
+  const closed = row?.closed ?? 0
+  return { from, to, passedOn, open: passedOn - closed, closed }
+}
+
+/** The calendar quarter (UTC) that `now` falls in, as [from, to) in seconds. */
+export function quarterOf(now: number): { from: number; to: number } {
+  const date = new Date(now * 1000)
+  const first = Math.floor(date.getUTCMonth() / 3) * 3
+  const from = Date.UTC(date.getUTCFullYear(), first, 1) / 1000
+  const to = Date.UTC(date.getUTCFullYear(), first + 3, 1) / 1000
+  return { from, to }
 }
 
 interface StoreEnv {

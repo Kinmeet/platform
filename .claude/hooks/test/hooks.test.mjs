@@ -478,6 +478,9 @@ describe('safeguarding store: Bash', () => {
       'bunx wrangler d1 execute DB --env live --remote --command "SELECT * FROM safeguarding_items"',
       'bunx wrangler d1 execute kinmeet-staging --remote --command "DROP TRIGGER safeguarding_items_no_delete"',
       'wrangler d1 execute DB --remote --env live --command "delete from SAFEGUARDING_ITEMS"',
+      // The casework tables beside it (design D) are guarded the same way.
+      'bunx wrangler d1 execute DB --env live --remote --command "SELECT * FROM safeguarding_notes"',
+      'bunx wrangler d1 execute kinmeet-staging --remote --command "UPDATE safeguarding_status SET status = 1"',
       `curl -X POST https://api.cloudflare.com/client/v4/accounts/x/d1/database/${stagingDbId}/query -d '{"sql":"SELECT * FROM safeguarding_items"}'`,
     ]) {
       assert.equal(sgBash(command).status, 2, command)
@@ -496,7 +499,7 @@ describe('safeguarding store: Bash', () => {
       const result = sgBash(command, dir)
       assert.equal(result.status, 2, command)
       // Refused for the SQL in the file, not because the hook failed.
-      assert.match(result.stderr, /safeguarding_items table/, command)
+      assert.match(result.stderr, /a safeguarding table/, command)
     }
     // `--env staging`: with no environment named, `DB` counts as live (#112).
     assert.equal(

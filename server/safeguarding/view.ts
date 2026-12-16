@@ -2,7 +2,14 @@ import type { D1Database } from '@cloudflare/workers-types'
 import type { H3Event } from 'h3'
 import { createError, getRequestHeader, setResponseHeader } from 'h3'
 import { requirePermission, type Actor } from '../utils/auth/actor'
-import { storeFromEnv, unopenedCount, type SafeguardingStore } from './store'
+import {
+  boardNumbers,
+  quarterOf,
+  storeFromEnv,
+  unopenedCount,
+  type BoardNumbers,
+  type SafeguardingStore,
+} from './store'
 
 /**
  * The acting safeguarding lead's view (#93, plan 09.4, SG6): the list of handed-over items and
@@ -11,6 +18,9 @@ import { storeFromEnv, unopenedCount, type SafeguardingStore } from './store'
  * permission). Reading one item is audited before anything is decrypted (`store.open`). There is
  * no search, export, change or delete, and nothing is cached.
  */
+
+/** Item ids: a response's UUID for older items, `hi_` and base64url since #117. Nothing else. */
+export const ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/
 
 interface ViewEnv {
   DB?: D1Database
@@ -25,7 +35,7 @@ const envOf = (event: H3Event) =>
  */
 export async function leadView(
   event: H3Event,
-): Promise<{ actor: Actor; store: SafeguardingStore }> {
+): Promise<{ actor: Actor; store: SafeguardingStore; db: D1Database }> {
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const actor = requirePermission(event, 'safeguarding.read')
   // Only the page itself may ask. A link from another site would otherwise open an item in the
@@ -35,12 +45,13 @@ export async function leadView(
   if (site !== undefined && site !== 'same-origin') {
     throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
   }
-  const store = await storeFromEnv(envOf(event))
-  if (!store) {
+  const env = envOf(event)
+  const store = await storeFromEnv(env)
+  if (!store || !env?.DB) {
     console.error(JSON.stringify({ code: 'safeguarding_store_unavailable' }))
     throw createError({ statusCode: 503, data: { ok: false, error: 'unavailable' } })
   }
-  return { actor, store }
+  return { actor, store, db: env.DB }
 }
 
 /**
@@ -62,4 +73,13 @@ export async function unopenedFor(
     console.error(JSON.stringify({ code: 'safeguarding_count_failed' }))
     return 'unknown'
   }
+}
+
+/**
+ * The board's numbers for the quarter `now` falls in (SG6): counts only, for the lead's list. Takes
+ * the database `leadView` gave, so it is only ever read after the lead's checks.
+ */
+export function boardNumbersNow(db: D1Database, now: number): Promise<BoardNumbers> {
+  const { from, to } = quarterOf(now)
+  return boardNumbers(db, from, to)
 }
