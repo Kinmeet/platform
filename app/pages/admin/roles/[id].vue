@@ -86,36 +86,65 @@ function problemText(problem: RoleProblem) {
     : t('admin.roles.refusals.invalid')
 }
 
-const said = ref<{
-  text: string
-  problem: boolean
-  stepUp: boolean
-  problems: RoleProblem[]
-} | null>(null)
-const announcement = useTemplateRef<HTMLElement>('announcement')
-async function tell(
-  text: string,
-  { problem = false, stepUp = false, problems = [] as RoleProblem[] } = {},
-) {
-  said.value = { text, problem, stepUp, problems }
+/**
+ * The id of the field a problem is about, so the error summary can link to it and the field can
+ * show it: `page.sections.2.body` is `role-sections-2-body`, and a missing list such as
+ * `page.sections` points at that list's "Add" button.
+ */
+function fieldOf(where: string) {
+  if (where === 'title' || where === 'summary') return `role-${where}`
+  if (where === 'page.apply') return 'role-apply'
+  const parts = where.split('.')
+  if (parts[0] === 'tags' && parts[1]) return `role-tags-${parts[1]}-text`
+  if (parts[0] === 'page' && parts.length === 4) return `role-${parts[1]}-${parts[2]}-${parts[3]}`
+  if (parts[0] === 'page' && parts.length === 2) return `role-${parts[1]}-add`
+  return 'role-title'
+}
+
+// A success goes to the polite live region and leaves focus where it is. A problem goes to the
+// error summary, which takes focus and links to each field; it is not a live region, so it is
+// read once, when focused.
+const notice = ref('')
+const trouble = ref<{ text: string; stepUp: boolean; problems: RoleProblem[] } | null>(null)
+const summary = useTemplateRef<HTMLElement>('summary')
+async function tell(text: string) {
+  trouble.value = null
+  notice.value = ''
   await nextTick()
-  announcement.value?.focus()
+  notice.value = text
+}
+async function complain(text: string, { stepUp = false, problems = [] as RoleProblem[] } = {}) {
+  notice.value = ''
+  trouble.value = { text, stepUp, problems }
+  await nextTick()
+  summary.value?.focus()
 }
 async function failed(failure: unknown) {
   const code = refusalOf(failure) ?? 'failed'
   const body = (failure as { data?: { problems?: RoleProblem[] } }).data
-  await tell(refusalText(code), {
-    problem: true,
+  await complain(refusalText(code), {
     stepUp: code === 'step_up_required',
     problems: Array.isArray(body?.problems) ? body.problems : [],
   })
 }
+/** Each field's problem, in words, keyed by the field's id. */
+const fieldErrors = computed(() => {
+  const errors: Record<string, string> = {}
+  for (const problem of trouble.value?.problems ?? []) {
+    const field = fieldOf(problem.where)
+    errors[field] ??= problemText(problem)
+  }
+  return errors
+})
+const errorsIn = (list: string) =>
+  Object.fromEntries(
+    Object.entries(fieldErrors.value).filter(([key]) => key.startsWith(`${list}-`)),
+  )
 
 const busy = ref<string | null>(null)
 async function save() {
   if (busy.value || !role.value || !words.value) return
   busy.value = 'save'
-  said.value = null
   try {
     await $fetch(`/api/admin/roles/${encodeURIComponent(role.value.id)}`, {
       method: 'PUT',
@@ -139,11 +168,10 @@ const otherStatuses = computed(() => ROLE_STATUSES.filter((value) => value !== r
 async function setStatus(to: RoleStatus) {
   if (busy.value || !role.value) return
   if (dirty.value) {
-    await tell(t('admin.roles.save_first'), { problem: true })
+    await complain(t('admin.roles.save_first'))
     return
   }
   busy.value = to
-  said.value = null
   const name = title.value
   try {
     await $fetch(`/api/admin/roles/${encodeURIComponent(role.value.id)}/status`, {
@@ -172,7 +200,6 @@ async function cancelDelete() {
 async function remove() {
   if (busy.value || !role.value) return
   busy.value = 'delete'
-  said.value = null
   const name = title.value
   try {
     await $fetch(`/api/admin/roles/${encodeURIComponent(role.value.id)}/delete`, {
@@ -213,20 +240,22 @@ function formText(form: FormState) {
         <span class="admin-area__address">/roles/{{ role.slug }}</span>
       </p>
 
-      <div id="role-announcement" ref="announcement" role="status" aria-live="polite" tabindex="-1">
-        <UAlert
-          v-if="said"
-          :color="said.problem ? 'error' : 'success'"
-          variant="subtle"
-          :title="said.text"
-        >
-          <template v-if="said.stepUp || said.problems.length > 0" #description>
-            <a v-if="said.stepUp" :href="confirmLink">{{ t('admin.roles.confirm') }}</a>
-            <template v-if="said.problems.length > 0">
+      <div id="role-announcement" role="status" aria-live="polite">
+        <UAlert v-if="notice" color="success" variant="subtle" :title="notice" />
+      </div>
+      <div v-if="trouble" id="role-problems" ref="summary" tabindex="-1">
+        <UAlert color="error" variant="subtle" :title="trouble.text">
+          <template v-if="trouble.stepUp || trouble.problems.length > 0" #description>
+            <a v-if="trouble.stepUp" :href="confirmLink">{{ t('admin.roles.confirm') }}</a>
+            <template v-if="trouble.problems.length > 0">
               <p>{{ t('admin.roles.problems_title') }}</p>
               <ul class="list-disc ps-5">
-                <li v-for="(problem, index) in said.problems" :key="index">
-                  {{ problemText(problem) }}
+                <li v-for="(problem, index) in trouble.problems" :key="index">
+                  <a
+                    :href="`#${fieldOf(problem.where)}`"
+                    @click.prevent="focusFirst(fieldOf(problem.where))"
+                    >{{ problemText(problem) }}</a
+                  >
                 </li>
               </ul>
             </template>
@@ -259,8 +288,14 @@ function formText(form: FormState) {
           <section aria-labelledby="role-card">
             <h2 id="role-card">{{ t('admin.roles.card_heading') }}</h2>
             <p>{{ t('admin.roles.card_help') }}</p>
-            <UFormField :label="t('admin.roles.title_label')" name="title" required>
+            <UFormField
+              :label="t('admin.roles.title_label')"
+              name="title"
+              :error="fieldErrors['role-title']"
+              required
+            >
               <UInput
+                id="role-title"
                 v-model="words.title"
                 :maxlength="ROLE_LIMITS.title"
                 autocomplete="off"
@@ -271,8 +306,10 @@ function formText(form: FormState) {
               :label="t('admin.roles.summary')"
               :help="t('admin.roles.summary_help')"
               name="summary"
+              :error="fieldErrors['role-summary']"
             >
               <UTextarea
+                id="role-summary"
                 v-model="words.summary"
                 :maxlength="ROLE_LIMITS.summary"
                 :rows="3"
@@ -285,6 +322,7 @@ function formText(form: FormState) {
             <AdminRoleRepeat
               id="role-tags"
               v-model="words.tags"
+              :errors="errorsIn('role-tags')"
               :fields="[
                 { key: 'text', label: t('admin.roles.tag_text'), max: ROLE_LIMITS.tag },
                 { key: 'paid', label: t('admin.roles.paid'), kind: 'check' },
@@ -304,8 +342,10 @@ function formText(form: FormState) {
               :label="t('admin.roles.apply')"
               :help="t('admin.roles.apply_help')"
               name="apply"
+              :error="fieldErrors['role-apply']"
             >
               <UInput
+                id="role-apply"
                 v-model="words.page.apply"
                 :maxlength="ROLE_LIMITS.apply"
                 autocomplete="off"
@@ -316,6 +356,7 @@ function formText(form: FormState) {
             <AdminRoleRepeat
               id="role-sections"
               v-model="words.page.sections"
+              :errors="errorsIn('role-sections')"
               :fields="[
                 { key: 'heading', label: t('admin.roles.heading'), max: ROLE_LIMITS.heading },
                 { key: 'body', label: t('admin.roles.body'), kind: 'text', max: ROLE_LIMITS.body },
@@ -331,6 +372,7 @@ function formText(form: FormState) {
             <AdminRoleRepeat
               id="role-glance"
               v-model="words.page.glance"
+              :errors="errorsIn('role-glance')"
               :fields="[
                 { key: 'label', label: t('admin.roles.label'), max: ROLE_LIMITS.label },
                 {
@@ -350,6 +392,7 @@ function formText(form: FormState) {
             <AdminRoleRepeat
               id="role-next"
               v-model="words.page.next"
+              :errors="errorsIn('role-next')"
               :fields="[
                 { key: 'title', label: t('admin.roles.step_title'), max: ROLE_LIMITS.stepTitle },
                 {
@@ -394,26 +437,29 @@ function formText(form: FormState) {
 
       <section v-if="role.status === 'draft'" aria-labelledby="role-delete-heading">
         <h2 id="role-delete-heading">{{ t('admin.roles.delete_heading') }}</h2>
-        <p>{{ t('admin.roles.delete_help') }}</p>
-        <UButton
-          v-if="!deleting"
-          id="role-delete"
-          color="error"
-          variant="outline"
-          :label="t('admin.roles.delete')"
-          @click="askDelete"
-        />
-        <div v-else class="admin-roles__status">
-          <p>{{ t('admin.roles.delete_check', { role: title }) }}</p>
+        <p v-if="role.form">{{ t('admin.roles.delete_form_first') }}</p>
+        <p v-else>{{ t('admin.roles.delete_help') }}</p>
+        <template v-if="!role.form">
           <UButton
-            id="role-delete-confirm"
+            v-if="!deleting"
+            id="role-delete"
             color="error"
-            :loading="busy === 'delete'"
-            :label="t('admin.roles.delete_confirm')"
-            @click="remove"
+            variant="outline"
+            :label="t('admin.roles.delete')"
+            @click="askDelete"
           />
-          <UButton variant="outline" :label="t('admin.roles.cancel')" @click="cancelDelete" />
-        </div>
+          <div v-else class="admin-roles__status">
+            <p>{{ t('admin.roles.delete_check', { role: title }) }}</p>
+            <UButton
+              id="role-delete-confirm"
+              color="error"
+              :loading="busy === 'delete'"
+              :label="t('admin.roles.delete_confirm')"
+              @click="remove"
+            />
+            <UButton variant="outline" :label="t('admin.roles.cancel')" @click="cancelDelete" />
+          </div>
+        </template>
       </section>
     </template>
   </div>

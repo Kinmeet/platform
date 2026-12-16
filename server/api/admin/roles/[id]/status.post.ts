@@ -7,6 +7,7 @@ import { changesLiveSite, findRole, setRoleStatus } from '../../../../volunteer-
 /**
  * Lists, opens or takes a volunteer role back to draft: `{ revision, status }` (ADR-0020). Anything
  * that shows on, or leaves, the public site needs `volunteer_roles.publish` and a fresh passkey.
+ * The store writes against the role this route checked, so a later change comes back as changed.
  */
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'volunteer_roles.edit')
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event) => {
     requirePermission(event, 'volunteer_roles.publish', { fresh: true })
   const result = await setRoleStatus(
     db,
-    id,
+    role,
     { revision: body.revision, status: body.status },
     actor.id,
   )

@@ -80,6 +80,22 @@ registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
   handler: defineEventHandler(() => ({ ok: true, mayPublish, role: roles[1] })),
 })
 
+// A save of the draft that the server refuses with problems in two places.
+registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+  method: 'PUT',
+  handler: defineEventHandler((event) => {
+    event.node.res.statusCode = 422
+    return {
+      ok: false,
+      error: 'checks_failed',
+      problems: [
+        { locale: 'en-GB', where: 'title', code: 'banned_term' },
+        { locale: 'en-GB', where: 'tags.1', code: 'us_spelling' },
+      ],
+    }
+  }),
+})
+
 async function noAxeFailures(element: Element) {
   const results = await axe.run(element, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
@@ -166,5 +182,50 @@ describe('the role editor', () => {
     expect(page.text()).toContain('This role has no application form yet')
     expect(page.text()).toContain('sample-draft')
     page.unmount()
+  })
+
+  it('links each problem to its field, marks the field and moves focus to the summary', async () => {
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${DRAFT_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    const summary = page.find('#role-problems')
+    expect(document.activeElement).toBe(summary.element)
+    // The summary is read once, when focused, so it is not a live region.
+    expect(summary.attributes('aria-live')).toBeUndefined()
+    const links = summary.findAll('a').map((a) => a.attributes('href'))
+    expect(links).toEqual(['#role-title', '#role-tags-1-text'])
+    for (const id of ['role-title', 'role-tags-1-text']) {
+      const field = page.find(`#${id}`)
+      expect(field.attributes('aria-invalid'), id).toBe('true')
+      const described = field.attributes('aria-describedby') ?? ''
+      expect(described, id).not.toBe('')
+      expect(document.getElementById(described.split(' ')[0]!)?.textContent).toBeTruthy()
+    }
+    await noAxeFailures(page.element as Element)
+    page.unmount()
+  })
+
+  it('does not offer deleting a draft that has an application form', async () => {
+    const withForm = { ...roles[1]!, form: { id: 'f2', status: 'draft', published: false } }
+    registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+      method: 'GET',
+      handler: defineEventHandler(() => ({ ok: true, mayPublish, role: withForm })),
+    })
+    try {
+      const page = await mountSuspended(RoleEditor, { route: `/admin/roles/${DRAFT_ID}` })
+      await flushPromises()
+      expect(page.findAll('button').map((b) => b.text())).not.toContain('Delete this role')
+      expect(page.text()).toContain('delete its form in Forms first')
+      page.unmount()
+    } finally {
+      registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
+        method: 'GET',
+        handler: defineEventHandler(() => ({ ok: true, mayPublish, role: roles[1] })),
+      })
+    }
   })
 })

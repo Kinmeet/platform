@@ -22,7 +22,18 @@ import {
   type RoleStatus,
   type RoleText,
 } from '../../../../shared/volunteer-roles'
-import { openForm } from '../../helpers/forms-v2'
+import { EDITOR, openForm } from '../../helpers/forms-v2'
+import { createForm } from '../../../../server/forms/store'
+import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
+import { trusteeApplicationSettings } from '../../../../shared/forms/seeds/trustee-application'
+import {
+  findRole,
+  moveRole,
+  neighbour,
+  saveRole,
+  setRoleStatus,
+} from '../../../../server/volunteer-roles/store'
+import { seededRoles } from '../../../e2e/seeded-roles'
 import { SEALING_ENV } from '../../helpers/sealed-db'
 import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
 
@@ -33,6 +44,8 @@ const TRUSTEE_ID = '00000000-0000-4000-8000-0000000a0001'
 const TREASURER_ID = '00000000-0000-4000-8000-0000000a0005'
 
 type Reply = Record<string, unknown> & { ok?: boolean; error?: string }
+type VolunteerRoleRow = { id: string; slug: string; status: RoleStatus; content: RoleContent }
+const ACTOR = 'mail:usr_testorganiser'
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -192,6 +205,29 @@ describe('the roles migration 0028 seeds', () => {
       'A few minutes a week',
     )
   })
+
+  it('matches the end-to-end fixture, so the browser tests check what the database holds', async () => {
+    const reply = await call('GET', '/api/admin/roles', { session: await secretary() })
+    const roles = reply.body.roles as VolunteerRoleRow[]
+    expect(
+      roles.slice(0, 6).map(({ id, slug, status, content }) => ({
+        id,
+        slug,
+        status,
+        text: content['en-GB'],
+      })),
+    ).toEqual(seededRoles)
+    // F3 and SG3: the treasurer and the safeguarding lead are trustees, and the cards say so.
+    for (const slug of ['treasurer', 'safeguarding-lead'])
+      expect(
+        roles.find((role) => role.slug === slug)?.content['en-GB'].tags.map((tag) => tag.text),
+        slug,
+      ).toContain('A trustee role')
+  })
+
+  it('answers only the address as written, so a mixed-case one is not found', async () => {
+    expect((await call('GET', '/api/roles/Trustee')).status).toBe(404)
+  })
 })
 
 describe('who may manage roles', () => {
@@ -207,6 +243,23 @@ describe('who may manage roles', () => {
         })
       ).status,
     ).toBe(403)
+  })
+
+  it('refuses every route on one role to someone without the permission, and changes nothing', async () => {
+    const { id } = await addRole(await secretary(), 'Sample untouched')
+    const outsider = await as(['treasurer'])
+    const routes: [string, string, unknown][] = [
+      ['GET', `/api/admin/roles/${id}`, undefined],
+      ['PUT', `/api/admin/roles/${id}`, { revision: 1, content: { 'en-GB': fullText('Changed') } }],
+      ['POST', `/api/admin/roles/${id}/status`, { revision: 1, status: 'listed' }],
+      ['POST', `/api/admin/roles/${id}/move`, { direction: 'up' }],
+      ['POST', `/api/admin/roles/${id}/delete`, undefined],
+    ]
+    for (const [method, path, body] of routes)
+      expect((await call(method, path, { session: outsider, body })).status, path).toBe(403)
+    const role = await findRole(env.DB, id)
+    expect(role).toMatchObject({ status: 'draft', revision: 1 })
+    expect(role?.content['en-GB']?.title).toBe('Sample untouched')
   })
 
   it('lets a draft change without a fresh passkey, but not anything the site shows', async () => {
@@ -282,6 +335,7 @@ describe('saving a role', () => {
     expect(await auditCount('edit_volunteer_role', id)).toBe(1)
     const stale = await save(session, id, 1, fullText('Sample helper again'))
     expect(stale).toMatchObject({ status: 409, body: { error: 'changed' } })
+    expect(await auditCount('edit_volunteer_role', id)).toBe(1)
   })
 
   it('refuses words that fail the copy checks, and says where', async () => {
@@ -298,6 +352,32 @@ describe('saving a role', () => {
         { locale: 'en-GB', where: 'tags.1', code: 'banned_term' },
       ]),
     )
+  })
+
+  it('refuses words that ask for codes or card details, but lets a role mention a bank account', async () => {
+    const session = await secretary()
+    const { id } = await addRole(session)
+    const text = fullText('Sample helper')
+    text.page.sections[0]!.body = 'Co-sign for the bank account. Tell us your sort code.'
+    const reply = await save(session, id, 1, text)
+    expect(reply.status).toBe(422)
+    expect(reply.body.problems).toEqual([
+      { locale: 'en-GB', where: 'page.sections.0.body', code: 'asks_for_credentials' },
+    ])
+    text.page.sections[0]!.body = 'Co-sign for the bank accounts.'
+    expect((await save(session, id, 1, text)).status).toBe(200)
+  })
+
+  it('refuses a paid tag whose words do not say it is paid', async () => {
+    const session = await secretary()
+    const { id } = await addRole(session)
+    const text = fullText('Sample helper')
+    text.tags[0] = { text: '£20 a session', paid: true }
+    expect((await save(session, id, 1, text)).body.problems).toEqual([
+      { locale: 'en-GB', where: 'tags.0', code: 'paid_unsaid' },
+    ])
+    text.tags[0] = { text: 'Paid, £20 a session', paid: true }
+    expect((await save(session, id, 1, text)).status).toBe(200)
   })
 
   it('refuses words in the wrong shape, or over the limits', async () => {
@@ -407,6 +487,132 @@ describe('where a role shows', () => {
   })
 })
 
+describe('a role that changes after the route checked it', () => {
+  it('is never written: the write binds the revision and status the route saw', async () => {
+    const session = await secretary()
+    const { id } = await addRole(session)
+    await save(session, id, 1, fullText('Sample racing helper'))
+    // The route read the role as a draft, so asked for no fresh passkey...
+    const checked = (await findRole(env.DB, id))!
+    expect(checked).toMatchObject({ status: 'draft', revision: 2 })
+    // ...then a publisher listed it before the write.
+    expect(
+      (
+        await call('POST', `/api/admin/roles/${id}/status`, {
+          session,
+          body: { revision: 2, status: 'listed' },
+        })
+      ).body,
+    ).toEqual({ ok: true, revision: 3 })
+    const words = { 'en-GB': fullText('Sample changed without step-up') }
+    // Neither the revision the route saw nor the one a client could predict gets through.
+    for (const revision of [2, 3]) {
+      expect(await saveRole(env.DB, checked, { revision, content: words }, ACTOR)).toEqual({
+        ok: false,
+        error: 'changed',
+      })
+      expect(
+        await setRoleStatus(env.DB, checked, { revision, status: 'draft' }, ACTOR),
+      ).toMatchObject({ ok: false })
+    }
+    const now = await findRole(env.DB, id)
+    expect(now).toMatchObject({ status: 'listed', revision: 3 })
+    expect(now?.content['en-GB']?.title).toBe('Sample racing helper')
+    expect(await auditCount('edit_volunteer_role', id)).toBe(1)
+    expect(await auditCount('unlist_volunteer_role', id)).toBe(0)
+  })
+
+  it('is never moved: a role listed after the check, or moved since, refuses the swap', async () => {
+    const session = await secretary()
+    const one = await addRole(session, 'Sample upper')
+    const two = await addRole(session, 'Sample lower')
+    await save(session, one.id, 1, fullText('Sample upper'))
+    const pair = (await neighbour(env.DB, two.id, 'up'))!
+    expect(pair.other.id).toBe(one.id)
+    // The upper role goes on the site after the route decided no fresh passkey was needed.
+    await call('POST', `/api/admin/roles/${one.id}/status`, {
+      session,
+      body: { revision: 2, status: 'listed' },
+    })
+    const before = [
+      (await findRole(env.DB, one.id))!.position,
+      (await findRole(env.DB, two.id))!.position,
+    ]
+    expect(await moveRole(env.DB, pair, ACTOR)).toEqual({ ok: false, error: 'changed' })
+    // A pair read before someone else moved one of them is refused too, and nothing half moves.
+    const stale = (await neighbour(env.DB, two.id, 'up'))!
+    await env.DB.prepare(`UPDATE volunteer_roles SET position = position + 1000 WHERE id = ?`)
+      .bind(two.id)
+      .run()
+    expect(await moveRole(env.DB, stale, ACTOR)).toEqual({ ok: false, error: 'changed' })
+    await env.DB.prepare(`UPDATE volunteer_roles SET position = position - 1000 WHERE id = ?`)
+      .bind(two.id)
+      .run()
+    expect([
+      (await findRole(env.DB, one.id))!.position,
+      (await findRole(env.DB, two.id))!.position,
+    ]).toEqual(before)
+    expect(await auditCount('move_volunteer_role', one.id)).toBe(0)
+    expect(await auditCount('move_volunteer_role', two.id)).toBe(0)
+  })
+})
+
+describe("a role's application form", () => {
+  it('must be published, and collect for an application purpose, before the role opens', async () => {
+    const session = await secretary()
+    const unpublished = await addRole(session)
+    await save(session, unpublished.id, 1, fullText('Sample unpublished'))
+    const made = await createForm(
+      env.DB,
+      { slug: unpublished.slug, settings: trusteeApplicationSettings },
+      EDITOR,
+    )
+    expect(made.ok).toBe(true)
+    expect(
+      await call('POST', `/api/admin/roles/${unpublished.id}/status`, {
+        session,
+        body: { revision: 2, status: 'open' },
+      }),
+    ).toMatchObject({ status: 422, body: { error: 'form_not_ready' } })
+
+    const hello = await addRole(session)
+    await save(session, hello.id, 1, fullText('Sample hello'))
+    await openForm(env.DB, { slug: hello.slug, definition: sayHello, settings: sayHelloSettings })
+    expect(
+      await call('POST', `/api/admin/roles/${hello.id}/status`, {
+        session,
+        body: { revision: 2, status: 'open' },
+      }),
+    ).toMatchObject({ status: 422, body: { error: 'form_not_application' } })
+
+    // A role without its page can't open, whatever its form.
+    const bare = await addRole(session)
+    await openForm(env.DB, { slug: bare.slug })
+    expect(
+      await call('POST', `/api/admin/roles/${bare.id}/status`, {
+        session,
+        body: { revision: 1, status: 'open' },
+      }),
+    ).toMatchObject({ status: 422, body: { error: 'checks_failed' } })
+    for (const { id } of [unpublished, hello, bare])
+      expect(await auditCount('open_volunteer_role', id)).toBe(0)
+  })
+
+  it('stays held back: a draft role with a form is not deleted', async () => {
+    const session = await secretary()
+    const { id, slug } = await addRole(session)
+    await openForm(env.DB, { slug })
+    expect((await call('GET', `/api/f/${slug}`)).status).toBe(404)
+    expect(await call('POST', `/api/admin/roles/${id}/delete`, { session })).toMatchObject({
+      status: 409,
+      body: { error: 'form_exists' },
+    })
+    expect(await findRole(env.DB, id)).not.toBeNull()
+    expect((await call('GET', `/api/f/${slug}`)).status).toBe(404)
+    expect(await auditCount('delete_volunteer_role', id)).toBe(0)
+  })
+})
+
 describe('ordering and deleting roles', () => {
   it('swaps a role with the one above it, and refuses to go past the ends', async () => {
     const session = await secretary(false)
@@ -425,7 +631,9 @@ describe('ordering and deleting roles', () => {
     })
     expect(moved.body).toEqual({ ok: true })
     expect((await order()).slice(-2)).toEqual([two.id, one.id])
+    // Both roles changed place, so both have an entry.
     expect(await auditCount('move_volunteer_role', two.id)).toBe(1)
+    expect(await auditCount('move_volunteer_role', one.id)).toBe(1)
     expect(
       (
         await call('POST', `/api/admin/roles/${one.id}/move`, {

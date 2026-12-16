@@ -44,6 +44,7 @@ registerEndpoint('/api/roles/trustee', {
     role: {
       slug: 'trustee',
       status: 'open',
+      purpose: 'trustee_application',
       title: 'Sample trustee',
       summary: 'A made-up summary.',
       tags: [],

@@ -45,7 +45,9 @@
       "title": "Roles we're looking for",
       "lede": "None of these need experience. Each one comes with a written role description and a handover note.",
       "read_more": "Read more and apply",
-      "read_more_label": "Read more and apply: {role}"
+      "read_more_label": "Read more and apply: {role}",
+      "unavailable": "We can't show the roles right now. Try again in a few minutes.",
+      "none": "There are no roles to show right now. Check back soon."
     },
     "parents": {
       "title": "Here as a parent?",
@@ -1359,7 +1361,7 @@
       "tags": "Tags",
       "tags_help": "Short facts shown under the summary, such as Volunteer or 1 person. Up to 6.",
       "tag": "Tag {number}",
-      "paid": "Paid (shown in green)",
+      "paid": "Paid (shown in green, so say it in the words too)",
       "add_tag": "Add a tag",
       "remove_tag": "Remove tag {number}",
       "page_heading": "The role's page",
@@ -1387,6 +1389,8 @@
       "remove_step": "Remove step {number}",
       "item_up": "Move {item} up",
       "item_down": "Move {item} down",
+      "item_moved": "{item} moved to place {place}.",
+      "item_removed": "{item} removed.",
       "status_heading": "On the site",
       "status_now": "This role shows as: {status}.",
       "status_help": {
@@ -1411,7 +1415,8 @@
       "form_open_link": "Edit the application form",
       "applications_link": "Go to applications",
       "delete_heading": "Delete this role",
-      "delete_help": "Only a draft can be deleted. Its application form, if it has one, is kept.",
+      "delete_help": "Only a draft without an application form can be deleted.",
+      "delete_form_first": "This role has an application form. While the role exists, that form stays off the site. To delete the role, delete its form in Forms first.",
       "delete": "Delete this role",
       "delete_check": "Delete {role}? This can't be undone.",
       "delete_confirm": "Yes, delete it",
@@ -1439,7 +1444,8 @@
         "required": "{where}: this is needed.",
         "banned_term": "{where}: this uses a word we don't use. Check the words list in the handbook.",
         "us_spelling": "{where}: use the British spelling.",
-        "asks_for_credentials": "{where}: this asks for passwords, codes or bank details, which we never ask for."
+        "asks_for_credentials": "{where}: this asks for passwords, codes or bank details, which we never ask for.",
+        "paid_unsaid": "{where}: a paid tag is shown in green, so its words must say it's paid too, such as \"Paid\"."
       },
       "refusals": {
         "forbidden": "You don't have permission to manage volunteer roles.",
@@ -1450,6 +1456,9 @@
         "changed": "Someone else changed this role since you opened it. Reload the page to see their changes.",
         "form_not_ready": "The role can't open until its application form is published.",
         "not_draft": "Only a draft can be deleted. Take it off the site first.",
+        "form_exists": "This role has an application form, so it can't be deleted. Delete the form in Forms first.",
+        "form_not_application": "The role can't open until its application form collects for an application purpose. Choose one in the form's settings.",
+        "title_checks": "Give the role a title, using words and spellings from the handbook.",
         "invalid": "Something in the role isn't in the right shape. Reload the page and try again.",
         "failed": "That didn't work. Try again, and if it keeps happening, tell the founder."
       },

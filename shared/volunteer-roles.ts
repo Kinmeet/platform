@@ -91,6 +91,8 @@ export interface ListedRole {
 export interface OpenRole extends ListedRole {
   status: 'open'
   page: RoleText['page']
+  /** The P3 purpose its application form collects for, which sets what the form says it keeps. */
+  purpose?: string | null
 }
 
 /** A blank role, as a new one starts. */
@@ -133,19 +135,29 @@ export interface RoleProblem {
   code: string
 }
 
+/** The one phrase the credentials check lets through in a role's words (Ezra, #383). */
+const ROLE_WORDS_ALLOWED = /\bbank accounts?\b/gi
+
 /**
  * What stops a role being saved as it is, or shown at this status. Copy problems (banned terms and
- * US spellings) stop any save, even a draft's, so nothing that fails them is ever stored. The
- * check for labels that ask for passwords or bank details is left out: a role asks for nothing,
- * and describing one may need those words (a trustee co-signs for the bank account). A listed role needs a summary; an open one needs its whole page too. Whether its
- * application form is ready is the server's check, because only the server can see the form.
+ * US spellings) stop any save, even a draft's, so nothing that fails them is ever stored. So does
+ * the check for text that asks for passwords, codes or bank details, with one phrase let through:
+ * describing a role may need "bank account" (a trustee co-signs for it). A listed role needs a
+ * summary; an open one needs its whole page too. Whether its application form is ready is the
+ * server's check, because only the server can see the form.
  */
 export function roleProblems(content: RoleContent, status: RoleStatus): RoleProblem[] {
   const problems: RoleProblem[] = []
   for (const [locale, role] of Object.entries(content) as [string, RoleText][]) {
     for (const { where, value } of textsOf(role))
-      for (const code of copyProblems(value))
-        if (code !== 'asks_for_credentials') problems.push({ locale, where, code })
+      for (const code of copyProblems(value.replace(ROLE_WORDS_ALLOWED, '')))
+        problems.push({ locale, where, code })
+    // A paid tag is shown in green, so its words must say so too: colour alone isn't enough
+    // (WCAG 1.4.1).
+    role.tags.forEach((tag, index) => {
+      if (tag.paid && !/\bpaid\b/i.test(tag.text))
+        problems.push({ locale, where: `tags.${index}`, code: 'paid_unsaid' })
+    })
     if (status === 'draft') continue
     if (role.summary === '') problems.push({ locale, where: 'summary', code: 'required' })
     if (status !== 'open') continue

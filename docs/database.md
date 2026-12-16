@@ -34,6 +34,12 @@ The main D1 database, bound to the Worker as `DB`. Its migrations live in `migra
 
 `submission_id` is the form's idempotency key ([forms contract](api/forms.md)). It is unique and lives on the row, so it is deleted with the row.
 
+### Volunteer roles (ADR-0020)
+
+| Table             | Holds                                                                                                                                                                                                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `volunteer_roles` | One row per volunteer role (`0028`, #378): id, slug (unique, the address and the application form's slug), status (`draft`, `listed`, `open`), position on the list, a revision for saves, and the words as JSON per locale (title, summary, tags and the role page). No personal data |
+
 ## Deletion job
 
 `server/tasks/retention/delete-expired.ts` runs daily at 03:17 UTC (the cron is in both `nuxt.config.ts` and `wrangler.jsonc`, and a test checks they match). It deletes every row in `forms_responses` (with its answers and moves), `email_log` and `audit_log` whose `delete_after` has passed, and every sign-in session past its end, in one batch, and logs counts only (`{"code":"deletion_done","deleted":{...}}`). A row is deleted at most about a day after its date. Audit log entries are deleted only once their date has also passed by the database's own clock, which their append-only trigger checks.

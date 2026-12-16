@@ -409,3 +409,8 @@
   align-items: center;
   gap: 1rem;
 }
+
+.admin-role-repeat__error {
+  color: var(--ui-error);
+  font-size: var(--text-sm);
+}

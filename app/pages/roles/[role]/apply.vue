@@ -14,9 +14,10 @@ const { t } = useI18n()
 const route = useRoute()
 const role = await useOpenRole(route.params.role)
 const sayHello = hasPage('/say-hello')
-// "Where this goes" is written for the trustee application only, so another role's check step
-// never says "trustee record". Its keeping time comes from P3, as the privacy notice's does.
-const whereItGoes = role.slug === 'trustee'
+// "Where this goes" is written for the trustee application purpose only, so another role's check
+// step never says "trustee record". It follows the form's P3 purpose, not the role's address, so
+// any role whose form collects for that purpose says it. Its keeping time comes from P3.
+const whereItGoes = role.purpose === 'trustee_application'
 const keptMonths = purposes.trustee_application.retention.months
 </script>
 

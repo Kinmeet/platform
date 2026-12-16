@@ -58,6 +58,17 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 - A trustee application's answer about knowing a founder is shown as the applicant gave it. It is never stored as a flag and never counted or summarised.
 - Every answer is shown as text, never as HTML.
 
+## Volunteer roles
+
+`/admin/roles` lists every volunteer role the site shows or could show, drafts too, in the site's order, and adds new ones; `/admin/roles/<id>` edits one ([ADR-0020](adr/0020-volunteer-roles-in-d1.md)). A role is a draft (admin only), listed (a card on the home page and `/roles`) or open (its own page and application at `/roles/<slug>/apply`). Its application is the stored form with the same slug, made in Forms; it must be published, for an application purpose, before the role opens, and it is held back everywhere while the role isn't open.
+
+| Permission                | Held by   | Fresh passkey | Used for                                                                                |
+| ------------------------- | --------- | ------------- | --------------------------------------------------------------------------------------- |
+| `volunteer_roles.edit`    | secretary | No            | The list, one role, adding a role, and saving, moving or deleting a draft               |
+| `volunteer_roles.publish` | secretary | Yes           | Anything the site shows: saving a listed or open role, changing status, moving past one |
+
+A draft with an application form can't be deleted: delete the form in Forms first. Every change is in the audit log.
+
 ## Safeguarding
 
 `/admin/safeguarding` is the acting safeguarding lead's view (#93, plan 09.4, SG6). It is the only place a concern passed to safeguarding can be read.
