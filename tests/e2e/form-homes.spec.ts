@@ -168,6 +168,8 @@ test.describe('the trustee application without JavaScript', () => {
 
 test.describe('the trustee application', () => {
   const [checks] = trusteeApplication.pages
+  // Its pages, then the step where the answers are checked before sending (#310, #312).
+  const steps = [...trusteeApplication.pages.map((p) => p.title!), fill.review.title]
 
   test.beforeEach(async ({ page }) => {
     await useTurnstileStandIn(page)
@@ -188,7 +190,7 @@ test.describe('the trustee application', () => {
     const line = page.getByText(
       en.apply.progress
         .replace('{step}', '1')
-        .replace('{count}', String(trusteeApplication.pages.length))
+        .replace('{count}', String(steps.length))
         .replace('{title}', checks!.title!),
     )
     const wide = page.viewportSize()!.width >= 56 * 16
@@ -201,7 +203,7 @@ test.describe('the trustee application', () => {
   }) => {
     // Answering No must not give away that the form is about to end: the steps change only once
     // the person continues, as they did before the engine.
-    const count = String(trusteeApplication.pages.length)
+    const count = String(steps.length)
     const wide = page.viewportSize()!.width >= 56 * 16
     const progress = wide
       ? page.getByRole('list', { name: en.apply.steps_label })
@@ -213,9 +215,7 @@ test.describe('the trustee application', () => {
         )
     const shown = async () =>
       wide
-        ? await expect(progress.locator('.forms-steps__title')).toHaveText(
-            trusteeApplication.pages.map((p) => p.title!),
-          )
+        ? await expect(progress.locator('.forms-steps__title')).toHaveText(steps)
         : await expect(progress).toBeVisible()
     await shown()
     await page
@@ -249,6 +249,9 @@ test.describe('the trustee application', () => {
     await page.getByLabel(/Your email address/).fill('test.applicant@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    // The application is checked before it is sent (#310, #312).
+    await page.getByRole('button', { name: fill.continue }).click()
+    await expect(page.getByRole('heading', { name: fill.review.title })).toBeVisible()
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 1, name: en.apply.sent.title })).toBeFocused()
     await expect(page.getByText(en.apply.sent.keep_a_note)).toBeVisible()
@@ -270,7 +273,7 @@ test.describe('the trustee application', () => {
     await expect(page.getByRole('link', { name: en.site.leave })).toBeVisible()
   })
 
-  test('loads the spam check on its last page, and not before (Nadia, #81)', async ({ page }) => {
+  test('loads the spam check on its check step, and not before (Nadia, #81)', async ({ page }) => {
     // A fresh page with its own stand-in, so its count starts here.
     const fresh = await page.context().newPage()
     const turnstile = await useTurnstileStandIn(fresh)
@@ -288,11 +291,17 @@ test.describe('the trustee application', () => {
     await fresh.getByRole('button', { name: fill.continue }).click()
     await fresh.getByLabel(/What should we call you/).fill('Test Applicant')
     await fresh.getByLabel(/Your email address/).fill('test.applicant@example.org')
-    expect(turnstile.hits(), 'no spam check before the last page').toBe(0)
     await fresh.getByRole('button', { name: fill.continue }).click()
     await expect(fresh.getByRole('heading', { level: 1, name: /Your answers/ })).toBeVisible()
+    await fresh.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    expect(turnstile.hits(), 'no spam check before the check step').toBe(0)
+    // The last page of questions passes the scan too, as it did before the check step (Kit, #194).
+    await expectNoAxeViolations(fresh)
+    // Sending is only from the check step, so the spam check loads there (#310).
+    await fresh.getByRole('button', { name: fill.continue }).click()
+    await expect(fresh.getByRole('heading', { name: fill.review.title })).toBeVisible()
     await expect.poll(() => turnstile.hits(), { message: 'spam check should load' }).toBe(1)
-    // The last page, with its answers read back and the spam check, passes the scan (Kit, #194).
+    // The check step, with its answers read back and the spam check, passes the scan (Kit, #194).
     await expectNoAxeViolations(fresh)
     await fresh.close()
   })
