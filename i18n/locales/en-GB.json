@@ -2330,7 +2330,7 @@
       "already_on_device": "This device already has a Kinmeet passkey for your account. You can use it to sign in.",
       "already_enrolled": "You already have a passkey here. Use it to sign in.",
       "not_fresh": "To keep your account safe, confirm it's you with Kinmeet mail first, then come back to this page.",
-      "not_matched": "Your Kinmeet mail account isn't linked to an account here yet. Ask the secretary to link it.",
+      "not_matched": "There's no account here for your Kinmeet address yet. Once someone who looks after people adds one with your Kinmeet address, come back and set up your passkey.",
       "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
     },
     "enrol": {
@@ -2350,9 +2350,9 @@
     },
     "switchOver": {
       "title": "Set up a passkey",
-      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready.",
+      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready. If your Kinmeet mail sign-in is more than 5 minutes old, we'll take you to Kinmeet mail to confirm it's you, then bring you back here.",
       "button": "Set up a passkey",
-      "confirm": "Confirm with Kinmeet mail",
+      "addYourself": "Add your own account on the People page.",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
     },
     "check": {
