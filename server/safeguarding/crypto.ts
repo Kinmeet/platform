@@ -104,19 +104,30 @@ export async function keyringFrom(
   return { current: currentKey, previous: previousKey }
 }
 
-function additionalData(id: string, keyVersion: number): Uint8Array<ArrayBuffer> {
-  return new TextEncoder().encode(`kinmeet:safeguarding_items:${id}:v${keyVersion}`)
+/**
+ * Which table a sealed record belongs to. Bound into the additional data, so a note's ciphertext
+ * can never be passed off as an item's, or the other way round.
+ */
+export type SealedTable = 'safeguarding_items' | 'safeguarding_notes'
+
+function additionalData(
+  id: string,
+  keyVersion: number,
+  table: SealedTable,
+): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(`kinmeet:${table}:${id}:v${keyVersion}`)
 }
 
 export async function encryptRecord(
   keyring: SafeguardingKeyring,
   id: string,
   plaintext: string,
+  table: SealedTable = 'safeguarding_items',
 ): Promise<EncryptedRecord> {
   const { version, key } = keyring.current
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: additionalData(id, version), tagLength: 128 },
+    { name: 'AES-GCM', iv, additionalData: additionalData(id, version, table), tagLength: 128 },
     key,
     new TextEncoder().encode(plaintext),
   )
@@ -132,6 +143,7 @@ export async function decryptRecord(
   keyring: SafeguardingKeyring,
   id: string,
   record: EncryptedRecord,
+  table: SealedTable = 'safeguarding_items',
 ): Promise<string> {
   const key = [keyring.current, keyring.previous].find((k) => k?.version === record.keyVersion)
   if (!key) throw new Error('safeguarding_key_unknown')
@@ -141,7 +153,7 @@ export async function decryptRecord(
       {
         name: 'AES-GCM',
         iv: record.iv,
-        additionalData: additionalData(id, record.keyVersion),
+        additionalData: additionalData(id, record.keyVersion, table),
         tagLength: 128,
       },
       key.key,
