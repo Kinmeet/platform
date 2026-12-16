@@ -591,8 +591,10 @@ function redateStatements(
 }
 
 /**
- * When the round a form runs closes, for the `round_close` backstop: its closing time, or, once the
- * form is closed early, the moment it closed. With no closing time, the backstop counts from receipt.
+ * When the round a form runs closes, for the `round_close` backstop: its closing time, or, as the
+ * form is closed early, the moment it closes. With no closing time, the backstop counts from receipt.
+ * Only a change of status uses `now`: once a form is closed, nothing re-dates its responses until it
+ * opens again, because the moment it closed is not stored (Ezra, #225).
  */
 function roundCloseOf(status: StoredForm['status'], closesAt: number | null, now: number) {
   return closesAt !== null && status === 'closed' ? Math.min(closesAt, now) : closesAt
@@ -601,7 +603,8 @@ function roundCloseOf(status: StoredForm['status'], closesAt: number | null, now
 /**
  * Opens or closes a published form. Closing it early ends the round, so responses kept under the
  * round-close backstop are re-dated from now (Ezra, #225), and opening it again dates them from
- * its closing time once more.
+ * its closing time once more. Setting the status it already has re-dates nothing: closing a closed
+ * form again must not move the round's close to the later moment.
  */
 export async function setStatus(
   db: D1Database,
@@ -614,14 +617,20 @@ export async function setStatus(
   const form = await findForm(db, formId)
   if (!form) return 'not_found'
   const versions = await publishedVersions(db, formId)
-  const [changed] = await db.batch([
+  // Re-dated before the status changes, guarded on the status read here, so a close that repeats
+  // one already made, or loses a race to another, moves nothing.
+  const redates =
+    form.status === status
+      ? []
+      : redateStatements(db, versions, formId, roundCloseOf(status, form.closesAt, now), {
+          status: form.status,
+          closesAt: form.closesAt,
+        })
+  const results = await db.batch([
+    ...redates,
     db
       .prepare(`UPDATE forms_forms SET status = ? WHERE id = ? AND live_version IS NOT NULL`)
       .bind(status, formId),
-    ...redateStatements(db, versions, formId, roundCloseOf(status, form.closesAt, now), {
-      status,
-      closesAt: form.closesAt,
-    }),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -639,7 +648,7 @@ export async function setStatus(
         status,
       ),
   ])
-  return (changed?.meta.changes ?? 0) === 1 ? 'ok' : 'not_found'
+  return (results[redates.length]?.meta.changes ?? 0) === 1 ? 'ok' : 'not_found'
 }
 
 /** The latest a form may open or close, from now: a window further out is a mistake, not a plan. */
@@ -706,10 +715,9 @@ export async function setWindow(
       )
       .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
     // The closing time is the round-close backstop: re-date what was kept under the old one (Ezra).
-    ...redateStatements(db, versions, formId, roundCloseOf(form.status, closesAt, now), {
-      status: form.status,
-      closesAt,
-    }),
+    // Only while the form is open: a closed form's round has ended, and a new window on it is for the
+    // next round, so its dates stay as they were when it closed until it opens again.
+    ...redateStatements(db, versions, formId, closesAt, { status: 'open', closesAt }),
   ])
   return (changed?.meta.changes ?? 0) === 1 ? { ok: true } : { ok: false, error: 'cap_below_count' }
 }
