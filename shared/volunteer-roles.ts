@@ -135,8 +135,13 @@ export interface RoleProblem {
   code: string
 }
 
-/** The one phrase the credentials check lets through in a role's words (Ezra, #383). */
-const ROLE_WORDS_ALLOWED = /\bbank accounts?\b/gi
+/**
+ * The one phrase the credentials check lets through in a role's words (Ezra, #383): "bank
+ * account", but only when no word that asks for its details follows, so "bank account number" or
+ * "bank account details" is still refused.
+ */
+const ROLE_WORDS_ALLOWED =
+  /\bbank accounts?\b(?!(?:'s)?[\s\p{Cf}]*(?:numbers?|nos?\b|details?|info(?:rmation)?|log[- ]?ins?|sign[- ]?ins?|passwords?|pins?))/giu
 
 /**
  * What stops a role being saved as it is, or shown at this status. Copy problems (banned terms and

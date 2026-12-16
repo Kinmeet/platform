@@ -368,6 +368,24 @@ describe('saving a role', () => {
     expect((await save(session, id, 1, text)).status).toBe(200)
   })
 
+  it.each([
+    'Email us your bank account number.',
+    'Send your bank account details.',
+    'We need bank account numbers.',
+    "Tell us your bank account's number.",
+    'Bank account no. please.',
+  ])('still refuses a role that asks for bank account details: %s', async (body) => {
+    const session = await secretary()
+    const { id } = await addRole(session)
+    const text = fullText('Sample helper')
+    text.page.sections[0]!.body = body
+    const reply = await save(session, id, 1, text)
+    expect(reply.status).toBe(422)
+    expect(reply.body.problems).toEqual([
+      { locale: 'en-GB', where: 'page.sections.0.body', code: 'asks_for_credentials' },
+    ])
+  })
+
   it('refuses a paid tag whose words do not say it is paid', async () => {
     const session = await secretary()
     const { id } = await addRole(session)

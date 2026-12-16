@@ -68,7 +68,7 @@ Secrets, set by the founder per environment: `OIDC_CLIENT_SECRET` (shown once wh
 | `volunteer_roles.edit`    | secretary | No            | The list, one role, adding a role, and saving, moving or deleting a draft               |
 | `volunteer_roles.publish` | secretary | Yes           | Anything the site shows: saving a listed or open role, changing status, moving past one |
 
-A draft with an application form can't be deleted: delete the form in Forms first. Every change is in the audit log.
+A draft with an application form can't be deleted, and forms have no delete: keep the role as a draft, which keeps it and its form off the site. Every change is in the audit log.
 
 ## Safeguarding
 

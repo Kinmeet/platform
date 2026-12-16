@@ -433,14 +433,20 @@ export async function deleteRole(
   if (role.status !== 'draft') return { ok: false, error: 'not_draft' }
   if (await applicationForm(db, role.slug)) return { ok: false, error: 'form_exists' }
   // The audit entry first, while the row still exists to prove it; both commit or neither does.
+  // Both repeat the checks above, so a form made in between still stops the delete.
+  const stillDeletable = `id = ? AND status = 'draft'
+    AND NOT EXISTS (SELECT 1 FROM forms_forms f WHERE f.slug = volunteer_roles.slug)`
   const [, removed] = await db.batch([
     audit(db, 'delete_volunteer_role', id, actor, now, {
-      sql: `SELECT 1 FROM volunteer_roles WHERE id = ? AND status = 'draft'`,
+      sql: `SELECT 1 FROM volunteer_roles WHERE ${stillDeletable}`,
       bind: [id],
     }),
-    db.prepare(`DELETE FROM volunteer_roles WHERE id = ? AND status = 'draft'`).bind(id),
+    db.prepare(`DELETE FROM volunteer_roles WHERE ${stillDeletable}`).bind(id),
   ])
-  if ((removed?.meta.changes ?? 0) !== 1) return { ok: false, error: 'not_found' }
+  if ((removed?.meta.changes ?? 0) !== 1)
+    return (await applicationForm(db, role.slug))
+      ? { ok: false, error: 'form_exists' }
+      : { ok: false, error: 'not_found' }
   return { ok: true }
 }
 

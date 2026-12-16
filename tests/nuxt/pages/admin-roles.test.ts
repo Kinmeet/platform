@@ -3,7 +3,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler } from 'h3'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RolesList from '../../../app/pages/admin/roles/index.vue'
 import RoleEditor from '../../../app/pages/admin/roles/[id].vue'
 import type { RoleText, VolunteerRole } from '../../../shared/volunteer-roles'
@@ -198,6 +198,45 @@ describe('the role editor', () => {
     page.unmount()
   })
 
+  it("clears a field's error once that field changes, and keeps the others", async () => {
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${DRAFT_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    await page.find('#role-title').setValue('Sample helper, changed')
+    await flushPromises()
+    expect(page.find('#role-title').attributes('aria-invalid')).not.toBe('true')
+    expect(page.find('#role-tags-1-text').attributes('aria-invalid')).toBe('true')
+    page.unmount()
+  })
+
+  it('gives focus back after a save, and to the status heading after a status change (WCAG 2.4.3)', async () => {
+    registerEndpoint(`/api/admin/roles/${OPEN_ID}`, {
+      method: 'PUT',
+      handler: defineEventHandler(() => ({ ok: true, revision: 2 })),
+    })
+    registerEndpoint(`/api/admin/roles/${OPEN_ID}/status`, {
+      method: 'POST',
+      handler: defineEventHandler(() => ({ ok: true, revision: 2 })),
+    })
+    const page = await mountSuspended(RoleEditor, {
+      route: `/admin/roles/${OPEN_ID}`,
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await page.find('form').trigger('submit')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('role-save'))
+    const toDraft = page.findAll('.admin-roles__status button')[0]!
+    await toDraft.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('role-status'))
+    page.unmount()
+  })
+
   it('does not offer deleting a draft that has an application form', async () => {
     const withForm = { ...roles[1]!, form: { id: 'f2', status: 'draft', published: false } }
     registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {
@@ -208,7 +247,9 @@ describe('the role editor', () => {
       const page = await mountSuspended(RoleEditor, { route: `/admin/roles/${DRAFT_ID}` })
       await flushPromises()
       expect(page.findAll('button').map((b) => b.text())).not.toContain('Delete this role')
-      expect(page.text()).toContain('delete its form in Forms first')
+      expect(page.text()).toContain(
+        'Keep it as a draft and neither the role nor its form shows on the site.',
+      )
       page.unmount()
     } finally {
       registerEndpoint(`/api/admin/roles/${DRAFT_ID}`, {

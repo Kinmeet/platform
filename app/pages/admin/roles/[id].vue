@@ -105,7 +105,13 @@ function fieldOf(where: string) {
 // error summary, which takes focus and links to each field; it is not a live region, so it is
 // read once, when focused.
 const notice = ref('')
-const trouble = ref<{ text: string; stepUp: boolean; problems: RoleProblem[] } | null>(null)
+const trouble = ref<{
+  text: string
+  stepUp: boolean
+  problems: RoleProblem[]
+  /** The words as they were when refused, so a field's error goes once that field changes. */
+  words: unknown
+} | null>(null)
 const summary = useTemplateRef<HTMLElement>('summary')
 async function tell(text: string) {
   trouble.value = null
@@ -115,7 +121,7 @@ async function tell(text: string) {
 }
 async function complain(text: string, { stepUp = false, problems = [] as RoleProblem[] } = {}) {
   notice.value = ''
-  trouble.value = { text, stepUp, problems }
+  trouble.value = { text, stepUp, problems, words: JSON.parse(JSON.stringify(words.value)) }
   await nextTick()
   summary.value?.focus()
 }
@@ -127,10 +133,32 @@ async function failed(failure: unknown) {
     problems: Array.isArray(body?.problems) ? body.problems : [],
   })
 }
-/** Each field's problem, in words, keyed by the field's id. */
+/** The value at a problem's path, such as `page.sections.2.body`, in some role words. */
+function valueAt(from: unknown, where: string): unknown {
+  return where
+    .split('.')
+    .reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], from)
+}
+/**
+ * Whether a field still holds what was refused. Once it or its list's length changes (a part
+ * added or removed moves the parts after it), its error no longer describes it, so it goes.
+ */
+function unchangedSinceRefused(where: string) {
+  const then = trouble.value?.words
+  const parts = where.split('.')
+  const list = parts.slice(0, -2).join('.')
+  const same = (path: string) =>
+    JSON.stringify(valueAt(words.value, path)) === JSON.stringify(valueAt(then, path))
+  const sameLength = (path: string) =>
+    (valueAt(words.value, path) as unknown[] | undefined)?.length ===
+    (valueAt(then, path) as unknown[] | undefined)?.length
+  return same(where) && (!list || !Array.isArray(valueAt(then, list)) || sameLength(list))
+}
+/** Each field's problem, in words, keyed by the field's id, while the field is unchanged. */
 const fieldErrors = computed(() => {
   const errors: Record<string, string> = {}
   for (const problem of trouble.value?.problems ?? []) {
+    if (!unchangedSinceRefused(problem.where)) continue
     const field = fieldOf(problem.where)
     errors[field] ??= problemText(problem)
   }
@@ -157,6 +185,9 @@ async function save() {
     const live = role.value.status !== 'draft'
     await refresh()
     await tell(live ? t('admin.roles.saved_live') : t('admin.roles.saved'))
+    busy.value = null
+    // The button was disabled while saving, which drops focus: give it back (WCAG 2.4.3).
+    await focusFirst('role-save')
   } catch (failure) {
     await failed(failure)
   } finally {
@@ -181,6 +212,9 @@ async function setStatus(to: RoleStatus) {
     })
     await refresh()
     await tell(t(`admin.roles.status_changed.${to}`, { role: name }))
+    busy.value = null
+    // The button pressed is gone now, so focus moves to the status heading (WCAG 2.4.3).
+    await focusFirst('role-status')
   } catch (failure) {
     await failed(failure)
   } finally {
@@ -264,7 +298,7 @@ function formText(form: FormState) {
       </div>
 
       <section aria-labelledby="role-status">
-        <h2 id="role-status">{{ t('admin.roles.status_heading') }}</h2>
+        <h2 id="role-status" tabindex="-1">{{ t('admin.roles.status_heading') }}</h2>
         <p>
           {{ t('admin.roles.status_now', { status: t(`admin.roles.status.${role.status}`) }) }}
           {{ t(`admin.roles.status_help.${role.status}`) }}
@@ -413,6 +447,7 @@ function formText(form: FormState) {
           <div class="admin-roles__save">
             <p v-if="dirty" class="text-sm">{{ t('admin.roles.unsaved') }}</p>
             <UButton
+              id="role-save"
               type="submit"
               :loading="busy === 'save'"
               :label="busy === 'save' ? t('admin.roles.saving') : t('admin.roles.save')"
