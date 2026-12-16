@@ -22,8 +22,6 @@ interface Reservation {
   requiredBy?: number
 }
 const reserved: Record<number, Reservation> = {
-  // Audit actions as rows (SRV-14), stacked on #269.
-  24: { file: '0024_audit_actions.sql', pr: 352, until: '2027-01-31' },
   // A form's opening and closing times and its cap (SRV-06), stacked on #352.
   26: { file: '0026_form_window_audit.sql', pr: 355, until: '2027-01-31' },
 }
