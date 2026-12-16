@@ -823,3 +823,38 @@ test('a draft page whose copy is not written stays a 404 even to a signed-in adm
   const response = await page.goto(promisePage.path)
   expect(response?.status()).toBe(404)
 })
+
+test('on the groups page, focus follows the keyboard to the group, the rename and the check before removing (#409)', async ({
+  page,
+}) => {
+  // On a phone, where the list steps aside once a group opens.
+  await page.setViewportSize({ width: 320, height: 640 })
+  await open(page, '/admin/groups')
+  const list = page.getByRole('navigation', { name: 'Groups and teams' })
+  await list.getByRole('link', { name: /Sample Group.*In All group volunteers/ }).focus()
+  await page.keyboard.press('Enter')
+  const title = page.getByRole('heading', { level: 2, name: 'Sample Group' })
+  await expect(title).toBeFocused()
+
+  // Renaming takes focus to the name, and Escape gives it back to the pencil.
+  const pencil = page.getByRole('button', { name: 'Rename Sample Group' })
+  await pencil.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('textbox', { name: /^Name/ })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(pencil).toBeFocused()
+
+  // Choosing Remove in a person's menu puts focus on Keep, and Keep goes back to the menu button.
+  const people = page.getByRole('region', { name: /People/ })
+  const actions = people.getByRole('button', { name: 'Actions for Test Ash' })
+  await actions.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: /Remove from Sample Group/ }).focus()
+  await page.keyboard.press('Enter')
+  const keep = people.getByRole('button', { name: 'Keep' })
+  await expect(keep).toBeFocused()
+  await expect(people.getByText('Remove Test Ash from Sample Group?')).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Enter')
+  await expect(actions).toBeFocused()
+})

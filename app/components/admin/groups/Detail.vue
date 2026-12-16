@@ -25,6 +25,12 @@ const rolesText = computed(() =>
 // What was said after a change, and how to undo it. Focus moves here after each change, since
 // the control used may be gone (Robin, #342).
 const notice = useTemplateRef<HTMLElement>('notice')
+const root = useTemplateRef<HTMLElement>('root')
+/** Moves focus to the first element in this part that matches `selector`, once it is drawn. */
+async function focusOn(selector: string) {
+  await nextTick()
+  root.value?.querySelector<HTMLElement>(selector)?.focus()
+}
 const said = ref<{ ok: true; text: string } | { ok: false; code: string } | null>(null)
 const undoLast = ref<(() => Promise<void>) | null>(null)
 const busy = ref<string | null>(null)
@@ -39,12 +45,16 @@ async function post(path: string, body: Record<string, unknown> = {}) {
   })
 }
 
-/** Runs one change, then says what happened, offers `undo`, and reloads the group and list. */
+/**
+ * Runs one change, then says what happened, offers `undo`, and reloads the group and list. Focus
+ * then goes to the notice, since the control used may be gone, or to `focusAfter` if given.
+ */
 async function change(
   key: string,
   run: () => Promise<void>,
   done: string,
   undo: (() => Promise<void>) | null = null,
+  focusAfter: string | null = null,
 ) {
   if (busy.value) return false
   busy.value = key
@@ -61,8 +71,11 @@ async function change(
   } finally {
     busy.value = null
     await Promise.all([refresh(), refreshNuxtData('admin:groups')])
-    await nextTick()
-    notice.value?.focus()
+    if (focusAfter) await focusOn(focusAfter)
+    else {
+      await nextTick()
+      notice.value?.focus()
+    }
   }
   return ok
 }
@@ -77,6 +90,7 @@ async function undo() {
 watch(
   () => props.id,
   () => {
+    focusWhenLoaded = true
     said.value = null
     undoLast.value = null
     editing.value = false
@@ -86,21 +100,29 @@ watch(
     selecting.value = false
     checked.value = []
     asking.value = null
+    bulkAsking.value = false
+    takeCreatedRefusal()
   },
 )
 
 // Renaming, in place. The short name never changes.
 const editing = ref(false)
 const newName = ref('')
-function startRename() {
+async function startRename() {
   newName.value = group.value?.name ?? ''
   editing.value = true
+  await focusOn('#groups-new-name')
+  root.value?.querySelector<HTMLInputElement>('#groups-new-name')?.select()
+}
+function stopRename() {
+  editing.value = false
+  return focusOn('#groups-rename-start')
 }
 async function saveRename() {
   const before = group.value?.name ?? ''
   const name = newName.value.trim()
   if (!name || name === before) {
-    editing.value = false
+    await stopRename()
     return
   }
   const ok = await change(
@@ -121,6 +143,14 @@ const teamChoices = computed(() => {
     .filter((other) => other.kind === 'team' && other.id !== props.id && !inside.has(other.id))
     .map((other) => ({ value: other.id, label: other.name }))
 })
+async function startNesting() {
+  nesting.value = true
+  await focusOn('#groups-choose-team')
+}
+function stopNesting() {
+  nesting.value = false
+  return focusOn('#groups-nest-start')
+}
 async function nest() {
   const chosen = parentId.value
   if (!chosen) return
@@ -176,6 +206,15 @@ function setRole(member: GroupMember, role: 'member' | 'manager') {
   )
 }
 const asking = ref<string | null>(null)
+// Asking moves focus to Keep, the safe choice; keeping goes back to that person's menu button.
+function ask(member: GroupMember) {
+  asking.value = member.id
+  return focusOn(`[data-keep="${member.id}"]`)
+}
+function keep(member: GroupMember) {
+  asking.value = null
+  return focusOn(`[data-actions="${member.id}"]`)
+}
 function remove(member: GroupMember) {
   asking.value = null
   return change(
@@ -187,6 +226,11 @@ function remove(member: GroupMember) {
     }),
     () => post('/members', { personId: member.id, role: member.role }),
   )
+}
+// The menu hands focus back to its button when it closes, unless Remove was chosen: then the
+// question takes it.
+function keepFocusWhenAsking(event: Event) {
+  if (asking.value) event.preventDefault()
 }
 function menuFor(member: GroupMember): DropdownMenuItem[][] {
   const manager = member.role === 'manager'
@@ -208,9 +252,7 @@ function menuFor(member: GroupMember): DropdownMenuItem[][] {
         label: t('admin.groups.remove_from', { group: group.value?.name ?? '' }),
         icon: 'i-lucide-user-minus',
         color: 'error',
-        onSelect: () => {
-          asking.value = member.id
-        },
+        onSelect: () => ask(member),
       },
     ],
   ]
@@ -233,6 +275,14 @@ const chosenText = computed(() =>
     : t('admin.groups.people_count', { count: chosen.value.length }),
 )
 const bulkAsking = ref(false)
+function bulkAsk() {
+  bulkAsking.value = true
+  return focusOn('[data-keep="bulk"]')
+}
+function bulkKeep() {
+  bulkAsking.value = false
+  return focusOn('[data-bulk-remove]')
+}
 async function bulk(kind: 'manager' | 'member' | 'remove') {
   const list = [...chosen.value]
   const text = chosenText.value
@@ -261,8 +311,9 @@ const find = ref('')
 const { data: everyone, execute: loadEveryone } = useFetch<{
   people: { id: string; callName: string; status: string }[]
 }>('/api/admin/people', { server: false, key: 'admin:group:people', immediate: false })
+// Only when the box can show, so nobody's list is read (and audited) for nothing (Ezra, #409).
 watch(
-  adding,
+  () => adding.value && props.canManage && data.value?.approvalRequired === false,
   (open) => {
     if (open && !everyone.value) loadEveryone()
   },
@@ -288,6 +339,8 @@ function add(person: { id: string; callName: string }) {
     () => post('/members', { personId: person.id, role }),
     t(`admin.groups.added_as.${role}`, { name: visibleText(person.callName) }),
     () => post(`/members/${person.id}/remove`),
+    // Stay in Find someone, so several can be added in a row; the notice is still announced.
+    '#groups-find',
   )
 }
 const roleChoices = computed(() =>
@@ -296,10 +349,31 @@ const roleChoices = computed(() =>
     label: t(`admin.groups.${value}`),
   })),
 )
+// When a group opens, focus moves to its name, or to Find someone when it has just been made,
+// since the link that opened it may be hidden on a phone (Robin, #409). Not on a first page load,
+// where the page's own heading takes focus as usual.
+const created = useState<string | null>('admin:groups:created-refusal', () => null)
+let focusWhenLoaded = !useNuxtApp().isHydrating
+watch(
+  [() => props.id, () => data.value?.group.id],
+  async ([id, loaded]) => {
+    if (!focusWhenLoaded || id !== loaded) return
+    focusWhenLoaded = false
+    await focusOn(adding.value ? '#groups-find' : '#groups-title')
+  },
+  { immediate: true },
+)
+// A team that refused the new group, when it was made with one (Robin, #409).
+function takeCreatedRefusal() {
+  if (!created.value) return
+  said.value = { ok: false, code: created.value }
+  created.value = null
+}
+takeCreatedRefusal()
 </script>
 
 <template>
-  <div class="groups-detail">
+  <div ref="root" class="groups-detail">
     <p v-if="status === 'pending' && !data" role="status" class="groups-detail__pad">
       {{ t('admin.groups.loading_one') }}
     </p>
@@ -313,9 +387,10 @@ const roleChoices = computed(() =>
           {{ t('admin.groups.all') }}
         </NuxtLink>
         <div v-if="!editing" class="flex items-center gap-2">
-          <h2 class="groups-detail__title">{{ group.name }}</h2>
+          <h2 id="groups-title" class="groups-detail__title" tabindex="-1">{{ group.name }}</h2>
           <UButton
             v-if="props.canManage"
+            id="groups-rename-start"
             icon="i-lucide-pencil"
             variant="ghost"
             color="neutral"
@@ -330,13 +405,20 @@ const roleChoices = computed(() =>
             name="name"
           >
             <div class="flex flex-wrap gap-2">
-              <UInput v-model="newName" maxlength="80" autocomplete="off" class="min-w-56 flex-1" />
+              <UInput
+                id="groups-new-name"
+                v-model="newName"
+                maxlength="80"
+                autocomplete="off"
+                class="min-w-56 flex-1"
+                @keydown.esc.prevent="stopRename"
+              />
               <UButton type="submit" :loading="busy === 'rename'" :label="t('admin.groups.save')" />
               <UButton
                 variant="ghost"
                 color="neutral"
                 :label="t('admin.groups.cancel')"
-                @click="editing = false"
+                @click="stopRename"
               />
             </div>
           </UFormField>
@@ -412,11 +494,12 @@ const roleChoices = computed(() =>
             <template v-if="props.canManage && teamChoices.length">
               <UButton
                 v-if="!nesting"
+                id="groups-nest-start"
                 variant="ghost"
                 icon="i-lucide-plus"
                 size="sm"
                 :label="t('admin.groups.put_inside')"
-                @click="nesting = true"
+                @click="startNesting"
               />
               <form
                 v-else
@@ -425,6 +508,7 @@ const roleChoices = computed(() =>
                 @submit.prevent="nest"
               >
                 <USelect
+                  id="groups-choose-team"
                   v-model="parentId"
                   :items="teamChoices"
                   :placeholder="t('admin.groups.choose_team')"
@@ -442,7 +526,7 @@ const roleChoices = computed(() =>
                   variant="ghost"
                   color="neutral"
                   :label="t('admin.groups.cancel')"
-                  @click="nesting = false"
+                  @click="stopNesting"
                 />
               </form>
             </template>
@@ -482,7 +566,10 @@ const roleChoices = computed(() =>
         <div class="groups-people__head">
           <h3 id="groups-people-h">
             {{ t('admin.groups.people') }}
-            <span class="groups-people__count">{{ members.length }}</span>
+            <span class="groups-people__count" aria-hidden="true">{{ members.length }}</span>
+            <span class="sr-only">{{
+              t('admin.groups.people_count', { count: members.length })
+            }}</span>
           </h3>
           <div class="ms-auto flex flex-wrap gap-2">
             <UButton
@@ -521,6 +608,7 @@ const roleChoices = computed(() =>
           <div class="flex flex-wrap items-end gap-4">
             <UFormField :label="t('admin.groups.find')" name="find" class="min-w-56 flex-1">
               <UInput
+                id="groups-find"
                 v-model="find"
                 type="search"
                 icon="i-lucide-search"
@@ -544,6 +632,9 @@ const roleChoices = computed(() =>
               </div>
             </div>
           </div>
+          <p class="sr-only" role="status">
+            {{ everyone ? t('admin.groups.can_add_count', { count: candidates.length }) : '' }}
+          </p>
           <ul
             v-if="candidates.length"
             class="groups-add__people"
@@ -600,7 +691,8 @@ const roleChoices = computed(() =>
               color="error"
               variant="outline"
               :label="t('admin.groups.remove_short')"
-              @click="bulkAsking = true"
+              data-bulk-remove
+              @click="bulkAsk"
             />
           </template>
           <template v-else>
@@ -617,7 +709,8 @@ const roleChoices = computed(() =>
               color="neutral"
               variant="ghost"
               :label="t('admin.groups.keep')"
-              @click="bulkAsking = false"
+              data-keep="bulk"
+              @click="bulkKeep"
             />
           </template>
         </div>
@@ -662,7 +755,8 @@ const roleChoices = computed(() =>
                   variant="ghost"
                   color="neutral"
                   :label="t('admin.groups.keep')"
-                  @click="asking = null"
+                  :data-keep="member.id"
+                  @click="keep(member)"
                 />
               </template>
               <template v-else>
@@ -694,7 +788,7 @@ const roleChoices = computed(() =>
                 <UDropdownMenu
                   v-if="props.canManage"
                   :items="menuFor(member)"
-                  :content="{ align: 'end' }"
+                  :content="{ align: 'end', onCloseAutoFocus: keepFocusWhenAsking }"
                   :modal="false"
                 >
                   <UButton
@@ -702,6 +796,7 @@ const roleChoices = computed(() =>
                     variant="ghost"
                     color="neutral"
                     :loading="busy === `role:${member.id}`"
+                    :data-actions="member.id"
                     :aria-label="
                       t('admin.groups.actions_for', { name: visibleText(member.callName) })
                     "

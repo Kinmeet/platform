@@ -1378,6 +1378,7 @@
       "no_match": "Nothing matches. Try another name, or show all.",
       "search": "Search by name",
       "search_label": "Search groups and teams",
+      "shown_count": "Nothing matches. | 1 group or team shown. | {count} groups and teams shown.",
       "show": "Show",
       "filters": {
         "all": "All",
@@ -1394,7 +1395,7 @@
       "new_short": "New",
       "new_aria": "New group or team",
       "choose_heading": "Choose a group or team",
-      "choose_help": "Its people, what being in it gives and where it sits open here.",
+      "choose_help": "Choose one from the list to see its people, and the roles being in it gives.",
       "all": "All groups and teams",
       "name": "Name",
       "slug": "Short name",
@@ -1460,6 +1461,7 @@
       "find_placeholder": "Type a community name",
       "add_as": "Add them as",
       "can_add": "People you can add",
+      "can_add_count": "Nobody you can add matches. | 1 person you can add. | {count} people you can add.",
       "add_person": "Add {name}",
       "added_as": {
         "member": "{name} has been added as a member.",

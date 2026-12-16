@@ -1007,6 +1007,13 @@ describe('naming and nesting groups (#395)', () => {
     })
     expect(nested.status).toBe(200)
     expect(await audited(`${team}/${group}`, 'nest_group')).toBe(1)
+    // Again: already inside, so nothing is written and no second audit entry (Nadia, #409).
+    const twice = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session,
+      body: { parentId: team },
+    })
+    expect(twice.status).toBe(200)
+    expect(await audited(`${team}/${group}`, 'nest_group')).toBe(1)
     const view = await call('GET', `/api/admin/groups/${group}`, { session })
     expect(view.body.parents).toEqual([{ id: team, kind: 'team', name: 'Sample Volunteers' }])
     expect(view.body.subgroups).toEqual([])
@@ -1053,6 +1060,19 @@ describe('naming and nesting groups (#395)', () => {
       body: { parentId: crypto.randomUUID() },
     })
     expect(unknown.status).toBe(404)
+  })
+
+  it('refuses nesting inside a team whose roles the actor does not hold (#409)', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam('developers', 'Sample Developers')
+    await grantRoleToTeam(store, team, { role: 'developer' }, SEEDER)
+    const refused = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['secretary']),
+      body: { parentId: team },
+    })
+    expect(refused.status).toBe(403)
+    expect(refused.body.error).toBe('role_beyond_granter')
+    expect(await audited(`${team}/${group}`, 'nest_group')).toBe(0)
   })
 
   it('treats nesting inside a team that gives roles as a role grant to everyone in the group', async () => {
@@ -1142,5 +1162,20 @@ describe('naming and nesting groups (#395)', () => {
     expect(await audited(`${team}/${group}`, 'nest_group')).toBe(0)
     const view = await call('GET', `/api/admin/groups/${team}`, { session })
     expect(view.body.approvalRequired).toBe(true)
+  })
+  it('refuses nesting when the board-approved role is on a team further up (#409)', async () => {
+    const place = await sampleGroup('place', 'Sample Place')
+    const group = await sampleGroup()
+    const top = await sampleTeam('organisers', 'Sample Organisers')
+    const middle = await sampleTeam('helpers', 'Sample Helpers')
+    await grantRoleToTeam(store, top, { role: 'organiser', scopeGroupId: place }, SEEDER)
+    await nestGroup(store, top, middle, SEEDER, { roleGrant: true })
+    const reply = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['secretary']),
+      body: { parentId: middle },
+    })
+    expect(reply.status).toBe(400)
+    expect(reply.body.error).toBe('approval_required')
+    expect(await audited(`${middle}/${group}`, 'nest_group')).toBe(0)
   })
 })

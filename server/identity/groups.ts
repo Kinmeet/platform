@@ -280,6 +280,13 @@ export async function nestGroup(
   }
   // Everyone in the child would gain the parent's roles, so this is a role grant too.
   requireRoleAuthority(await rolesConferredBy(store, parentId, now), actorId, authority)
+  // Already inside: nothing changes, so nothing is written, not even the audit entry (Nadia, #409).
+  const [already] = await store.db
+    .select({ childId: groupSubgroups.childId })
+    .from(groupSubgroups)
+    .where(and(eq(groupSubgroups.parentId, parentId), eq(groupSubgroups.childId, childId)))
+    .limit(1)
+  if (already) return
   await store.db.batch([
     store.db
       .insert(groupSubgroups)

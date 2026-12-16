@@ -15,6 +15,7 @@ const slugTouched = ref(false)
 const parentId = ref<string | undefined>(undefined)
 const busy = ref(false)
 const said = ref<string | null>(null)
+const refused = useState<string | null>('admin:groups:created-refusal', () => null)
 
 watch(open, (now) => {
   if (!now) return
@@ -51,12 +52,16 @@ async function create() {
       retry: 0,
     })
     if (parentId.value) {
-      // Created either way; if the team refuses it (it gives roles), the page says so after.
-      await $fetch(`/api/admin/groups/${made.id}/parents`, {
+      // Created either way. If the team refuses it (it gives roles, so a passkey or the board is
+      // needed), the new group's page says why in its notice (Robin, #409).
+      const url: string = `/api/admin/groups/${made.id}/parents`
+      await $fetch(url, {
         method: 'POST',
         body: { parentId: parentId.value },
         retry: 0,
-      }).catch(() => undefined)
+      }).catch((failure) => {
+        refused.value = refusalOf(failure) ?? 'failed'
+      })
     }
     await refreshNuxtData('admin:groups')
     open.value = false

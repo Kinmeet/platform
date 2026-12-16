@@ -12,7 +12,7 @@ import {
   peopleContext,
 } from '../../../../utils/admin/people'
 
-const body = z.object({ name: z.string().max(200) })
+const body = z.object({ name: z.string().max(80) })
 
 /**
  * Renames a local group or team (#395). Needs `groups.manage`. The short name

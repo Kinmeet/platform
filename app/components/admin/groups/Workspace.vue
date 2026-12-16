@@ -46,6 +46,9 @@ const sections = computed(() => {
     })
     .filter((section) => section.rows.length > 0)
 })
+const shownCount = computed(() =>
+  sections.value.reduce((total, section) => total + section.rows.length, 0),
+)
 function insideText(group: GroupOverview) {
   const names = group.parentIds.map((id) => nameOf.value.get(id)).filter(Boolean)
   return names.length ? t('admin.groups.in_team', { names: names.join(', ') }) : ''
@@ -92,6 +95,10 @@ const creating = ref(false)
         </div>
       </div>
 
+      <!-- Says how many are shown as the search or filter changes (Robin, #409). -->
+      <p class="sr-only" role="status">
+        {{ data ? t('admin.groups.shown_count', { count: shownCount }) : '' }}
+      </p>
       <p v-if="status === 'pending' && !data" role="status" class="groups-list__note">
         {{ t('admin.groups.loading') }}
       </p>
