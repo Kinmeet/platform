@@ -277,13 +277,14 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
     :description="detail ? description : undefined"
     :content="{ onCloseAutoFocus }"
     :ui="{
-      content: 'max-w-xl bg-(--colour-cream)',
+      // On a short screen (400% zoom, or a phone with its keyboard open) the whole panel scrolls
+      // as one, so neither the conversation nor the buttons are squeezed out (Robin, #411).
+      content: 'max-w-xl bg-(--colour-cream) [@media(max-height:30rem)]:overflow-y-auto',
       header: 'bg-(--colour-sand) border-b border-(--colour-rule)',
-      body: 'p-0 sm:p-0',
-      // Capped and scrolling, so on a short screen or with a phone keyboard open the buttons are
-      // never cut off (Robin, #411).
+      body: 'p-0 sm:p-0 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:overflow-visible',
+      // Otherwise the foot is capped and scrolls, so it never pushes the conversation away.
       footer:
-        'block max-h-[40dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule)',
+        'block max-h-[40dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule) [@media(max-height:30rem)]:max-h-none [@media(max-height:30rem)]:overflow-visible',
     }"
     @update:open="(open: boolean) => !open && emit('close')"
   >
