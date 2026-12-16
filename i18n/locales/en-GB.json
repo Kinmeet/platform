@@ -1526,6 +1526,10 @@
     },
     "home": "Go to the home page"
   },
+  "draft_preview": {
+    "title": "Draft, not public",
+    "body": "You can see this page because you're signed in with a role across the whole of Kinmeet. Everyone else gets “page not found”, and nothing on the site links here yet."
+  },
   "promise": {
     "page_title": "",
     "title": "",
