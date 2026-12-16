@@ -111,6 +111,7 @@ describe('privacy notice', () => {
     expect(firstColumn).toEqual([
       copy('privacy.why.say_hello.what'),
       copy('privacy.why.trustee_application.what'),
+      copy('privacy.why.volunteer_application.what'),
       copy('privacy.draft.turnstile_what'),
       copy('privacy.draft.safety_what'),
     ])
@@ -150,11 +151,11 @@ describe('privacy notice', () => {
   it('gives the table column and row headers', async () => {
     const wrapper = await mount()
     expect(wrapper.findAll('thead th[scope="col"]')).toHaveLength(3)
-    expect(wrapper.findAll('tbody th[scope="row"]')).toHaveLength(4)
+    expect(wrapper.findAll('tbody th[scope="row"]')).toHaveLength(5)
     expect(wrapper.find('table').attributes('aria-labelledby')).toBe('why-we-use-it')
     // Explicit roles, because the rows stack on a narrow screen.
     expect(wrapper.findAll('[role="columnheader"]')).toHaveLength(3)
-    expect(wrapper.findAll('[role="rowheader"]')).toHaveLength(4)
+    expect(wrapper.findAll('[role="rowheader"]')).toHaveLength(5)
     expect(wrapper.findAll('td[role="cell"]').every((cell) => cell.attributes('data-label'))).toBe(
       true,
     )

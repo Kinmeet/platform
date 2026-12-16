@@ -67,6 +67,7 @@ describe('how we handle data', () => {
         copy(`data_page.keep.${retention.base}`, { months }),
         ...(retention.backstop ? [copy(`data_page.keep.${retention.backstop}`, { months })] : []),
         ...(id === 'trustee_application' ? [copy('privacy.keep.trustee_record')] : []),
+        ...(id === 'volunteer_application' ? [copy('privacy.keep.volunteer_record')] : []),
       ])
       expect(row.find('[data-column="keep"]').text()).toContain(String(months))
 
