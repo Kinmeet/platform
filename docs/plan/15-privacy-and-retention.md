@@ -19,26 +19,27 @@ A test fails if a purpose in code has no P3 row reference, if a table with perso
 
 ## 15.2 Retention (from P3 draft)
 
-| Data                                | Keep for                                                                          | Base                  |
-| ----------------------------------- | --------------------------------------------------------------------------------- | --------------------- |
-| Say hello messages                  | 12 months after the last reply                                                    | `replied`             |
-| Trustee applications                | 6 months after the decision; backstop from round close (D-12)                     | `outcome_told`        |
-| Trustee records                     | While serving, then 6 years                                                       | stepped down          |
-| Accounts (managed and own-email)    | Closed 30 days after leaving                                                      | `closed_at`           |
-| Volunteer records, references       | 6 years after leaving                                                             | left                  |
-| DBS                                 | Seen, date, outcome only; with the volunteer record                               |                       |
-| Training records                    | While in a role, then 6 years                                                     |                       |
-| Safeguarding concern records        | Until the young person is 25 or 10 years, whichever is longer (area 2 to confirm) | case close            |
-| Incidents                           | 3 years, or until an injured child is 21                                          |                       |
-| Attendance                          | 30 days after the meet unless linked to an incident                               | meet date             |
-| Consent                             | While attending, then 3 months                                                    | last attendance       |
-| Mailing list                        | Until unsubscribe, then HMAC suppression only                                     |                       |
-| Email log                           | 30 days, HMAC only                                                                | sent                  |
-| Expenses, ledger, bank transactions | 6 years                                                                           | end of financial year |
-| Audit log                           | D-13 (recommended: general 2 years, safeguarding, money and people 6 years)       |                       |
-| Mailbox threads                     | By mailbox purpose (say hello rule for `hello@`)                                  | last activity         |
-| Vault                               | While in use                                                                      |                       |
-| Discord links                       | Removed on leaving                                                                |                       |
+| Data                                 | Keep for                                                                               | Base                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------- | --------------------- |
+| Say hello messages                   | 12 months after the last reply                                                         | `replied`             |
+| Trustee applications                 | 6 months after the decision; backstop from round close (D-12)                          | `outcome_told`        |
+| Volunteer applications (other roles) | 6 months after the decision; backstop from round close (the founder, 16 December 2026) | `outcome_told`        |
+| Trustee records                      | While serving, then 6 years                                                            | stepped down          |
+| Accounts (managed and own-email)     | Closed 30 days after leaving                                                           | `closed_at`           |
+| Volunteer records, references        | 6 years after leaving                                                                  | left                  |
+| DBS                                  | Seen, date, outcome only; with the volunteer record                                    |                       |
+| Training records                     | While in a role, then 6 years                                                          |                       |
+| Safeguarding concern records         | Until the young person is 25 or 10 years, whichever is longer (area 2 to confirm)      | case close            |
+| Incidents                            | 3 years, or until an injured child is 21                                               |                       |
+| Attendance                           | 30 days after the meet unless linked to an incident                                    | meet date             |
+| Consent                              | While attending, then 3 months                                                         | last attendance       |
+| Mailing list                         | Until unsubscribe, then HMAC suppression only                                          |                       |
+| Email log                            | 30 days, HMAC only                                                                     | sent                  |
+| Expenses, ledger, bank transactions  | 6 years                                                                                | end of financial year |
+| Audit log                            | D-13 (recommended: general 2 years, safeguarding, money and people 6 years)            |                       |
+| Mailbox threads                      | By mailbox purpose (say hello rule for `hello@`)                                       | last activity         |
+| Vault                                | While in use                                                                           |                       |
+| Discord links                        | Removed on leaving                                                                     |                       |
 
 Not stored at all: IP addresses, user agents, analytics, DBS certificate copies, Turnstile tokens. Raw email messages are kept encrypted for 30 days only, then deleted (D-52).
 

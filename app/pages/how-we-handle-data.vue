@@ -15,9 +15,10 @@ const { t } = useI18n()
 const draftPreview = useDraftPreview(dataPage.published, dataPage.path)
 
 // Words a purpose's row adds after its keeping rule, from the notice, so the two pages say the same.
-// A trustee application that is taken forward becomes part of the trustee record (P3).
+// An application that is taken forward becomes part of the trustee or volunteer record (P3).
 const alsoKept: Partial<Record<PurposeId, string>> = {
   trustee_application: 'privacy.keep.trustee_record',
+  volunteer_application: 'privacy.keep.volunteer_record',
 }
 
 const rows = (Object.keys(purposes) as PurposeId[]).map((id) => {

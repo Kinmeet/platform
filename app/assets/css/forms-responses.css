@@ -1,0 +1,359 @@
+/* A form's responses (#387): a table under stage tiles, or a board with a column per stage, and
+   one slide-over reader for both. */
+
+.forms-responses__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.forms-responses__lead {
+  max-width: 44rem;
+  color: var(--colour-text-muted);
+}
+.forms-responses__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.forms-responses__check {
+  margin-top: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-thin);
+  border-radius: var(--radius-note);
+  background: var(--colour-warning-tint);
+}
+.forms-responses__said:not(:empty) {
+  margin-top: var(--space-4);
+}
+
+/* Table or board: two buttons in one outlined pill, the chosen one filled. */
+.forms-views {
+  display: inline-flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-pill);
+  background: var(--colour-elevated);
+}
+.forms-views__option {
+  border-radius: var(--radius-pill);
+}
+.forms-views__option--on {
+  background: var(--colour-selected);
+}
+
+/* A stage's colour, from its kind. A shape and the stage's name always go with it. */
+.forms-stage-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  margin-top: 0.4em;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--colour-outline);
+  border-radius: var(--radius-pill);
+  background: var(--colour-elevated);
+}
+.forms-stage-dot--in_review {
+  background: var(--colour-sunwarm);
+}
+.forms-stage-dot--returned {
+  background: var(--colour-sunwarm-light);
+}
+.forms-stage-dot--approved {
+  background: var(--colour-meadow);
+}
+.forms-stage-dot--declined {
+  background: var(--colour-error-light);
+}
+.forms-stage-dot--closed {
+  background: var(--colour-stone);
+}
+.forms-stage {
+  display: inline-block;
+  padding: 0.1rem var(--space-3);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-pill);
+  background: var(--colour-sand);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+.forms-stage--in_review,
+.forms-stage--returned {
+  border-color: var(--colour-sunwarm);
+  background: var(--colour-warning-tint);
+}
+.forms-stage--approved {
+  border-color: var(--colour-meadow);
+  background: var(--colour-selected);
+}
+.forms-stage--declined {
+  border-color: var(--colour-error-light);
+  background: var(--colour-error-tint);
+}
+
+/* The stage tiles over the table: big numbers that also filter it. */
+.forms-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+/* On a phone, two small tiles to a row, so the table is still in reach. */
+@media (max-width: 40rem) {
+  .forms-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  .forms-tile {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-note);
+  }
+  .forms-tile__count {
+    font-size: 1.75rem;
+  }
+}
+.forms-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-patch);
+  background: var(--colour-elevated);
+  color: var(--colour-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    transform var(--press-duration),
+    box-shadow var(--press-duration);
+}
+.forms-tile:hover {
+  border-color: var(--colour-outline);
+  box-shadow: var(--shadow-button-small);
+}
+.forms-tile--on,
+.forms-tile--on:hover {
+  border: var(--border);
+  background: var(--colour-selected);
+  box-shadow: var(--shadow-patch);
+}
+.forms-tile__name {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  color: var(--colour-heading);
+}
+.forms-tile__count {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: var(--weight-display);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.forms-tile__hint {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+
+/* The table. */
+.admin-shell .forms-responses__table {
+  width: 100%;
+}
+.forms-responses__table caption {
+  padding-block: var(--space-3);
+  padding-inline: var(--space-4);
+  caption-side: top;
+  text-align: start;
+  font-weight: var(--weight-bold);
+}
+.forms-responses__number {
+  white-space: nowrap;
+}
+.forms-responses__when {
+  white-space: nowrap;
+}
+.forms-responses__read {
+  text-align: end;
+}
+.forms-responses__row--open > * {
+  background: var(--colour-selected);
+}
+.forms-responses__empty {
+  margin-top: var(--space-4);
+  color: var(--colour-text-muted);
+}
+.forms-responses__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.forms-responses__pages p {
+  margin: 0 auto 0 0;
+  color: var(--colour-text-muted);
+}
+
+/* The board: a column per stage that wraps on a narrow screen. */
+.forms-board {
+  margin-top: var(--space-5);
+}
+.forms-board__help {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-board__columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-top: var(--space-3);
+}
+.forms-board__column {
+  flex: 1 1 14rem;
+  min-width: 0;
+  padding: var(--space-3);
+  border: 2px solid transparent;
+  border-radius: var(--radius-note);
+  background: var(--colour-sand);
+  transition:
+    opacity var(--press-duration),
+    border-color var(--press-duration);
+}
+.admin-shell .forms-board__name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 1.125rem;
+}
+.forms-board__count {
+  min-width: 1.75rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--colour-elevated);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.forms-board__cards {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.forms-board__column--takes {
+  border-style: dashed;
+  border-color: var(--colour-wilder-green);
+}
+.forms-board__column--over {
+  border-style: solid;
+  background: var(--colour-selected);
+}
+.forms-board__column--faded {
+  opacity: 0.6;
+}
+.forms-board__empty {
+  margin: 0;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-board__card {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--colour-rule);
+  border-radius: var(--radius-field);
+  background: var(--colour-elevated);
+  color: var(--colour-text);
+  font: inherit;
+  text-align: start;
+  cursor: grab;
+}
+.forms-board__card:hover {
+  border-color: var(--colour-outline);
+  box-shadow: var(--shadow-button-small);
+}
+.forms-board__card[aria-current='true'] {
+  border: var(--border-thin);
+  background: var(--colour-selected);
+}
+.forms-board__card--dragging {
+  cursor: grabbing;
+  opacity: 0.6;
+}
+.forms-board__card-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.forms-board__card-number {
+  font-weight: var(--weight-bold);
+}
+.forms-board__card-when,
+.forms-board__card-foot {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+
+/* The reader, in the slide-over. */
+.forms-reader__title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.forms-reader__step-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.forms-reader__steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-reader__link {
+  margin: 0;
+  font-size: var(--text-small);
+}
+.forms-reader__history {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+.forms-reader__next {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+.forms-reader__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.forms-reader__next-name {
+  flex-basis: 100%;
+  font-weight: var(--weight-bold);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forms-tile,
+  .forms-board__column {
+    transition: none;
+  }
+}

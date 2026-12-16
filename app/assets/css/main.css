@@ -47,6 +47,7 @@
 @import './forms-parity.css' layer(legacy);
 @import './forms-builder.css' layer(legacy);
 @import './admin.css' layer(legacy);
+@import './forms-responses.css' layer(legacy);
 @import './layout.css' layer(legacy);
 @import './home.css' layer(legacy);
 @import './role-page.css' layer(legacy);
