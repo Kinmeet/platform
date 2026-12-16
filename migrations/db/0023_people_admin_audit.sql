@@ -5,11 +5,12 @@
 -- Opening the list of people is audited without a row; opening one person, or one group's
 -- members, names its id.
 --
--- The OpenID Connect client actions from 0021 (#233) are included too, so this list is a
--- superset whichever of the two merges first.
+-- The actions of the other open migrations are included too, so this list is a superset
+-- whichever merges first: the OpenID Connect client actions from 0021 (#233) and
+-- `view_directory` from 0022 (#234).
 --
 -- #228 will move these rules out of the CHECK so new actions need no rebuild. Until then,
--- `audit_log` is rebuilt as in 0012: create the new table, copy every entry unchanged, drop,
+-- `audit_log` is rebuilt as in 0013, starting from its list (form reviews): create the new table, copy every entry unchanged, drop,
 -- rename, then recreate its indexes and append-only triggers. The old action names stay valid,
 -- so every existing entry is kept as it was.
 
@@ -37,6 +38,10 @@ CREATE TABLE audit_log_new (
       'move_form_response',
       'delete_form_response',
       'export_form_responses',
+      'review_form_response',
+      'declare_review_conflict',
+      'release_form_reviews',
+      'withdraw_form_version',
       'register_oidc_client',
       'rotate_oidc_client_secret',
       'remove_oidc_client',
@@ -52,7 +57,8 @@ CREATE TABLE audit_log_new (
       'create_group',
       'view_group',
       'set_group_member',
-      'remove_group_member'
+      'remove_group_member',
+      'view_directory'
     )
   ),
   target_table TEXT NOT NULL CHECK (
@@ -72,12 +78,20 @@ CREATE TABLE audit_log_new (
         'request_second_approval',
         'approve_form_version',
         'view_form_responses',
-        'export_form_responses'
+        'export_form_responses',
+        'withdraw_form_version'
       )
       AND target_table = 'forms_forms'
     )
     OR (
-      action IN ('view_form_response', 'move_form_response', 'delete_form_response')
+      action IN (
+        'view_form_response',
+        'move_form_response',
+        'delete_form_response',
+        'review_form_response',
+        'declare_review_conflict',
+        'release_form_reviews'
+      )
       AND target_table = 'forms_responses'
     )
     OR (
@@ -96,7 +110,8 @@ CREATE TABLE audit_log_new (
         'suspend_person',
         'reinstate_person',
         'close_person',
-        'issue_enrolment_link'
+        'issue_enrolment_link',
+        'view_directory'
       )
       AND target_table = 'people'
     )
@@ -109,7 +124,8 @@ CREATE TABLE audit_log_new (
   target_id TEXT,
   delete_after INTEGER NOT NULL CHECK (delete_after > at),
   CHECK (
-    (action IN ('view_hello_messages', 'view_applications', 'view_people')) = (target_id IS NULL)
+    (action IN ('view_hello_messages', 'view_applications', 'view_people', 'view_directory'))
+    = (target_id IS NULL)
   )
 ) STRICT;
 

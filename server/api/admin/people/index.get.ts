@@ -11,8 +11,8 @@ import { audit, listGroups, peopleContext, summarise } from '../../../utils/admi
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const actor = requirePermission(event, 'people.read')
-  const { store, db } = await peopleContext(event)
-  await audit(db, actor, 'view_people', null)
+  const { store } = await peopleContext(event)
+  await audit(store, actor, 'view_people', null)
   const rows = await store.db.select().from(people)
   const summaries = await summarise(store, rows)
   summaries.sort((a, b) => a.callName.localeCompare(b.callName, 'en-GB'))

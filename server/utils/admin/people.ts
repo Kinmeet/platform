@@ -15,10 +15,12 @@
  */
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, gt, inArray, isNull, or } from 'drizzle-orm'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { H3Event } from 'h3'
 import { createError, getRequestURL, getRouterParam, readBody } from 'h3'
 import type { z } from 'zod'
-import type { P4Role } from '../../../shared/privacy/roles'
+import { permissionsFor } from '../../../shared/auth/permissions'
+import { groupScopedRoles, type P4Role } from '../../../shared/privacy/roles'
 import { groupMembers, groups, roleAssignments, type Person } from '../../db/schema/identity'
 import { listPasskeys } from '../../identity/passkeys/passkeys'
 import { actorIdsOf, readPerson } from '../../identity/people'
@@ -85,29 +87,53 @@ export async function peopleContext(event: H3Event): Promise<PeopleContext> {
   return { store, db: env.DB, env }
 }
 
-/** Writes one audit entry. `targetId` is an opaque id, or null for the list of people only. */
+/**
+ * `audit_log` as Drizzle sees it, so an entry can join the change it
+ * records in one batch (#230). Its rules (append-only, which actions) stay
+ * in the migrations.
+ */
+export const auditLog = sqliteTable('audit_log', {
+  id: text('id').primaryKey(),
+  at: integer('at').notNull(),
+  actor: text('actor').notNull(),
+  action: text('action').notNull(),
+  targetTable: text('target_table').notNull(),
+  targetId: text('target_id'),
+  deleteAfter: integer('delete_after').notNull(),
+})
+
+/**
+ * One audit entry, as a statement to run in the same batch as the change it
+ * records, so neither commits without the other. `targetId` is an opaque id,
+ * or null for the list of people only.
+ */
+export function auditEntry(
+  store: IdentityStore,
+  actor: Pick<Actor, 'id'>,
+  action: PeopleAuditAction,
+  targetId: string | null,
+  now: number = nowSeconds(),
+) {
+  return store.db.insert(auditLog).values({
+    id: crypto.randomUUID(),
+    at: now,
+    actor: actor.id,
+    action,
+    targetTable: tableFor[action],
+    targetId,
+    deleteAfter: auditLogDeleteAfter(now),
+  })
+}
+
+/** Writes one audit entry on its own, for a read: it is written before anything is read. */
 export async function audit(
-  db: D1Database,
+  store: IdentityStore,
   actor: Pick<Actor, 'id'>,
   action: PeopleAuditAction,
   targetId: string | null,
   now: number = nowSeconds(),
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      now,
-      actor.id,
-      action,
-      tableFor[action],
-      targetId,
-      auditLogDeleteAfter(now),
-    )
-    .run()
+  await auditEntry(store, actor, action, targetId, now)
 }
 
 /** A route parameter that looks like one of our ids, or a 404. */
@@ -330,4 +356,19 @@ export async function hasPasskey(store: IdentityStore, personId: string): Promis
 export function enrolmentUrl(env: AuthEnv, event: H3Event, token: string): string {
   const origin = env.SITE_ORIGIN || getRequestURL(event).origin
   return `${origin}/passkey/enrol#${token}`
+}
+
+/**
+ * Refuses a grant of a network-wide role whose permissions the granter does
+ * not hold themselves, so nobody can make an account more powerful than
+ * their own (#230, the Security Reviewer). Roles that act in one local group
+ * carry only group-level permissions and are not compared.
+ */
+export function requireHoldsRoles(actor: Actor, roles: readonly P4Role[]): void {
+  for (const role of roles) {
+    if (groupScopedRoles.has(role)) continue
+    for (const permission of permissionsFor([role])) {
+      if (!actor.permissions.has(permission)) refuse(403, 'role_beyond_granter')
+    }
+  }
 }

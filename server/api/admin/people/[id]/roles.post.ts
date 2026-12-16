@@ -1,18 +1,17 @@
-import { eq } from 'drizzle-orm'
 import { defineEventHandler, setResponseStatus } from 'h3'
 import { z } from 'zod'
 import { boardApprovedRoles, cleanApprovalRef } from '../../../../../shared/auth/board-approval'
-import { roleAssignments } from '../../../../db/schema/identity'
-import { grantRoleToPerson } from '../../../../identity/roles'
+import { grantRoleToPerson, isP4Role } from '../../../../identity/roles'
 import { nowSeconds } from '../../../../identity/store'
 import { requirePermission } from '../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   checkedBody,
   idParam,
   identityCall,
   peopleContext,
   refuseSelf,
+  requireHoldsRoles,
 } from '../../../../utils/admin/people'
 
 const body = z.object({
@@ -26,7 +25,8 @@ const body = z.object({
  * (#230, ADR-0016). Needs `roles.grant` with a fresh passkey. The identity
  * module enforces which roles need a group, which an own-email account may
  * hold, and two people for the safeguarding lead's role. Nobody grants
- * themselves a role.
+ * themselves a role, or a network-wide role with permissions they don't
+ * hold themselves.
  *
  * An organiser or group safeguarding contact role is a reserved matter for
  * the board (F4): its grant needs a reference to the approval, stored with
@@ -43,24 +43,20 @@ export default defineEventHandler(async (event) => {
     setResponseStatus(event, 400)
     return { ok: false, error: 'approval_required' }
   }
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const now = nowSeconds()
+  if (isP4Role(input.role)) requireHoldsRoles(actor, [input.role])
+  // The assignment, its approval reference and the audit entry commit together.
   const assignment = await identityCall(() =>
     grantRoleToPerson(
       store,
       id,
-      { role: input.role, scopeGroupId: input.scopeGroupId ?? null },
+      { role: input.role, scopeGroupId: input.scopeGroupId ?? null, approvalRef },
       actor.id,
       now,
+      (assignmentId) => [auditEntry(store, actor, 'grant_role', assignmentId, now)],
     ),
   )
-  if (approvalRef) {
-    await store.db
-      .update(roleAssignments)
-      .set({ approvalRef })
-      .where(eq(roleAssignments.id, assignment))
-  }
-  await audit(db, actor, 'grant_role', assignment, now)
   return { ok: true, id: assignment }
 })

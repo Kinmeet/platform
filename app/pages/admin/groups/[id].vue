@@ -62,6 +62,7 @@ const candidates = computed(() => {
 })
 
 const busy = ref<string | null>(null)
+const notice = useTemplateRef<HTMLElement>('notice')
 const said = ref<{ ok: true; text: string } | { ok: false; code: string } | null>(null)
 const personId = ref<string | undefined>(undefined)
 const memberRole = ref<'member' | 'manager'>('member')
@@ -89,6 +90,10 @@ async function send(name: string, path: string, body: Record<string, unknown>, d
     return false
   } finally {
     busy.value = null
+    // The button pressed may be gone (an ended role, a removed member, a section that closes),
+    // so focus moves to what was said, and the next Tab carries on from there (Robin, #342).
+    await nextTick()
+    notice.value?.focus()
   }
 }
 
@@ -136,7 +141,7 @@ const rolesText = computed(() =>
       <p>{{ t(`admin.groups.kinds.${data.group.kind}`) }} ({{ data.group.slug }})</p>
       <p v-if="data.roles.length > 0">{{ t('admin.groups.roles_given', { roles: rolesText }) }}</p>
 
-      <div role="status" aria-live="polite">
+      <div ref="notice" role="status" aria-live="polite" tabindex="-1">
         <UAlert v-if="said?.ok" color="success" variant="subtle" :title="said.text" />
         <AdminPeopleRefusal v-else-if="said" :code="said.code" />
       </div>

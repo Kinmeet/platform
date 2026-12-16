@@ -5,7 +5,7 @@ import { requireTwoPeople } from '../../../../identity/rules'
 import { nowSeconds } from '../../../../identity/store'
 import { requirePermission } from '../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   enrolmentUrl,
   hasPasskey,
   idParam,
@@ -26,20 +26,23 @@ import {
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'passkeys.reset')
   const id = idParam(event, 'id')
-  const { store, db, env } = await peopleContext(event)
+  const { store, env } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const now = nowSeconds()
   const roles = (await activeGrants(store, id, now)).map((grant) => grant.role)
   const result = await identityCall(async () => {
     requireTwoPeople(roles, actor.id, { confirmedBy: null })
-    return issueEnrolmentLink(store, {
-      personId: id,
-      kind: (await hasPasskey(store, id)) ? 'recovery' : 'first',
-      issuedBy: actor.id,
-      now,
-    })
+    return issueEnrolmentLink(
+      store,
+      {
+        personId: id,
+        kind: (await hasPasskey(store, id)) ? 'recovery' : 'first',
+        issuedBy: actor.id,
+        now,
+      },
+      [auditEntry(store, actor, 'issue_enrolment_link', id, now)],
+    )
   })
-  await audit(db, actor, 'issue_enrolment_link', id, now)
   return {
     ok: true,
     link: { url: enrolmentUrl(env, event, result.token), expiresAt: result.expiresAt },

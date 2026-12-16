@@ -14,7 +14,7 @@ export interface DeletionCounts {
   audit_log: number
   /** Platform sign-in sessions past their 12 hours (#174). */
   sessions: number
-  /** ADR-0011 responses, with their answers and moves (#173). */
+  /** ADR-0011 responses, with their answers, moves and reviews (#173). */
   forms_responses: number
   /** People whose account was closed, never accepted or left idle (ADR-0016); roles and memberships go with them. */
   people: number
@@ -39,6 +39,8 @@ export async function deleteExpiredRows(
     emailLog,
     auditLog,
     sessions,
+    ,
+    ,
     ,
     ,
     responses,
@@ -75,7 +77,7 @@ export async function deleteExpiredRows(
       .prepare('DELETE FROM audit_log WHERE delete_after <= ? AND delete_after <= unixepoch()')
       .bind(now),
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
-    // Answers and moves first, so the response's own count is only responses. (D1 counts
+    // Answers, moves and reviews first, so the response's own count is only responses. (D1 counts
     // rows a cascade removes in `changes`; the cascade stays as the safety net.)
     db
       .prepare(
@@ -86,6 +88,18 @@ export async function deleteExpiredRows(
     db
       .prepare(
         `DELETE FROM forms_moves WHERE response_id IN
+             (SELECT id FROM forms_responses WHERE delete_after <= ?)`,
+      )
+      .bind(now),
+    db
+      .prepare(
+        `DELETE FROM forms_reviews WHERE response_id IN
+             (SELECT id FROM forms_responses WHERE delete_after <= ?)`,
+      )
+      .bind(now),
+    db
+      .prepare(
+        `DELETE FROM forms_review_rounds WHERE response_id IN
              (SELECT id FROM forms_responses WHERE delete_after <= ?)`,
       )
       .bind(now),

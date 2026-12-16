@@ -1,3 +1,4 @@
+import { rolePermissions } from '../auth/permissions'
 import { findPurpose, type FieldType, type Purpose } from '../privacy/purposes'
 import type { P4Role } from '../privacy/roles'
 import { conditionsOf, questionsOf } from './engine/definition'
@@ -51,6 +52,8 @@ export interface PolicyProblem {
     | 'no-readers'
     | 'retention-too-long'
     | 'reviewer-not-reader'
+    | 'reviewer-cannot-read'
+    | 'reviewer-people'
     | 'audience-roles-missing'
     | 'copy'
     | 'translation-missing'
@@ -187,11 +190,20 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
   if (settings.audience === 'role' && (settings.audienceRoles ?? []).length === 0)
     add('audience-roles-missing', 'settings.audience')
 
-  // A reviewer reads the responses, so may only be one of the form's readers.
+  // A reviewer reads the responses, so may only be one of the form's readers, and a role that
+  // may read responses at all. Kinmeet has no list of people to name, so reviewers are a role.
   for (const stage of def.workflow?.stages ?? []) {
-    const role = stage.review?.reviewers.role
+    const review = stage.review
+    if (!review) continue
+    const role = review.reviewers.role
     if (role !== undefined && !(settings.readers as readonly string[]).includes(role))
       add('reviewer-not-reader', stage.key, { role })
+    else if (
+      role !== undefined &&
+      !(rolePermissions[role as P4Role] ?? []).includes('submissions.read')
+    )
+      add('reviewer-cannot-read', stage.key, { role })
+    if (review.reviewers.people?.length) add('reviewer-people', stage.key)
   }
 
   for (const { key, text } of textEntries(def)) {
@@ -216,8 +228,9 @@ export function policyProblems(def: Definition, settings: FormSettings): PolicyP
 
 /**
  * What a question collects, for comparing two versions: its type, sensitivity, options, "Other",
- * whether more than one may be chosen, its scale and its rules with their values (FE-07). A rule's
- * own wording is left out: rewording is checked for sensitive terms instead.
+ * whether more than one may be chosen, its scale, its rules with their values (FE-07) and where its
+ * link goes, since a new address sends people somewhere nobody has looked at. A rule's own wording
+ * and the link's words are left out: rewording is checked for sensitive terms instead.
  */
 function shape(def: Definition): Map<string, string> {
   return new Map(
@@ -231,6 +244,7 @@ function shape(def: Definition): Map<string, string> {
         question.multiple ?? false,
         question.scale ? [question.scale.min ?? null, question.scale.max] : null,
         (question.validation ?? []).map((r) => [r.rule, r.value ?? null]),
+        question.link?.href ?? null,
       ]),
     ]),
   )
@@ -268,7 +282,7 @@ function allText(def: Definition): string[] {
 }
 
 /**
- * Languages whose sensitive-term list no speaker has reviewed yet. The list in `publish.ts` is
+ * Languages whose sensitive-term list no speaker has reviewed yet. The list in `copy.ts` is
  * English, so in these languages the check can't see a sensitive term: until a reviewed list
  * exists, any new or changed asking text in them, and turning one on, needs a second person.
  */
@@ -311,7 +325,7 @@ export function needsSecondApproval(
     )
   )
     return true
-  if (allText(next.definition).some((text) => hasSensitiveTerm({ 'en-GB': { text } }))) return true
+  if (allText(next.definition).some((text) => hasSensitiveTerm(text))) return true
   if (previous === null) return true
   const [a, b] = [previous.settings, next.settings]
   if (a.purpose !== b.purpose || a.audience !== b.audience) return true

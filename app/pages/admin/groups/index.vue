@@ -71,6 +71,11 @@ async function create() {
       </div>
       <p v-else-if="(data?.groups.length ?? 0) === 0">{{ t('admin.groups.none') }}</p>
       <table v-else class="forms-table">
+        <caption class="sr-only">
+          {{
+            t('admin.groups.caption')
+          }}
+        </caption>
         <thead>
           <tr>
             <th scope="col">{{ t('admin.groups.name') }}</th>

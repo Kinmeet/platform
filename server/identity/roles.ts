@@ -9,21 +9,17 @@
  * permissions by `shared/auth/permissions.ts`, as for people who sign in
  * through Kinmeet mail.
  */
+import type { BatchItem } from 'drizzle-orm/batch'
 import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
-import { p4Roles, type P4Role } from '../../shared/privacy/roles'
+import { managedOnly, p4Roles, type P4Role } from '../../shared/privacy/roles'
 import { groupMembers, people, roleAssignments, type PersonKind } from '../db/schema/identity'
 import { effectiveGroupIds, getGroup, hasSubgroups } from './groups'
-import {
-  groupScopedRoles,
-  ownEmailRoles,
-  requireTwoPeople,
-  SAFEGUARDING_TEAM_SLUG,
-  twoPersonRoles,
-} from './rules'
+import { groupScopedRoles, requireTwoPeople, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
 import { actorIdsOf, getPerson } from './people'
 import { IdentityError, nowSeconds, type IdentityStore } from './store'
 
 export { groupScopedRoles, ownEmailRoles, SAFEGUARDING_TEAM_SLUG, twoPersonRoles } from './rules'
+export { managedOnly }
 
 export interface Grant {
   role: P4Role
@@ -37,9 +33,13 @@ export function isP4Role(value: string): value is P4Role {
   return known.has(value)
 }
 
-/** Whether a person of this kind may hold the role at all. */
+/**
+ * Whether a person of this kind may hold the role at all: an own-email
+ * account holds only `helper` (plan 5.4). Granting refuses anything else,
+ * and `activeGrants` drops it even if it arrives through a team.
+ */
 export function canHold(kind: PersonKind, role: P4Role): boolean {
-  return kind === 'managed' || ownEmailRoles.has(role)
+  return kind === 'managed' || !managedOnly(role)
 }
 
 async function checkScope(
@@ -64,15 +64,28 @@ export interface GrantInput {
   endsAt?: number | null
   /** A second person who confirmed with a fresh passkey; needed for two-person roles. */
   confirmedBy?: string | null
+  /** A reference to the board's approval, for roles that need one (F4, #230). */
+  approvalRef?: string | null
 }
 
-/** Gives a person a role. The caller has checked the actor may grant it. */
+/**
+ * Statements to run in the same batch as a change, such as its audit entry,
+ * so the change and its record commit together or not at all (#230).
+ */
+export type AlsoRun = BatchItem<'sqlite'>[]
+
+/**
+ * Gives a person a role. The caller has checked the actor may grant it.
+ * `also` gives statements, such as the audit entry for the new assignment
+ * id, that commit in the same batch.
+ */
 export async function grantRoleToPerson(
   store: IdentityStore,
   personId: string,
   input: GrantInput,
   actorId: string,
   now: number = nowSeconds(),
+  also: (assignmentId: string) => AlsoRun = () => [],
 ): Promise<string> {
   if (!isP4Role(input.role)) throw new IdentityError('role_unknown')
   const person = await getPerson(store, personId)
@@ -83,15 +96,19 @@ export async function grantRoleToPerson(
   const scope = input.scopeGroupId ?? null
   await checkScope(store, input.role, scope)
   const id = crypto.randomUUID()
-  await store.db.insert(roleAssignments).values({
-    id,
-    personId,
-    role: input.role,
-    scopeGroupId: scope,
-    startsAt: now,
-    endsAt: input.endsAt ?? null,
-    grantedBy: actorId,
-  })
+  await store.db.batch([
+    store.db.insert(roleAssignments).values({
+      id,
+      personId,
+      role: input.role,
+      scopeGroupId: scope,
+      startsAt: now,
+      endsAt: input.endsAt ?? null,
+      grantedBy: actorId,
+      approvalRef: input.approvalRef ?? null,
+    }),
+    ...also(id),
+  ])
   return id
 }
 
@@ -138,6 +155,7 @@ export async function endRole(
   actorId: string,
   now: number = nowSeconds(),
   confirmation: { confirmedBy?: string | null } = {},
+  also: AlsoRun = [],
 ): Promise<void> {
   const [assignment] = await store.db
     .select({ role: roleAssignments.role, personId: roleAssignments.personId })
@@ -153,31 +171,34 @@ export async function endRole(
     const subject = assignment.personId ? await actorIdsOf(store, assignment.personId) : []
     requireTwoPeople([assignment.role], actorId, confirmation, subject)
   }
-  const ended = await store.db
-    .update(roleAssignments)
-    .set({ endsAt: now, endedBy: actorId })
-    .where(
-      and(
-        eq(roleAssignments.id, assignmentId),
-        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
-      ),
-    )
-    .returning({ id: roleAssignments.id })
+  const [ended] = await store.db.batch([
+    store.db
+      .update(roleAssignments)
+      .set({ endsAt: now, endedBy: actorId })
+      .where(
+        and(
+          eq(roleAssignments.id, assignmentId),
+          or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+        ),
+      )
+      .returning({ id: roleAssignments.id }),
+    ...also,
+  ])
   if (ended.length === 0) throw new IdentityError('assignment_not_found')
 }
 
 /**
- * Ends every role a person holds directly, when they leave (plan 5.5). If
- * one of them is a two-person role, a second person must confirm, as for
- * ending it on its own.
+ * The statement that ends every role a person holds directly, after the
+ * two-people check, to run in a batch with closing the account (#230).
+ * Wrapped in an object, because awaiting a query builder would run it.
  */
-export async function endAllRoles(
+export async function endAllRolesStatement(
   store: IdentityStore,
   personId: string,
   actorId: string,
   now: number = nowSeconds(),
   confirmation: { confirmedBy?: string | null } = {},
-): Promise<number> {
+) {
   const held = await store.db
     .select({ role: roleAssignments.role })
     .from(roleAssignments)
@@ -193,17 +214,34 @@ export async function endAllRoles(
     confirmation,
     await actorIdsOf(store, personId),
   )
-  const ended = await store.db
-    .update(roleAssignments)
-    .set({ endsAt: now, endedBy: actorId })
-    .where(
-      and(
-        eq(roleAssignments.personId, personId),
-        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
-      ),
-    )
-    .returning({ id: roleAssignments.id })
-  return ended.length
+  return {
+    statement: store.db
+      .update(roleAssignments)
+      .set({ endsAt: now, endedBy: actorId })
+      .where(
+        and(
+          eq(roleAssignments.personId, personId),
+          or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+        ),
+      )
+      .returning({ id: roleAssignments.id }),
+  }
+}
+
+/**
+ * Ends every role a person holds directly, when they leave (plan 5.5). If
+ * one of them is a two-person role, a second person must confirm, as for
+ * ending it on its own.
+ */
+export async function endAllRoles(
+  store: IdentityStore,
+  personId: string,
+  actorId: string,
+  now: number = nowSeconds(),
+  confirmation: { confirmedBy?: string | null } = {},
+): Promise<number> {
+  const { statement } = await endAllRolesStatement(store, personId, actorId, now, confirmation)
+  return (await statement).length
 }
 
 function current(now: number) {

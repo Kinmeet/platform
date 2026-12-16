@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accessFor,
   freshPermissions,
+  groupsWhere,
   knownRoles,
+  mayInGroup,
+  ownDataPermissions,
   permissions,
   permissionsFor,
   rolePermissions,
 } from '../../../../shared/auth/permissions'
-import { p4Roles } from '../../../../shared/privacy/roles'
+import { groupScopedRoles, managedOnly, p4Roles } from '../../../../shared/privacy/roles'
 import { authConfig, issuerAllowed } from '../../../../server/utils/auth/config'
 
 // The P4 role map (plan 5.4, #174). These are the rules a change to the map
@@ -86,6 +90,111 @@ describe('role permissions', () => {
     expect(knownRoles(['central-team', 'central_team'])).toEqual(['central_team'])
     // Only the separator differs: anything else still has to match exactly.
     expect(knownRoles(['Central-Team', 'central--team', 'central team', '-chair'])).toEqual([])
+  })
+})
+
+// The helper role and group-scoped grants (plan 5.4, #231). Made-up group ids.
+describe('the helper role', () => {
+  it('gives only the group’s upcoming meets and safety notes, own training and reporting', () => {
+    expect([...rolePermissions.helper].sort()).toEqual(
+      [
+        'incidents.report',
+        'meets.read_safety_notes',
+        'meets.read_upcoming',
+        'training.read_own',
+      ].sort(),
+    )
+  })
+
+  it('reads no one else’s data: no submissions, safeguarding, audit, forms or health', () => {
+    const others = permissions.filter(
+      (permission) =>
+        permission.startsWith('submissions.') ||
+        permission.startsWith('safeguarding.') ||
+        permission.startsWith('forms.') ||
+        permission === 'audit.read' ||
+        permission === 'system.health',
+    )
+    for (const permission of others) expect(rolePermissions.helper).not.toContain(permission)
+  })
+
+  it('is the only role an own-email account may hold', () => {
+    for (const role of p4Roles) expect(managedOnly(role)).toBe(role !== 'helper')
+  })
+
+  // An own-email account signs in by link, which is only as safe as their inbox (ADR-0016).
+  it('never needs a fresh passkey, nor does any role an own-email account may hold', () => {
+    for (const role of p4Roles.filter((held) => !managedOnly(held))) {
+      for (const permission of rolePermissions[role]) {
+        expect(freshPermissions.has(permission)).toBe(false)
+      }
+    }
+  })
+
+  it('acts in one local group, as organisers and group safeguarding contacts do', () => {
+    expect([...groupScopedRoles].sort()).toEqual(
+      ['group_safeguarding_contact', 'helper', 'organiser'].sort(),
+    )
+  })
+
+  it('gives organisers and group safeguarding contacts at least what a helper has', () => {
+    for (const role of ['organiser', 'group_safeguarding_contact'] as const) {
+      for (const permission of rolePermissions.helper) {
+        expect(rolePermissions[role]).toContain(permission)
+      }
+    }
+  })
+})
+
+describe('group-scoped grants', () => {
+  const LEEDS = 'group-sample-leeds'
+  const YORK = 'group-sample-york'
+
+  it('give nothing network-wide from a group role named without a group', () => {
+    for (const role of groupScopedRoles) {
+      expect(permissionsFor([role])).toEqual(new Set())
+      const access = accessFor([{ role, groupId: null }])
+      expect(access.permissions).toEqual(new Set())
+      expect(access.inGroup.size).toBe(0)
+    }
+  })
+
+  it('give a helper their group’s permissions in that group only, and own training anywhere', () => {
+    const access = accessFor([{ role: 'helper', groupId: LEEDS }])
+    expect([...access.permissions]).toEqual(['training.read_own'])
+    expect(mayInGroup(access, 'meets.read_upcoming', LEEDS)).toBe(true)
+    expect(mayInGroup(access, 'meets.read_safety_notes', LEEDS)).toBe(true)
+    expect(mayInGroup(access, 'incidents.report', LEEDS)).toBe(true)
+    expect(mayInGroup(access, 'training.read_own', YORK)).toBe(true)
+    // Another group: nothing of that group's.
+    expect(mayInGroup(access, 'meets.read_upcoming', YORK)).toBe(false)
+    expect(mayInGroup(access, 'incidents.report', YORK)).toBe(false)
+    // Nothing the role does not give, in any group.
+    for (const permission of permissions) {
+      if (rolePermissions.helper.includes(permission)) continue
+      expect(mayInGroup(access, permission, LEEDS)).toBe(false)
+    }
+    expect(groupsWhere(access, 'meets.read_upcoming')).toEqual([LEEDS])
+    expect(groupsWhere(access, 'submissions.read')).toEqual([])
+  })
+
+  it('keep only the own-data permissions network-wide', () => {
+    expect([...ownDataPermissions]).toEqual(['training.read_own'])
+  })
+
+  it('add up across groups and network roles, and refuse a network role with a group', () => {
+    const access = accessFor([
+      { role: 'organiser', groupId: YORK },
+      { role: 'helper', groupId: LEEDS },
+      { role: 'central_team', groupId: null },
+      // Grants never look like this (checkScope refuses it); it gives nothing if one does.
+      { role: 'secretary', groupId: LEEDS },
+    ])
+    expect(groupsWhere(access, 'meets.read_upcoming')).toEqual([LEEDS, YORK].sort())
+    expect(access.permissions.has('submissions.read')).toBe(true)
+    expect(mayInGroup(access, 'submissions.read', LEEDS)).toBe(true)
+    expect(access.permissions.has('forms.publish')).toBe(false)
+    expect(mayInGroup(access, 'forms.publish', LEEDS)).toBe(false)
   })
 })
 

@@ -4,7 +4,7 @@
  * The config holds ids only. Every word a visitor reads lives in
  * `i18n/locales/` under `roles.<slug>.…`, keyed by these ids, so the site can
  * be translated. A role's application form, its questions and their wording,
- * is a stored form with the role's slug (ADR-0010), not part of this config.
+ * is a stored form with the role's slug (ADR-0011), not part of this config.
  *
  * No zod here on purpose: the config is plain data that the browser bundle
  * and the server both read.

@@ -4,7 +4,7 @@ import { groupKinds } from '../../../db/schema/identity'
 import { createGroup } from '../../../identity/groups'
 import { nowSeconds } from '../../../identity/store'
 import { requirePermission } from '../../../utils/auth/actor'
-import { audit, checkedBody, identityCall, peopleContext } from '../../../utils/admin/people'
+import { auditEntry, checkedBody, identityCall, peopleContext } from '../../../utils/admin/people'
 
 const body = z.object({
   kind: z.enum(groupKinds),
@@ -16,9 +16,12 @@ const body = z.object({
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'groups.manage')
   const input = await checkedBody(event, body)
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   const now = nowSeconds()
-  const id = await identityCall(() => createGroup(store, input, actor.id, now))
-  await audit(db, actor, 'create_group', id, now)
+  const id = await identityCall(() =>
+    createGroup(store, input, actor.id, now, (groupId) => [
+      auditEntry(store, actor, 'create_group', groupId, now),
+    ]),
+  )
   return { ok: true, id }
 })

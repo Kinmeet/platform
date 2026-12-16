@@ -4,7 +4,7 @@
 // server checks each permission and records each action in the audit log; giving roles, making
 // links, suspending and closing need a passkey check in the last five minutes.
 import { boardApprovedRoles } from '#shared/auth/board-approval'
-import { p4Roles } from '#shared/privacy/roles'
+import { groupScopedRoles, managedOnly, p4Roles, type P4Role } from '#shared/privacy/roles'
 
 interface RoleHeld {
   id: string
@@ -28,9 +28,6 @@ interface Group {
   kind: 'local_group' | 'team'
   name: string
 }
-
-// Roles that act in one local group (server/identity/rules.ts). Others cover the whole network.
-const GROUP_ROLES = new Set(['organiser', 'group_safeguarding_contact', 'helper'])
 
 definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
@@ -69,6 +66,7 @@ function roleText(held: RoleHeld) {
 
 // One action at a time; each is said in the live region, success or refusal.
 const busy = ref<string | null>(null)
+const notice = useTemplateRef<HTMLElement>('notice')
 const said = ref<{ ok: true; text: string } | { ok: false; code: string } | null>(null)
 const link = ref<{ url: string; expiresAt: number } | null>(null)
 
@@ -91,21 +89,25 @@ async function act(name: string, path: string, body: Record<string, unknown>, do
     return false
   } finally {
     busy.value = null
+    // The button pressed may be gone (an ended role, a removed member, a section that closes),
+    // so focus moves to what was said, and the next Tab carries on from there (Robin, #342).
+    await nextTick()
+    notice.value?.focus()
   }
 }
 
 const role = ref<string | undefined>(undefined)
 const scope = ref<string | undefined>(undefined)
-const needsGroup = computed(() => (role.value ? GROUP_ROLES.has(role.value) : false))
+const needsGroup = computed(() => (role.value ? groupScopedRoles.has(role.value as P4Role) : false))
 const needsApproval = computed(() => (role.value ? boardApprovedRoles.has(role.value) : false))
 const approvalRef = ref('')
 const roleItems = computed(() =>
   // An own-email account may hold only the helper role (plan 5.4); the server refuses others.
-  (p4Roles as readonly string[])
-    .filter((value) => person.value?.kind !== 'own_email' || value === 'helper')
+  p4Roles
+    .filter((value: P4Role) => person.value?.kind !== 'own_email' || !managedOnly(value))
     // A role that acts in one local group can't apply until there is a local group.
-    .filter((value) => !GROUP_ROLES.has(value) || localGroups.value.length > 0)
-    .map((value) => ({ value, label: roleName(value, { t, te }) })),
+    .filter((value) => !groupScopedRoles.has(value) || localGroups.value.length > 0)
+    .map((value) => ({ value: value as string, label: roleName(value, { t, te }) })),
 )
 const groupItems = computed(() =>
   localGroups.value.map((group) => ({ value: group.id, label: group.name })),
@@ -152,7 +154,7 @@ const closeConfirmed = ref(false)
       <AdminPeopleRefusal :code="refusal" />
     </div>
     <template v-else-if="person">
-      <div role="status" aria-live="polite">
+      <div ref="notice" role="status" aria-live="polite" tabindex="-1">
         <UAlert v-if="said?.ok" color="success" variant="subtle" :title="said.text" />
         <AdminPeopleRefusal v-else-if="said" :code="said.code" />
       </div>

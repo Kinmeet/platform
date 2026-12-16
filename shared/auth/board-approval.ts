@@ -1,6 +1,6 @@
 /**
  * Roles whose grant is a reserved matter for the board (F4; plan 05.4 and 10.5: "board approves
- * organiser roles"). Until board decisions are recorded on the platform (plan 11.2, M2a), a grant
+ * organiser roles"), and the board's own officer roles (F3). Until board decisions are recorded on the platform (plan 11.2, M2a), a grant
  * of one of these must carry a short reference to the approval, such as the date and item of the
  * board meeting. In Phase 1 the founder holds every role (P4 phase 1 exception) and records their
  * own approval the same way. The reference is stored with the grant and the grant is audited.
@@ -8,6 +8,11 @@
 export const boardApprovedRoles: ReadonlySet<string> = new Set([
   'organiser',
   'group_safeguarding_contact',
+  // Board appointments (F3, F4), which reach further than an organiser (the Security Reviewer, #342).
+  'secretary',
+  'treasurer',
+  'trustee',
+  'chair',
 ])
 
 /**

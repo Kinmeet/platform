@@ -5,7 +5,7 @@ import { invitePerson } from '../../../identity/people'
 import { nowSeconds } from '../../../identity/store'
 import { requirePermission } from '../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   checkedBody,
   enrolmentUrl,
   identityCall,
@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'people.invite')
   const input = await checkedBody(event, body)
   if (input.kind === 'managed') requirePermission(event, 'passkeys.reset')
-  const { store, db, env } = await peopleContext(event)
+  const { store, env } = await peopleContext(event)
   const now = nowSeconds()
   let id: string
   if (input.kind === 'managed') {
@@ -51,6 +51,7 @@ export default defineEventHandler(async (event) => {
         { kind: 'managed', callName: input.callName, mailbox: input.mailbox, domain },
         actor.id,
         now,
+        (personId) => [auditEntry(store, actor, 'invite_person', personId, now)],
       ),
     )
   } else {
@@ -60,17 +61,15 @@ export default defineEventHandler(async (event) => {
         { kind: 'own_email', callName: input.callName, address: input.address },
         actor.id,
         now,
+        (personId) => [auditEntry(store, actor, 'invite_person', personId, now)],
       ),
     )
   }
-  await audit(db, actor, 'invite_person', id, now)
   if (input.kind !== 'managed') return { ok: true, id, link: null }
-  const { token, expiresAt } = await issueEnrolmentLink(store, {
-    personId: id,
-    kind: 'first',
-    issuedBy: actor.id,
-    now,
-  })
-  await audit(db, actor, 'issue_enrolment_link', id, now)
+  const { token, expiresAt } = await issueEnrolmentLink(
+    store,
+    { personId: id, kind: 'first', issuedBy: actor.id, now },
+    [auditEntry(store, actor, 'issue_enrolment_link', id, now)],
+  )
   return { ok: true, id, link: { url: enrolmentUrl(env, event, token), expiresAt } }
 })

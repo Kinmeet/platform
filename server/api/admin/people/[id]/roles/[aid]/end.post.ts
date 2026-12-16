@@ -5,7 +5,7 @@ import { endRole } from '../../../../../../identity/roles'
 import { nowSeconds } from '../../../../../../identity/store'
 import { requirePermission } from '../../../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   idParam,
   identityCall,
   peopleContext,
@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'roles.grant')
   const id = idParam(event, 'id')
   const assignmentId = idParam(event, 'aid')
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const held = await store.db
     .select({ id: roleAssignments.id })
@@ -32,7 +32,10 @@ export default defineEventHandler(async (event) => {
     return { ok: false, error: 'not_found' }
   }
   const now = nowSeconds()
-  await identityCall(() => endRole(store, assignmentId, actor.id, now))
-  await audit(db, actor, 'end_role', assignmentId, now)
+  await identityCall(() =>
+    endRole(store, assignmentId, actor.id, now, {}, [
+      auditEntry(store, actor, 'end_role', assignmentId, now),
+    ]),
+  )
   return { ok: true }
 })

@@ -3,12 +3,13 @@ import { getGroup, removeMember, rolesConferredBy } from '../../../../../../iden
 import { nowSeconds } from '../../../../../../identity/store'
 import { isFresh, requirePermission } from '../../../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   idParam,
   identityCall,
   notFound,
   peopleContext,
   refuseSelf,
+  requireHoldsRoles,
   stepUpRequired,
 } from '../../../../../../utils/admin/people'
 
@@ -21,11 +22,13 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'groups.manage')
   const id = idParam(event, 'id')
   const personId = idParam(event, 'pid')
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   const now = nowSeconds()
   if (!(await getGroup(store, id))) notFound()
-  if ((await rolesConferredBy(store, id, now)).length > 0) {
+  const conferred = await rolesConferredBy(store, id, now)
+  if (conferred.length > 0) {
     await refuseSelf(store, actor, personId)
+    requireHoldsRoles(actor, conferred)
     if (actor.permissions.has('roles.grant') && !isFresh(actor)) stepUpRequired()
   }
   const removed = await identityCall(() =>
@@ -38,9 +41,9 @@ export default defineEventHandler(async (event) => {
         roleGrant: actor.permissions.has('roles.grant') && isFresh(actor),
       },
       now,
+      [auditEntry(store, actor, 'remove_group_member', `${id}/${personId}`, now)],
     ),
   )
   if (!removed) notFound()
-  await audit(db, actor, 'remove_group_member', `${id}/${personId}`, now)
   return { ok: true }
 })

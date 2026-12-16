@@ -1,10 +1,10 @@
 import { defineEventHandler } from 'h3'
 import { closePerson } from '../../../../identity/people'
-import { endAllRoles } from '../../../../identity/roles'
+import { endAllRolesStatement } from '../../../../identity/roles'
 import { nowSeconds } from '../../../../identity/store'
 import { requirePermission } from '../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   idParam,
   identityCall,
   peopleContext,
@@ -20,13 +20,16 @@ import {
 export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'people.close')
   const id = idParam(event, 'id')
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   await refuseSelf(store, actor, id)
   const now = nowSeconds()
+  // Ending the roles, closing and the audit entry commit together, or not at all.
   await identityCall(async () => {
-    await endAllRoles(store, id, actor.id, now)
-    await closePerson(store, id, now)
+    const roles = await endAllRolesStatement(store, id, actor.id, now)
+    await closePerson(store, id, now, [
+      roles.statement,
+      auditEntry(store, actor, 'close_person', id, now),
+    ])
   })
-  await audit(db, actor, 'close_person', id, now)
   return { ok: true }
 })

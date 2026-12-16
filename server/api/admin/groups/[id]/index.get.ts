@@ -13,13 +13,13 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const actor = requirePermission(event, 'people.read')
   const id = idParam(event, 'id')
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   const group = await getGroup(store, id)
   if (!group) {
     setResponseStatus(event, 404)
     return { ok: false, error: 'not_found' }
   }
-  await audit(db, actor, 'view_group', id)
+  await audit(store, actor, 'view_group', id)
   const members = await store.db
     .select({ personId: groupMembers.personId, role: groupMembers.role })
     .from(groupMembers)

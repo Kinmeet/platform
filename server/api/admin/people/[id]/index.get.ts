@@ -15,13 +15,13 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'no-store')
   const actor = requirePermission(event, 'people.read')
   const id = idParam(event, 'id')
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   const row = await getPerson(store, id)
   if (!row) {
     setResponseStatus(event, 404)
     return { ok: false, error: 'not_found' }
   }
-  await audit(db, actor, 'view_person', id)
+  await audit(store, actor, 'view_person', id)
   const [person] = await summarise(store, [row])
   return {
     ok: true,

@@ -10,6 +10,7 @@ import {
   FUNCTIONS,
   LOCALES,
   MOVERS,
+  NAME_AUTOCOMPLETE,
   OPERATORS,
   OTHER,
   PASS_MARKS,
@@ -95,37 +96,58 @@ const rule = z.strictObject({
   message: z.string().max(300).optional(),
 })
 
-const question = z.strictObject({
-  kind: z.literal('question'),
-  id,
-  key,
-  type: z.enum(QUESTION_TYPES),
-  label: text,
-  help: text.optional(),
-  options: z
-    .array(
-      z.strictObject({
-        id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
-        label: z.string().max(300),
-      }),
-    )
-    .max(200)
-    .optional(),
-  allowOther: z.boolean().optional(),
-  multiple: z.boolean().optional(),
-  scale: z
-    .strictObject({
-      min: z.number().int().optional(),
-      max: z.number().int(),
-      minLabel: z.string().max(60).optional(),
-      maxLabel: z.string().max(60).optional(),
-    })
-    .optional(),
-  required: z.union([z.boolean(), condition]).optional(),
-  visibleWhen: condition.optional(),
-  validation: z.array(rule).max(10).optional(),
-  dataClass: z.enum(DATA_CLASSES),
-}) satisfies z.ZodType<Question>
+const question = z
+  .strictObject({
+    kind: z.literal('question'),
+    id,
+    key,
+    type: z.enum(QUESTION_TYPES),
+    label: text,
+    help: text.optional(),
+    options: z
+      .array(
+        z.strictObject({
+          id: id.refine((v) => v !== OTHER, 'is kept for the "Other" answer'),
+          label: z.string().max(300),
+        }),
+      )
+      .max(200)
+      .optional(),
+    allowOther: z.boolean().optional(),
+    multiple: z.boolean().optional(),
+    scale: z
+      .strictObject({
+        min: z.number().int().optional(),
+        max: z.number().int(),
+        minLabel: z.string().max(60).optional(),
+        maxLabel: z.string().max(60).optional(),
+      })
+      .optional(),
+    required: z.union([z.boolean(), condition]).optional(),
+    visibleWhen: condition.optional(),
+    validation: z.array(rule).max(10).optional(),
+    autocomplete: z.enum(NAME_AUTOCOMPLETE).optional(),
+    link: z
+      .strictObject({
+        href: z
+          .string()
+          .max(500)
+          .refine((v) => {
+            if (!/^https:\/\/\S+$/.test(v) || !URL.canParse(v)) return false
+            // `https://kinmeet.org.uk@example.net/` goes to example.net, so no user part.
+            const url = new URL(v)
+            return url.username === '' && url.password === ''
+          }, 'must be a full https address with no user name'),
+        label: z.string().min(1).max(200),
+      })
+      .optional(),
+    requiredMessage: z.string().max(300).optional(),
+    dataClass: z.enum(DATA_CLASSES),
+  })
+  .refine((q) => q.autocomplete === undefined || q.type === 'text.short', {
+    message: 'autocomplete is only for short text',
+    path: ['autocomplete'],
+  }) satisfies z.ZodType<Question>
 
 const group = z.strictObject({
   kind: z.literal('group'),
@@ -238,6 +260,7 @@ const definition = z.strictObject({
       submitLabel: z.string().max(60).optional(),
       confirmation: text.optional(),
       progress: z.boolean().optional(),
+      review: z.boolean().optional(),
     })
     .optional(),
   workflow: z
@@ -292,6 +315,22 @@ export function questionsOf(
         for (const q of it.items) out.push({ question: q, page: p, group: it })
     }
   })
+  return out
+}
+
+/** Every id a definition uses (pages, items, the questions inside rows and groups, calculations
+ * and endings), so a new one can be made that collides with none of them. */
+export function idsOf(def: Definition): Set<string> {
+  const out = new Set<string>()
+  for (const page of def.pages) {
+    out.add(page.id)
+    for (const item of page.items) {
+      out.add(item.id)
+      if (item.kind === 'group' || item.kind === 'row') for (const q of item.items) out.add(q.id)
+    }
+  }
+  for (const c of def.calculations ?? []) out.add(c.id)
+  for (const e of def.endings ?? []) out.add(e.id)
   return out
 }
 

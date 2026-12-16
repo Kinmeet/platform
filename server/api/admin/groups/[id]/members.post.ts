@@ -7,7 +7,7 @@ import { getPerson } from '../../../../identity/people'
 import { nowSeconds } from '../../../../identity/store'
 import { isFresh, requirePermission } from '../../../../utils/auth/actor'
 import {
-  audit,
+  auditEntry,
   checkedBody,
   idParam,
   identityCall,
@@ -15,6 +15,7 @@ import {
   notFound,
   peopleContext,
   refuseSelf,
+  requireHoldsRoles,
   stepUpRequired,
 } from '../../../../utils/admin/people'
 
@@ -33,7 +34,7 @@ export default defineEventHandler(async (event) => {
   const actor = requirePermission(event, 'groups.manage')
   const id = idParam(event, 'id')
   const input = await checkedBody(event, body)
-  const { store, db } = await peopleContext(event)
+  const { store } = await peopleContext(event)
   const now = nowSeconds()
   const person = await getPerson(store, input.personId)
   if (!person || !(await getGroup(store, id))) notFound()
@@ -46,6 +47,7 @@ export default defineEventHandler(async (event) => {
   }
   if (conferred.length > 0) {
     await refuseSelf(store, actor, input.personId)
+    requireHoldsRoles(actor, conferred)
     if (actor.permissions.has('roles.grant') && !isFresh(actor)) stepUpRequired()
   }
   await identityCall(() =>
@@ -59,8 +61,8 @@ export default defineEventHandler(async (event) => {
         roleGrant: actor.permissions.has('roles.grant') && isFresh(actor),
       },
       now,
+      [auditEntry(store, actor, 'set_group_member', `${id}/${input.personId}`, now)],
     ),
   )
-  await audit(db, actor, 'set_group_member', `${id}/${input.personId}`, now)
   return { ok: true }
 })

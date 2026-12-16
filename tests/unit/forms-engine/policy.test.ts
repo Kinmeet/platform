@@ -265,6 +265,31 @@ describe('readers and retention may only narrow', () => {
     })
     expect(codes(def, hello)).toEqual(['reviewer-not-reader@r'])
   })
+  it('refuses reviewers whose role may not read responses, and named people', () => {
+    // Kinmeet has no list of people, and a reviewer must be able to open what they review (#173).
+    const reviewAt = (review: NonNullable<Definition['workflow']>['stages'][number]['review']) =>
+      form([q('a', 'text.short')], {
+        workflow: {
+          stages: [
+            { key: 'r', name: 'Review', kind: 'in_review', review },
+            { key: 'd', name: 'Done', kind: 'closed' },
+          ],
+          transitions: [{ key: 'm', from: 'r', to: 'd', label: 'Done', who: 'staff' }],
+        },
+      })
+    const trustee = {
+      ...hello,
+      purpose: 'trustee_application',
+      readers: ['secretary', 'chair'],
+    } as const
+    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'chair' } }), trustee)).toEqual([
+      'reviewer-cannot-read@r',
+    ])
+    expect(
+      codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary', people: ['x'] } }), trustee),
+    ).toEqual(['reviewer-people@r'])
+    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary' } }), trustee)).toEqual([])
+  })
   it('needs the roles named when only some roles may open the form', () => {
     expect(codes(form([q('a', 'text.short')]), { ...hello, audience: 'role' })).toEqual([
       'audience-roles-missing@settings.audience',
@@ -367,7 +392,7 @@ describe('forms in Welsh', () => {
       'item:a.label',
       'Eich iechyd a’ch meddyginiaeth',
     )
-    expect(hasSensitiveTerm({ cy: { text: 'Eich iechyd a’ch meddyginiaeth' } })).toBe(false)
+    expect(hasSensitiveTerm('Eich iechyd a’ch meddyginiaeth')).toBe(false)
     const before = { definition: welsh(english), settings }
     expect(needsSecondApproval(before, { definition: sensitive, settings })).toBe(true)
     // A Welsh translation added to a form that had none.
@@ -387,6 +412,18 @@ describe('forms in Welsh', () => {
     const before = { definition: english, settings }
     const health = translate(english, 'cy', 'item:a.label', 'Your health conditions and medication')
     expect(needsSecondApproval(before, { definition: health, settings })).toBe(true)
+  })
+  it('needs a second approver for a sensitive term in translated text that is not asking text', () => {
+    // Only a translated page title changes, which the Welsh asking-text rule doesn't cover, so
+    // only the term check over every language can catch it (Ezra, #297).
+    const before = translate(english, 'cy', 'page:p1.title', 'Un')
+    const after = translate(english, 'cy', 'page:p1.title', 'Your health')
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: before, settings }),
+    ).toBe(false)
+    expect(
+      needsSecondApproval({ definition: before, settings }, { definition: after, settings }),
+    ).toBe(true)
   })
 })
 

@@ -21,6 +21,7 @@ import { peekEnrolmentLink } from '../../../../server/identity/passkeys/enrolmen
 import { createGroup } from '../../../../server/identity/groups'
 import { getPerson, invitePerson } from '../../../../server/identity/people'
 import { activeGrants, grantRoleToPerson, grantRoleToTeam } from '../../../../server/identity/roles'
+import { startPersonSession } from '../../../../server/utils/auth/sessions'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
 import type { P4Role } from '../../../../shared/privacy/roles'
 import { AUTH_ENV, TEST_SUBJECT, cookie, signedIn } from '../utils/auth/signed-in'
@@ -446,6 +447,33 @@ describe('roles', () => {
     expect(again.status).toBe(404)
   })
 
+  it('gives an own-email account the helper role in one group, and nothing managed-only (#231)', async () => {
+    const id = await person('own_email')
+    const group = await createGroup(
+      store,
+      { kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      SEEDER,
+    )
+    const session = await as(['secretary'])
+    const managedOnly = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'central_team' },
+    })
+    expect(managedOnly.status).toBe(400)
+    expect(managedOnly.body.error).toBe('role_not_for_own_email')
+    const unscoped = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'helper' },
+    })
+    expect(unscoped.body.error).toBe('role_needs_scope')
+    const helper = await call('POST', `/api/admin/people/${id}/roles`, {
+      session,
+      body: { role: 'helper', scopeGroupId: group },
+    })
+    expect(helper.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([{ role: 'helper', groupId: group }])
+  })
+
   it('scopes a local-group role to a group, and refuses one without', async () => {
     const id = await person()
     const group = await createGroup(
@@ -501,10 +529,20 @@ describe('roles', () => {
       (await call('POST', `/api/admin/people/${id}/roles`, { session, body: { role: 'owner' } }))
         .body.error,
     ).toBe('role_unknown')
+    // A secretary doesn't hold the lead's permissions, so can't give them.
     expect(
       (
         await call('POST', `/api/admin/people/${id}/roles`, {
           session,
+          body: { role: 'safeguarding_lead' },
+        })
+      ).body.error,
+    ).toBe('role_beyond_granter')
+    // Someone who holds them still needs a second person.
+    expect(
+      (
+        await call('POST', `/api/admin/people/${id}/roles`, {
+          session: await as(['secretary', 'safeguarding_lead']),
           body: { role: 'safeguarding_lead' },
         })
       ).body.error,
@@ -514,6 +552,120 @@ describe('roles', () => {
     expect(reply.status).toBe(404)
     expect(await activeGrants(store, other)).toEqual([{ role: 'central_team', groupId: null }])
   })
+})
+
+describe('board appointments and what a granter holds', () => {
+  it('needs board approval for officer roles, and refuses a role beyond the granter', async () => {
+    const id = await person()
+    const approvalRef = 'Board meeting 12 January 2027, item 4'
+    for (const role of ['trustee', 'chair', 'treasurer', 'secretary']) {
+      const unapproved = await call('POST', `/api/admin/people/${id}/roles`, {
+        session: await as(['secretary', 'trustee', 'chair']),
+        body: { role },
+      })
+      expect(unapproved.status).toBe(400)
+      expect(unapproved.body.error).toBe('approval_required')
+    }
+    // A secretary who isn't a trustee can't make someone a trustee, even with an approval.
+    const beyond = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['secretary']),
+      body: { role: 'trustee', approvalRef },
+    })
+    expect(beyond.status).toBe(403)
+    expect(beyond.body.error).toBe('role_beyond_granter')
+    // Nor give the developer's role, which needs no approval.
+    const developer = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['trustee']),
+      body: { role: 'developer' },
+    })
+    expect(developer.body.error).toBe('role_beyond_granter')
+    expect(await activeGrants(store, id)).toEqual([])
+
+    const done = await call('POST', `/api/admin/people/${id}/roles`, {
+      session: await as(['secretary', 'trustee']),
+      body: { role: 'trustee', approvalRef },
+    })
+    expect(done.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([{ role: 'trustee', groupId: null }])
+  })
+})
+
+describe('your own account, as a mail session and as a platform session', () => {
+  /** A platform session for a person holding these roles directly, fresh. */
+  async function platform(roles: P4Role[]): Promise<{ session: string; self: string }> {
+    const self = await invitePerson(
+      store,
+      { kind: 'managed', callName: 'Test Self', mailbox: 'test.self', domain: 'example.org' },
+      SEEDER,
+    )
+    for (const role of roles)
+      await grantRoleToPerson(store, self, { role, confirmedBy: 'mail:test-deputy' }, SEEDER)
+    const { token } = await startPersonSession(env.DB, {
+      personId: self,
+      kind: 'managed',
+      now: Math.floor(Date.now() / 1000),
+    })
+    return { session: token, self }
+  }
+
+  /** A Kinmeet mail session matched to a person by `oidc_sub`. */
+  async function mail(roles: P4Role[]): Promise<{ session: string; self: string }> {
+    const self = await invitePerson(
+      store,
+      {
+        kind: 'managed',
+        callName: 'Test Self',
+        mailbox: 'test.self',
+        domain: 'example.org',
+        oidcSub: TEST_SUBJECT,
+      },
+      SEEDER,
+    )
+    return { session: await as(roles), self }
+  }
+
+  const roles: P4Role[] = ['secretary', 'central_team', 'trustee', 'safeguarding_lead']
+
+  for (const [kind, signIn] of [
+    ['mail', mail],
+    ['platform', platform],
+  ] as const) {
+    it(`refuses joining and leaving a team that carries roles, ending your own role and reinstating yourself (${kind})`, async () => {
+      const { session, self } = await signIn(roles)
+      const team = await createGroup(
+        store,
+        { kind: 'team', slug: 'central', name: 'Sample Central Team' },
+        SEEDER,
+      )
+      await grantRoleToTeam(store, team, { role: 'central_team' }, SEEDER)
+
+      const join = await call('POST', `/api/admin/groups/${team}/members`, {
+        session,
+        body: { personId: self, role: 'member' },
+      })
+      expect(join.status).toBe(403)
+      expect(join.body.error).toBe('own_account')
+
+      await env.DB.prepare(
+        `INSERT INTO group_members (group_id, person_id, role, added_at, added_by)
+         VALUES (?, ?, 'member', 1, 'mail:test-seeder')`,
+      )
+        .bind(team, self)
+        .run()
+      const leave = await call('POST', `/api/admin/groups/${team}/members/${self}/remove`, {
+        session,
+      })
+      expect(leave.body.error).toBe('own_account')
+
+      const own = await grantRoleToPerson(store, self, { role: 'treasurer' }, SEEDER)
+      const end = await call('POST', `/api/admin/people/${self}/roles/${own}/end`, { session })
+      expect(end.body.error).toBe('own_account')
+
+      const reinstate = await call('POST', `/api/admin/people/${self}/reinstate`, { session })
+      expect(reinstate.status).toBe(403)
+      expect(reinstate.body.error).toBe('own_account')
+    })
+  }
 })
 
 describe('groups', () => {
@@ -573,10 +725,10 @@ describe('groups', () => {
   it('treats joining a team that carries roles as a role grant', async () => {
     const team = await createGroup(
       store,
-      { kind: 'team', slug: 'board', name: 'Sample Board' },
+      { kind: 'team', slug: 'central', name: 'Sample Central Team' },
       SEEDER,
     )
-    await grantRoleToTeam(store, team, { role: 'trustee' }, SEEDER)
+    await grantRoleToTeam(store, team, { role: 'central_team' }, SEEDER)
     const id = await person()
     const body = { personId: id, role: 'member' }
 
@@ -596,7 +748,24 @@ describe('groups', () => {
       body,
     })
     expect(done.status).toBe(200)
-    expect(await activeGrants(store, id)).toEqual([{ role: 'trustee', groupId: null }])
+    expect(await activeGrants(store, id)).toEqual([{ role: 'central_team', groupId: null }])
+  })
+
+  it('refuses joining or leaving a team whose roles reach further than the granter', async () => {
+    const team = await createGroup(
+      store,
+      { kind: 'team', slug: 'developers', name: 'Sample Developers' },
+      SEEDER,
+    )
+    await grantRoleToTeam(store, team, { role: 'developer' }, SEEDER)
+    const id = await person()
+    const join = await call('POST', `/api/admin/groups/${team}/members`, {
+      session: await as(['secretary']),
+      body: { personId: id, role: 'member' },
+    })
+    expect(join.status).toBe(403)
+    expect(join.body.error).toBe('role_beyond_granter')
+    expect(await activeGrants(store, id)).toEqual([])
   })
 
   it('refuses joining a team that carries a role needing board approval (F4)', async () => {

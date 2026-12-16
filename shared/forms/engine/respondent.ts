@@ -1,6 +1,7 @@
 // The respondent item (types.ts, Respondent): where a form that records who answers asks somebody
 // signed out for their address. One per form, anywhere outside a repeating group; checks.ts refuses
 // anything that could hide or skip it.
+import { idsOf } from './definition'
 import type { Answers, Definition, Question, Respondent } from './types'
 
 export const RESPONDENT_ID = 'respondent'
@@ -24,17 +25,7 @@ export function respondentsOf(def: Definition): Placed[] {
 export const respondentOf = (def: Definition): Placed | null => respondentsOf(def)[0] ?? null
 
 function freeId(def: Definition): string {
-  const taken = new Set<string>([
-    ...(def.calculations ?? []).map((c) => c.id),
-    ...(def.endings ?? []).map((e) => e.id),
-  ])
-  for (const page of def.pages) {
-    taken.add(page.id)
-    for (const item of page.items) {
-      taken.add(item.id)
-      if (item.kind === 'row' || item.kind === 'group') for (const q of item.items) taken.add(q.id)
-    }
-  }
+  const taken = idsOf(def)
   let id = RESPONDENT_ID
   for (let n = 2; taken.has(id); n++) id = `${RESPONDENT_ID}-${n}`
   return id

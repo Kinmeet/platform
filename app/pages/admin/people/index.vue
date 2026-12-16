@@ -78,6 +78,11 @@ const statusColour = {
     </div>
     <p v-else-if="(data?.people.length ?? 0) === 0">{{ t('admin.people.none') }}</p>
     <table v-else class="forms-table">
+      <caption class="sr-only">
+        {{
+          t('admin.people.caption')
+        }}
+      </caption>
       <thead>
         <tr>
           <th scope="col">{{ t('admin.people.name') }}</th>
