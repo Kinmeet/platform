@@ -867,7 +867,7 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "lead": "Answers are deleted automatically when their time is up. Every look is recorded in the audit log.",
+      "lead": "Answers are deleted automatically on their deletion date. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
       "item": "Answer {n}",
@@ -902,7 +902,7 @@
       "refusals": {
         "not_decided": "The outcome can only be told once a decision has been made.",
         "already_told": "The outcome has already been recorded as told.",
-        "not_counted": "Recording this doesn't change how long this form keeps answers.",
+        "not_counted": "This form doesn't use this to decide how long it keeps answers, so nothing was recorded.",
         "reason_needed": "Write a reason for the record first.",
         "decide_needed": "Only someone who can make decisions can do this.",
         "move_needed": "Your role can record a decision, but this move is for the people who handle answers.",
