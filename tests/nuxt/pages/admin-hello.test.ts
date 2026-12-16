@@ -234,6 +234,8 @@ describe('say hello messages', () => {
       ),
     )
     expect(wrapper.text()).not.toContain('Marked as replied. It now shows under Replied.')
+    // Focus goes back to the button that was pressed, not to the list (Robin, #411).
+    expect(document.activeElement?.id.endsWith('-mark')).toBe(true)
   })
 
   it('sends a reply from hello@ and shows it on our side of the conversation', async () => {

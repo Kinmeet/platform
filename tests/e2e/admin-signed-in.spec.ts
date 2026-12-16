@@ -723,6 +723,12 @@ test.describe('the admin areas', () => {
     await open(page, '/admin/hello')
     await page.getByRole('button', { name: 'Open the conversation with Test Kestrel' }).click()
     const dialog = page.getByRole('dialog', { name: 'Test Kestrel' })
+    // The conversation itself has room, and the keyboard can reach it to scroll it.
+    const thread = dialog.getByRole('list', { name: 'Conversation' })
+    await expect(thread).toHaveAttribute('tabindex', '0')
+    const first = thread.getByText('Do they need to stay the whole time?')
+    await first.scrollIntoViewIfNeeded()
+    await expect(first).toBeInViewport({ ratio: 1 })
     for (const control of [
       dialog.getByRole('textbox', { name: 'Your reply' }),
       dialog.getByRole('button', { name: 'Send reply' }),

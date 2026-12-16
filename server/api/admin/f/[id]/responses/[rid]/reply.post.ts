@@ -1,6 +1,6 @@
 import { defineEventHandler, readBody } from 'h3'
 import { readableForm, refuse, responseOf, useSealedDb } from '../../../../../../forms/access'
-import { cleanReply, overReplyLimit, sendHelloReply } from '../../../../../../forms/hello-replies'
+import { cleanReply, sendHelloReply } from '../../../../../../forms/hello-replies'
 import { sameSignInIds } from '../../../../../../forms/store'
 import { mailboxSenderOf } from '../../../../../../mail/outbound'
 
@@ -25,12 +25,11 @@ export default defineEventHandler(async (event) => {
   if (text === null) refuse(422, 'invalid')
   const sender = mailboxSenderOf(event, 'hello')
   if (!sender) refuse(503, 'sending_unavailable')
-  if (await overReplyLimit(sdb.db, await sameSignInIds(sdb.db, actor.id)))
-    refuse(429, 'rate_limited')
   const outcome = await sendHelloReply(sdb, sender, {
     version,
     responseId: id,
     actor: actor.id,
+    actorIds: await sameSignInIds(sdb.db, actor.id),
     text,
   })
   switch (outcome.result) {
@@ -38,6 +37,8 @@ export default defineEventHandler(async (event) => {
       return { ok: true, id: outcome.id, captured: sender.mode === 'capture' }
     case 'no_address':
       return refuse(409, 'no_address')
+    case 'rate_limited':
+      return refuse(429, 'rate_limited')
     case 'send_failed':
       console.error(JSON.stringify({ code: 'reply_send_failed', reason: outcome.code }))
       return refuse(502, 'send_failed')

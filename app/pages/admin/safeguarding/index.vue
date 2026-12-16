@@ -180,7 +180,11 @@ async function show(summary: Summary) {
           <h3>{{ t('admin.safeguarding.raw') }}</h3>
           <p class="whitespace-pre-wrap">{{ visibleText(content.raw) }}</p>
         </template>
-        <p v-else-if="content.rows.length === 0 && content.comments.length === 0">
+        <p
+          v-else-if="
+            content.rows.length === 0 && content.comments.length === 0 && content.mail.length === 0
+          "
+        >
           {{ t('admin.safeguarding.nothing') }}
         </p>
         <dl v-else-if="content.rows.length" class="forms-responses__answers">
@@ -202,6 +206,21 @@ async function show(summary: Summary) {
                 }}
               </dt>
               <dd class="whitespace-pre-wrap">{{ visibleText(c.comment) }}</dd>
+            </template>
+          </dl>
+        </template>
+        <template v-if="content.raw === null && content.mail.length">
+          <h3>{{ t('admin.safeguarding.mail') }}</h3>
+          <dl class="forms-responses__answers">
+            <template v-for="(m, n) in content.mail" :key="n">
+              <dt>
+                {{
+                  m.at === null
+                    ? t(`admin.safeguarding.mail_${m.direction}_undated`)
+                    : t(`admin.safeguarding.mail_${m.direction}`, { when: at(m.at) })
+                }}
+              </dt>
+              <dd class="whitespace-pre-wrap">{{ visibleText(m.text) }}</dd>
             </template>
           </dl>
         </template>

@@ -60,6 +60,8 @@ registerEndpoint(`/api/admin/safeguarding/${ITEM}`, {
           version: 2,
           address: 'test.fox@example.org',
           answers: [{ question: 'Anything else?', answer: DISCLOSURE }],
+          // A say hello reply that went across with it (#411).
+          mail: [{ direction: 'out', at: 1_798_000_300, text: 'A made-up reply from us.' }],
         }),
       },
     }
@@ -95,6 +97,9 @@ describe('the safeguarding lead’s view', () => {
     expect(page.text()).toContain('test.fox@example.org')
     expect(page.text()).toContain('Passed on by')
     expect(page.text()).toContain('Test Organiser')
+    expect(page.findAll('h3').map((h) => h.text())).toContain('Emails with them')
+    expect(page.text()).toContain('Kinmeet replied, ')
+    expect(page.text()).toContain('A made-up reply from us.')
     expect(page.get('.forms-responses__list button').text()).toContain('Opened')
     expect(document.activeElement?.id).toBe('safeguarding-item')
   })

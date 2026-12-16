@@ -238,13 +238,14 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
     expect(await stored(m.id)).toBe(0)
   })
 
-  it(`stops one person after ${REPLIES_PER_HOUR} replies in an hour`, async () => {
+  it(`stops one person after ${REPLIES_PER_HOUR} replies in an hour, even sent all at once`, async () => {
     const m = await message()
     expect((await call(replyPath(m), ['central_team'], { body: { text: 'Hello.' } })).status).toBe(
       200,
     )
-    // Made-up earlier replies by the same person, copied from the one just sent.
-    const fill = REPLIES_PER_HOUR - (await sentThisHour())
+    // Made-up earlier replies by the same person, copied from the one just sent, leaving room
+    // for two more.
+    const fill = REPLIES_PER_HOUR - 2 - (await sentThisHour())
     await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
        INSERT INTO mail_messages (id, mailbox, direction, response_id, body, actor, provider_id, at, delete_after)
@@ -253,13 +254,18 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
     )
       .bind(fill, m.id)
       .run()
-    const binding = { send: vi.fn() }
-    const { status, body } = await call(replyPath(m), ['central_team'], {
-      body: { text: 'One more.' },
-      env: { MAIL: binding },
-    })
-    expect(status).toBe(429)
-    expect((body.data as { error?: string }).error).toBe('rate_limited')
+    const before = await stored(m.id)
+    // Five at the same moment: only the two with room get through (Nadia, #411).
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        call(replyPath(m), ['central_team'], { body: { text: `Made-up reply ${i}.` } }),
+      ),
+    )
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 200, 429, 429, 429])
+    for (const refused of answers.filter((a) => a.status === 429))
+      expect((refused.body.data as { error?: string }).error).toBe('rate_limited')
+    // A refused reply keeps nothing.
+    expect(await stored(m.id)).toBe(before + 2)
     // Tidy up, so the made-up replies don't count against the other tests.
     await env.DB.prepare(`DELETE FROM mail_messages WHERE response_id = ?`).bind(m.id).run()
   })

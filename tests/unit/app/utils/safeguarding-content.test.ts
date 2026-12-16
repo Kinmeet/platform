@@ -24,8 +24,28 @@ describe('safeguardingContent', () => {
         { label: 'Over 18?', text: 'true' },
       ],
       comments: [],
+      mail: [],
       raw: null,
     })
+  })
+
+  it('shows the say hello emails that came with a response, oldest first (#411)', () => {
+    const content = JSON.stringify({
+      form: 'hello',
+      version: 1,
+      address: 'test.fox@example.org',
+      answers: [{ question: 'Your message', answer: 'A made-up message.' }],
+      mail: [
+        { direction: 'out', at: 1_800_000_000, text: 'A made-up reply.' },
+        { direction: 'in', at: 1_800_000_100, text: 'A made-up answer back.' },
+        { direction: 'sideways', text: 'Made-up mail with no date.' },
+      ],
+    })
+    expect(safeguardingContent(content).mail).toEqual([
+      { direction: 'out', at: 1_800_000_000, text: 'A made-up reply.' },
+      { direction: 'in', at: 1_800_000_100, text: 'A made-up answer back.' },
+      { direction: 'out', at: null, text: 'Made-up mail with no date.' },
+    ])
   })
 
   it("shows reviewers' comments that came with a response (#196)", () => {
@@ -53,6 +73,7 @@ describe('safeguardingContent', () => {
       address: null,
       rows: [],
       comments: [{ reviewer: 'Test Organiser', stage: 'vote', comment: 'A made-up worry.' }],
+      mail: [],
       raw: null,
     })
   })

@@ -1170,6 +1170,11 @@
       "unlabelled": "(No question)",
       "comments": "Reviewers' comments",
       "comment_by": "{reviewer}, reviewing at the {stage} stage",
+      "mail": "Emails with them",
+      "mail_out": "Kinmeet replied, {when}",
+      "mail_out_undated": "Kinmeet replied",
+      "mail_in": "They wrote, {when}",
+      "mail_in_undated": "They wrote",
       "handed_over_by": "Passed on by"
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened",

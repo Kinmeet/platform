@@ -1,4 +1,3 @@
-import type { D1Database } from '@cloudflare/workers-types'
 import messages from '../../i18n/locales/en-GB.json'
 import { seal } from '../crypto/envelope'
 import { sendFailureCode, type MailboxSender } from '../mail/outbound'
@@ -42,41 +41,34 @@ export function helloReplyEmail(text: string): { subject: string; text: string }
 /** How many replies one person may send from the page in an hour (Nadia, #411). */
 export const REPLIES_PER_HOUR = 30
 
-/**
- * Whether the person, under any of their sign-in ids, has already sent `REPLIES_PER_HOUR` replies
- * in the last hour. Counted from the stored replies, so a deleted message stops counting.
- */
-export async function overReplyLimit(
-  db: D1Database,
-  actorIds: readonly string[],
-  now = nowSeconds(),
-): Promise<boolean> {
-  const row = await db
-    .prepare(
-      `SELECT count(*) AS n FROM mail_messages
-       WHERE direction = 'out' AND at > ? AND actor IN (SELECT value FROM json_each(?))`,
-    )
-    .bind(now - 60 * 60, JSON.stringify(actorIds))
-    .first<{ n: number }>()
-  return (row?.n ?? 0) >= REPLIES_PER_HOUR
-}
-
 export type ReplyResult =
   | { result: 'sent'; id: string }
   | { result: 'no_address' }
+  | { result: 'rate_limited' }
   | { result: 'send_failed'; code: string }
   | { result: Exclude<EventResult, 'recorded'> }
 
 /**
- * Sends a reply and records it: the message is sealed, sent, then stored in the same batch that
- * marks the response replied, moves its deletion date on and writes the audit entry. A failed send
- * stores nothing. A send that worked but could not be stored is reported as `not_found` (the
- * response was deleted meanwhile), and logged as a code.
+ * Sends a reply and records it. The reply is sealed and its row claimed first, in one conditional
+ * insert that also checks the person's hourly limit, so replies sent at the same moment can't all
+ * get past it (Nadia, #411). Then it is sent, and only then does one batch mark the response
+ * replied, move its deletion date on and write the audit entries. A failed send deletes the claimed
+ * row, so nothing is kept. A send that worked but could not be recorded is reported as `not_found`
+ * (the response was deleted meanwhile, taking the row with it), and logged as a code.
+ *
+ * `actorIds` are all the sign-in ids of the person sending (`sameSignInIds`), which the limit
+ * counts across. The row's own deletion date is the response's, which the event then moves on.
  */
 export async function sendHelloReply(
   sdb: SealedDb,
   sender: MailboxSender,
-  input: { version: StoredVersion; responseId: string; actor: string; text: string },
+  input: {
+    version: StoredVersion
+    responseId: string
+    actor: string
+    actorIds?: readonly string[]
+    text: string
+  },
   now = nowSeconds(),
 ): Promise<ReplyResult> {
   const { db, keys } = sdb
@@ -84,10 +76,39 @@ export async function sendHelloReply(
   if (to === null) return { result: 'no_address' }
   const id = crypto.randomUUID()
   const body = await seal(keys, replyPlace(id), input.text)
+  const claimed = await db
+    .prepare(
+      `INSERT INTO mail_messages (id, mailbox, direction, response_id, body, actor, provider_id, at, delete_after)
+       SELECT ?1, 'hello', 'out', ?2, ?3, ?4, NULL, ?5, delete_after
+       FROM forms_responses
+       WHERE id = ?2
+         AND (SELECT count(*) FROM mail_messages
+              WHERE direction = 'out' AND at > ?6
+                AND actor IN (SELECT value FROM json_each(?7))) < ?8`,
+    )
+    .bind(
+      id,
+      input.responseId,
+      body,
+      input.actor,
+      now,
+      now - 60 * 60,
+      JSON.stringify(input.actorIds ?? [input.actor]),
+      REPLIES_PER_HOUR,
+    )
+    .run()
+  if ((claimed.meta.changes ?? 0) !== 1) {
+    const there = await db
+      .prepare(`SELECT 1 FROM forms_responses WHERE id = ?`)
+      .bind(input.responseId)
+      .first()
+    return { result: there ? 'rate_limited' : 'not_found' }
+  }
   let providerId: string | null
   try {
     ;({ providerId } = await sender.send({ to, ...helloReplyEmail(input.text) }))
   } catch (error) {
+    await db.prepare(`DELETE FROM mail_messages WHERE id = ?`).bind(id).run()
     return { result: 'send_failed', code: sendFailureCode(error) }
   }
   const recorded = await recordEvent(
@@ -98,14 +119,7 @@ export async function sendHelloReply(
     input.actor,
     now,
     [
-      // Its deletion date is the response's, which the event has just moved on.
-      db
-        .prepare(
-          `INSERT INTO mail_messages (id, mailbox, direction, response_id, body, actor, provider_id, at, delete_after)
-         SELECT ?1, 'hello', 'out', ?2, ?3, ?4, ?5, ?6, delete_after
-         FROM forms_responses WHERE id = ?2`,
-        )
-        .bind(id, input.responseId, body, input.actor, providerId, now),
+      db.prepare(`UPDATE mail_messages SET provider_id = ? WHERE id = ?`).bind(providerId, id),
       db
         .prepare(
           `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -115,6 +129,8 @@ export async function sendHelloReply(
     ],
   )
   if (recorded !== 'recorded') {
+    // Sent, but not recorded: the row goes too, so nothing is kept that the record doesn't explain.
+    await db.prepare(`DELETE FROM mail_messages WHERE id = ?`).bind(id).run()
     console.error(JSON.stringify({ code: 'reply_sent_not_recorded', result: recorded }))
     return { result: recorded }
   }

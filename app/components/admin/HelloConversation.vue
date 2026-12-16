@@ -194,11 +194,14 @@ async function act(path: string, body: Record<string, unknown> | undefined, said
     if (!gone) {
       await load({ keep: true })
       done.value = said
+      // The buttons are enabled again first, so focus can go back to the one pressed (Robin).
+      busyWith.value = null
       await focusFirst(`${uid}-mark`, `${uid}-thread`)
     }
   } catch (failure) {
     const code = refusalOf(failure)
     problem.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
+    busyWith.value = null
     await focusFirst(`${uid}-problem`)
   } finally {
     busyWith.value = null
@@ -236,11 +239,13 @@ async function send() {
     emit('changed', said, false)
     await load({ keep: true })
     done.value = said
+    busyWith.value = null
     await showLatest()
     await focusFirst(`${uid}-reply`)
   } catch (failure) {
     const code = refusalOf(failure)
     problem.value = { text: refusalText(code), stepUp: code === 'step_up_required' }
+    busyWith.value = null
     await focusFirst(`${uid}-problem`)
   } finally {
     busyWith.value = null
@@ -278,7 +283,7 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
       // Capped and scrolling, so on a short screen or with a phone keyboard open the buttons are
       // never cut off (Robin, #411).
       footer:
-        'block max-h-[60dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule)',
+        'block max-h-[40dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule)',
     }"
     @update:open="(open: boolean) => !open && emit('close')"
   >
@@ -289,7 +294,7 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
       <ol
         v-else-if="detail"
         :id="`${uid}-thread`"
-        tabindex="-1"
+        tabindex="0"
         class="hello-conv__thread"
         :aria-label="t('admin.areas.hello.conversation.label')"
       >
@@ -417,7 +422,9 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
               :name="`${uid}-reply`"
               :ui="{ description: 'text-(--colour-text-muted)' }"
             >
-              <!-- The test-site note is part of the box's description, so it is read with it. -->
+              <!-- The test-site note is part of the box's description, so it is read with it. The
+                   `description` prop above must stay: Nuxt UI adds the description to the box's
+                   aria-describedby only when the prop is set, and the slot only changes the text. -->
               <template #description>
                 {{ t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS }) }}
                 <template v-if="sending === 'capture'">
@@ -501,8 +508,13 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
   padding: var(--space-5);
   list-style: none;
 }
-.hello-conv__thread:focus {
+/* Focusable so the keyboard can scroll it (Robin, #411); the ring sits inside, where the panel
+   does not clip it. */
+.hello-conv__thread:focus:not(:focus-visible) {
   outline: none;
+}
+.hello-conv__thread:focus-visible {
+  outline-offset: -3px;
 }
 .hello-conv__theirs {
   display: flex;
