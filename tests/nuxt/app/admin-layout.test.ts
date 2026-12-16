@@ -1,10 +1,11 @@
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { clearNuxtData } from '#imports'
+import { clearNuxtData, useAdminArea, useRouter } from '#imports'
 import { defineEventHandler, setResponseStatus } from 'h3'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, inject, onMounted } from 'vue'
+import { UApp } from '#components'
 import AdminLayout from '../../../app/layouts/admin.vue'
 import { BEFORE_SIGN_OUT, SIGN_OUT_WAIT_MS } from '../../../app/utils/sign-out'
 import { SOURCE_CODE_URL } from '../../../shared/site-nav'
@@ -66,11 +67,12 @@ const PageWithWork = defineComponent({
 })
 
 async function mountLayout(route = '/admin') {
-  const wrapper = await mountSuspended(AdminLayout, {
-    route,
-    attachTo: document.body,
-    slots: { default: () => h(PageWithWork) },
+  // Inside the app's own frame, as on the site, so the narrowed sidebar's tooltips have their
+  // provider.
+  const InApp = defineComponent({
+    setup: () => () => h(UApp, null, () => h(AdminLayout, null, () => h(PageWithWork))),
   })
+  const wrapper = await mountSuspended(InApp, { route, attachTo: document.body })
   unmount = () => wrapper.unmount()
   await flushPromises()
   return wrapper
@@ -133,6 +135,66 @@ describe('the admin layout', () => {
     await vi.waitFor(() => expect(menu().text()).toContain('Safeguarding'))
     const link = menu().get('a[href="/admin/safeguarding"]')
     expect(link.text()).toContain('3 not yet opened')
+  })
+
+  it('shows no count beside safeguarding when nothing waits or it could not be checked', async () => {
+    permissions = ['safeguarding.read']
+    for (const value of [0, 'unknown'] as const) {
+      unopened = value
+      clearNuxtData('admin:me')
+      const wrapper = await mountLayout()
+      const menu = () => wrapper.get('nav[aria-label="Admin areas"]')
+      await vi.waitFor(() => expect(menu().text()).toContain('Safeguarding'))
+      expect(menu().get('a[href="/admin/safeguarding"]').text()).toBe('Safeguarding')
+      unmount?.()
+      unmount = null
+    }
+  })
+
+  it('narrowed to icons, still names every area and the count (Robin, #372)', async () => {
+    permissions = ['forms.edit', 'safeguarding.read']
+    unopened = 3
+    const wrapper = await mountLayout('/admin/hello')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Applications'))
+    const toggle = wrapper.get('button[aria-label="Show the menu as icons only"]')
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    const links = wrapper.get('nav[aria-label="Admin areas"]').findAll('a')
+    expect(links.map((a) => a.text().replace(/\s+/g, ' ').trim())).toEqual([
+      'Overview',
+      'Say hello',
+      'Applications',
+      'Safeguarding 3 not yet opened',
+      'Passkey',
+    ])
+    expect(
+      links.filter((a) => a.attributes('aria-current') === 'page').map((a) => a.text()),
+    ).toEqual(['Say hello'])
+  })
+
+  it("lights up the area a form's own page names, and forgets it on leaving", async () => {
+    permissions = ['forms.edit']
+    const wrapper = await mountLayout('/admin/forms/sample-form')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Applications'))
+    const area = useAdminArea()
+    area.value = 'applications'
+    await flushPromises()
+    const trail = () =>
+      wrapper
+        .get('header nav')
+        .findAll('a')
+        .map((a) => a.attributes('href'))
+    expect(trail()).toEqual(['/admin', '/admin/applications'])
+    const current = wrapper
+      .get('nav[aria-label="Admin areas"]')
+      .findAll('[aria-current="page"]')
+      .map((a) => a.attributes('href'))
+    expect(current).toEqual(['/admin/applications'])
+    await useRouter().push('/admin/passkey')
+    await flushPromises()
+    expect(area.value).toBeNull()
   })
 
   it('shows the trail back to the area of the page', async () => {

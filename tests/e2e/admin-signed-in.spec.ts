@@ -115,11 +115,35 @@ test('the dashboard sidebar names the areas, and on a phone it opens from the to
   await dialog.getByRole('link', { name: 'Directory' }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/directory')
   await expect(dialog).toBeHidden()
-  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
+  // The page scrolls inside the dashboard's panel, so that is what must not scroll sideways
+  // (Kit, #372); a wide table scrolls in its own box instead.
+  const panel = page.locator('#admin-page [data-slot="body"]')
+  const { scrollWidth, clientWidth } = await panel.evaluate((body) => ({
+    scrollWidth: body.scrollWidth,
+    clientWidth: body.clientWidth,
   }))
+  expect(clientWidth).toBeGreaterThan(0)
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
+})
+
+test('the sidebar keeps its names when narrowed, and moving page puts focus on its heading', async ({
+  page,
+}) => {
+  await open(page, '/admin')
+  await page.getByRole('button', { name: 'Show the menu as icons only' }).click()
+  const menu = page.getByRole('navigation', { name: 'Admin areas' })
+  // Narrowed to icons, every link still has its name (Robin, #372).
+  const people = menu.getByRole('link', { name: 'People', exact: true })
+  await expect(people).toBeVisible()
+  await expectNoAxeFailures(page)
+  // Following a sidebar link reads out the new page: focus moves to its heading.
+  await people.click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/people')
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  await expect(menu.getByRole('link', { name: 'People', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
 })
 
 test('Sign out ends the session and leaves the admin screens', async ({ page, context }) => {

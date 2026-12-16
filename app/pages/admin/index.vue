@@ -158,7 +158,10 @@ const others = computed(() =>
               <span class="admin-tile__name">{{ t(`admin.${tile.key}_link`) }}</span>
             </span>
             <span class="mt-4 block">
-              <USkeleton v-if="tile.count === 'loading'" class="h-10 w-12" />
+              <template v-if="tile.count === 'loading'">
+                <USkeleton class="h-10 w-12" />
+                <span class="sr-only">{{ t('admin.overview.loading') }}</span>
+              </template>
               <span v-else-if="tile.count === 'unknown'" class="block text-sm text-muted">
                 {{
                   tile.key === 'safeguarding'

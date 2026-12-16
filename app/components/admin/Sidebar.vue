@@ -5,7 +5,7 @@
 // UI's dashboard sidebar, whose width is an inline style our content security policy refuses.
 import type { NavigationMenuItem } from '@nuxt/ui'
 
-defineProps<{
+const props = defineProps<{
   navigation: NavigationMenuItem[][]
   collapsed?: boolean
   name?: string | null
@@ -14,6 +14,18 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
+const route = useRoute()
+
+// Narrowed to icons, each link still says its name to a screen reader, and on hover or focus in a
+// tooltip, so it is drawn here rather than by the menu, which hides the words (Robin, #372).
+const iconGroups = computed(() =>
+  props.navigation.map((group) => group.filter((item) => item.type !== 'label' && item.to)),
+)
+function isCurrent(item: NavigationMenuItem) {
+  if (item.active !== undefined) return item.active
+  const to = String(item.to)
+  return item.exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`)
+}
 </script>
 
 <template>
@@ -37,12 +49,43 @@ const { t } = useI18n()
     </div>
 
     <div class="flex flex-1 flex-col overflow-y-auto px-3 py-2">
+      <nav v-if="collapsed" :aria-label="t('admin.shell.sidebar_label')">
+        <ul class="admin-sidebar__icons">
+          <template v-for="(group, g) in iconGroups" :key="g">
+            <li
+              v-for="(item, i) in group"
+              :key="String(item.to)"
+              :class="{ 'admin-sidebar__icons-start': g > 0 && i === 0 }"
+            >
+              <UTooltip :text="item.label" :content="{ side: 'right' }">
+                <NuxtLink
+                  :to="item.to"
+                  class="admin-sidebar__icon-link"
+                  :aria-current="isCurrent(item) ? 'page' : undefined"
+                >
+                  <UIcon :name="item.icon!" class="size-5" aria-hidden="true" />
+                  <span class="sr-only">
+                    {{ item.label }}
+                    <template v-if="item.slot === 'safeguarding'">
+                      {{ t('admin.safeguarding_waiting', { n: unopened }) }}
+                    </template>
+                  </span>
+                  <span
+                    v-if="item.slot === 'safeguarding'"
+                    class="admin-sidebar__dot"
+                    aria-hidden="true"
+                  />
+                </NuxtLink>
+              </UTooltip>
+            </li>
+          </template>
+        </ul>
+      </nav>
       <UNavigationMenu
+        v-else
         :aria-label="t('admin.shell.sidebar_label')"
-        :collapsed="collapsed"
         :items="navigation"
         orientation="vertical"
-        :tooltip="collapsed"
         :ui="{
           label: 'text-xs font-semibold uppercase tracking-wide text-(--colour-text-muted)',
           link: 'text-(length:--text-body) py-2',

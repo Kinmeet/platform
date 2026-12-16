@@ -1070,6 +1070,7 @@
     },
     "shell": {
       "sidebar_label": "Admin areas",
+      "sidebar_aside": "Admin menu",
       "home_link": "Kinmeet home page",
       "admin_badge": "Admin",
       "breadcrumb_label": "You are here",
@@ -1099,7 +1100,7 @@
       "lead": "What needs you today, and the way into each area.",
       "needs_you": "Needs you",
       "everything_else": "Everything else",
-      "loading": "Loading",
+      "loading": "Loading the number",
       "unknown": "Couldn't load the number",
       "open_area": "Open {area}",
       "tiles": {

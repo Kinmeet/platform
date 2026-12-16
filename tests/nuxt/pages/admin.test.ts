@@ -2,7 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
-import { defineEventHandler } from 'h3'
+import { defineEventHandler, setResponseStatus } from 'h3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AdminHome from '../../../app/pages/admin/index.vue'
 
@@ -12,6 +12,9 @@ import AdminHome from '../../../app/pages/admin/index.vue'
 // number that opens its area; the other areas are a list below. Made-up data only.
 let unopened: number | 'unknown' | null
 let permissions: string[]
+/** How many times the counts were asked for, and whether the forms list fails. */
+let countRequests = 0
+let formsFail = false
 
 beforeEach(() => {
   // Each test asks again, rather than reusing the first test's answer.
@@ -20,6 +23,8 @@ beforeEach(() => {
   clearNuxtData('admin:reviews')
   unopened = null
   permissions = ['submissions.read']
+  countRequests = 0
+  formsFail = false
 })
 
 registerEndpoint('/api/admin/me', {
@@ -29,34 +34,44 @@ registerEndpoint('/api/admin/me', {
 // Counts only: two made-up forms, one in each area, and two reviews, one of them done.
 registerEndpoint('/api/admin/f', {
   method: 'GET',
-  handler: defineEventHandler(() => ({
-    ok: true,
-    canCreate: false,
-    forms: [
-      {
-        id: 'h',
-        slug: 'sample-hello',
-        status: 'open',
-        liveVersion: 1,
-        purpose: 'say_hello',
-        kept: 4,
-        waiting: 4,
-      },
-      {
-        id: 'a',
-        slug: 'sample-form',
-        status: 'open',
-        liveVersion: 1,
-        purpose: 'trustee_application',
-        kept: 3,
-        waiting: 2,
-      },
-    ],
-  })),
+  handler: defineEventHandler((event) => {
+    countRequests += 1
+    if (formsFail) {
+      setResponseStatus(event, 500)
+      return { ok: false, error: 'server' }
+    }
+    return {
+      ok: true,
+      canCreate: false,
+      forms: [
+        {
+          id: 'h',
+          slug: 'sample-hello',
+          status: 'open',
+          liveVersion: 1,
+          purpose: 'say_hello',
+          kept: 4,
+          waiting: 4,
+        },
+        {
+          id: 'a',
+          slug: 'sample-form',
+          status: 'open',
+          liveVersion: 1,
+          purpose: 'trustee_application',
+          kept: 3,
+          waiting: 2,
+        },
+      ],
+    }
+  }),
 })
 registerEndpoint('/api/admin/f/reviews', {
   method: 'GET',
-  handler: defineEventHandler(() => ({ ok: true, reviews: [{ done: false }, { done: true }] })),
+  handler: defineEventHandler(() => {
+    countRequests += 1
+    return { ok: true, reviews: [{ done: false }, { done: true }] }
+  }),
 })
 
 /** Where each link on the page goes, in order. */
@@ -117,6 +132,26 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual(['/admin/passkey'])
     expect(page.text()).toContain("There's nothing here for your role yet.")
+    page.unmount()
+  })
+
+  it('asks for no count the person may not read (Kit, #372)', async () => {
+    permissions = ['safeguarding.read']
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(hrefs(page)).toEqual(['/admin/safeguarding', '/admin/passkey'])
+    expect(countRequests).toBe(0)
+    page.unmount()
+  })
+
+  it("keeps a tile's link, and says so, when its number could not be loaded (Kit, #372)", async () => {
+    permissions = ['forms.edit']
+    formsFail = true
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    await vi.waitFor(() => expect(linkTo(page, '/admin/hello')).toContain("Couldn't"))
+    expect(linkTo(page, '/admin/hello')).toMatch(/^Say hello messages\s*Couldn't load the number$/)
+    expect(linkTo(page, '/admin/applications')).toMatch(/^Applications\s*Couldn't load the number$/)
     page.unmount()
   })
 

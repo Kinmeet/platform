@@ -175,6 +175,26 @@ async function signOut() {
 // The wide screen's sidebar can be narrowed to its icons; the phone menu closes once a link in it
 // is followed.
 const collapsed = ref(false)
+
+// After moving to another admin page in the browser, focus goes to the new page's heading, so a
+// screen reader reads where the person now is and the next Tab starts in the page (Robin, #372).
+// A page that has already put focus inside itself keeps it; the first load is left alone.
+let loaded = false
+const removePageHook = useNuxtApp().hook('page:finish', () => {
+  if (!loaded) {
+    loaded = true
+    return
+  }
+  nextTick(() => {
+    const main = document.getElementById('main')
+    if (!main || main.contains(document.activeElement)) return
+    const heading = main.querySelector<HTMLElement>('h1')
+    const target = heading ?? main
+    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+    target.focus({ preventScroll: true })
+  })
+})
+onUnmounted(removePageHook)
 const menuOpen = ref(false)
 watch(
   () => route.fullPath,
@@ -187,14 +207,18 @@ watch(
 <template>
   <UDashboardGroup :persistent="false" class="admin-shell">
     <SkipLink />
-    <div class="admin-shell__sidebar hidden lg:flex" :class="collapsed ? 'w-18' : 'w-64'">
+    <aside
+      class="admin-shell__sidebar hidden lg:flex"
+      :class="collapsed ? 'w-18' : 'w-64'"
+      :aria-label="t('admin.shell.sidebar_aside')"
+    >
       <AdminSidebar
         :navigation="navigation"
         :collapsed="collapsed"
         :name="me?.name"
         :unopened="waitingCount"
       />
-    </div>
+    </aside>
     <!-- On a phone, the same menu slides over the page from the top bar's menu button. -->
     <USlideover
       v-model:open="menuOpen"
@@ -213,81 +237,79 @@ watch(
       </template>
     </USlideover>
 
-    <main id="main" class="flex min-w-0 flex-1" tabindex="-1">
-      <UDashboardPanel id="admin-page" :ui="{ body: 'gap-0 sm:gap-0 p-0 sm:p-0' }">
-        <template #header>
-          <UDashboardNavbar
-            :as="{ root: 'header', title: 'div' }"
-            :toggle="false"
-            :ui="{ root: 'bg-(--colour-cream) gap-3', right: 'gap-3' }"
-          >
-            <template #leading>
+    <UDashboardPanel id="admin-page" :ui="{ body: 'gap-0 sm:gap-0 p-0 sm:p-0' }">
+      <template #header>
+        <UDashboardNavbar
+          :as="{ root: 'header', title: 'div' }"
+          :toggle="false"
+          :ui="{ root: 'bg-(--colour-cream) gap-3', right: 'gap-3' }"
+        >
+          <template #leading>
+            <UButton
+              class="lg:hidden"
+              icon="i-lucide-menu"
+              color="neutral"
+              variant="ghost"
+              square
+              :aria-label="t('admin.shell.open_menu')"
+              @click="menuOpen = true"
+            />
+            <UButton
+              class="hidden lg:inline-flex"
+              :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
+              color="neutral"
+              variant="ghost"
+              square
+              :aria-label="t('admin.shell.narrow_menu')"
+              :aria-pressed="collapsed"
+              @click="collapsed = !collapsed"
+            />
+          </template>
+          <template #title>
+            <UBreadcrumb
+              :items="breadcrumb"
+              :aria-label="t('admin.shell.breadcrumb_label')"
+              :ui="{ link: 'text-base font-semibold', separatorIcon: 'size-4' }"
+            />
+          </template>
+          <template #right>
+            <form method="post" action="/api/auth/sign-out" @submit.prevent="signOut">
               <UButton
-                class="lg:hidden"
-                icon="i-lucide-menu"
-                color="neutral"
-                variant="ghost"
-                square
-                :aria-label="t('admin.shell.open_menu')"
-                @click="menuOpen = true"
+                ref="signOutButton"
+                type="submit"
+                size="sm"
+                variant="outline"
+                icon="i-lucide-log-out"
+                :loading="signingOut"
+                :label="t('admin.bar.sign_out')"
               />
-              <UButton
-                class="hidden lg:inline-flex"
-                :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'"
-                color="neutral"
-                variant="ghost"
-                square
-                :aria-label="t('admin.shell.narrow_menu')"
-                :aria-pressed="collapsed"
-                @click="collapsed = !collapsed"
-              />
-            </template>
-            <template #title>
-              <UBreadcrumb
-                :items="breadcrumb"
-                :aria-label="t('admin.shell.breadcrumb_label')"
-                :ui="{ link: 'text-base font-semibold', separatorIcon: 'size-4' }"
-              />
-            </template>
-            <template #right>
-              <form method="post" action="/api/auth/sign-out" @submit.prevent="signOut">
-                <UButton
-                  ref="signOutButton"
-                  type="submit"
-                  size="sm"
-                  variant="outline"
-                  icon="i-lucide-log-out"
-                  :loading="signingOut"
-                  :label="t('admin.bar.sign_out')"
-                />
-              </form>
-            </template>
-          </UDashboardNavbar>
-        </template>
+            </form>
+          </template>
+        </UDashboardNavbar>
+      </template>
 
-        <template #body>
+      <template #body>
+        <main id="main" class="admin-shell__content" tabindex="-1">
           <div role="alert">
             <p v-if="refused" class="border-b border-default bg-(--colour-sand) px-6 py-3">
               {{ t('admin.bar.sign_out_failed') }}
             </p>
           </div>
-          <div class="admin-shell__content">
-            <slot />
-          </div>
-          <footer class="admin-shell__footer">
-            <nav :aria-label="t('site.nav.footer_label')" class="flex flex-wrap gap-x-6 gap-y-2">
-              <NuxtLink v-for="link in footerLinks" :key="link.id" :to="linkHref(link)">
-                {{ t(`site.nav.${link.id}`) }}
-              </NuxtLink>
-            </nav>
-            <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
-              <template #link>
-                <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
-              </template>
-            </i18n-t>
-          </footer>
-        </template>
-      </UDashboardPanel>
-    </main>
+          <slot />
+        </main>
+        <footer class="admin-shell__footer">
+          <nav :aria-label="t('site.nav.footer_label')" class="flex flex-wrap gap-x-6 gap-y-2">
+            <NuxtLink v-for="link in footerLinks" :key="link.id" :to="linkHref(link)">
+              {{ t(`site.nav.${link.id}`) }}
+            </NuxtLink>
+          </nav>
+          <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
+            <template #link>
+              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+            </template>
+          </i18n-t>
+        </footer>
+      </template>
+    </UDashboardPanel>
   </UDashboardGroup>
 </template>
