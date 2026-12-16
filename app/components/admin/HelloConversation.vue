@@ -382,7 +382,9 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
           <form v-if="canSend" class="hello-conv__compose" novalidate @submit.prevent="send">
             <UFormField
               :label="t('admin.areas.hello.conversation.reply_label')"
-              :description="t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS })"
+              :description="
+                t('admin.areas.hello.conversation.reply_hint', { address: HELLO_ADDRESS })
+              "
               :error="draftProblem ?? undefined"
               :name="`${uid}-reply`"
               :ui="{ description: 'text-(--colour-text-muted)' }"
