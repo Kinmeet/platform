@@ -1,7 +1,7 @@
 -- Mail the platform sends and, later, receives for a shared address, starting with replies to say
 -- hello messages from hello@ (the founder, 16 December 2026: the platform sends replies and keeps
 -- their text, so a conversation is in one place, and is ready for all of Kinmeet mail to move
--- in; ADR-0021, #396). Plan 08 chunk 3.
+-- in; ADR-0022, #396). Plan 08 chunk 3.
 --
 -- Personal data: `body` is the text we wrote, sealed in the standard tier (ADR-0015) at
 -- `mail_messages:<id>:body`. Nothing else names the person: the address it went to stays sealed on

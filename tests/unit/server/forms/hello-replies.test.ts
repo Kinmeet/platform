@@ -31,7 +31,7 @@ import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-h
 import { EDITOR, addOtherApprover, openForm } from '../../helpers/forms-v2'
 import { sealedDb } from '../../helpers/sealed-db'
 
-// Replying to a say hello message from hello@ (ADR-0021, #396), on the migrated test database.
+// Replying to a say hello message from hello@ (ADR-0022, #396), on the migrated test database.
 // Made-up names, addresses and messages only.
 const NOW = Math.floor(Date.now() / 1000)
 const DAY = 24 * 60 * 60

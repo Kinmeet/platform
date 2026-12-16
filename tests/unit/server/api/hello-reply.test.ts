@@ -15,7 +15,7 @@ import { addOtherApprover, openForm, trusteeAnswers } from '../../helpers/forms-
 import { SEALING_ENV, sealedDb } from '../../helpers/sealed-db'
 import { AUTH_ENV, TEST_SUBJECT, cookie, signedIn } from '../utils/auth/signed-in'
 
-// POST /api/admin/f/:id/responses/:rid/reply (ADR-0021, #396), behind the real admin middleware.
+// POST /api/admin/f/:id/responses/:rid/reply (ADR-0022, #396), behind the real admin middleware.
 // Made-up test data only.
 const ORIGIN = 'https://kinmeet-staging.kinmeet.workers.dev'
 

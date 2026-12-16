@@ -787,7 +787,6 @@
     },
     "responses": {
       "events": {
-        "heading": "How long it is kept",
         "replied": "Mark a reply sent",
         "replied_help": "Each reply starts the time this message is kept again, from the day it was sent.",
         "replied_done": "Reply recorded. The time it is kept starts again from today.",
@@ -798,19 +797,15 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "lead": "Answers are deleted automatically on their deletion date. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
-      "item": "Answer {n}",
       "pages": {
         "label": "Pages of answers",
         "showing": "Showing {count} of {total} answers.",
         "newer": "Newer answers",
         "older": "Older answers"
       },
-      "received": "Received {when}",
       "stage": "Stage",
-      "version": "Sent on",
       "address": "Email address of whoever answered",
       "no_answers": "Nothing was answered.",
       "history": "What has happened",
@@ -960,7 +955,61 @@
           "version": "Version",
           "address": "Reply address"
         }
-      }
+      },
+      "page_title": "Responses: {name}",
+      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted. To refer to one, copy its link from the reader.",
+      "views": {
+        "label": "Show responses as",
+        "table": "Table",
+        "board": "Board"
+      },
+      "tiles": {
+        "label": "Show one stage",
+        "kinds": {
+          "pending": "Waiting to start",
+          "in_review": "Being reviewed",
+          "returned": "Sent back",
+          "approved": "Decided: yes",
+          "declined": "Decided: no",
+          "closed": "Finished",
+          "earlier": "From an earlier version of the form"
+        }
+      },
+      "table": {
+        "every": "Every response, newest first",
+        "at_stage": "Responses at {stage}, newest first",
+        "show_every": "Show every stage",
+        "answer": "Response",
+        "received": "Received",
+        "deleted": "Deleted on",
+        "open": "Open",
+        "shown_at": "Responses at {stage}: {count}.",
+        "shown_every": "Responses at every stage: {count}."
+      },
+      "number_long": "Response {n}",
+      "read": "Read",
+      "read_label": "Read response {n}",
+      "none_at_stage": "No responses are at this stage.",
+      "reader_facts": "Received {when}. Sent on version {version}. Deleted on {day}.",
+      "steps": {
+        "label": "Other responses",
+        "place": "{n} of {total} shown",
+        "newer": "Newer",
+        "older": "Older"
+      },
+      "copy_link": "Copy link to this response",
+      "link_copied": "Link copied. Use it rather than the number to refer to this response.",
+      "link_not_copied": "The link couldn't be copied. Copy it from the address bar instead.",
+      "other_actions_help": "Each of these removes the response from here and can't be undone.",
+      "confirm_move": "{move} with this reason",
+      "deleted_on": "Deleted on {day}",
+      "board": {
+        "help": "Drag a card to a stage it can move to, or open it to move it on. Stages it can't move to fade while you drag.",
+        "count": "Responses at this stage: {n}",
+        "empty": "None at this stage.",
+        "cannot": "This response can't move to that stage. Its next steps are at the foot of the response."
+      },
+      "reader_facts_unversioned": "Received {when}. Deleted on {day}."
     }
   },
   "hello": {

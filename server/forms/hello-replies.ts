@@ -7,7 +7,7 @@ import { mailPlace, openStored, type SealedDb } from './sealing'
 import type { StoredVersion } from './store'
 
 /**
- * Replying to a say hello message from hello@ (ADR-0021, #396). The founder decided on
+ * Replying to a say hello message from hello@ (ADR-0022, #396). The founder decided on
  * 16 December 2026 that the platform sends the reply and keeps its text, so the whole conversation
  * is in one place. The text is sealed at `mail_messages:<id>:body` before anything is sent, and
  * kept as long as the response is (12 months from the last reply), then deleted with it.

@@ -1,5 +1,5 @@
 /**
- * Sending mail from a shared Kinmeet address (ADR-0021, #396), the first part of plan 08 chunk 3.
+ * Sending mail from a shared Kinmeet address (ADR-0022, #396), the first part of plan 08 chunk 3.
  * Today one address sends: hello@, for replies to say hello messages. Another is added by naming
  * it in `MAILBOXES`, in the `send_email` binding's allowed senders and in its `*_EMAIL_FROM`
  * variable, and nothing here changes.

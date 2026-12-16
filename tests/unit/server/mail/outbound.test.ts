@@ -6,7 +6,7 @@ import {
   type MailBindingMessage,
 } from '../../../../server/mail/outbound'
 
-// Sending from a shared address (ADR-0021, #396). Made-up addresses only.
+// Sending from a shared address (ADR-0022, #396). Made-up addresses only.
 const MAIL = { to: 'sample.otter@example.org', subject: 'A subject', text: 'Some text.' }
 
 describe('mailboxSender', () => {

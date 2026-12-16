@@ -1,4 +1,4 @@
-# ADR-0021: The platform sends mail from shared addresses, starting with hello@
+# ADR-0022: The platform sends mail from shared addresses, starting with hello@
 
 - **Status:** Proposed
 - **Date:** 16 December 2026

@@ -6,7 +6,7 @@ import { mailboxSenderOf } from '../../../../../../mail/outbound'
 
 /**
  * Sends a reply to a say hello message from hello@, `{ text }`, and records it as replied
- * (ADR-0021, #396). It needs the same right as marking a reply (`submissions.move`), and somebody
+ * (ADR-0022, #396). It needs the same right as marking a reply (`submissions.move`), and somebody
  * with a conflict of interest on the message may not. Only a say hello message can be answered
  * this way, from hello@. The reply is kept, sealed, as long as the message is.
  *
