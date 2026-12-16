@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { sayHello } from '../../shared/forms/seeds/say-hello'
 import { trusteeApplication } from '../../shared/forms/seeds/trustee-application'
-import { waitForApp } from './helpers'
+import { waitForApp, watchPolicy } from './helpers'
 import { useTurnstileStandIn } from './turnstile'
 import { welshFormPath, welshText } from './welsh-form'
 
@@ -47,6 +47,10 @@ test.describe('say hello', () => {
 
   test('asks before a link leaves typed answers, and stays when told to', async ({ page }) => {
     const dialogs = answerDialogs(page, false)
+    // The dialog is the site's first Nuxt UI modal: it must keep to the content security policy.
+    const policy = await watchPolicy(page)
+    await page.reload()
+    await waitForApp(page)
     const name = page.getByLabel(/What should we call you/)
     await name.fill('Test Person')
     await firstBannerLink(page).click()
@@ -58,18 +62,50 @@ test.describe('say hello', () => {
     await expect(stay).toBeFocused()
     await stay.click()
     await expect(dialog).toBeHidden()
+    // The focus goes back to the link that asked, not to the top of the page (WCAG 2.4.3).
+    await expect(firstBannerLink(page)).toBeFocused()
     await expect(page).toHaveURL(/\/say-hello$/)
     await expect(name).toHaveValue('Test Person')
     expect(dialogs).toEqual([])
+    expect(policy.cspViolations, 'content security policy violations').toEqual([])
+    expect(policy.pageErrors, 'script errors').toEqual([])
   })
 
-  test('stays when the dialog is closed with Escape', async ({ page }) => {
+  test('leaves the browser Back button, pressed while the question is open, to the browser', async ({
+    page,
+  }) => {
+    // A form page is always its own page load (#20), so Back from it leaves the document and the
+    // browser asks its own question. Our dialog must not answer for it or open a second time.
+    await page.goto('/')
+    await waitForApp(page)
+    await page.getByRole('banner').getByRole('link', { name: en.site.nav.say_hello }).click()
+    await expect(page).toHaveURL(/\/say-hello$/)
+    await waitForApp(page)
+    const dialogs = answerDialogs(page, false)
     const name = page.getByLabel(/What should we call you/)
     await name.fill('Test Person')
     await firstBannerLink(page).click()
     await expect(leaveDialog(page)).toBeVisible()
+    await page.goBack({ timeout: 2000 }).catch(() => undefined)
+    await expect.poll(() => dialogs.map((d) => d.type)).toEqual(['beforeunload'])
+    await expect(page).toHaveURL(/\/say-hello$/)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await leaveDialog(page)
+      .getByRole('button', { name: fill.leave_confirm.stay, exact: true })
+      .click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(name).toHaveValue('Test Person')
+  })
+
+  test('stays when the dialog is closed with Escape, by keyboard alone', async ({ page }) => {
+    const name = page.getByLabel(/What should we call you/)
+    await name.fill('Test Person')
+    await firstBannerLink(page).focus()
+    await page.keyboard.press('Enter')
+    await expect(leaveDialog(page)).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(leaveDialog(page)).toBeHidden()
+    await expect(firstBannerLink(page)).toBeFocused()
     await expect(page).toHaveURL(/\/say-hello$/)
     await expect(name).toHaveValue('Test Person')
   })
@@ -205,8 +241,10 @@ test.describe('the trustee application', () => {
     await expect(page.getByRole('heading', { name: fill.review.title })).toBeVisible()
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 1, name: en.apply.sent.title })).toBeVisible()
-    await page.reload()
-    await waitForApp(page)
+    // Neither our dialog nor the browser's question once the answers are sent.
+    await page.locator('#main').getByRole('link', { name: en.apply.sent.back_to_roles }).click()
+    await expect(page).toHaveURL(/\/roles$/)
+    await expect(leaveDialog(page)).toHaveCount(0)
     expect(dialogs).toEqual([])
   })
 })
@@ -230,6 +268,20 @@ test.describe('a form in two languages', () => {
     const dialog = languageDialog(page)
     await expect(dialog).toContainText(fill.language_confirm.body)
     await dialog.getByRole('button', { name: fill.leave_confirm.stay, exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(cymraeg(page)).toBeFocused()
+    await expect(page).toHaveURL(new RegExp(`${welshFormPath}$`))
+    await expect(answer(page)).toBeChecked()
+    expect(dialogs).toEqual([])
+  })
+
+  test('leaves a language switch opened in a new tab alone', async ({ page }) => {
+    const dialogs = answerDialogs(page, false)
+    await answer(page).check()
+    const opened = page.context().waitForEvent('page')
+    await cymraeg(page).click({ modifiers: ['ControlOrMeta'] })
+    await (await opened).close()
+    await expect(languageDialog(page)).toHaveCount(0)
     await expect(page).toHaveURL(new RegExp(`${welshFormPath}$`))
     await expect(answer(page)).toBeChecked()
     expect(dialogs).toEqual([])

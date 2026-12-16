@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Asks before a public form's unsent answers are lost (APP-17, #216, #373): leaving the page or
 // switching the form's language. A dialog in the site's look and words, in place of the
-// browser's own confirm box. Closing it any other way (Escape, the close button) means stay.
+// browser's own confirm box. Closing it any other way (Escape, or a click outside it) means stay.
 const props = defineProps<{ kind: 'leave' | 'language' }>()
 const emit = defineEmits<{ close: [leave: boolean] }>()
 const { t } = useI18n()

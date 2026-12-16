@@ -20,14 +20,23 @@ export function useLeaveWarning(shouldWarn: () => boolean) {
   const warns = () => shouldWarn() && !allowed.value
   const overlay = useOverlay()
 
+  // The question still open, if any. A second leave while it is open (the browser's Back button
+  // while the Cancel dialog shows) gets the same answer instead of a second dialog on top.
+  let open: Promise<boolean> | undefined
+
   /** Asks in the dialog. True to go on; a yes also stops the reload asking again. */
-  const ask = async (kind: 'leave' | 'language'): Promise<boolean> => {
-    if (!warns()) return true
-    // A dialog for each question: one created with `destroyOnClose` can't be opened again.
-    const dialog = overlay.create(FormsLeaveConfirm, { destroyOnClose: true, props: { kind } })
-    if (!(await dialog.open())) return false
-    allowed.value = true
-    return true
+  const ask = (kind: 'leave' | 'language'): Promise<boolean> => {
+    if (!warns()) return Promise.resolve(true)
+    open ??= (async () => {
+      // A dialog for each question: one created with `destroyOnClose` can't be opened again.
+      const dialog = overlay.create(FormsLeaveConfirm, { destroyOnClose: true, props: { kind } })
+      const leave = Boolean(await dialog.open())
+      if (leave) allowed.value = true
+      return leave
+    })().finally(() => {
+      open = undefined
+    })
+    return open
   }
 
   const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -49,7 +58,15 @@ export function useLeaveWarning(shouldWarn: () => boolean) {
      * asks, and follows the link only on a yes. A click that opens a new tab is left alone.
      */
     askBefore: async (event: MouseEvent, kind: 'leave' | 'language') => {
-      if (!warns() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+      if (
+        !warns() ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return
       event.preventDefault()
       const href = (event.currentTarget as HTMLAnchorElement | null)?.href
       if (href && (await ask(kind))) window.location.assign(href)
