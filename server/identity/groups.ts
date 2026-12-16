@@ -36,6 +36,12 @@ export function cleanSlug(value: string): string {
   return slug
 }
 
+function cleanName(value: string): string {
+  const name = value.trim().replace(/\s+/g, ' ')
+  if (name.length < 1 || name.length > 80) throw new IdentityError('group_name_invalid')
+  return name
+}
+
 export async function createGroup(
   store: IdentityStore,
   input: { kind: GroupKind; slug: string; name: string },
@@ -44,8 +50,7 @@ export async function createGroup(
   also: (groupId: string) => BatchItem<'sqlite'>[] = () => [],
 ): Promise<string> {
   const slug = cleanSlug(input.slug)
-  const name = input.name.trim().replace(/\s+/g, ' ')
-  if (name.length < 1 || name.length > 80) throw new IdentityError('group_name_invalid')
+  const name = cleanName(input.name)
   const taken = await store.db.select({ id: groups.id }).from(groups).where(eq(groups.slug, slug))
   if (taken.length > 0) throw new IdentityError('group_slug_taken')
   const id = crypto.randomUUID()
@@ -56,6 +61,20 @@ export async function createGroup(
     ...also(id),
   ])
   return id
+}
+
+/** Renames a group or team. Its short name stays, since links and addresses use it. */
+export async function renameGroup(
+  store: IdentityStore,
+  id: string,
+  name: string,
+  also: BatchItem<'sqlite'>[] = [],
+): Promise<void> {
+  const clean = cleanName(name)
+  await store.db.batch([
+    store.db.update(groups).set({ name: clean }).where(eq(groups.id, id)),
+    ...also,
+  ])
 }
 
 export async function getGroup(store: IdentityStore, id: string): Promise<Group | null> {
@@ -197,6 +216,21 @@ async function holdsLeadRole(store: IdentityStore, groupId: string, now: number)
   return rows.length > 0
 }
 
+/** The groups `groupId` sits directly inside, and those directly inside it, by id. */
+export async function nestingOf(
+  store: IdentityStore,
+  groupId: string,
+): Promise<{ parentIds: string[]; childIds: string[] }> {
+  const rows = await store.db
+    .select({ parentId: groupSubgroups.parentId, childId: groupSubgroups.childId })
+    .from(groupSubgroups)
+    .where(or(eq(groupSubgroups.parentId, groupId), eq(groupSubgroups.childId, groupId)))
+  return {
+    parentIds: rows.filter((row) => row.childId === groupId).map((row) => row.parentId),
+    childIds: rows.filter((row) => row.parentId === groupId).map((row) => row.childId),
+  }
+}
+
 /** Whether a group has any subgroups. */
 export async function hasSubgroups(store: IdentityStore, groupId: string): Promise<boolean> {
   const rows = await store.db
@@ -235,6 +269,7 @@ export async function nestGroup(
   actorId: string,
   authority: MembershipAuthority,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
   if (parentId === childId) throw new IdentityError('group_loop')
   const aboveParent = await groupAndAncestors(store, parentId)
@@ -245,10 +280,13 @@ export async function nestGroup(
   }
   // Everyone in the child would gain the parent's roles, so this is a role grant too.
   requireRoleAuthority(await rolesConferredBy(store, parentId, now), actorId, authority)
-  await store.db
-    .insert(groupSubgroups)
-    .values({ parentId, childId, addedAt: now, addedBy: actorId })
-    .onConflictDoNothing()
+  await store.db.batch([
+    store.db
+      .insert(groupSubgroups)
+      .values({ parentId, childId, addedAt: now, addedBy: actorId })
+      .onConflictDoNothing(),
+    ...also,
+  ])
 }
 
 /** Takes `childId` out of `parentId`. Its members lose the parent's roles, so this is a role change. */
@@ -259,11 +297,15 @@ export async function unnestGroup(
   actorId: string,
   authority: MembershipAuthority,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
   requireRoleAuthority(await rolesConferredBy(store, parentId, now), actorId, authority)
-  await store.db
-    .delete(groupSubgroups)
-    .where(and(eq(groupSubgroups.parentId, parentId), eq(groupSubgroups.childId, childId)))
+  await store.db.batch([
+    store.db
+      .delete(groupSubgroups)
+      .where(and(eq(groupSubgroups.parentId, parentId), eq(groupSubgroups.childId, childId))),
+    ...also,
+  ])
 }
 
 /**

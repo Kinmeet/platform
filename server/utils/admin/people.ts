@@ -14,16 +14,23 @@
  *   yourself is refused.
  */
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, gt, inArray, isNull, or } from 'drizzle-orm'
+import { and, gt, inArray, isNull, or, sql } from 'drizzle-orm'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { H3Event } from 'h3'
 import { createError, getRequestURL, getRouterParam, readBody } from 'h3'
 import type { z } from 'zod'
 import { permissionsFor } from '../../../shared/auth/permissions'
 import { groupScopedRoles, type P4Role } from '../../../shared/privacy/roles'
-import { groupMembers, groups, roleAssignments, type Person } from '../../db/schema/identity'
+import {
+  groupMembers,
+  groupSubgroups,
+  groups,
+  roleAssignments,
+  type Person,
+} from '../../db/schema/identity'
+import { effectiveGroupIds } from '../../identity/groups'
 import { listPasskeys } from '../../identity/passkeys/passkeys'
-import { actorIdsOf, readPerson } from '../../identity/people'
+import { actorIdsOf, findPersonByOidcSub, readPerson } from '../../identity/people'
 import { activeGrants, isP4Role } from '../../identity/roles'
 import { requireTwoPeople } from '../../identity/rules'
 import {
@@ -50,6 +57,9 @@ export type PeopleAuditAction =
   | 'view_group'
   | 'set_group_member'
   | 'remove_group_member'
+  | 'rename_group'
+  | 'nest_group'
+  | 'unnest_group'
 
 const tableFor: Record<PeopleAuditAction, string> = {
   view_people: 'people',
@@ -65,6 +75,9 @@ const tableFor: Record<PeopleAuditAction, string> = {
   view_group: 'groups',
   set_group_member: 'group_members',
   remove_group_member: 'group_members',
+  rename_group: 'groups',
+  nest_group: 'group_subgroups',
+  unnest_group: 'group_subgroups',
 }
 
 function refuse(statusCode: number, error: string, extra: Record<string, unknown> = {}): never {
@@ -172,6 +185,8 @@ const statusFor: Partial<Record<IdentityError['code'], number>> = {
   two_people_required: 403,
   own_role_change: 403,
   membership_is_role_grant: 403,
+  group_loop: 409,
+  safeguarding_team_not_nestable: 409,
 }
 
 /**
@@ -215,6 +230,25 @@ export async function refuseTwoPersonSubject(
 ): Promise<void> {
   const roles = (await activeGrants(store, personId, now)).map((grant) => grant.role)
   await identityCall(async () => requireTwoPeople(roles, actor.id, { confirmedBy: null }))
+}
+
+/**
+ * Refuses putting a group the actor counts as being in inside a team that
+ * gives roles, or taking it out of one: that would change the actor's own
+ * roles, as adding themselves to such a team would (#395).
+ */
+export async function refuseOwnGroup(
+  store: IdentityStore,
+  actor: Actor,
+  groupId: string,
+): Promise<void> {
+  // A platform session names its person; a Kinmeet mail session is matched by its subject.
+  const self =
+    actor.personId ??
+    (actor.id.startsWith('mail:')
+      ? ((await findPersonByOidcSub(store, actor.id.slice('mail:'.length)))?.id ?? null)
+      : null)
+  if (self && (await effectiveGroupIds(store, self)).includes(groupId)) refuse(403, 'own_account')
 }
 
 /** A 404 with the code `not_found`. */
@@ -363,6 +397,44 @@ export async function listGroups(store: IdentityStore): Promise<GroupSummary[]> 
     .select({ id: groups.id, kind: groups.kind, slug: groups.slug, name: groups.name })
     .from(groups)
   return rows.sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
+}
+
+export interface GroupOverview extends GroupSummary {
+  /** The groups it sits inside, by id. */
+  parentIds: string[]
+  /** How many people are in it directly. */
+  memberCount: number
+  /** How many of them manage it. */
+  managerCount: number
+}
+
+/**
+ * Every group and team with what the groups page lists beside it: where it
+ * sits and how many people and managers it has (#395). Counts only, never
+ * who, so reading it isn't audited.
+ */
+export async function listGroupOverview(store: IdentityStore): Promise<GroupOverview[]> {
+  const [all, counts, links] = await Promise.all([
+    listGroups(store),
+    store.db
+      .select({
+        groupId: groupMembers.groupId,
+        members: sql<number>`count(*)`,
+        managers: sql<number>`sum(case when ${groupMembers.role} = 'manager' then 1 else 0 end)`,
+      })
+      .from(groupMembers)
+      .groupBy(groupMembers.groupId),
+    store.db
+      .select({ parentId: groupSubgroups.parentId, childId: groupSubgroups.childId })
+      .from(groupSubgroups),
+  ])
+  const countOf = new Map(counts.map((row) => [row.groupId, row]))
+  return all.map((group) => ({
+    ...group,
+    parentIds: links.filter((link) => link.childId === group.id).map((link) => link.parentId),
+    memberCount: Number(countOf.get(group.id)?.members ?? 0),
+    managerCount: Number(countOf.get(group.id)?.managers ?? 0),
+  }))
 }
 
 /** Whether a managed person already has a passkey, so a new link is a recovery. */

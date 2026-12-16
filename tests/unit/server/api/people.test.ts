@@ -16,9 +16,12 @@ import createGroupRoute from '../../../../server/api/admin/groups/index.post'
 import oneGroup from '../../../../server/api/admin/groups/[id]/index.get'
 import setMemberRoute from '../../../../server/api/admin/groups/[id]/members.post'
 import removeMemberRoute from '../../../../server/api/admin/groups/[id]/members/[pid]/remove.post'
+import renameGroupRoute from '../../../../server/api/admin/groups/[id]/rename.post'
+import nestRoute from '../../../../server/api/admin/groups/[id]/parents.post'
+import unnestRoute from '../../../../server/api/admin/groups/[id]/parents/[pid]/remove.post'
 import { people as peopleTable } from '../../../../server/db/schema/identity'
 import { peekEnrolmentLink } from '../../../../server/identity/passkeys/enrolment'
-import { createGroup, setMember } from '../../../../server/identity/groups'
+import { createGroup, nestGroup, setMember } from '../../../../server/identity/groups'
 import { getPerson, invitePerson } from '../../../../server/identity/people'
 import { activeGrants, grantRoleToPerson, grantRoleToTeam } from '../../../../server/identity/roles'
 import { startPersonSession } from '../../../../server/utils/auth/sessions'
@@ -71,6 +74,9 @@ function app() {
     ['get', '/api/admin/groups/:id', oneGroup],
     ['post', '/api/admin/groups/:id/members', setMemberRoute],
     ['post', '/api/admin/groups/:id/members/:pid/remove', removeMemberRoute],
+    ['post', '/api/admin/groups/:id/rename', renameGroupRoute],
+    ['post', '/api/admin/groups/:id/parents', nestRoute],
+    ['post', '/api/admin/groups/:id/parents/:pid/remove', unnestRoute],
   ]
   for (const [method, path, handler] of routes)
     (router[method as 'get'] as (path: string, handler: EventHandler) => void)(path, handler)
@@ -777,7 +783,15 @@ describe('groups', () => {
     expect(taken.status).toBe(409)
     const list = await call('GET', '/api/admin/groups', { session: await as(['central_team']) })
     expect(list.body.groups).toEqual([
-      { id, kind: 'local_group', slug: 'sample', name: 'Sample Group' },
+      {
+        id,
+        kind: 'local_group',
+        slug: 'sample',
+        name: 'Sample Group',
+        parentIds: [],
+        memberCount: 0,
+        managerCount: 0,
+      },
     ])
   })
 
@@ -922,5 +936,211 @@ describe('groups', () => {
     })
     expect(closed.status).toBe(409)
     expect(closed.body.error).toBe('person_closed')
+  })
+})
+
+describe('naming and nesting groups (#395)', () => {
+  const sampleGroup = (slug = 'sample', name = 'Sample Group') =>
+    createGroup(store, { kind: 'local_group', slug, name }, SEEDER)
+  const sampleTeam = (slug = 'volunteers', name = 'Sample Volunteers') =>
+    createGroup(store, { kind: 'team', slug, name }, SEEDER)
+
+  it('lists counts of people and managers, and where each group sits, without auditing', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam()
+    const none = { roleGrant: false }
+    await setMember(store, group, await person('managed', 'Test Manager'), 'manager', SEEDER, none)
+    await setMember(store, group, await person('managed', 'Test Member'), 'member', SEEDER, none)
+    await nestGroup(store, team, group, SEEDER, none)
+    const list = await call('GET', '/api/admin/groups', { session: await as(['central_team']) })
+    const rows = list.body.groups as { id: string }[]
+    expect(rows.find((row) => row.id === group)).toMatchObject({
+      parentIds: [team],
+      memberCount: 2,
+      managerCount: 1,
+    })
+    expect(rows.find((row) => row.id === team)).toMatchObject({
+      parentIds: [],
+      memberCount: 0,
+      managerCount: 0,
+    })
+    expect(await audited(group, 'view_group')).toBe(0)
+  })
+
+  it('renames a group with groups.manage, audited, and refuses without it or with a bad name', async () => {
+    const group = await sampleGroup()
+    const denied = await call('POST', `/api/admin/groups/${group}/rename`, {
+      session: await as(['trustee']),
+      body: { name: 'Sample Group Renamed' },
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const session = await as(['central_team'], false)
+    const blank = await call('POST', `/api/admin/groups/${group}/rename`, {
+      session,
+      body: { name: '   ' },
+    })
+    expect(blank.status).toBe(400)
+    expect(blank.body.error).toBe('group_name_invalid')
+    expect(await audited(group, 'rename_group')).toBe(0)
+    const done = await call('POST', `/api/admin/groups/${group}/rename`, {
+      session,
+      body: { name: '  Sample   Group Renamed ' },
+    })
+    expect(done.status).toBe(200)
+    expect(await audited(group, 'rename_group')).toBe(1)
+    const view = await call('GET', `/api/admin/groups/${group}`, { session })
+    expect(view.body.group).toMatchObject({ name: 'Sample Group Renamed', slug: 'sample' })
+    const missing = await call('POST', `/api/admin/groups/${crypto.randomUUID()}/rename`, {
+      session,
+      body: { name: 'Sample Nowhere' },
+    })
+    expect(missing.status).toBe(404)
+  })
+
+  it('puts a group inside a team that gives no roles and takes it out, audited', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam()
+    const session = await as(['central_team'], false)
+    const nested = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session,
+      body: { parentId: team },
+    })
+    expect(nested.status).toBe(200)
+    expect(await audited(`${team}/${group}`, 'nest_group')).toBe(1)
+    const view = await call('GET', `/api/admin/groups/${group}`, { session })
+    expect(view.body.parents).toEqual([{ id: team, kind: 'team', name: 'Sample Volunteers' }])
+    expect(view.body.subgroups).toEqual([])
+    expect(view.body.approvalRequired).toBe(false)
+    const teamView = await call('GET', `/api/admin/groups/${team}`, { session })
+    expect(teamView.body.subgroups).toEqual([
+      { id: group, kind: 'local_group', name: 'Sample Group' },
+    ])
+
+    const out = await call('POST', `/api/admin/groups/${group}/parents/${team}/remove`, { session })
+    expect(out.status).toBe(200)
+    expect(await audited(`${team}/${group}`, 'unnest_group')).toBe(1)
+    const again = await call('POST', `/api/admin/groups/${group}/parents/${team}/remove`, {
+      session,
+    })
+    expect(again.status).toBe(404)
+    expect(await audited(`${team}/${group}`, 'unnest_group')).toBe(1)
+  })
+
+  it('refuses nesting without groups.manage, into itself, into a loop or into nothing', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam()
+    const denied = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['trustee']),
+      body: { parentId: team },
+    })
+    expect(denied.body.error).toBe('forbidden')
+    const session = await as(['central_team'])
+    const itself = await call('POST', `/api/admin/groups/${team}/parents`, {
+      session,
+      body: { parentId: team },
+    })
+    expect(itself.status).toBe(409)
+    expect(itself.body.error).toBe('group_loop')
+    await nestGroup(store, team, group, SEEDER, { roleGrant: false })
+    const loop = await call('POST', `/api/admin/groups/${team}/parents`, {
+      session,
+      body: { parentId: group },
+    })
+    expect(loop.body.error).toBe('group_loop')
+    expect(await audited(`${group}/${team}`, 'nest_group')).toBe(0)
+    const unknown = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session,
+      body: { parentId: crypto.randomUUID() },
+    })
+    expect(unknown.status).toBe(404)
+  })
+
+  it('treats nesting inside a team that gives roles as a role grant to everyone in the group', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam('central', 'Sample Central Team')
+    await grantRoleToTeam(store, team, { role: 'central_team' }, SEEDER)
+    const id = await person()
+    await setMember(store, group, id, 'member', SEEDER, { roleGrant: false })
+    const body = { parentId: team }
+
+    const noGrant = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['central_team']),
+      body,
+    })
+    expect(noGrant.status).toBe(403)
+    expect(noGrant.body.error).toBe('membership_is_role_grant')
+    const stale = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['secretary'], false),
+      body,
+    })
+    expect(stale.body.error).toBe('step_up_required')
+    expect(await activeGrants(store, id)).toEqual([])
+
+    const done = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session: await as(['secretary']),
+      body,
+    })
+    expect(done.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([{ role: 'central_team', groupId: null }])
+
+    const staleOut = await call('POST', `/api/admin/groups/${group}/parents/${team}/remove`, {
+      session: await as(['secretary'], false),
+    })
+    expect(staleOut.body.error).toBe('step_up_required')
+    const out = await call('POST', `/api/admin/groups/${group}/parents/${team}/remove`, {
+      session: await as(['secretary']),
+    })
+    expect(out.status).toBe(200)
+    expect(await activeGrants(store, id)).toEqual([])
+  })
+
+  it('refuses nesting a group the actor is in inside a team that gives roles, or taking it out', async () => {
+    const group = await sampleGroup()
+    const team = await sampleTeam('central', 'Sample Central Team')
+    await grantRoleToTeam(store, team, { role: 'central_team' }, SEEDER)
+    // A Kinmeet mail session matched to this person by `oidc_sub`.
+    const self = await invitePerson(
+      store,
+      {
+        kind: 'managed',
+        callName: 'Test Self',
+        mailbox: 'test.self',
+        domain: 'example.org',
+        oidcSub: TEST_SUBJECT,
+      },
+      SEEDER,
+    )
+    await setMember(store, group, self, 'member', SEEDER, { roleGrant: false })
+    const session = await as(['secretary', 'central_team'])
+    const reply = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session,
+      body: { parentId: team },
+    })
+    expect(reply.status).toBe(403)
+    expect(reply.body.error).toBe('own_account')
+    expect(await activeGrants(store, self)).toEqual([])
+
+    await nestGroup(store, team, group, SEEDER, { roleGrant: true })
+    const out = await call('POST', `/api/admin/groups/${group}/parents/${team}/remove`, {
+      session,
+    })
+    expect(out.body.error).toBe('own_account')
+  })
+
+  it('refuses nesting inside a team whose role needs board approval, and says so on the team', async () => {
+    const place = await sampleGroup('place', 'Sample Place')
+    const group = await sampleGroup()
+    const team = await sampleTeam('organisers', 'Sample Organisers')
+    await grantRoleToTeam(store, team, { role: 'organiser', scopeGroupId: place }, SEEDER)
+    const session = await as(['secretary'])
+    const reply = await call('POST', `/api/admin/groups/${group}/parents`, {
+      session,
+      body: { parentId: team },
+    })
+    expect(reply.status).toBe(400)
+    expect(reply.body.error).toBe('approval_required')
+    expect(await audited(`${team}/${group}`, 'nest_group')).toBe(0)
+    const view = await call('GET', `/api/admin/groups/${team}`, { session })
+    expect(view.body.approvalRequired).toBe(true)
   })
 })
