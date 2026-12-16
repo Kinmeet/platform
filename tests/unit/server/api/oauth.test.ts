@@ -1098,7 +1098,10 @@ describe('registered apps in the admin', () => {
       ),
     )
     expect(exchanged.status).toBe(400)
-    expect(await exchanged.json()).toMatchObject({ error: 'invalid_grant' })
+    expect(await exchanged.json()).toMatchObject({
+      error: 'invalid_grant',
+      error_description: 'redirect_uri is no longer registered',
+    })
   })
 
   it('has no secret to re-key on a public app', async () => {

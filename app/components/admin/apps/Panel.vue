@@ -111,9 +111,9 @@ function undo() {
 // goes back to whatever opened it, which only the page knows.
 const content = {
   onOpenAutoFocus(event: Event) {
-    if (!freshSecret.value) return
+    if (!freshSecret.value && !said.value) return
     event.preventDefault()
-    void focusFirst(`${uid}-secret-once`)
+    void focusFirst(freshSecret.value ? `${uid}-secret-once` : `${uid}-said`)
   },
   onCloseAutoFocus(event: Event) {
     event.preventDefault()
@@ -324,7 +324,7 @@ function remove() {
   >
     <template #body>
       <template v-if="app">
-        <div role="status" aria-live="polite">
+        <div :id="`${uid}-said`" role="status" aria-live="polite" tabindex="-1">
           <UAlert
             v-if="said"
             :color="said.problem ? 'error' : 'success'"
