@@ -4,6 +4,7 @@ import type { Permission } from '../../shared/auth/permissions'
 import { requirePermission, type Actor } from '../utils/auth/actor'
 import { useDb } from '../utils/db/env'
 import { findPurpose } from '../../shared/privacy/purposes'
+import { nowSeconds } from '../utils/retention'
 import { mayRead } from './responses'
 import { isConflicted } from './reviews'
 import { sealedDbFromEvent, type SealedDb } from './sealing'
@@ -65,7 +66,8 @@ export async function useSealedDb(event: H3Event): Promise<SealedDb> {
 }
 
 /**
- * The response a route names, on this form, with the version it was given on. A reader who has
+ * The response a route names, on this form, with the version it was given on. A response past its
+ * deletion date is not found, though the daily job has not deleted it yet (SRV-10, #226). A reader who has
  * declared a conflict of interest on it is refused, whatever else they hold (#173).
  */
 export async function responseOf(
@@ -76,8 +78,10 @@ export async function responseOf(
   const db = useDb(event)
   const id = getRouterParam(event, 'rid') ?? ''
   const row = await db
-    .prepare(`SELECT version_id FROM forms_responses WHERE id = ? AND form_id = ?`)
-    .bind(id, form.id)
+    .prepare(
+      `SELECT version_id FROM forms_responses WHERE id = ? AND form_id = ? AND delete_after > ?`,
+    )
+    .bind(id, form.id, nowSeconds())
     .first<{ version_id: string }>()
   const version = row ? await versionById(db, row.version_id) : null
   if (!version) refuse(404, 'not_found')

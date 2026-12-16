@@ -54,13 +54,36 @@ const { data: form } = useFetch<Loaded>(() => base.value, {
   server: false,
   key: `admin:form:${id.value}`,
 })
+const before = ref<string | null>(null)
+// The cursors of the pages already passed, so "Newer answers" can go back one page.
+const passed = ref<(string | null)[]>([])
+async function older() {
+  // A second press before the page loads would push the same cursor twice (Robin, #347).
+  if (!list.value?.next || status.value === 'pending') return
+  passed.value.push(before.value)
+  before.value = list.value.next
+  await focusFirst('responses-list')
+}
+async function newer() {
+  before.value = passed.value.pop() ?? null
+  await focusFirst('responses-list')
+}
 const {
   data: list,
   error,
   status,
   refresh,
-} = useFetch<{ ok: true; responses: Summary[]; can: Can }>(() => `${base.value}/responses`, {
+} = useFetch<{
+  ok: true
+  responses: Summary[]
+  total: number
+  newer: number
+  next: string | null
+  can: Can
+}>(() => `${base.value}/responses`, {
   server: false,
+  // The page of the list shown: none for the newest, else the cursor of the page before (#226).
+  query: computed(() => (before.value ? { before: before.value } : {})),
   key: `admin:responses:${id.value}`,
 })
 const can = computed<Can>(
@@ -74,6 +97,11 @@ const can = computed<Can>(
     },
 )
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
+// A later page can empty, for example once its last answer is deleted or handed over. Step back a
+// page rather than say no answers have been received (Robin, #347).
+watch(list, (got) => {
+  if (got && got.responses.length === 0 && before.value) before.value = passed.value.pop() ?? null
+})
 
 useHead({
   title: () => t('forms.responses.title', { slug: form.value?.form.slug ?? '' }),
@@ -386,13 +414,39 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
               @click="show(summary)"
             >
               <span class="forms-outline__name">
-                {{ t('forms.responses.item', { n: (list?.responses.length ?? 0) - n }) }}
+                {{ t('forms.responses.item', { n: (list?.total ?? 0) - (list?.newer ?? 0) - n }) }}
                 · {{ at(summary.receivedAt) }}
               </span>
               <UBadge variant="subtle" :label="stageName(listDefinition, summary.stage)" />
             </button>
           </li>
         </ol>
+        <nav
+          v-if="list?.next || before"
+          class="forms-publish__actions"
+          :aria-label="t('forms.responses.pages.label')"
+        >
+          <p>
+            {{
+              t('forms.responses.pages.showing', {
+                count: list?.responses.length ?? 0,
+                total: list?.total ?? 0,
+              })
+            }}
+          </p>
+          <UButton
+            v-if="before"
+            variant="outline"
+            :label="t('forms.responses.pages.newer')"
+            @click="newer"
+          />
+          <UButton
+            v-if="list?.next"
+            variant="outline"
+            :label="t('forms.responses.pages.older')"
+            @click="older"
+          />
+        </nav>
         <div v-if="can.export && (list?.responses.length ?? 0) > 0" class="forms-publish__actions">
           <UButton
             v-if="!confirmExport"

@@ -871,6 +871,12 @@
       "list": "Answers received",
       "none": "No answers have been received yet.",
       "item": "Answer {n}",
+      "pages": {
+        "label": "Pages of answers",
+        "showing": "Showing {count} of {total} answers.",
+        "newer": "Newer answers",
+        "older": "Older answers"
+      },
       "received": "Received {when}",
       "stage": "Stage",
       "version": "Sent on",

@@ -559,7 +559,12 @@ export const QUEUE_MAX = 200
  * never crowd theirs out of the limit (Theo, #196). It names the form and when the response
  * arrived, never an answer, so it is not audited as a read.
  */
-export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waiting[]> {
+// A response past its deletion date is gone (P3), even before the daily job deletes it (#347).
+export async function waitingFor(
+  db: D1Database,
+  viewer: Viewer,
+  now = Math.floor(Date.now() / 1000),
+): Promise<Waiting[]> {
   if (!viewer.permissions.has('submissions.read')) return []
   const forms = new Map<string, { form: StoredForm; live: StoredVersion }>()
   const versions = new Map<string, StoredVersion>()
@@ -585,6 +590,7 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
                       AND w.status = 'submitted') AS done
        FROM forms_review_rounds n JOIN forms_responses r ON r.id = n.response_id
        WHERE n.closed_at IS NULL
+         AND r.delete_after > ?3
          AND r.version_id || ' ' || n.stage IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS (SELECT 1 FROM forms_reviews c WHERE c.response_id = r.id
                          AND c.reviewer = ?1 AND c.status = 'conflicted')
@@ -592,7 +598,7 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
               WHERE w.round_id = n.id AND w.reviewer = ?1 AND w.status = 'submitted'))
        ORDER BY n.opened_at, n.id LIMIT ${QUEUE_MAX}`,
     )
-    .bind(viewer.id, JSON.stringify(places))
+    .bind(viewer.id, JSON.stringify(places), now)
     .all<{
       round_id: string
       stage: string
