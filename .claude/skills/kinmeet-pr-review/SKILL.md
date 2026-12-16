@@ -21,14 +21,14 @@ Work through every section. Note "n/a" rather than skipping silently.
 **Scope and structure**
 
 - Does the PR do what the issue asks, and nothing unrelated?
-- Branch is `<squad>/<issue>-<slug>`; description starts `Built by <Name>`, has `Closes #N`, lists reviewers by persona.
-- Commits carry the `Kinmeet-Persona:` trailer.
+- The description starts `Built by <Name>`. Branch names, `Closes #N` and persona trailers are optional for now (early-stage settings in `CLAUDE.md`); don't raise them.
+- You are a reviewer this change needs (`.claude/rules/git-and-prs.md`, Reviews). Review only your area; the Tech Lead covers the rest.
 - Files sit where ADR-0002 says they belong.
 
 **Existing modules**
 
 - Does the PR build something a Nuxt module, a Nuxt or Nitro built-in, or a maintained package already does? Check nuxt.com/modules and the docs yourself; do not rely only on the description.
-- The description has an "Existing modules checked" section naming what was adopted, or why each candidate was rejected (third-party requests, not Workers-compatible, unmaintained, too heavy, conflicts with a decision). Missing or unconvincing is **Must fix**.
+- For a new feature or dependency, the description has an "Existing modules checked" section naming what was adopted, or why each candidate was rejected (third-party requests, not Workers-compatible, unmaintained, too heavy, conflicts with a decision). Missing or unconvincing is **Must fix**.
 - A module adopted is a new dependency: pinned in `bun.lock`, with a reason given, and passes the firm rules.
 
 **Firm rules**
@@ -71,9 +71,9 @@ Work through every section. Note "n/a" rather than skipping silently.
 ## 3. Write the review
 
 - Lead with a verdict: **Approve**, **Approve with nits**, or **Changes requested**.
-- Group findings as **Must fix** (blocks merge), **Should fix** (fix now or open an issue), **Nit** (optional).
+- Group findings as **Must fix** (blocks merge), **Should fix** (fix now or open an issue), **Nit** (optional). Only Must fix and Should fix go as inline threads; nits go in the review body.
 - Each finding names the file and line, what is wrong, why it matters, and a concrete fix.
 - Be specific and kind. Praise what is done well in one line.
-- End with your signature. If you are the Tech Lead giving final review, say whether the PR is ready for the EM to merge.
+- End with your signature. If you are the Tech Lead giving final review, say whether the PR is ready to merge.
 - Post the findings as a `COMMENT` review with inline comments. GitHub refuses an approval from the account the PR was opened under, which is the account agents use.
 - Then record your verdict as the reviewer bot with the **Review verdict** workflow: `REQUEST_CHANGES` while a must-fix is open, `APPROVE` once nothing is left. See [docs/runbooks/pr-reviews.md](../../../docs/runbooks/pr-reviews.md).

@@ -5,7 +5,9 @@
  * fills, and forced colours drops both. Without these rules a ticked radio
  * looks the same as an unticked one and a text field has no edge. Real
  * borders survive, in the system's own colours, so each edge and state gets
- * one here.
+ * one here. Notices (Nuxt UI alerts) already have a real 3px border from
+ * app.config.ts (#368), so they keep their edge in this mode; don't swap it
+ * for a ring.
  */
 @media (forced-colors: active) {
   /* The edge of a radio dot and a tick box. */

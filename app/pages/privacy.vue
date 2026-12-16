@@ -56,7 +56,10 @@ const kept = purposeIds.map((id) => ({
   ...pick(`privacy.keep.${id}`, `keep_${id}`),
 }))
 const underPrivate = pick('privacy.under_18.private', 'under_18_private')
-const neverCollected = ['analytics', 'cookies', 'ip', 'other_sites'] as const
+const neverCollected = (['analytics', 'cookies', 'ip', 'other_sites'] as const).map((item) => ({
+  item,
+  ...pick(`privacy.never.${item}`, `never_${item}`),
+}))
 
 useHead({
   title: () => t('privacy.page_title'),
@@ -102,7 +105,13 @@ useHead({
       <section class="patch">
         <h2 id="what-we-never-collect">{{ t('privacy.never.heading') }}</h2>
         <ul>
-          <li v-for="item in neverCollected" :key="item">{{ t(`privacy.never.${item}`) }}</li>
+          <li
+            v-for="entry in neverCollected"
+            :key="entry.item"
+            :class="{ 'privacy-draft': entry.draft }"
+          >
+            {{ t(entry.key) }}
+          </li>
         </ul>
       </section>
 
