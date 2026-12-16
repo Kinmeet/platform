@@ -215,7 +215,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
           :lang="code"
           external
           class="underline"
-          @click="leaving.askBefore($event, 'forms.fill.language_warning')"
+          @click="leaving.askBefore($event, 'language')"
         >
           {{ languageNames[code] }}
         </NuxtLink>

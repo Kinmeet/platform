@@ -14,7 +14,7 @@
       "data": "How we handle data",
       "accessibility": "Accessibility statement"
     },
-    "leave": "Leave the application (answers won't be kept)",
+    "leave": "Cancel",
     "cookie_note": {
       "title": "A cookie notice, just because",
       "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
@@ -110,8 +110,17 @@
       },
       "language": "Language",
       "loading": "Loading the form",
-      "leave_warning": "What you've filled in hasn't been sent. If you leave this page, it won't be kept. Leave anyway?",
-      "language_warning": "Changing the language starts the form again. What you've filled in won't be kept. Change anyway?",
+      "leave_confirm": {
+        "title": "Leave without sending?",
+        "body": "What you've filled in hasn't been sent. If you leave this page, it won't be kept.",
+        "stay": "Stay on this page",
+        "leave": "Leave without sending"
+      },
+      "language_confirm": {
+        "title": "Change the language?",
+        "body": "Changing the language starts the form again. What you've filled in won't be kept.",
+        "leave": "Change and start again"
+      },
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
       "noscript_email": "This form needs JavaScript to work. Please turn it on, or email us at {address} instead.",
       "not_found_title": "We couldn't find that form",
