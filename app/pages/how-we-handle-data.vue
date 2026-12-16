@@ -11,9 +11,8 @@ import { hasPage } from '#shared/site-nav'
 // founder publishes it with the notice.
 const { t } = useI18n()
 
-if (!dataPage.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
+const draftPreview = useDraftPreview(dataPage.published, dataPage.path)
 
 // Words a purpose's row adds after its keeping rule, from the notice, so the two pages say the same.
 // A trustee application that is taken forward becomes part of the trustee record (P3).
@@ -49,6 +48,7 @@ useHead({
 
 <template>
   <div class="privacy-page">
+    <DraftNotice v-if="draftPreview" />
     <div class="privacy-intro">
       <h1>{{ t('data_page.title') }}</h1>
       <p class="lede">{{ t('data_page.intro') }}</p>
