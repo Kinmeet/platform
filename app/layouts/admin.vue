@@ -97,6 +97,14 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   if (people.length)
     groups.push([{ label: t('admin.shell.groups.people'), type: 'label' }, ...people])
 
+  // The words the public site shows about volunteering (ADR-0020).
+  if (can('volunteer_roles.edit')) {
+    groups.push([
+      { label: t('admin.shell.groups.website'), type: 'label' },
+      entry('roles', '/admin/roles', 'i-lucide-id-card'),
+    ])
+  }
+
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
   signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
@@ -114,6 +122,7 @@ const areaOfPath: [string, string][] = [
   ['/admin/people', 'people'],
   ['/admin/groups', 'groups'],
   ['/admin/directory', 'directory'],
+  ['/admin/roles', 'roles'],
   ['/admin/apps', 'apps'],
   ['/admin/passkey', 'passkey'],
 ]

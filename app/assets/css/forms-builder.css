@@ -580,6 +580,53 @@
   color: var(--colour-text-muted);
 }
 
+/* Volunteer roles in the admin (ADR-0020). */
+.admin-roles__order,
+.admin-roles__status,
+.admin-role-repeat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.admin-roles__form {
+  display: grid;
+  gap: 1rem;
+  max-width: 48rem;
+}
+.admin-roles__form section {
+  display: grid;
+  gap: 1rem;
+}
+.admin-role-repeat {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.admin-role-repeat__item {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+}
+.admin-role-repeat__item legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+.admin-roles__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.admin-role-repeat__error {
+  color: var(--ui-error);
+  font-size: var(--text-sm);
+}
+
 .forms-publish__alone {
   border: 0;
   margin: 0;

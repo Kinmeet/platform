@@ -50,7 +50,7 @@ const STAFF_IDS_ONLY = [
 ]
 
 /** No personal data at all. */
-const NONE = ['audit_actions', 'oidc_signing_keys']
+const NONE = ['audit_actions', 'oidc_signing_keys', 'volunteer_roles']
 
 /**
  * Kept by the safeguarding rules (area 2), never by the deletion job: the safeguarding data rule
