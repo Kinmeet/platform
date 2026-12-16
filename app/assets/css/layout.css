@@ -177,7 +177,8 @@
   text-decoration: none;
 }
 
-.site-footer__nav a:hover {
+.site-footer__nav a:hover,
+.site-footer__nav a:focus-visible {
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
