@@ -62,7 +62,12 @@ export default defineAppConfig({
   ui: {
     button: {
       slots: {
-        base: 'rounded-full font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
+        base: 'rounded-full no-underline font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
+        // Nuxt UI cuts a long label off with "…". A button says what it does, so on a narrow
+        // phone the words wrap onto a second line instead (WCAG 1.4.10 Reflow). A button that is
+        // a link drops the browser's link underline, which the cut-off used to hide and which
+        // would run through a wrapped label.
+        label: 'text-clip whitespace-normal text-center',
       },
       variants: {
         size: {
@@ -71,9 +76,9 @@ export default defineAppConfig({
           md: { base: 'px-4 py-2 text-base gap-2' },
           // The site's main button (the old `.button`): 52px, 19px Fredoka.
           lg: {
-            base: 'min-h-(--control-height) px-6 py-2 text-(length:--text-button) leading-none gap-2',
+            base: 'min-h-(--control-height) px-6 py-2 text-(length:--text-button) leading-tight gap-2',
           },
-          xl: { base: 'min-h-(--control-height) px-7 py-2 text-xl leading-none gap-2' },
+          xl: { base: 'min-h-(--control-height) px-7 py-2 text-xl leading-tight gap-2' },
         },
       },
       compoundVariants: [

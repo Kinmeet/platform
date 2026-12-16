@@ -107,3 +107,26 @@ test('the passkey comes first, then the email link, then Kinmeet mail', async ({
   expect(email).toBeGreaterThan(passkey)
   expect(mail).toBeGreaterThan(email)
 })
+
+// Nuxt UI cuts a long button label off with "…". On a 320px phone the sign-in buttons' words
+// wrap onto a second line instead, so each says in full what it does (WCAG 1.4.10).
+test('the sign-in buttons show their whole label on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/sign-in')
+  const main = page.getByRole('main')
+  for (const control of [
+    main.getByRole('button', { name: 'Sign in with your passkey' }),
+    main.getByRole('link', { name: 'Sign in through Kinmeet mail' }),
+  ]) {
+    const label = control.locator('span', { hasText: /^Sign in/ }).last()
+    const drawn = await label.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return {
+        overflow: style.textOverflow,
+        cut: element.scrollWidth > element.clientWidth,
+        underline: getComputedStyle(element.closest('a, button')!).textDecorationLine,
+      }
+    })
+    expect(drawn).toEqual({ overflow: 'clip', cut: false, underline: 'none' })
+  }
+})

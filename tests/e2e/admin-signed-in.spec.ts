@@ -846,3 +846,20 @@ test('a draft page whose copy is not written stays a 404 even to a signed-in adm
   const response = await page.goto(promisePage.path)
   expect(response?.status()).toBe(404)
 })
+
+// Someone already signed in who opens the sign-in page goes straight on, to where `next` asks
+// if it is an admin page, otherwise to the admin's front page.
+test('the sign-in page sends someone already signed in on to the admin', async ({ page }) => {
+  for (const [path, to] of [
+    ['/sign-in', '/admin'],
+    ['/sign-in?next=%2Fadmin%2Fpeople', '/admin/people'],
+    ['/sign-in?next=https%3A%2F%2Fexample.org%2F', '/admin'],
+  ]) {
+    const response = await page.request.get(path!, { maxRedirects: 0 })
+    expect(response.status(), path).toBe(303)
+    expect(response.headers().location, path).toBe(to)
+  }
+  // A problem to explain still shows the page, so the person can read it.
+  const problem = await page.request.get('/sign-in?problem=expired', { maxRedirects: 0 })
+  expect(problem.status()).toBe(200)
+})
