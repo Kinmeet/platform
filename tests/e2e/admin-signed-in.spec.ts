@@ -292,7 +292,7 @@ test('the builder with its details closed, and its preview, pass the scan', asyn
 
 test('a response, and the check before deleting it, pass the scan', async ({ page }) => {
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await expect(page.getByText('Test Applicant')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -300,6 +300,48 @@ test('a response, and the check before deleting it, pass the scan', async ({ pag
   await page.getByRole('button', { name: 'Delete now' }).click()
   await expect(page.getByText("It can't be undone.")).toBeFocused()
   await expectNoAxeFailures(page)
+})
+
+test('the responses as a table and as a board pass the scan (#387)', async ({ page }) => {
+  await open(page, `${FORM}/responses`)
+  await expect(page.locator('.forms-tile').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  await page.getByRole('button', { name: 'Board' }).click()
+  await expect(page).toHaveURL(/\?view=board$/)
+  await expect(page.locator('.forms-board__card').first()).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('a card dragged to a stage it can move to moves it, with no policy violation (#403)', async ({
+  page,
+}) => {
+  // The move is answered here, so the seeded response stays where it is for the other tests.
+  let moved: unknown = null
+  await page.route('**/api/admin/f/*/responses/*/move', (route) => {
+    moved = route.request().postDataJSON()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await open(page, `${FORM}/responses`)
+  await page.getByRole('button', { name: 'Board' }).click()
+  const card = page.locator('.forms-board__card').first()
+  await expect(card).toBeVisible()
+  const from = (await card.boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 })
+  // dnd-kit's style element is in place now; the afterEach check fails on a CSP violation.
+  const target = page.locator('.forms-board__column--takes').first()
+  await expect(target).toBeVisible()
+  const to = (await target.boundingBox())!
+  await page.mouse.move(to.x + to.width / 2, to.y + 40, { steps: 10 })
+  await page.mouse.up()
+  // A move that needs a reason opens the response asking for it; any other is sent at once.
+  await expect
+    .poll(
+      async () => moved !== null || (await page.locator('[role="dialog"] textarea').count()) > 0,
+    )
+    .toBe(true)
 })
 
 test('the publish panel, with a problem listed, passes the scan', async ({ page }) => {
@@ -332,7 +374,7 @@ test('the alert after someone else saved passes the scan', async ({ page }) => {
 test('the check before passing a response to safeguarding passes the scan', async ({ page }) => {
   // Opened and scanned, never confirmed: nothing is handed over.
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.locator('#response-heading')).toBeFocused()
   await page.getByRole('button', { name: 'Pass to safeguarding' }).click()
   await expect(page.getByRole('button', { name: 'Yes, pass it on' })).toBeVisible()
@@ -457,7 +499,7 @@ test('a vote to hand in, and the checks before a conflict or a release, pass the
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('heading', { name: 'Reviews' })).toBeVisible()
   await expectNoAxeFailures(page)
 
@@ -545,7 +587,7 @@ test('released marks, with who gave which, pass the scan', async ({ page }) => {
     true,
   )
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByRole('cell', { name: /3\.5 out of 5/ })).toBeVisible()
   await expect(page.getByText('Weighted total: 8.5 out of 11')).toBeVisible()
   await expectNoAxeFailures(page)
@@ -577,7 +619,7 @@ test('a secret vote asks for no comment', async ({ page }) => {
     return route.fulfill({ json: { ok: true } })
   })
   await open(page, `${FORM}/responses`)
-  await page.locator('.forms-responses__list button').first().click()
+  await page.locator('.forms-responses__read button').first().click()
   await expect(page.getByText(/A secret vote takes no comment/)).toBeVisible()
   await expect(page.getByLabel('Comment (optional)')).toHaveCount(0)
   await expectNoAxeFailures(page)

@@ -32,6 +32,8 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc"
   },
   "dependencies": {
+    "@dnd-kit/dom": "0.5.4",
+    "@dnd-kit/vue": "0.5.4",
     "@fontsource-variable/fredoka": "5.3.1",
     "@fontsource/atkinson-hyperlegible-next": "5.3.1",
     "@iconify-json/lucide": "1.2.166",
