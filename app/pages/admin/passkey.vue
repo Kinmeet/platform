@@ -7,6 +7,7 @@
 // button goes, so focus moves to the message rather than to the page.
 import { AFTER_CEREMONY, PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
 
+definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const busy = ref(false)
 const failure = ref<string | null>(null)
@@ -39,8 +40,8 @@ useHead({
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-3xl space-y-6 px-4 py-8">
-    <h1 class="text-2xl font-semibold">{{ t('passkey.switchOver.title') }}</h1>
+  <div class="admin-page max-w-3xl space-y-6">
+    <h1>{{ t('passkey.switchOver.title') }}</h1>
     <p>{{ t('passkey.switchOver.intro') }}</p>
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
       <UAlert
