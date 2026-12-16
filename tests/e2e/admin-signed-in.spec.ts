@@ -723,3 +723,64 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
   })
   expect(response.status()).not.toBe(500)
 })
+
+test('the groups page opens a group beside the list, with its menus and boxes passing the scan (#395)', async ({
+  page,
+}) => {
+  await open(page, '/admin/groups')
+  const list = page.getByRole('navigation', { name: 'Groups and teams' })
+  // The team that Sample Group sits inside, filtered to teams only.
+  await list.getByRole('button', { name: 'Teams' }).click()
+  await expect(list.getByRole('button', { name: 'Teams' })).toHaveAttribute('aria-pressed', 'true')
+  await list.getByRole('link', { name: /^All group volunteers/ }).click()
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/admin/groups/'))
+  // The list keeps its filter, and marks the open team.
+  await expect(list.getByRole('button', { name: 'Teams' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(list.getByRole('link', { name: /^All group volunteers/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  await expect(page.getByRole('heading', { level: 2, name: 'All group volunteers' })).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  // A local group inside it, with its people split into managers and members.
+  await list.getByRole('button', { name: 'All' }).click()
+  await list.getByRole('link', { name: /Sample Group.*In All group volunteers/ }).click()
+  const people = page.getByRole('region', { name: 'People' })
+  await expect(people.getByText('Test Ash')).toBeVisible()
+  await people.getByRole('button', { name: /Actions for Test Ash/ }).click()
+  await expect(page.getByRole('menuitem', { name: /Remove from Sample Group/ })).toBeVisible()
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+
+  // Choosing several shows a checkbox for each person and the bulk bar; nothing is changed.
+  await people.getByRole('button', { name: 'Select several' }).click()
+  await people.getByRole('checkbox', { name: 'Select Test Ash' }).check()
+  await expect(page.getByRole('group', { name: 'Chosen people' })).toBeVisible()
+  await expectNoAxeFailures(page)
+  await people.getByRole('button', { name: 'Done' }).click()
+
+  // The box for adding people.
+  await people.getByRole('button', { name: 'Add people' }).click()
+  await expect(page.getByRole('searchbox', { name: 'Find someone' })).toBeVisible()
+  await expectNoAxeFailures(page)
+
+  // On a phone the list steps aside while a group is open, and a link leads back to it.
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(list).toBeHidden()
+  await page.getByRole('link', { name: 'All groups and teams' }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/groups')
+  await expect(list).toBeVisible()
+  await expectNoAxeFailures(page)
+})
+
+test('the box for a new group or team passes the scan, and fills in the short name', async ({
+  page,
+}) => {
+  await open(page, '/admin/groups')
+  await page.getByRole('button', { name: 'New group or team' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New group or team' })
+  await dialog.getByRole('textbox', { name: /^Name/ }).fill('Sample Riverside')
+  await expect(dialog.getByRole('textbox', { name: 'Short name' })).toHaveValue('sample-riverside')
+  await expectNoAxeFailures(page)
+})
