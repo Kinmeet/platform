@@ -553,10 +553,17 @@ test('the reviews waiting for someone pass the scan and open the response', asyn
     }),
   )
   await open(page, '/admin/forms/reviews')
-  await expect(page.getByRole('heading', { name: 'Waiting for your review' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Waiting for you (1)' })).toBeVisible()
   await expectNoAxeFailures(page)
+  // The other tab, with its result released, passes the scan too, and keeps its place in the address.
+  await page.getByRole('tab', { name: 'Reviewed, waiting for others (1)' }).click()
+  await expect(page).toHaveURL(/show=done/)
+  // The phone copy of the badge is hidden on the desktop, so only the shown one counts.
+  await expect(page.getByText('Result released').filter({ visible: true })).toHaveCount(1)
+  await expectNoAxeFailures(page)
+  await page.getByRole('tab', { name: 'Waiting for you (1)' }).click()
   await page
-    .getByRole('link', { name: /Sample form: received/ })
+    .getByRole('link', { name: /Sample form, Having a chat stage: received/ })
     .first()
     .click()
   await expect(page).toHaveURL(/responses\?response=00000000-0000-4000-8000-0000000f0101$/)
