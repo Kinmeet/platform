@@ -464,7 +464,8 @@ describe('roles', () => {
       roles: ['organiser', 'helper', 'central_team'],
     })
     expect([...mail.permissions].sort()).toEqual(
-      ['safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+      // The central team's own permissions, the directory included (#234).
+      ['directory.read', 'safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
     )
     expect(mail.inGroup.size).toBe(0)
     expect(mayInGroup(mail, 'meets.read_upcoming', leeds)).toBe(false)

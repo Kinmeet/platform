@@ -1121,7 +1121,45 @@
         "waiting": "Waiting for a decision"
       }
     },
-    "nothing_yet": "There's nothing here for your role yet."
+    "nothing_yet": "There's nothing here for your role yet.",
+    "directory_link": "Directory",
+    "directory_help": "See who else volunteers, by community name, with their roles and groups.",
+    "directory": {
+      "title": "Directory",
+      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
+      "groups_link": "Groups and teams",
+      "people_link": "People",
+      "loading": "Loading…",
+      "try_again": "Try again",
+      "none": "Nobody is listed yet.",
+      "name": "Name",
+      "roles": "Roles",
+      "groups": "Groups",
+      "no_roles": "No roles",
+      "no_groups": "No groups",
+      "scoped_role": "{role} for {group}",
+      "manages": "{group} (manager)",
+      "refusals": {
+        "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
+        "forbidden": "Your roles don't include the directory.",
+        "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
+        "failed": "Something went wrong. Try again."
+      },
+      "group_page": {
+        "title": "Groups and teams",
+        "lead": "Local groups and teams, with who manages each and who is in it. Everyone in a group inside another also counts as being in that one.",
+        "none": "No groups have been set up yet.",
+        "local_group": "Local group",
+        "team": "Team",
+        "roles": "Roles that come with being in it",
+        "managers": "Managed by",
+        "members": "Members",
+        "no_managers": "Nobody manages this group yet.",
+        "no_members": "No members yet.",
+        "inside": "Sits inside",
+        "subgroups": "Groups inside it"
+      }
+    }
   },
   "error_page": {
     "not_found": {

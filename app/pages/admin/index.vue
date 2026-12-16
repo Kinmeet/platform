@@ -16,6 +16,7 @@ const { data: me } = useFetch<{
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 // The link follows the permission, so a failed count never hides it (Ezra, #244).
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
+const directory = computed(() => me.value?.permissions.includes('directory.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
@@ -25,7 +26,12 @@ const forms = computed(() => me.value?.permissions.includes('forms.edit') ?? fal
 const reviews = computed(() => me.value?.permissions.includes('submissions.read') ?? false)
 const nothing = computed(
   () =>
-    me.value !== undefined && me.value !== null && !forms.value && !lead.value && !reviews.value,
+    me.value !== undefined &&
+    me.value !== null &&
+    !forms.value &&
+    !lead.value &&
+    !reviews.value &&
+    !directory.value,
 )
 </script>
 
@@ -50,6 +56,10 @@ const nothing = computed(
           t('admin.reviews_link')
         }}</NuxtLink>
         <p class="text-sm">{{ t('admin.reviews_help') }}</p>
+      </li>
+      <li v-if="directory">
+        <NuxtLink to="/admin/directory" class="underline">{{ t('admin.directory_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.directory_help') }}</p>
       </li>
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>

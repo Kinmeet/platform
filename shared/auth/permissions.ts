@@ -30,6 +30,8 @@ export const permissions = [
   /** Opens handed-over disclosures. Lead and deputy only (SG6). Fresh. */
   'safeguarding.read',
   'audit.read',
+  /** Colleagues by community name, roles and groups only (#234). */
+  'directory.read',
   'system.health',
   /** The group's upcoming meets. In one group only (#231). */
   'meets.read_upcoming',
@@ -83,12 +85,18 @@ const helperPermissions: readonly Permission[] = [
 // Group-scoped roles act in their own group only (`accessFor`). Organisers
 // and group safeguarding contacts get their wider portal permissions with
 // M2a; until then they have what a helper in their group has, so a helper
-// never sees more than the people running the group.
+// never sees more than the people running the group. Not the directory: it
+// covers the whole network (Ezra, #334); a view of their own group is later.
 export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = {
   organiser: helperPermissions,
   group_safeguarding_contact: helperPermissions,
   helper: helperPermissions,
-  central_team: ['submissions.read', 'submissions.move', 'safeguarding.hand_over'],
+  central_team: [
+    'submissions.read',
+    'submissions.move',
+    'safeguarding.hand_over',
+    'directory.read',
+  ],
   secretary: [
     'forms.create',
     'forms.edit',
@@ -99,11 +107,17 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.export',
     'submissions.delete',
     'safeguarding.hand_over',
+    'directory.read',
   ],
-  treasurer: [],
-  safeguarding_lead: ['safeguarding.read', 'safeguarding.hand_over', 'audit.read'],
-  trustee: ['forms.approve_second', 'submissions.decide'],
-  chair: ['audit.read'],
+  treasurer: ['directory.read'],
+  safeguarding_lead: [
+    'safeguarding.read',
+    'safeguarding.hand_over',
+    'audit.read',
+    'directory.read',
+  ],
+  trustee: ['forms.approve_second', 'submissions.decide', 'directory.read'],
+  chair: ['audit.read', 'directory.read'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }
