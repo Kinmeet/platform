@@ -11,17 +11,26 @@
  *   default ports, no trailing-slash or encoding variants.
  * - **https only.** The fork allowed plain http for localhost; nothing here
  *   needs it, because tests call the library directly.
- * - **No per-client roles.** Roles come from `role_assignments`.
+ * - **No per-client roles table.** Roles come from `role_assignments`. A
+ *   client may instead name the roles and groups whose people may use it
+ *   (migration 0021, `mayUseClient`); with neither, anyone who can sign in
+ *   may.
  * - **Managing clients is a platform permission** (checked by the route that
  *   calls this), not the fork's "primary admin".
  */
-import { eq } from 'drizzle-orm'
+import { asc, eq, inArray } from 'drizzle-orm'
+import type { D1PreparedStatement } from '@cloudflare/workers-types'
+import type { P4Role } from '../../../shared/privacy/roles'
+import { groups } from '../../db/schema/identity'
 import { oidcClients, type OidcClient } from '../../db/schema/oidc'
 import { base64url, sha256Hex } from '../../utils/auth/crypto'
-import { IdentityError, nowSeconds, type IdentityStore } from '../store'
+import { effectiveGroupIds } from '../groups'
+import { activeGrants, isP4Role } from '../roles'
+import { IdentityError, nowSeconds, rawD1, type IdentityStore } from '../store'
 import { timingSafeEqual } from './jwt'
 
 export const MAX_REDIRECT_URIS = 10
+export const MAX_ALLOWED_GROUPS = 50
 const MAX_REDIRECT_URI_LENGTH = 500
 const CLIENT_ID = /^kmc_[A-Za-z0-9_-]{22}$/
 
@@ -82,11 +91,108 @@ function checkName(value: string): string {
   return name
 }
 
+function jsonList(value: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** The roles a client is limited to; empty with no group either means anyone. */
+export function allowedRoles(client: Pick<OidcClient, 'allowedRoles'>): P4Role[] {
+  return jsonList(client.allowedRoles).filter(isP4Role)
+}
+
+/** The groups a client is limited to, by `groups.id`. */
+export function allowedGroups(client: Pick<OidcClient, 'allowedGroups'>): string[] {
+  return jsonList(client.allowedGroups)
+}
+
+function checkAllowedRoles(roles: readonly string[] | undefined): P4Role[] {
+  const list = [...new Set(roles ?? [])]
+  if (!list.every(isP4Role)) throw new IdentityError('role_unknown')
+  return list as P4Role[]
+}
+
+async function checkAllowedGroups(
+  store: IdentityStore,
+  ids: readonly string[] | undefined,
+): Promise<string[]> {
+  const list = [...new Set(ids ?? [])]
+  if (list.length > MAX_ALLOWED_GROUPS) throw new IdentityError('group_not_found')
+  if (list.length === 0) return list
+  const found = await store.db
+    .select({ id: groups.id })
+    .from(groups)
+    .where(inArray(groups.id, list))
+  if (found.length !== list.length) throw new IdentityError('group_not_found')
+  return list
+}
+
+/**
+ * Whether this person may sign in to this client: always, when it names no
+ * roles and no groups; otherwise only if they hold one of its roles (in any
+ * group) or are in one of its groups, or a group nested inside one. Read
+ * now, so a role that ends or a removal takes effect at the next refresh.
+ */
+export async function mayUseClient(
+  store: IdentityStore,
+  client: Pick<OidcClient, 'allowedRoles' | 'allowedGroups'>,
+  personId: string,
+  now: number = nowSeconds(),
+): Promise<boolean> {
+  const roles = new Set<string>(allowedRoles(client))
+  const groupIds = new Set(allowedGroups(client))
+  if (roles.size === 0 && groupIds.size === 0) return true
+  if (roles.size > 0) {
+    const grants = await activeGrants(store, personId, now)
+    if (grants.some((grant) => roles.has(grant.role))) return true
+  }
+  if (groupIds.size > 0) {
+    const theirs = await effectiveGroupIds(store, personId)
+    if (theirs.some((id) => groupIds.has(id))) return true
+  }
+  return false
+}
+
+/**
+ * Statements to run in the same D1 batch as a change to a client, such as
+ * its audit entry, so both are written or neither is (D1 runs a batch as one
+ * transaction). Given the client's row id.
+ */
+export type Alongside = (rowId: string) => D1PreparedStatement[]
+
+const nothingAlongside: Alongside = () => []
+
+/**
+ * Runs a change and the statements alongside it as one D1 batch. The change
+ * is built by Drizzle and handed to D1 as its SQL and bound parameters, the
+ * same statement Drizzle would run.
+ */
+async function inOneBatch(
+  store: IdentityStore,
+  change: { toSQL(): { sql: string; params: unknown[] } },
+  rowId: string,
+  alongside: Alongside,
+): Promise<void> {
+  const d1 = rawD1(store)
+  const { sql, params } = change.toSQL()
+  await d1.batch([d1.prepare(sql).bind(...params), ...alongside(rowId)])
+}
+
 export interface NewClient {
   name: string
   redirectUris: readonly string[]
   /** A confidential client (a server) gets a secret; a public one relies on PKCE alone. */
   confidential: boolean
+  /** P4 roles whose holders may use it. Leave both lists empty for anyone who can sign in. */
+  allowedRoles?: readonly string[]
+  /** Groups (by id) whose members may use it. */
+  allowedGroups?: readonly string[]
 }
 
 export interface RegisteredClient {
@@ -102,13 +208,16 @@ export async function registerClient(
   input: NewClient,
   actorId: string,
   now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
 ): Promise<RegisteredClient> {
   const name = checkName(input.name)
   const uris = checkRedirectUris(input.redirectUris)
+  const roles = checkAllowedRoles(input.allowedRoles)
+  const groupIds = await checkAllowedGroups(store, input.allowedGroups)
   const id = crypto.randomUUID()
   const clientId = `kmc_${random(16)}`
   const secret = input.confidential ? `kmcs_${random(32)}` : null
-  await store.db.insert(oidcClients).values({
+  const insert = store.db.insert(oidcClients).values({
     id,
     clientId,
     name,
@@ -116,11 +225,68 @@ export async function registerClient(
     clientSecretHash: secret ? await sha256Hex(secret) : null,
     clientSecretPrefix: secret ? secret.slice(0, 10) : null,
     disabled: false,
+    allowedRoles: JSON.stringify(roles),
+    allowedGroups: JSON.stringify(groupIds),
     createdBy: actorId,
     createdAt: now,
     updatedAt: now,
   })
+  await inOneBatch(store, insert, id, alongside)
   return { id, clientId, clientSecret: secret }
+}
+
+/**
+ * Replaces a confidential client's secret. The old one stops working at
+ * once; the new one is returned to be shown once. A public client has no
+ * secret to replace.
+ */
+export async function rotateClientSecret(
+  store: IdentityStore,
+  id: string,
+  now: number = nowSeconds(),
+  alongside: Alongside = nothingAlongside,
+): Promise<string> {
+  const [row] = await store.db
+    .select({ hash: oidcClients.clientSecretHash })
+    .from(oidcClients)
+    .where(eq(oidcClients.id, id))
+    .limit(1)
+  if (!row) throw new IdentityError('client_not_found')
+  if (!row.hash) throw new IdentityError('client_is_public')
+  const secret = `kmcs_${random(32)}`
+  const update = store.db
+    .update(oidcClients)
+    .set({
+      clientSecretHash: await sha256Hex(secret),
+      clientSecretPrefix: secret.slice(0, 10),
+      updatedAt: now,
+    })
+    .where(eq(oidcClients.id, id))
+  await inOneBatch(store, update, id, alongside)
+  return secret
+}
+
+/**
+ * Removes a client. Its codes and refresh tokens go with it (ON DELETE
+ * CASCADE), so everyone signed in to it is signed out at their next refresh.
+ */
+export async function removeClient(
+  store: IdentityStore,
+  id: string,
+  alongside: Alongside = nothingAlongside,
+): Promise<void> {
+  const [row] = await store.db
+    .select({ id: oidcClients.id })
+    .from(oidcClients)
+    .where(eq(oidcClients.id, id))
+    .limit(1)
+  if (!row) throw new IdentityError('client_not_found')
+  await inOneBatch(store, store.db.delete(oidcClients).where(eq(oidcClients.id, id)), id, alongside)
+}
+
+/** Every registered client, by name. No secrets: only their first characters. */
+export async function listClients(store: IdentityStore): Promise<OidcClient[]> {
+  return store.db.select().from(oidcClients).orderBy(asc(oidcClients.name), asc(oidcClients.id))
 }
 
 /** Replaces a client's redirect URLs, with the same checks as registering. */

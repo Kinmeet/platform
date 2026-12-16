@@ -2,8 +2,9 @@
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
 // person may do in it is checked again on the server. Today that is say hello messages
 // and applications (#322), the reviews waiting for this person, and, for the safeguarding lead and
-// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93).
-// The admin layout sets noindex.
+// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93),
+// and, for whoever manages them, the apps that sign people in through the platform (#233). The
+// admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
@@ -18,6 +19,7 @@ const { data: me } = useFetch<{
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
 const directory = computed(() => me.value?.permissions.includes('directory.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
+const managesApps = computed(() => me.value?.permissions.includes('apps.manage') ?? false)
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
 // view is its own ticket (#325).
@@ -31,6 +33,7 @@ const nothing = computed(
     !forms.value &&
     !lead.value &&
     !reviews.value &&
+    !managesApps.value &&
     !directory.value,
 )
 </script>
@@ -64,6 +67,10 @@ const nothing = computed(
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.passkey_help') }}</p>
+      </li>
+      <li v-if="managesApps">
+        <NuxtLink to="/admin/apps" class="underline">{{ t('admin.apps_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.apps_help') }}</p>
       </li>
       <li v-if="lead">
         <NuxtLink to="/admin/safeguarding" class="underline">
