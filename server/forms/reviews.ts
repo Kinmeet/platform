@@ -95,29 +95,43 @@ export function openRoundStatement(
   responseId: string,
   stage: string,
   now: number,
+  moveId?: string,
 ): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at)
-       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
-    )
-    .bind(crypto.randomUUID(), responseId, stage, now, responseId, stage)
+  const statement = db.prepare(
+    `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at)
+     SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)` +
+      (moveId ? MOVED : ''),
+  )
+  const binds = [crypto.randomUUID(), responseId, stage, now, responseId, stage]
+  return moveId ? statement.bind(...binds, moveId) : statement.bind(...binds)
 }
 
-/** Closes any round a response has open, as it moves to `to`. What was written stays for the record. */
+/**
+ * The guard a move adds to each statement after its update, with the move's id bound last: the
+ * move's own row exists, which it does only if this batch's update changed the response. Two
+ * identical moves at once both see the new stage, so the stage alone is not enough (SRV-13, #227).
+ */
+const MOVED = ` AND EXISTS (SELECT 1 FROM forms_moves WHERE id = ?)`
+
+/**
+ * Closes any round a response has open, as it moves to `to`. What was written stays for the record.
+ * Unlike the round-open and unlink statements, `moveId` is required: a move is its only caller, and
+ * a late identical move must close nothing.
+ */
 export function closeRoundsStatement(
   db: D1Database,
   responseId: string,
   to: string,
   now: number,
+  moveId: string,
 ): D1PreparedStatement {
   return db
     .prepare(
       `UPDATE forms_review_rounds SET closed_at = ?
        WHERE response_id = ? AND closed_at IS NULL
-         AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+         AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)` + MOVED,
     )
-    .bind(now, responseId, responseId, to)
+    .bind(now, responseId, responseId, to, moveId)
 }
 
 /** Deletes a response's rounds and reviews, before the response itself goes. */
@@ -143,10 +157,14 @@ export function unlinkSecretStatements(
   responseId: string,
   stage: string,
   now: number,
+  moveId?: string,
 ): D1PreparedStatement[] {
-  const ended = `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
+  const ended =
+    `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
          AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
-                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`
+                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))` +
+    (moveId ? MOVED : '')
+  const guard = moveId ? [moveId] : []
   return [
     // The random order matters: without it the rows would come back in index order (by reviewer)
     // and their new rowids would follow it. Marks are kept as well as votes, so a secret round in
@@ -158,8 +176,10 @@ export function unlinkSecretStatements(
                 'secret:' || lower(hex(randomblob(16))), 'p0.-', 'submitted', vote, scores, NULL, ?
          FROM forms_reviews WHERE ${ended} ORDER BY random()`,
       )
-      .bind(now, responseId, responseId, stage),
-    db.prepare(`DELETE FROM forms_reviews WHERE ${ended}`).bind(responseId, responseId, stage),
+      .bind(now, responseId, responseId, stage, ...guard),
+    db
+      .prepare(`DELETE FROM forms_reviews WHERE ${ended}`)
+      .bind(responseId, responseId, stage, ...guard),
   ]
 }
 
@@ -539,7 +559,12 @@ export const QUEUE_MAX = 200
  * never crowd theirs out of the limit (Theo, #196). It names the form and when the response
  * arrived, never an answer, so it is not audited as a read.
  */
-export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waiting[]> {
+// A response past its deletion date is gone (P3), even before the daily job deletes it (#347).
+export async function waitingFor(
+  db: D1Database,
+  viewer: Viewer,
+  now = Math.floor(Date.now() / 1000),
+): Promise<Waiting[]> {
   if (!viewer.permissions.has('submissions.read')) return []
   const forms = new Map<string, { form: StoredForm; live: StoredVersion }>()
   const versions = new Map<string, StoredVersion>()
@@ -565,6 +590,7 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
                       AND w.status = 'submitted') AS done
        FROM forms_review_rounds n JOIN forms_responses r ON r.id = n.response_id
        WHERE n.closed_at IS NULL
+         AND r.delete_after > ?3
          AND r.version_id || ' ' || n.stage IN (SELECT value FROM json_each(?2))
          AND NOT EXISTS (SELECT 1 FROM forms_reviews c WHERE c.response_id = r.id
                          AND c.reviewer = ?1 AND c.status = 'conflicted')
@@ -572,7 +598,7 @@ export async function waitingFor(db: D1Database, viewer: Viewer): Promise<Waitin
               WHERE w.round_id = n.id AND w.reviewer = ?1 AND w.status = 'submitted'))
        ORDER BY n.opened_at, n.id LIMIT ${QUEUE_MAX}`,
     )
-    .bind(viewer.id, JSON.stringify(places))
+    .bind(viewer.id, JSON.stringify(places), now)
     .all<{
       round_id: string
       stage: string

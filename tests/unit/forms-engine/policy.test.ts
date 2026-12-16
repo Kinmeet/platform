@@ -287,9 +287,16 @@ describe('readers and retention may only narrow', () => {
       purpose: 'trustee_application',
       readers: ['secretary', 'chair'],
     } as const
-    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'chair' } }), trustee)).toEqual([
-      'reviewer-cannot-read@r',
-    ])
+    // Every reader P4 allows for a purpose may read responses since #254 gave the chair
+    // `submissions.read`, so the chair may review, and only a reader the purpose doesn't allow
+    // (here a trustee, who only decides) shows the check still works.
+    expect(codes(reviewAt({ mode: 'vote', reviewers: { role: 'chair' } }), trustee)).toEqual([])
+    expect(
+      codes(reviewAt({ mode: 'vote', reviewers: { role: 'trustee' } }), {
+        ...trustee,
+        readers: ['secretary', 'trustee'],
+      } as never),
+    ).toEqual(['reader-not-allowed@settings.readers', 'reviewer-cannot-read@r'])
     expect(
       codes(reviewAt({ mode: 'vote', reviewers: { role: 'secretary', people: ['x'] } }), trustee),
     ).toEqual(['reviewer-people@r'])
