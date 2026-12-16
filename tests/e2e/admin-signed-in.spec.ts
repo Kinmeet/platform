@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Response } from '@playwright/test'
-import { accessRoutes } from '../../shared/routes'
+import { accessRoutes, draftRoutes } from '../../shared/routes'
+import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
   DRAFT_FORM,
@@ -40,9 +41,26 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
   expect(new URL(page.url()).pathname).toBe(path)
   await expect(page.locator('h1')).toBeVisible()
+  // The page itself, not either of the site's error pages, which have h1s of their own (#384).
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: /^(Something went wrong|We can't find that page)$/,
+    }),
+  ).toHaveCount(0)
 }
 
 async function expectNoAxeFailures(page: Page) {
+  // A modal fades in; scan what is drawn once it has settled, not a frame half-way through.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        // An animation cut short (a button's spinner swapped out) rejects; it has settled too.
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  )
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   const failures = results.violations.map((violation) => ({
     rule: violation.id,
@@ -570,10 +588,17 @@ test('the reviews waiting for someone pass the scan and open the response', asyn
     }),
   )
   await open(page, '/admin/forms/reviews')
-  await expect(page.getByRole('heading', { name: 'Waiting for your review' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Waiting for you (1)' })).toBeVisible()
   await expectNoAxeFailures(page)
+  // The other tab, with its result released, passes the scan too, and keeps its place in the address.
+  await page.getByRole('tab', { name: 'Reviewed, waiting for others (1)' }).click()
+  await expect(page).toHaveURL(/show=done/)
+  // The phone copy of the badge is hidden on the desktop, so only the shown one counts.
+  await expect(page.getByText('Result released').filter({ visible: true })).toHaveCount(1)
+  await expectNoAxeFailures(page)
+  await page.getByRole('tab', { name: 'Waiting for you (1)' }).click()
   await page
-    .getByRole('link', { name: /Sample form: received/ })
+    .getByRole('link', { name: /Sample form, Having a chat stage: received/ })
     .first()
     .click()
   await expect(page).toHaveURL(/responses\?response=00000000-0000-4000-8000-0000000f0101$/)
@@ -634,6 +659,12 @@ test('adding a person shows them on the list and their page, which pass the scan
   // #342 and #356). Every action shares this; closing reaches it here, refused for the passkey.
   await page.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
   await page.getByRole('button', { name: 'Close this account' }).click()
+  // The passkey re-check opens on the page first (#377); closed without confirming, the
+  // refusal is said and focused as before.
+  const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
   const notice = page.locator('[role="status"][tabindex="-1"]')
   await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
   await expect(notice).toBeFocused()
@@ -643,19 +674,40 @@ test('adding a person shows them on the list and their page, which pass the scan
   await expect(page.getByText('test.helper@example.com')).toHaveCount(0)
 })
 
-test('adding a managed account asks for a passkey check first, and the refusal passes the scan', async ({
+test('adding a managed account asks for a passkey check first, on the page, and passes the scan', async ({
   page,
 }) => {
   await open(page, '/admin/people/new')
   await page.getByRole('textbox', { name: 'Community name' }).fill('Test Organiser')
   await page.getByRole('textbox', { name: 'Kinmeet address' }).fill('test.organiser')
   await page.getByRole('button', { name: 'Add this person' }).click()
+  // The re-check opens here as a small modal (#377), not a trip to another page.
+  const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
+  await expect(dialog).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/admin/people/new')
+  await expectNoAxeFailures(page)
+  // Passkeys aren't set up on this local Worker, so the re-check is refused; the modal says so
+  // in its own alert and stays open. (The Kinmeet mail and confirmed cases are in
+  // tests/nuxt/app/passkey-check.test.ts.)
+  await dialog.getByRole('button', { name: 'Confirm with your passkey' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Passkeys aren')
+  await expectNoAxeFailures(page)
+  // Closed without confirming: the refusal stays on the page, with a way to open it again.
+  await dialog.getByRole('button', { name: 'Close without confirming' }).click()
+  await expect(dialog).toBeHidden()
   await expect(
     page.getByText("This needs you to confirm it's you, with your passkey."),
   ).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: "Confirm it's you with your passkey" }),
-  ).toHaveAttribute('href', /^\/api\/auth\/sign-in\?confirm=1&next=%2Fadmin%2Fpeople%2Fnew$/)
+  // Focus is not left on the body: it is back on the button pressed, or on the page's notice.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName ?? 'BODY'))
+    .not.toBe('BODY')
+  await page.getByRole('button', { name: "Confirm it's you" }).click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  // Focus goes back to the button that opened it (WCAG 2.4.3).
+  await expect(page.getByRole('button', { name: "Confirm it's you" })).toBeFocused()
   await expectNoAxeFailures(page)
 })
 
@@ -747,4 +799,28 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
     data: {},
   })
   expect(response.status()).not.toBe(500)
+})
+
+// Each draft page as a signed-in admin reads it (the founder, 16 December 2026): the page with a
+// "Draft, not public" notice, asked not to be indexed, with the same scan. Visitors still get a
+// 404 (the public-site tests). The all-ages promise stays a 404 until its copy is written.
+for (const path of draftRoutes.filter((route) => route !== promisePage.path)) {
+  test(`draft ${path} is readable by a signed-in admin, marked as a draft and not indexed`, async ({
+    page,
+  }) => {
+    const response = await page.goto(path, { waitUntil: 'networkidle' })
+    expect(response?.status()).toBe(200)
+    expect(response?.headers()['x-robots-tag']).toContain('noindex')
+    await expect(page.getByText('Draft, not public')).toBeVisible()
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(1)
+    await expectNoAxeFailures(page)
+  })
+}
+
+test('a draft page whose copy is not written stays a 404 even to a signed-in admin', async ({
+  page,
+}) => {
+  expect(promisePage.published).toBe(false)
+  const response = await page.goto(promisePage.path)
+  expect(response?.status()).toBe(404)
 })
