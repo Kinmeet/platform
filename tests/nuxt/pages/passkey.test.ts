@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import axe from 'axe-core'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,16 @@ vi.mock('@simplewebauthn/browser', () => ({
     return { id: 'made-up', type: 'public-key' }
   },
 }))
+
+// Pages leave for Kinmeet mail with `navigateTo(…, { external: true })`; the calls are recorded
+// and still made, so the other pages behave as they would.
+const navigation = vi.hoisted(() => ({ to: [] as unknown[] }))
+mockNuxtImport('navigateTo', (original) =>
+  vi.fn((...args: Parameters<typeof original>) => {
+    navigation.to.push(args[0])
+    return original(...args)
+  }),
+)
 
 let finish: { status: number; body: Record<string, unknown> }
 let sentToken: unknown
@@ -59,6 +69,7 @@ beforeEach(() => {
   sentToken = undefined
   startKind = undefined
   finish = { status: 200, body: { ok: true, next: '/admin', notice: null } }
+  navigation.to = []
 })
 afterEach(() => {
   for (const wrapper of wrappers) wrapper.unmount()
@@ -247,8 +258,7 @@ describe('setting up a passkey from Kinmeet mail', () => {
     await expectFocusOn(page, '[role="alert"]')
   })
 
-  it('links to confirm with mail first when the mail sign-in is not fresh', async () => {
-    finish = { status: 200, body: { ok: true } }
+  it('goes straight to Kinmeet mail to confirm when the mail sign-in is not fresh', async () => {
     const page = await mount(SwitchOver, '/admin/passkey')
     registerEndpoint('/api/auth/passkey/switch-over/start', {
       method: 'POST',
@@ -257,11 +267,27 @@ describe('setting up a passkey from Kinmeet mail', () => {
         return { ok: false, error: 'not_fresh', confirm: '/api/auth/sign-in?confirm=1' }
       }),
     })
+    await page.get('button').trigger('click')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(navigation.to).toContain('/api/auth/sign-in?confirm=1&next=%2Fadmin%2Fpasskey')
+    })
+    // Not an error to read: nothing is announced.
+    expect(alertText(page)).toBe('')
+  })
+
+  it('says how to add an account when there is none, with a link for someone who can', async () => {
+    const page = await mount(SwitchOver, '/admin/passkey')
+    registerEndpoint('/api/auth/passkey/switch-over/start', {
+      method: 'POST',
+      handler: defineEventHandler((event) => {
+        setResponseStatus(event, 403)
+        return { ok: false, error: 'not_matched', add_people: '/admin/people/new' }
+      }),
+    })
     await press(page)
-    expect(alertText(page)).toContain("confirm it's you with Kinmeet mail first")
-    expect(page.get('[role="alert"] a').attributes('href')).toBe(
-      '/api/auth/sign-in?confirm=1&next=%2Fadmin%2Fpasskey',
-    )
+    expect(alertText(page)).toContain("There's no account here for your Kinmeet address yet")
+    expect(page.get('[role="alert"] a').attributes('href')).toBe('/admin/people/new')
     expect(await a11y(page.element as Element)).toEqual([])
   })
 })

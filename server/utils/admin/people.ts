@@ -60,6 +60,7 @@ export type PeopleAuditAction =
   | 'rename_group'
   | 'nest_group'
   | 'unnest_group'
+  | 'link_mail_account'
 
 const tableFor: Record<PeopleAuditAction, string> = {
   view_people: 'people',
@@ -78,6 +79,7 @@ const tableFor: Record<PeopleAuditAction, string> = {
   rename_group: 'groups',
   nest_group: 'group_subgroups',
   unnest_group: 'group_subgroups',
+  link_mail_account: 'people',
 }
 
 function refuse(statusCode: number, error: string, extra: Record<string, unknown> = {}): never {

@@ -1,3 +1,4 @@
+import type { P4Role } from '../../../../shared/privacy/roles'
 import { env } from 'cloudflare:test'
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
 import type {
@@ -822,9 +823,16 @@ describe('enrolling from an enrolment link', () => {
 })
 
 describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
-  async function mailSession(options: { authAgo?: number; amr?: string[] } = {}) {
+  async function mailSession(
+    options: { authAgo?: number; amr?: string[]; address?: string; roles?: P4Role[] } = {},
+  ) {
     const at = now() - (options.authAgo ?? 0)
-    const token = await signedIn(env.DB, { subject: MAIL_SUB, now: at })
+    const token = await signedIn(env.DB, { subject: MAIL_SUB, now: at, roles: options.roles })
+    if (options.address) {
+      await env.DB.prepare('UPDATE sessions SET address = ? WHERE subject = ?')
+        .bind(options.address, `mail:${MAIL_SUB}`)
+        .run()
+    }
     if (options.amr) {
       await env.DB.prepare('UPDATE sessions SET amr = ? WHERE subject = ?')
         .bind(JSON.stringify(options.amr), `mail:${MAIL_SUB}`)
@@ -923,7 +931,12 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
   it('refuses a mail session matched to nobody, and a platform session', async () => {
     const { start } = await switchOver(await mailSession())
     expect(start.status).toBe(403)
-    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+    // This session may add people, so it is told where to add its own account.
+    expect(await start.json()).toEqual({
+      ok: false,
+      error: 'not_matched',
+      add_people: '/admin/people/new',
+    })
 
     const id = await managed('sample.twentyseven')
     const { finish } = await signIn(await enrolDirect(id))
@@ -931,5 +944,59 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
     const { start: fromPlatform } = await switchOver(platform)
     expect(fromPlatform.status).toBe(403)
     expect(await fromPlatform.json()).toEqual({ ok: false, error: 'not_a_mail_session' })
+  })
+
+  async function linkedSub(id: string) {
+    const row = await env.DB.prepare('SELECT oidc_sub FROM people WHERE id = ?')
+      .bind(id)
+      .first<{ oidc_sub: string | null }>()
+    return row?.oidc_sub ?? null
+  }
+
+  it('links the managed account with the mail address, then enrols, and audits the link', async () => {
+    const id = await managed('sample.linkone')
+    const { finish } = await switchOver(
+      await mailSession({ address: 'sample.linkone@example.org' }),
+    )
+    expect(finish!.status).toBe(200)
+    expect(await linkedSub(id)).toBe(MAIL_SUB)
+    expect(await listPasskeys(store, id)).toHaveLength(1)
+    const entry = await env.DB.prepare(
+      "SELECT actor, target_id FROM audit_log WHERE action = 'link_mail_account' AND target_id = ?",
+    )
+      .bind(id)
+      .first<{ actor: string; target_id: string }>()
+    expect(entry).toEqual({ actor: `mail:${MAIL_SUB}`, target_id: id })
+  })
+
+  it('never links from a stale mail sign-in', async () => {
+    const id = await managed('sample.linktwo')
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.linktwo@example.org', authAgo: 6 * 60 }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toMatchObject({ error: 'not_fresh' })
+    expect(await linkedSub(id)).toBeNull()
+  })
+
+  it('never moves a link from another mail account', async () => {
+    const id = await managed('sample.linkthree', ['secretary'], 'usr_someoneelse')
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.linkthree@example.org', roles: ['organiser'] }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+    expect(await linkedSub(id)).toBe('usr_someoneelse')
+  })
+
+  it('never links an account that already has a passkey', async () => {
+    const id = await managed('sample.linkfour')
+    await enrolDirect(id)
+    const { start } = await switchOver(
+      await mailSession({ address: 'sample.linkfour@example.org', roles: ['organiser'] }),
+    )
+    expect(start.status).toBe(403)
+    expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
+    expect(await linkedSub(id)).toBeNull()
   })
 })
