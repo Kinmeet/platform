@@ -87,6 +87,12 @@ const roleChecks = surfaces.flatMap((surface) => roles.map((role) => ({ ...surfa
 // Components that set their own colours, whatever surface they sit on.
 const fixedPairings: { what: string; text: string; background: string; minimum: number }[] = [
   { what: 'primary button text', text: 'bark', background: 'sunwarm', minimum: TEXT },
+  {
+    what: 'admin safeguarding band text (#388)',
+    text: 'bark',
+    background: 'sunwarm-light',
+    minimum: TEXT,
+  },
   { what: 'secondary button text', text: 'bark', background: 'elevated', minimum: TEXT },
   {
     what: 'cream text on wilder-green (footer)',

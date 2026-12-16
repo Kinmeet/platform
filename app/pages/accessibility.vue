@@ -8,9 +8,8 @@ import type { MessageFunction, VueMessageType } from 'vue-i18n'
 // address people write to.
 const { t, tm, rt } = useI18n()
 
-if (!accessibilityPage.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
+// A 404 until published, except to a signed-in admin, who sees it marked as a draft.
+const draftPreview = useDraftPreview(accessibilityPage.published, accessibilityPage.path)
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -38,6 +37,7 @@ useHead({
 
 <template>
   <div class="statement-page">
+    <DraftNotice v-if="draftPreview" />
     <div class="statement-intro">
       <h1>{{ t('accessibility.title') }}</h1>
       <p v-if="lastReviewed" class="muted">
