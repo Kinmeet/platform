@@ -13,6 +13,11 @@ const props = defineProps<{
   purposeHelp?: string
   /** What to say when no purpose was chosen. */
   purposeMissing?: string
+  /**
+   * A web address chosen for the form, such as a volunteer role's (ADR-0020), so the address
+   * field isn't shown. The server checks it like any other.
+   */
+  fixedSlug?: string
 }>()
 
 const { t, te } = useI18n()
@@ -21,7 +26,10 @@ const route = useRoute()
 const purposeItems = computed(() =>
   props.purposes.map((id) => ({ value: id, label: t(`forms.builder.purposes.${id}`) })),
 )
-const slug = ref('')
+const typed = ref('')
+const slug = computed(() => props.fixedSlug ?? typed.value)
+// Never chosen for the admin, even when there is only one: the purpose decides the lawful basis,
+// the readers, the retention and the privacy notice (P3), so choosing it is a decision.
 const purpose = ref<PurposeId | undefined>(undefined)
 const creating = ref(false)
 const createProblem = ref<string | null>(null)
@@ -83,13 +91,14 @@ async function create() {
         />
       </UFormField>
       <UFormField
+        v-if="fixedSlug === undefined"
         :label="t('forms.builder.list.slug')"
         :help="t('forms.builder.list.slug_help')"
         :error="slugProblem ? t(`forms.builder.refusals.${slugProblem}`) : undefined"
         name="slug"
         required
       >
-        <UInput v-model.trim="slug" autocomplete="off" spellcheck="false" class="w-full" />
+        <UInput v-model.trim="typed" autocomplete="off" spellcheck="false" class="w-full" />
       </UFormField>
       <p v-if="createProblem" role="alert" class="forms-problem">
         {{
