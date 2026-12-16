@@ -1,6 +1,6 @@
 # Retire or reuse a Kinmeet mailbox
 
-- **Who may do this:** someone who looks after people (a role with `people.invite`) and the Kinmeet mail admin
+- **Who may do this:** someone with a role that may close accounts (`people.close`), and the Kinmeet mail admin. Closing asks for a fresh passkey.
 - **Access needed:** the People pages in the admin, and the Kinmeet mail admin
 - **Time needed:** 5 minutes
 - **Last tested:** not yet
@@ -18,10 +18,9 @@ Check that the mailbox is a person's own login mailbox, not a shared role mailbo
 ## Steps
 
 1. In the admin, open **People** and find the person by their community name.
-2. End any roles they still hold.
-3. Close their account.
-4. Only then delete, rename or reassign the mailbox in Kinmeet mail.
-5. If the mailbox goes to someone new, add a new account for them on the People page. Don't reopen the old one.
+2. Close their account. This ends all their roles at the same time. If they are the safeguarding lead or deputy, directly or through a team, closing them needs two people: follow the two-person route on the People page, and wait until the close is done.
+3. Only then delete, rename or reassign the mailbox in Kinmeet mail.
+4. If the mailbox goes to someone new, add a new account for them on the People page. Don't reopen the old one.
 
 ## Check it worked
 
@@ -29,4 +28,4 @@ The person's account shows as closed on the People page before the mailbox chang
 
 ## If something goes wrong / how to undo
 
-If a mailbox was reassigned before the account was closed, close the account straight away, and check the audit log for a `link_mail_account` entry on it. Tell the safeguarding lead and the founder if one was written after the mailbox changed hands.
+If a mailbox was reassigned before the account was closed, close the account straight away, and check the audit log for a `link_mail_account` entry on it. If one was written after the mailbox changed hands, tell the founder straight away: it may be a personal-data breach to assess, because the new holder could use the account's roles and read what those roles can read.
