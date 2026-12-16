@@ -296,9 +296,9 @@ describe('the passkey re-check modal', () => {
     await vi.waitFor(() => buttonIn(document.body, "Confirm it's you"))
     buttonIn(document.body, "Confirm it's you").click()
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
-    // Once confirmed, the list loads in place of the refusal, and focus goes to its heading.
+    // Once confirmed, the list loads in place of the refusal, and focus goes to its summary heading.
     buttonIn(dialog()!, 'Confirm with your passkey').click()
-    const heading = () => document.getElementById('safeguarding-list')
+    const heading = () => document.getElementById('safeguarding-summary')
     await vi.waitFor(() => expect(heading()).not.toBeNull())
     await vi.waitFor(() => expect(dialog()).toBeNull())
     await vi.waitFor(() => expect(document.activeElement).toBe(heading()))

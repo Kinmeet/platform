@@ -8,6 +8,7 @@ import { formHomes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
 import { errorSummary, waitForApp } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn } from './turnstile'
+import { seededTrustee } from './seeded-roles'
 
 // Say hello and the trustee application at their own addresses (ADR-0011 phase 4, #173), drawn
 // by the forms engine from the forms migration 0011 stores. The filling in itself is covered on
@@ -181,7 +182,7 @@ test.describe('the trustee application', () => {
     // Each step's title is the page's heading, under what the application is for (#308).
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(checks!.title!)
     await expect(
-      page.getByText(en.apply.applying_for.replace('{role}', en.roles.trustee.title)),
+      page.getByText(en.apply.applying_for.replace('{role}', seededTrustee.text.title)),
     ).toBeVisible()
     await expect(page.locator('footer')).toHaveCount(0)
     // One of the two progress views shows at a time: the step list from 56rem, the line and bar
@@ -340,4 +341,10 @@ for (const [slug, home] of Object.entries(formHomes)) {
 
 test('a role that is not open has no application page', async ({ request }) => {
   expect((await request.get('/roles/treasurer/apply')).status()).toBe(404)
+})
+
+test("/f/trustee moves for good to the open role's application (ADR-0020)", async ({ request }) => {
+  const response = await request.get('/f/trustee', { maxRedirects: 0 })
+  expect(response.status()).toBe(301)
+  expect(new URL(response.headers().location!, 'http://x').pathname).toBe('/roles/trustee/apply')
 })

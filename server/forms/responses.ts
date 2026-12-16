@@ -121,7 +121,20 @@ export async function recordEvent(
     ? `UPDATE forms_responses SET outcome_told_at = ?, delete_after = ?
        WHERE id = ? AND outcome_told_at IS NULL AND decided_at IS NOT NULL`
     : `UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?`
-  const [updated] = await db.batch([
+  // A first reply adds one to the form's all-time count, which outlives the response (migration
+  // 0030). It runs before the reply is recorded, so it sees `replied_at` still empty only once.
+  const counted = told
+    ? []
+    : [
+        db
+          .prepare(
+            `UPDATE forms_forms SET replied_count = replied_count + 1
+             WHERE id = (SELECT form_id FROM forms_responses WHERE id = ? AND replied_at IS NULL)`,
+          )
+          .bind(responseId),
+      ]
+  const results = await db.batch([
+    ...counted,
     db.prepare(update).bind(now, deleteAfterEvent(rule, now), responseId),
     db
       .prepare(
@@ -147,6 +160,7 @@ export async function recordEvent(
         now,
       ),
   ])
+  const updated = results[counted.length]
   return (updated?.meta.changes ?? 0) === 1 ? 'recorded' : 'already_told'
 }
 

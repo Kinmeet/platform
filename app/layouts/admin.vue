@@ -52,11 +52,17 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
     [entry('overview', '/admin', 'i-lucide-layout-dashboard', { exact: true })],
   ]
   const inbox: NavigationMenuItem[] = []
-  if (can('forms.edit')) {
+  // Say hello needs only `submissions.read`, so the central team, who read but don't edit forms,
+  // can find it too (Theo, #397). Applications still read the forms list, which needs `forms.edit`.
+  if (can('submissions.read')) {
     inbox.push(
       entry('hello', '/admin/hello', 'i-lucide-message-circle-heart', {
         active: area.value === 'hello' || undefined,
       }),
+    )
+  }
+  if (can('forms.edit')) {
+    inbox.push(
       entry('applications', '/admin/applications', 'i-lucide-clipboard-list', {
         active: area.value === 'applications' || undefined,
       }),
@@ -94,6 +100,14 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   if (people.length)
     groups.push([{ label: t('admin.shell.groups.people'), type: 'label' }, ...people])
 
+  // The words the public site shows about volunteering (ADR-0020).
+  if (can('volunteer_roles.edit')) {
+    groups.push([
+      { label: t('admin.shell.groups.website'), type: 'label' },
+      entry('roles', '/admin/roles', 'i-lucide-id-card'),
+    ])
+  }
+
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
   signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
@@ -113,6 +127,7 @@ const areaOfPath: [string, string][] = [
   // Before the directory, whose path it starts with.
   ['/admin/directory/org-chart', 'org_chart'],
   ['/admin/directory', 'directory'],
+  ['/admin/roles', 'roles'],
   ['/admin/apps', 'apps'],
   ['/admin/passkey', 'passkey'],
 ]
