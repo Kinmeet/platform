@@ -45,6 +45,8 @@ interface Loaded {
   working: (Version & { state: 'draft' | 'pending' }) | null
   /** The revision a save starts from: the draft's, else the live version's (#180). */
   revision: number
+  /** What the person may do here; the server checks again on every call (#165). */
+  can: { edit: boolean; publish: boolean; approve: boolean }
 }
 
 definePageMeta({ layout: 'admin' })
@@ -167,7 +169,9 @@ async function reloadForm() {
   await refresh()
 }
 
-const locked = computed(() => data.value?.working?.state === 'pending')
+// Someone who reviews without editing (#165) reads the form as if it were locked.
+const readOnly = computed(() => (data.value ? !data.value.can.edit : undefined))
+const locked = computed(() => data.value?.working?.state === 'pending' || readOnly.value === true)
 const purpose = computed(() =>
   draft.value ? findPurpose(draft.value.settings.value.purpose) : undefined,
 )
@@ -195,6 +199,18 @@ watch(
 
 const selected = ref('form')
 const tab = ref('build')
+// Someone who only reads starts on the Preview, which shows the form as people will see it with
+// every field reachable and at full contrast, rather than the builder's disabled fields (Robin,
+// #254).
+const unwatchReadOnly = watch(
+  readOnly,
+  (only) => {
+    if (only === undefined) return
+    if (only) tab.value = 'preview'
+    unwatchReadOnly?.()
+  },
+  { immediate: true },
+)
 const tabs = computed(() => [
   { value: 'build', label: t('forms.builder.tabs.build'), slot: 'build' as const },
   { value: 'settings', label: t('forms.builder.tabs.settings'), slot: 'settings' as const },
@@ -279,7 +295,7 @@ function onKey(event: KeyboardEvent) {
             {{ t('forms.builder.responses_link') }}
           </NuxtLink>
         </p>
-        <div class="forms-builder__bar">
+        <div v-if="!readOnly" class="forms-builder__bar">
           <p v-if="!trouble" aria-live="off" class="forms-builder__saving">
             {{ t(`forms.builder.save.${draft.state.value}`) }}
           </p>
@@ -332,7 +348,20 @@ function onKey(event: KeyboardEvent) {
             </template>
           </UAlert>
         </div>
-        <UAlert v-if="locked" color="info" variant="subtle" :title="t('forms.builder.locked')" />
+        <UAlert
+          v-if="readOnly"
+          color="info"
+          variant="subtle"
+          :title="
+            t(data.can.approve ? 'forms.builder.read_only_approve' : 'forms.builder.read_only')
+          "
+        />
+        <UAlert
+          v-else-if="locked"
+          color="info"
+          variant="subtle"
+          :title="t('forms.builder.locked')"
+        />
       </header>
 
       <!-- The chosen tab's colour is set on the tab itself: Nuxt UI draws it on a ::before that
@@ -405,6 +434,7 @@ function onKey(event: KeyboardEvent) {
         <template #publish>
           <FormsBuilderPublish
             :form="data.form"
+            :can="data.can"
             :working="data.working"
             :problems="problems"
             :publishable="canPublish"

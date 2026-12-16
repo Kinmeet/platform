@@ -125,7 +125,7 @@ describe('two identical moves at once', () => {
         version,
         id,
         { transition: 'start', reason: null },
-        { id: by, canDecide: false },
+        { id: by, canMove: true, canDecide: false },
         NOW,
       )
 
@@ -159,7 +159,7 @@ describe('two identical moves at once', () => {
         version,
         id,
         { transition: 'start', reason: null },
-        { id: EDITOR, canDecide: false },
+        { id: EDITOR, canMove: true, canDecide: false },
         NOW,
       ),
     ).toBe('moved')
