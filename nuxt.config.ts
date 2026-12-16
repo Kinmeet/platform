@@ -121,12 +121,18 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'cloudflare_module',
+    // Nitro treats every package as free of side effects unless it is listed here, so the
+    // `Reflect` metadata polyfill the passkey library needs was dropped from the build and every
+    // passkey route failed (server/plugins/reflect-metadata.ts). Added to Nitro's own defaults.
+    moduleSideEffects: ['reflect-metadata/'],
     // Scheduled jobs (ADR-0002: server/tasks/). Each cron here must also be
     // listed under `triggers.crons` in wrangler.jsonc, which is kept by hand.
     experimental: { tasks: true },
     scheduledTasks: {
-      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31), then seal
-      // form data left in clear or under an older key (ADR-0015, #224).
+      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31), and seal form
+      // data left in clear or under an older key (ADR-0015, #224). Nitro starts a cron's tasks
+      // together, not one after the other; each row write in the sealing job is compare-and-set,
+      // so a row the deletion job removes meanwhile is simply missed.
       '17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms'],
     },
     cloudflare: {

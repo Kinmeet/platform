@@ -37,8 +37,11 @@ function slots(def: Definition): Slot[] {
   at('form.submitLabel', p, 'submitLabel')
   at('form.confirmation', p, 'confirmation')
   const question = (q: Question) => {
+    at(`item:${q.id}.heading`, q, 'heading')
     at(`item:${q.id}.label`, q, 'label')
     at(`item:${q.id}.help`, q, 'help')
+    at(`item:${q.id}.link`, q.link, 'label')
+    at(`item:${q.id}.required`, q, 'requiredMessage')
     for (const option of q.options ?? []) at(`item:${q.id}.option:${option.id}`, option, 'label')
     // By place, not by name: two rules of the same name each keep their own message (FE-09).
     // Safe only because publishing refuses an outdated, missing or unknown translation: after a

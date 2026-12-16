@@ -8,6 +8,11 @@
 export const p4Roles = [
   'organiser',
   'group_safeguarding_contact',
+  /**
+   * Someone who helps at their group's meets now and then (plan 5.4, #231).
+   * The narrowest role, and the only one an own-email account may hold.
+   */
+  'helper',
   'central_team',
   'secretary',
   'treasurer',
@@ -20,3 +25,22 @@ export const p4Roles = [
 ] as const
 
 export type P4Role = (typeof p4Roles)[number]
+
+/**
+ * Roles that act in one local group only, so a grant must name the group
+ * and its permissions apply in that group alone (ADR-0016, #231).
+ */
+export const groupScopedRoles: ReadonlySet<P4Role> = new Set<P4Role>([
+  'organiser',
+  'group_safeguarding_contact',
+  'helper',
+])
+
+/**
+ * Whether only a managed account may hold the role (plan 5.4). Every role
+ * is sensitive or frequent, and so managed-only, except `helper`, which an
+ * own-email account may hold.
+ */
+export function managedOnly(role: P4Role): boolean {
+  return role !== 'helper'
+}

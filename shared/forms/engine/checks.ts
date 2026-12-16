@@ -17,6 +17,8 @@ import type {
   RuleName,
 } from './types'
 import { calculationsRead } from './calculations'
+import { patternFault } from './pattern-guard'
+import { FILE_MAX, TEXT_MAX } from './validation'
 import { conditionsOf, questionsOf } from './definition'
 import type { Index, ValueKind } from './values'
 import { indexOf, kindOfQuestion, operatorsFor } from './values'
@@ -29,6 +31,7 @@ export type ProblemCode =
   | 'later-reference'
   | 'outside-group'
   | 'unknown-option'
+  | 'unknown-fact'
   | 'wrong-comparison'
   | 'incomplete-comparison'
   | 'unknown-target'
@@ -36,6 +39,7 @@ export type ProblemCode =
   | 'route-back'
   | 'circular'
   | 'wrong-rule'
+  | 'unsafe-pattern'
   | 'not-a-number'
   | 'never-reached'
   | 'never-shown'
@@ -72,6 +76,12 @@ export interface Problem {
 }
 
 export interface CheckOptions {
+  /** Facts the platform resolves now. Left out, facts are not checked. */
+  facts?: readonly string[]
+  /** Attributes the platform resolves now. Left out, attributes are not checked. */
+  attributes?: readonly string[]
+  /** Whether a free regular expression may be used, once it passes the guard (`pattern-guard.ts`). */
+  allowRegex?: boolean
   /** Whether the form records who answers, and so must ask a guest's address once. Left out, only the item's placing is checked. */
   respondent?: boolean
 }
@@ -88,7 +98,14 @@ export const RULES_FOR: Record<RuleName, string[]> = {
   minChosen: ['choice.multiple', 'choice.dropdown'],
   maxChosen: ['choice.multiple', 'choice.dropdown'],
   pattern: ['text.short'],
+  // Only where people write their own words, whose answers the engine caps (`TEXT_MAX`).
+  regex: ['text.short', 'text.long'],
+  fileTypes: ['file'],
+  maxFileSize: ['file'],
+  maxFiles: ['file'],
 }
+/** A file type a `fileTypes` rule may name: an ending such as `.pdf`, or a media type such as `image/png` or `image/*`. */
+const FILE_TYPE = /^(?:\.[a-z0-9]{1,10}|[a-z]+\/(?:\*|[a-z0-9][a-z0-9.+-]{0,60}))$/i
 
 export function checkDefinition(def: Definition, options: CheckOptions = {}): Problem[] {
   const problems: Problem[] = []
@@ -121,12 +138,39 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
     if (!RULES_FOR[rule.rule].includes(q.type))
       return error('wrong-rule', q.id, { rule: rule.rule })
     const v = rule.value
-    const numeric = ['minLength', 'maxLength', 'min', 'max', 'minChosen', 'maxChosen'].includes(
-      rule.rule,
-    )
+    const numeric = [
+      'minLength',
+      'maxLength',
+      'min',
+      'max',
+      'minChosen',
+      'maxChosen',
+      'maxFileSize',
+      'maxFiles',
+    ].includes(rule.rule)
     if (numeric && typeof v !== 'number') error('wrong-rule', q.id, { rule: rule.rule })
-    if (rule.rule === 'pattern' && !(typeof v === 'string' && v in PATTERNS))
+    if (rule.rule === 'pattern' && !(typeof v === 'string' && Object.hasOwn(PATTERNS, v)))
       error('wrong-rule', q.id, { rule: rule.rule })
+    if (
+      rule.rule === 'fileTypes' &&
+      !(Array.isArray(v) && v.length > 0 && v.every((t) => FILE_TYPE.test(t)))
+    )
+      error('wrong-rule', q.id, { rule: rule.rule })
+    // A file count between one and the engine's own most; a size of at least one byte.
+    if (
+      rule.rule === 'maxFiles' &&
+      typeof v === 'number' &&
+      !(Number.isInteger(v) && v >= 1 && v <= FILE_MAX.files)
+    )
+      error('wrong-rule', q.id, { rule: rule.rule })
+    if (rule.rule === 'maxFileSize' && typeof v === 'number' && !(Number.isInteger(v) && v >= 1))
+      error('wrong-rule', q.id, { rule: rule.rule })
+    if (rule.rule === 'regex') {
+      if (!options.allowRegex || typeof v !== 'string')
+        return error('wrong-rule', q.id, { rule: rule.rule })
+      const fault = patternFault(v, TEXT_MAX[q.type as keyof typeof TEXT_MAX])
+      if (fault) error('unsafe-pattern', q.id, { reason: fault })
+    }
     if (
       (rule.rule === 'minDate' || rule.rule === 'maxDate') &&
       !(typeof v === 'string' || (v && typeof v === 'object' && 'today' in v))
@@ -182,6 +226,16 @@ export function checkDefinition(def: Definition, options: CheckOptions = {}): Pr
       const c = index.calculations.get(o.calculation)
       if (!c) return (error('unknown-reference', at, { reference: o.calculation }), null)
       return c.type === 'date' ? 'date' : c.type === 'text' ? 'text' : 'number'
+    }
+    if ('fact' in o) {
+      if (options.facts && !options.facts.includes(o.fact))
+        return (error('unknown-fact', at, { reference: o.fact }), null)
+      return 'any'
+    }
+    if ('attribute' in o) {
+      if (options.attributes && !options.attributes.includes(o.attribute))
+        return (error('unknown-fact', at, { reference: o.attribute }), null)
+      return 'any'
     }
     if ('today' in o) return 'date'
     return 'any'

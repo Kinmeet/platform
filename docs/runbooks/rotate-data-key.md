@@ -24,6 +24,8 @@
 
 ## Steps
 
+> **Blocked at step 6 until #348.** `DATA_KEY` also seals people's call names and sign-in addresses and the sign-in provider's private signing key. The daily job moves only form data to the new key, so removing the previous key would make the identity data unreadable and break sign-in. Steps 1 to 5 are safe; stop there, keep `DATA_KEY_PREVIOUS` set, and do not destroy its offline copy (Nadia, #269).
+
 1. **Keep the current key readable.** Set it as the previous key, pasting it at Wrangler's hidden prompt from the password manager:
    `bunx wrangler secret put DATA_KEY_PREVIOUS --env live --config wrangler.jsonc`
 2. **Make the new key** into a shell variable so it is never shown:
@@ -31,11 +33,12 @@
 3. **Save the offline copy first,** in the password manager with MFA (from the clipboard, then clear it).
 4. **Set the new key:** `printf '%s' "$key" | bunx wrangler secret put DATA_KEY --env live --config wrangler.jsonc`, then `unset key`.
 5. **Wait for the daily job** (03:17 UTC). Each run moves up to 500 values of each kind to the new key and logs `{"code":"reseal_done","sealed":{...}}`. Repeat daily until a run's counts are all 0.
-6. **Remove the old key** only then: `bunx wrangler secret delete DATA_KEY_PREVIOUS --env live --config wrangler.jsonc`. Keep its offline copy until D1 Time Travel and every backup taken before step 4 have expired, then destroy it.
+6. **Blocked until #348.** **Remove the old key** only then, and only once identity data has moved too: `bunx wrangler secret delete DATA_KEY_PREVIOUS --env live --config wrangler.jsonc`. Keep its offline copy until D1 Time Travel and every backup taken before step 4 have expired, then destroy it.
 
 ## Check it worked
 
 - The response screens still open responses, old and new.
+- Signing in with a passkey still works, and an app that signs in through the platform still accepts its tokens: people's names and the provider's signing key are sealed with the same key and stay under the previous key until #348 (Nadia, #269).
 - The last job run logged `reseal_done` with all counts 0, and no `reseal_values_unopened`.
 
 ## If something goes wrong / how to undo

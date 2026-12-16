@@ -33,13 +33,27 @@ async function addForm() {
   ])
 }
 
-async function addResponse(deleteAfter: number) {
+/** A made-up sealed address and its index, the shape the CHECKs need; nothing here opens. */
+const SEALED_ADDRESS = `e1.v1.${'A'.repeat(54)}.${'A'.repeat(16)}.${'A'.repeat(22)}`
+
+async function addResponse(deleteAfter: number, { sealed = false } = {}) {
   const id = uuid()
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage, received_at, delete_after)
-       VALUES (?, ?, ?, ?, 'en-GB', 'test.fox@example.com', 'received', ?, ?)`,
-    ).bind(id, uuid(), FORM, VERSION, RECEIVED, deleteAfter),
+      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, address_ciphertext, address_index, stage, received_at, delete_after)
+       VALUES (?, ?, ?, ?, 'en-GB', ?, ?, ?, 'received', ?, ?)`,
+    ).bind(
+      id,
+      uuid(),
+      FORM,
+      VERSION,
+      // As migration 0016 leaves an older row, or as a response is stored now (#224).
+      sealed ? null : 'test.fox@example.com',
+      sealed ? SEALED_ADDRESS : null,
+      sealed ? 'f'.repeat(64) : null,
+      RECEIVED,
+      deleteAfter,
+    ),
     env.DB.prepare(
       `INSERT INTO forms_answers (response_id, field_id, data_class, value)
        VALUES (?, 'message', 'free-text', 'p0."Made-up message."')`,
@@ -104,6 +118,7 @@ describe('deleteExpiredRows (retention)', () => {
       oidc_refresh_tokens: 0,
       webauthn_ceremonies: 0,
       enrolment_links: 0,
+      email_sign_in_links: 0,
     })
 
     for (const table of ['forms_responses', 'email_log']) {
@@ -122,6 +137,19 @@ describe('deleteExpiredRows (retention)', () => {
     expect(await remaining('forms_responses')).toEqual([NOW + DAY])
     expect((await deleteExpiredRows(env.DB, NOW + DAY)).forms_responses).toBe(1)
     expect(await remaining('forms_responses')).toEqual([])
+  })
+
+  it('deletes a sealed address and its index with the response (Ezra, #269)', async () => {
+    await addResponse(NOW - DAY, { sealed: true })
+    const kept = await addResponse(NOW + DAY, { sealed: true })
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(1)
+    const left = await env.DB.prepare(
+      `SELECT group_concat(id) AS ids FROM forms_responses
+       WHERE address_ciphertext = ? OR address_index = ?`,
+    )
+      .bind(SEALED_ADDRESS, 'f'.repeat(64))
+      .first<{ ids: string }>()
+    expect(left?.ids).toBe(kept)
   })
 
   it("deletes a response's review rounds and reviews with it, and keeps those of one still kept", async () => {
@@ -161,6 +189,7 @@ describe('deleteExpiredRows (retention)', () => {
       oidc_refresh_tokens: 0,
       webauthn_ceremonies: 0,
       enrolment_links: 0,
+      email_sign_in_links: 0,
     })
   })
 })
@@ -244,7 +273,7 @@ describe('deletion schedule', () => {
     expect(cron).toBe('17 3 * * *')
   })
 
-  it('seals form data left in clear in the same run, after deleting', () => {
+  it('seals form data left in clear on the same cron as the deletion job', () => {
     expect(nuxtConfig).toContain(
       `'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`,
     )
