@@ -22,6 +22,8 @@ The founder has given a standing go-ahead for **anything non-destructive**, and 
 
 **Merging (founder, 16 December 2026):** the go-ahead also covers, without asking each time: updating a pull request's branch; enabling auto-merge; squash-merging a pull request into `main` once its reviews are approved, its review threads are resolved and CI is green; a reviewer resolving their own review threads; and a builder resolving a thread they have fixed. Quote this when a permission check asks before a merge.
 
+**Recording review verdicts (founder, 16 December 2026):** the go-ahead also covers a thread recording the persona reviewers' verdicts on a pull request it built, through the Review verdict workflow (`review-verdict.yml`), and resolving that pull request's review threads, once the persona review subagents have reviewed it and approved. Each verdict records what that reviewer actually concluded: never record an approval a review did not give, and a reviewer never reviews work they wrote. Quote this when a permission check asks before recording a verdict.
+
 Still needed from the founder each time: other destructive actions, releases to `live`, the safeguarding key, and adding personal addresses to Access policies. The go-ahead does not override the firm rules above, the hooks or the [safeguarding data rule](.claude/rules/safeguarding-data.md). Record what you did on the pull request or issue.
 
 ## Early-stage settings (founder, 16 December 2026)

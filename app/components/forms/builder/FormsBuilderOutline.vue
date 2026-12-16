@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// The form's outline: its pages and what is on each, in order. Choosing one opens it in the
-// details panel; buttons move, add and remove. Every change is a new definition, so it can be
-// undone. Moving is by button rather than dragging, so it works the same from a keyboard. Each
-// page, item and calculation is drawn by FormsBuilderOutlineRow; this decides what its buttons do.
+// The form's outline: its own words, its pages and what is on each, in order. Choosing a row
+// opens it in the details panel; a page's title is changed right here. Buttons move, add and
+// remove. Every change is a new definition, so it can be undone. Moving is by button rather than
+// dragging, so it works the same from a keyboard. Each item and calculation is drawn by
+// FormsBuilderOutlineRow, with its logic in words; this decides what its buttons do.
 import {
   addCalculation,
   addItem,
@@ -10,6 +11,7 @@ import {
   blankContent,
   blankGroup,
   blankQuestion,
+  change,
   dependents,
   freshId,
   moveCalculation,
@@ -39,6 +41,10 @@ const props = defineProps<{
 const selected = defineModel<string>('selected', { required: true })
 const draft = inject(FORM_DRAFT)!
 const { t } = useI18n()
+// The page's title, typed in place: the display face, with a dashed line until it is focused. The
+// line is the muted text colour, so the field shows at more than 3:1 (WCAG 1.4.11).
+const PAGE_TITLE =
+  'px-1 py-1 rounded-none border-0 border-b-2 border-dashed border-(--colour-text-muted) focus:border-solid focus:border-(--colour-wilder-green) font-(family-name:--font-display) font-(--weight-display) text-lg text-(--colour-heading)'
 
 const def = computed(() => draft.definition.value)
 const announcement = ref('')
@@ -48,6 +54,8 @@ const uid = useId()
 const idOf = (part: string, id: string) => `${uid}-${part}-${id}`
 const problemLabel = (n: number) => t('forms.builder.problem_count', { count: n }, n)
 const adding = ref<Record<string, QuestionType | 'content' | 'group' | undefined>>({})
+/** The page whose list of things to add is open, if any. */
+const picking = ref<string | null>(null)
 
 const questionItems = computed(() =>
   props.allowed.map((type) => ({
@@ -60,6 +68,34 @@ const typeItems = computed(() => [
   { value: 'content' as const, label: t('forms.builder.outline.text_block') },
   { value: 'group' as const, label: t('forms.builder.outline.group') },
 ])
+const typeChoices = computed(() =>
+  typeItems.value.map((choice) => ({ ...choice, icon: formsTypeIcon(choice.value) })),
+)
+/** When an item is shown, in words, if that depends on other answers. */
+const logicOf = (item: Item) =>
+  'visibleWhen' in item && item.visibleWhen
+    ? formsConditionSentence(item.visibleWhen, def.value, t)
+    : undefined
+const requiredOf = (item: Item) => item.kind === 'question' && item.required === true
+const typeOf = (item: Item) => (item.kind === 'question' ? item.type : item.kind)
+/** The form's title and introduction, as the card at the top shows them. */
+const formTitle = computed(() => def.value.presentation?.title?.trim() || t('forms.fill.untitled'))
+const formIntro = computed(() => def.value.presentation?.introduction?.trim() ?? '')
+function setPageTitle(page: Page, title: string) {
+  // One undo step per run of typing, as in the page's details (useDetailsEdit).
+  draft.apply(
+    { definition: change<Page>(def.value, page.id, (p) => (p.title = title)) },
+    `${page.id}:title`,
+  )
+}
+function togglePicking(pageId: string) {
+  picking.value = picking.value === pageId ? null : pageId
+}
+function addOf(into: string, choice: QuestionType | 'content' | 'group') {
+  adding.value = { ...adding.value, [into]: choice }
+  add(into)
+  picking.value = null
+}
 
 const itemName = (item: Item) => {
   if (item.kind === 'content') return item.text || t('forms.builder.outline.empty_text')
@@ -87,6 +123,8 @@ function add(into: string) {
   selected.value = item.id
   adding.value = { ...adding.value, [into]: undefined }
   announcement.value = t('forms.builder.outline.added')
+  // The button pressed may be about to hide, so focus goes to the new row, whose tools follow.
+  void focusFirst(idOf('pick', item.id))
 }
 /** Moves a question within its repeating group or pair; a pair keeps its two in either order. */
 function shiftInner(parent: Group | Row, question: Question, by: number) {
@@ -133,7 +171,7 @@ function dropCalculation(c: Calculation) {
   const all = (def.value.calculations ?? []).map((x) => x.id)
   const at = all.indexOf(c.id)
   draft.apply({ definition: removeCalculation(def.value, c.id) })
-  if (selected.value === c.id) selected.value = 'form'
+  if (selected.value === c.id) selected.value = all[at + 1] ?? all[at - 1] ?? 'form'
   announcement.value = t('forms.builder.outline.removed', { name })
   void focusFirst(
     all[at + 1] && idOf('pick', all[at + 1]!),
@@ -240,7 +278,8 @@ function remove(id: string, name: string, isPage = false) {
       : (page?.items.map((i) => i.id) ?? [])
   const at = siblings.indexOf(id)
   draft.apply({ definition: isPage ? removePage(def.value, id) : removeItem(def.value, id) })
-  if (selected.value === id) selected.value = 'form'
+  // The row now in its place is chosen, so its tools are there to carry on with.
+  if (selected.value === id) selected.value = siblings[at + 1] ?? siblings[at - 1] ?? 'form'
   announcement.value = t('forms.builder.outline.removed', { name })
   void focusFirst(
     siblings[at + 1] && idOf('pick', siblings[at + 1]!),
@@ -265,11 +304,14 @@ function remove(id: string, name: string, isPage = false) {
     />
     <button
       type="button"
-      class="forms-outline__pick"
+      class="forms-outline__form"
+      data-pick="form"
       :aria-current="selected === 'form' ? 'true' : undefined"
       @click="selected = 'form'"
     >
-      {{ t('forms.builder.outline.form') }}
+      <span class="forms-outline__eyebrow">{{ t('forms.builder.outline.form') }}</span>{{ ' ' }}
+      <span class="forms-outline__form-title">{{ formTitle }}</span>{{ ' ' }}
+      <span v-if="formIntro" class="forms-outline__form-intro">{{ formIntro }}</span>
       <UBadge
         v-if="count('form')"
         color="error"
@@ -279,25 +321,78 @@ function remove(id: string, name: string, isPage = false) {
       />
     </button>
     <ol class="forms-outline__pages">
-      <li v-for="(page, p) in def.pages" :key="page.id" class="forms-outline__page">
-        <div class="forms-outline__row">
-          <FormsBuilderOutlineRow
-            :prefix="uid"
-            :item-id="page.id"
-            page
-            :name="pageName(page, p)"
-            :count="count(page.id)"
-            :current="selected === page.id"
-            :tools="!locked"
-            :can-up="p > 0"
-            :can-down="p < def.pages.length - 1"
-            :can-remove="def.pages.length > 1"
-            @pick="selected = page.id"
-            @up="shiftPage(page, -1)"
-            @down="shiftPage(page, 1)"
-            @remove="remove(page.id, pageName(page, p), true)"
+      <li
+        v-for="(page, p) in def.pages"
+        :key="page.id"
+        class="forms-outline__page"
+        :class="{ 'forms-outline__page--current': selected === page.id }"
+      >
+        <div class="forms-outline__page-head">
+          <span class="forms-outline__eyebrow">
+            {{ t('forms.builder.outline.page_n', { n: p + 1 }) }}
+          </span>
+          <UInput
+            :model-value="page.title"
+            variant="none"
+            :disabled="locked"
+            :placeholder="t('forms.builder.details.page_title')"
+            :aria-label="t('forms.builder.outline.page_title', { n: p + 1 })"
+            class="forms-outline__page-title"
+            :ui="{ base: PAGE_TITLE }"
+            @update:model-value="setPageTitle(page, String($event))"
           />
+          <UBadge
+            v-if="count(page.id)"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-alert"
+            :label="problemLabel(count(page.id)!)"
+          />
+          <UButton
+            :id="idOf('pick', page.id)"
+            icon="i-lucide-settings-2"
+            variant="ghost"
+            size="sm"
+            class="forms-outline__pick--page"
+            :data-pick="page.id"
+            :aria-current="selected === page.id ? 'true' : undefined"
+            :aria-label="t('forms.builder.outline.page_details', { name: pageName(page, p) })"
+            @click="selected = page.id"
+          />
+          <span v-if="!locked" class="forms-outline__tools">
+            <UButton
+              :id="idOf('up', page.id)"
+              icon="i-lucide-arrow-up"
+              variant="ghost"
+              size="sm"
+              :disabled="p === 0"
+              :aria-label="t('forms.builder.outline.move_up', { name: pageName(page, p) })"
+              @click="shiftPage(page, -1)"
+            />
+            <UButton
+              :id="idOf('down', page.id)"
+              icon="i-lucide-arrow-down"
+              variant="ghost"
+              size="sm"
+              :disabled="p === def.pages.length - 1"
+              :aria-label="t('forms.builder.outline.move_down', { name: pageName(page, p) })"
+              @click="shiftPage(page, 1)"
+            />
+            <UButton
+              icon="i-lucide-trash-2"
+              variant="ghost"
+              size="sm"
+              color="error"
+              :disabled="def.pages.length < 2"
+              :aria-label="t('forms.builder.outline.remove', { name: pageName(page, p) })"
+              @click="remove(page.id, pageName(page, p), true)"
+            />
+          </span>
         </div>
+        <p v-if="page.routes?.length" class="forms-outline__routes">
+          <UIcon name="i-lucide-git-branch" aria-hidden="true" />
+          {{ t('forms.builder.outline.routes', { count: page.routes.length }, page.routes.length) }}
+        </p>
         <ol class="forms-outline__items">
           <li v-for="(item, i) in page.items" :key="item.id" class="forms-outline__row">
             <FormsBuilderOutlineRow
@@ -305,6 +400,9 @@ function remove(id: string, name: string, isPage = false) {
               :item-id="item.id"
               :name="itemName(item)"
               :type="itemType(item)"
+              :icon="formsTypeIcon(typeOf(item))"
+              :required="requiredOf(item)"
+              :logic="logicOf(item)"
               :count="count(item.id)"
               :current="selected === item.id"
               :tools="!locked"
@@ -325,6 +423,9 @@ function remove(id: string, name: string, isPage = false) {
                   :item-id="inner.id"
                   :name="itemName(inner)"
                   :type="itemType(inner)"
+                  :icon="formsTypeIcon(inner.type)"
+                  :required="requiredOf(inner)"
+                  :logic="logicOf(inner)"
                   :count="count(inner.id)"
                   :current="selected === inner.id"
                   :tools="!locked"
@@ -356,22 +457,39 @@ function remove(id: string, name: string, isPage = false) {
             </ol>
           </li>
         </ol>
-        <form v-if="!locked" class="forms-outline__add" @submit.prevent="add(page.id)">
-          <USelect
-            :id="`${uid}-add-${page.id}`"
-            v-model="adding[page.id]"
-            :items="typeItems"
-            :placeholder="t('forms.builder.outline.add_what')"
-            :aria-label="t('forms.builder.outline.add_to', { name: pageName(page, p) })"
-            class="grow"
-          />
+        <p v-if="!page.items.length" class="forms-outline__empty">
+          {{ t('forms.builder.outline.empty_page') }}
+        </p>
+        <template v-if="!locked">
           <UButton
-            type="submit"
-            variant="outline"
-            :disabled="!adding[page.id]"
-            :label="t('forms.builder.outline.add')"
+            :id="`${uid}-add-${page.id}`"
+            icon="i-lucide-plus"
+            variant="link"
+            class="forms-outline__add-button"
+            :aria-expanded="picking === page.id ? 'true' : 'false'"
+            :aria-controls="idOf('choices', page.id)"
+            :label="t('forms.builder.outline.add_to', { name: pageName(page, p) })"
+            @click="togglePicking(page.id)"
           />
-        </form>
+          <ul
+            v-show="picking === page.id"
+            :id="idOf('choices', page.id)"
+            class="forms-outline__choices"
+          >
+            <li v-for="choice in typeChoices" :key="choice.value">
+              <UButton
+                :icon="choice.icon"
+                variant="outline"
+                color="neutral"
+                size="sm"
+                block
+                class="forms-outline__choice justify-start"
+                :label="choice.label"
+                @click="addOf(page.id, choice.value)"
+              />
+            </li>
+          </ul>
+        </template>
       </li>
     </ol>
     <UButton
@@ -381,7 +499,7 @@ function remove(id: string, name: string, isPage = false) {
       :label="t('forms.builder.outline.add_page')"
       @click="newPage(def.pages.at(-1)?.id)"
     />
-    <div class="forms-outline__page">
+    <div class="forms-outline__extra">
       <h3 class="forms-outline__heading">{{ t('forms.builder.endings.heading') }}</h3>
       <p class="forms-settings__note">{{ t('forms.builder.endings.lead') }}</p>
       <ol class="forms-outline__items">
@@ -390,10 +508,16 @@ function remove(id: string, name: string, isPage = false) {
             :id="idOf('pick', ending.id)"
             type="button"
             class="forms-outline__pick"
+            :data-pick="ending.id"
             :aria-current="selected === ending.id ? 'true' : undefined"
             @click="selected = ending.id"
           >
-            <span class="forms-outline__name">{{ endingName(ending.title) }}</span>
+            <span class="forms-outline__icon" aria-hidden="true"
+              ><UIcon name="i-lucide-flag"
+            /></span>
+            <span class="forms-outline__words">
+              <span class="forms-outline__name">{{ endingName(ending.title) }}</span>
+            </span>
             <UBadge
               v-if="count(ending.id)"
               color="error"
@@ -417,12 +541,12 @@ function remove(id: string, name: string, isPage = false) {
         v-if="!locked"
         :id="`${uid}-add-ending`"
         icon="i-lucide-plus"
-        variant="outline"
+        variant="link"
         :label="t('forms.builder.endings.add')"
         @click="newEnding"
       />
     </div>
-    <div class="forms-outline__page">
+    <div class="forms-outline__extra">
       <h3 class="forms-outline__heading">{{ t('forms.builder.calculations.heading') }}</h3>
       <p class="forms-settings__note">{{ t('forms.builder.calculations.lead') }}</p>
       <ol class="forms-outline__items">
@@ -432,6 +556,7 @@ function remove(id: string, name: string, isPage = false) {
             :item-id="calc.id"
             :name="calculationName(calc)"
             :type="t(`forms.builder.calculations.types.${calc.type}`)"
+            icon="i-lucide-calculator"
             :count="count(calc.id)"
             :current="selected === calc.id"
             :tools="!locked"
@@ -448,7 +573,7 @@ function remove(id: string, name: string, isPage = false) {
         v-if="!locked"
         :id="`${uid}-add-calculation`"
         icon="i-lucide-plus"
-        variant="outline"
+        variant="link"
         :label="t('forms.builder.calculations.add')"
         @click="newCalculation"
       />
