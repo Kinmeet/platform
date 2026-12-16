@@ -118,15 +118,18 @@ test('the sign-in buttons show their whole label on a narrow phone', async ({ pa
     main.getByRole('button', { name: 'Sign in with your passkey' }),
     main.getByRole('link', { name: 'Sign in through Kinmeet mail' }),
   ]) {
-    const label = control.locator('span', { hasText: /^Sign in/ }).last()
-    const drawn = await label.evaluate((element) => {
-      const style = getComputedStyle(element)
+    const drawn = await control.evaluate((element) => {
+      const label = element.querySelector('[data-slot="label"]')
+      if (!label) return null
       return {
-        overflow: style.textOverflow,
-        cut: element.scrollWidth > element.clientWidth,
-        underline: getComputedStyle(element.closest('a, button')!).textDecorationLine,
+        overflow: getComputedStyle(label).textOverflow,
+        cut: label.scrollWidth > label.clientWidth,
+        // A link drawn as a button has no link underline running through its words.
+        underline: getComputedStyle(element).textDecorationLine,
+        // The button wraps inside its column rather than growing past the screen's edge.
+        inside: element.getBoundingClientRect().right <= document.documentElement.clientWidth,
       }
     })
-    expect(drawn).toEqual({ overflow: 'clip', cut: false, underline: 'none' })
+    expect(drawn).toEqual({ overflow: 'clip', cut: false, underline: 'none', inside: true })
   }
 })

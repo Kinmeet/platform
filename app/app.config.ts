@@ -62,12 +62,13 @@ export default defineAppConfig({
   ui: {
     button: {
       slots: {
+        // A button that is a link drops the browser's link underline: its outline and shape say
+        // it can be pressed, and the underline would run through a wrapped label.
         base: 'rounded-full no-underline font-(family-name:--font-display) font-semibold cursor-pointer transition-[color,background-color,transform,box-shadow] duration-(--press-duration)',
         // Nuxt UI cuts a long label off with "…". A button says what it does, so on a narrow
-        // phone the words wrap onto a second line instead (WCAG 1.4.10 Reflow). A button that is
-        // a link drops the browser's link underline, which the cut-off used to hide and which
-        // would run through a wrapped label.
-        label: 'text-clip whitespace-normal text-center',
+        // phone the words wrap onto a second line instead, and a word too long for the button
+        // breaks rather than being cut off (WCAG 1.4.10 Reflow).
+        label: 'text-clip whitespace-normal wrap-break-word text-center',
       },
       variants: {
         size: {

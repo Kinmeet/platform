@@ -53,6 +53,15 @@ describe('the sign-in page for someone already signed in', () => {
     expect(await visit('/sign-in', 'not-a-real-session-token')).toEqual(page)
   })
 
+  // A registered app sends people here to sign in again (`prompt=login`, `max_age`) or to switch
+  // account (/oauth/blocked). Sending a signed-in person straight back would skip the fresh
+  // sign-in the app asked for, or go round in a circle, so they get the page.
+  it('shows the page when a registered app sent them here to sign in again', async () => {
+    const session = await signedIn(env.DB, { roles: ['secretary'] })
+    const authorise = '/oauth/authorize?client_id=sample-app&response_type=code&scope=openid'
+    expect(await visit(`/sign-in?next=${encodeURIComponent(authorise)}`, session)).toEqual(page)
+  })
+
   it('shows the page when it has a problem to say, even when signed in', async () => {
     const session = await signedIn(env.DB, { roles: ['secretary'] })
     expect(await visit('/sign-in?problem=expired', session)).toEqual(page)
