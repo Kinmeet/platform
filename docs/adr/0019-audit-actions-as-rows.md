@@ -18,7 +18,7 @@ The audit log (`audit_log`) is append-only: triggers refuse every update and eve
 
 The rules live in a table, `audit_actions`: one row per action and target table, with whether an entry must name a row (`needs_target`). A `BEFORE INSERT` trigger on `audit_log` refuses any entry that matches no row, with `audit_action_unknown`. Triggers keep `audit_actions` append-only too. Migration 0024 is the last rebuild of the log: same columns, same rows, same indexes and append-only triggers, with only length checks left on `action` and `target_table`.
 
-A new action is now one line in a migration: `INSERT INTO audit_actions (action, target_table, needs_target) VALUES (...)`. A test fails if a later migration puts action rules back into the table's `CHECK`.
+A new action is now one line in a migration: `INSERT INTO audit_actions (action, target_table, needs_target) VALUES (...)`. Two tests guard this. One fails if the migrated schema has action rules in the table's `CHECK` again; it only sees migrations numbered after 0024, because it applies them in order. The other fails if any migration file other than the rebuilds before 0024 rebuilds `audit_log`, whatever its number, since Wrangler applies every unapplied file and an older-numbered rebuild merged later would run after 0024.
 
 ## Options considered
 
