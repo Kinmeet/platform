@@ -27,16 +27,26 @@ export const mainNav: readonly NavLink[] = [
   { id: 'say_hello', path: '/say-hello' },
 ]
 
-/** Footer links, in order. */
-export const footerNav: readonly NavLink[] = [
-  { id: 'about', path: '/about' },
+/**
+ * The footer's main links, in order (the founder's footer redesign, option C): what a visitor
+ * came to the site for. On a phone they are full-width rows.
+ */
+export const footerMainNav: readonly NavLink[] = [
   { id: 'roles', path: '/roles' },
   { id: 'say_hello', path: '/say-hello' },
+  { id: 'about', path: '/about' },
   { id: 'promise', path: '/all-ages-promise' },
+]
+
+/** The footer's smaller links, in order: the notice and statements, under the main links. */
+export const footerPolicyNav: readonly NavLink[] = [
   { id: 'privacy', path: '/privacy' },
   { id: 'data', path: '/how-we-handle-data' },
   { id: 'accessibility', path: '/accessibility' },
 ]
+
+/** Every footer link, main links first. */
+export const footerNav: readonly NavLink[] = [...footerMainNav, ...footerPolicyNav]
 
 /** True once a page for this path is listed in `shared/routes.ts`. */
 export function hasPage(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {
