@@ -258,7 +258,7 @@ function current(now: number) {
  * through a team.
  */
 export async function activeGrants(
-  store: IdentityStore,
+  store: Pick<IdentityStore, 'db'>,
   personId: string,
   now: number = nowSeconds(),
 ): Promise<Grant[]> {

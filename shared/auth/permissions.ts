@@ -78,7 +78,7 @@ export const permissions = [
 
 export type Permission = (typeof permissions)[number]
 
-/** Permissions that need a passkey check within FRESH_WITHIN_SECONDS. */
+/** Permissions that need a recent passkey check, within `freshWindowFor` of the permission. */
 export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'forms.publish',
   'forms.approve_second',
@@ -91,8 +91,31 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'passkeys.reset',
 ])
 
-/** How recent the passkey check must be for a fresh permission (plan 5.2). */
-export const FRESH_WITHIN_SECONDS = 5 * 60
+/**
+ * How recent the passkey check must be for a fresh permission. Plan 5.2 set five minutes for all
+ * of them; the founder widened it to 30 minutes on 16 December 2026 while they are the only admin,
+ * except for `strictFreshPermissions`. Comes back to review when a second person holds an admin
+ * role (early-stage settings in CLAUDE.md).
+ */
+export const FRESH_WITHIN_SECONDS = 30 * 60
+
+/** The window for `strictFreshPermissions`: plan 5.2's five minutes. */
+export const STRICT_FRESH_WITHIN_SECONDS = 5 * 60
+
+/**
+ * Fresh permissions that keep the five-minute window: opening safeguarding records (SG6, a red
+ * line), granting roles and resetting someone's passkeys, which hand access to another person.
+ */
+export const strictFreshPermissions: ReadonlySet<Permission> = new Set<Permission>([
+  'safeguarding.read',
+  'roles.grant',
+  'passkeys.reset',
+])
+
+/** How recent the passkey check must be before acting on this permission. */
+export function freshWindowFor(permission: Permission): number {
+  return strictFreshPermissions.has(permission) ? STRICT_FRESH_WITHIN_SECONDS : FRESH_WITHIN_SECONDS
+}
 
 /**
  * Permissions that only ever concern the person themselves. A group-scoped

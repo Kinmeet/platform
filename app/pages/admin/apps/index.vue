@@ -168,9 +168,6 @@ async function remove(app: App) {
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.apps.title') }}</h1>
     <p>{{ t('admin.apps.lead') }}</p>
 

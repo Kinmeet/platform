@@ -17,7 +17,7 @@ import {
 import { hasFreeText, type FormSettings } from '#shared/forms/policy'
 import type { RetentionBase } from '#shared/privacy/purposes'
 import type { RoundView } from '#shared/forms/reviews'
-import { backToArea } from '#shared/forms/areas'
+import { backToArea, formAreaOf } from '#shared/forms/areas'
 
 interface Summary {
   id: string
@@ -45,6 +45,8 @@ interface Loaded {
 }
 
 definePageMeta({ layout: 'admin' })
+// The sidebar and the top bar's trail show the area this form belongs to (#321).
+const adminArea = useAdminArea()
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -54,6 +56,7 @@ const { data: form } = useFetch<Loaded>(() => base.value, {
   server: false,
   key: `admin:form:${id.value}`,
 })
+watch(form, (loaded) => (adminArea.value = formAreaOf(loaded)), { immediate: true })
 const before = ref<string | null>(null)
 // The cursors of the pages already passed, so "Newer answers" can go back one page.
 const passed = ref<(string | null)[]>([])

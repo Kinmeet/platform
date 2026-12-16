@@ -367,3 +367,18 @@
   font-weight: 400;
   color: var(--colour-text-muted);
 }
+
+.forms-publish__alone {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.forms-publish__alone legend {
+  margin-bottom: 0.5rem;
+}
+
+.forms-publish__error {
+  color: var(--ui-error);
+  margin-top: 0.5rem;
+}

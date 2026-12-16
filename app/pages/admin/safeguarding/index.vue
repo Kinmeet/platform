@@ -19,6 +19,7 @@ interface Item {
   handedOverBy?: { id: string; name: string }
 }
 
+definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 
 useHead({
@@ -87,9 +88,6 @@ async function show(summary: Summary) {
 
 <template>
   <div class="admin-page forms-responses">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.safeguarding.title') }}</h1>
     <p>{{ t('admin.safeguarding.lead') }}</p>
 

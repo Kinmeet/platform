@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test'
 import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import publicGet from '../../../../server/api/f/[slug].get'
 import publicPost from '../../../../server/api/f/[slug].post'
@@ -54,7 +54,14 @@ import {
 import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
 import { addMonths } from '../../../../server/utils/retention'
 import { bodyLimitFor } from '../../../../shared/routes'
-import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+import {
+  EDITOR,
+  SECOND,
+  addOtherApprover,
+  openForm,
+  sampleSlug,
+  trusteeAnswers,
+} from '../../helpers/forms-v2'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
 import { invitePerson } from '../../../../server/identity/people'
 import { grantRoleToPerson } from '../../../../server/identity/roles'
@@ -89,6 +96,12 @@ beforeEach(async () => {
 })
 
 afterEach(() => vi.restoreAllMocks())
+
+// Someone besides the people acting below holds forms.approve_second, so the second-person rule
+// applies throughout this file. The only-approver exception is tested in approve-alone.test.ts.
+beforeAll(async () => {
+  await addOtherApprover(env.DB)
+})
 
 function app() {
   const router = createRouter()
@@ -3114,6 +3127,108 @@ describe('reviewing responses with a vote or marks (#173)', () => {
           body: { data: { error: 'conflicted' } },
         })
       }
+    })
+  })
+})
+
+describe('approving alone through the routes', () => {
+  // Nobody else can approve forms here: no other person, and no other live mail session. The
+  // file's other approver comes back afterwards.
+  beforeAll(async () => {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM sessions'),
+      env.DB.prepare('DELETE FROM role_assignments'),
+      env.DB.prepare('DELETE FROM people'),
+    ])
+  })
+  afterAll(async () => {
+    await addOtherApprover(env.DB)
+  })
+
+  const plain: Definition = {
+    format: 1,
+    pages: [
+      {
+        id: 'p1',
+        title: 'Your message',
+        items: [
+          {
+            kind: 'question',
+            id: 'message',
+            key: 'message',
+            type: 'text.long',
+            label: 'Your message',
+            required: true,
+            dataClass: 'free-text',
+          },
+        ],
+      },
+    ],
+  }
+  const settings = { purpose: 'say_hello', readers: ['central_team'], audience: 'anyone' }
+
+  async function asked(editor: string): Promise<string> {
+    const created = await call('POST', '/api/admin/f', {
+      session: editor,
+      body: { slug: sampleSlug(), settings },
+    })
+    const id = created.body.id as string
+    await call('PUT', `/api/admin/f/${id}/draft`, {
+      session: editor,
+      body: { revision: 1, definition: plain, settings },
+    })
+    expect(
+      await call('POST', `/api/admin/f/${id}/publish`, { session: editor, body: { revision: 2 } }),
+    ).toMatchObject({ body: { result: 'awaiting_approval' } })
+    return id
+  }
+
+  it('offers it, refuses it without the confirmation, then approves and audits it as alone', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary', 'trustee'] })
+    const id = await asked(editor)
+    expect((await call('GET', `/api/admin/f/${id}`, { session: editor })).body).toMatchObject({
+      approval: { reasons: ['new_form'], alone: true },
+      can: { approve: true },
+    })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, { session: editor, body: { revision: 2 } }),
+    ).toMatchObject({ status: 428, body: { error: 'confirm_required' } })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, {
+        session: editor,
+        body: { revision: 2, confirmedAlone: true },
+      }),
+    ).toMatchObject({ status: 200, body: { ok: true, result: 'published', number: 1 } })
+    const audit = await env.DB.prepare(`SELECT action FROM audit_log WHERE target_id = ?`)
+      .bind(id)
+      .all<{ action: string }>()
+    expect(audit.results.map((r) => r.action)).toContain('approve_form_version_alone')
+    expect(audit.results.map((r) => r.action)).not.toContain('approve_form_version')
+  })
+
+  it('does not offer it, and refuses it, once someone else can approve', async () => {
+    const editor = await signedIn(env.DB, { roles: ['secretary', 'trustee'] })
+    const id = await asked(editor)
+    await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testotherapprover' })
+    expect((await call('GET', `/api/admin/f/${id}`, { session: editor })).body).toMatchObject({
+      approval: { alone: false },
+    })
+    expect(
+      await call('POST', `/api/admin/f/${id}/approve`, {
+        session: editor,
+        body: { revision: 2, confirmedAlone: true },
+      }),
+    ).toMatchObject({ status: 403, body: { error: 'same_person' } })
+  })
+
+  it('does not show approving alone to an approver who neither asked for it nor changed it', async () => {
+    await env.DB.prepare('DELETE FROM sessions').run()
+    const editor = await signedIn(env.DB, { roles: ['secretary', 'trustee'] })
+    const id = await asked(editor)
+    await env.DB.prepare('DELETE FROM sessions').run()
+    const other = await signedIn(env.DB, { roles: ['trustee'], subject: 'usr_testsoleapprover' })
+    expect((await call('GET', `/api/admin/f/${id}`, { session: other })).body).toMatchObject({
+      approval: { alone: false },
     })
   })
 })
