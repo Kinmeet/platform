@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { p4Roles } from '../privacy/roles'
 import { LOCALES, SOURCE_LOCALE } from './engine/types'
 import { AUDIENCES, type FormSettings } from './policy'
-import { roles } from './roles'
 
 /**
  * The shape of a form's settings as stored and as an admin sends them (ADR-0011). Whether they
@@ -22,9 +21,10 @@ export const settingsSchema = z.strictObject({
 }) satisfies z.ZodType<FormSettings>
 
 /**
- * The slugs a form may not take, because they would clash with a page or read as official. Every
- * role's slug is reserved too, open or not, because its application form takes that slug and
- * `/f/<role>` moves to the role's own page (Theo, #194).
+ * The slugs a form may not take, because they would clash with a page or read as official. A
+ * volunteer role's slug is not listed here: roles live in D1 now (ADR-0020), and a form made with
+ * a role's slug is that role's application, at `/roles/<slug>/apply` (Theo, #194). Roles may not
+ * take these slugs either.
  */
 export const RESERVED_SLUGS: readonly string[] = [
   'admin',
@@ -34,7 +34,6 @@ export const RESERVED_SLUGS: readonly string[] = [
   'new',
   'sign-in',
   'test',
-  ...roles.map((role) => role.slug),
 ]
 
 export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { publishedRoles } from '../../../shared/forms/roles'
 import { privacyPage } from '../../../shared/pages/privacy'
 import { accessibilityPage } from '../../../shared/pages/accessibility'
 import { promisePage } from '../../../shared/pages/promise'
@@ -12,7 +11,10 @@ import {
   isFormRoute,
   draftablePages,
   draftRoutes,
+  exampleOpenRoles,
   publicRoutes,
+  ROLE_APPLY_PAGE,
+  ROLE_PAGE,
   storedFormExample,
 } from '../../../shared/routes'
 import { footerNav, hasPage } from '../../../shared/site-nav'
@@ -90,7 +92,7 @@ describe('route list', () => {
     const later = publicRoutes
       .filter((route) => route.spamCheckOnLoad === false)
       .map((route) => route.path)
-    expect(later).toEqual(publishedRoles().map((role) => `/roles/${role.slug}/apply`))
+    expect(later).toEqual(exampleOpenRoles.map((role) => `/roles/${role.slug}/apply`))
   })
 
   it('waits to load the spam check only on form routes', () => {
@@ -102,7 +104,7 @@ describe('route list', () => {
 /** The routes with only the draftable page at `path` published, if any (#149). */
 function build(path?: string) {
   return buildPublicRoutes({
-    roles: publishedRoles(),
+    roles: exampleOpenRoles,
     pages: draftablePages.map((page) => ({ path: page.path, published: page.path === path })),
   })
 }
@@ -292,5 +294,25 @@ describe('stored forms (ADR-0011, #173)', () => {
     expect(crossesFormBoundary(storedFormExample, '/')).toBe(true)
     expect(crossesFormBoundary('/', storedFormExample)).toBe(true)
     expect(crossesFormBoundary(storedFormExample, '/say-hello')).toBe(false)
+  })
+})
+
+describe('volunteer role pages (ADR-0020)', () => {
+  it("treats any role's application as a form page, and its page as not one", () => {
+    // Roles are opened in the admin, so a role the route list has never heard of still gets the
+    // spam check's policy on its application, and the normal policy on its page.
+    for (const slug of ['trustee', 'treasurer', 'a-new-role']) {
+      expect(isFormRoute(`/roles/${slug}/apply`), slug).toBe(true)
+      expect(isFormRoute(`/roles/${slug}`), slug).toBe(false)
+      expect(ROLE_PAGE.test(`/roles/${slug}`), slug).toBe(true)
+      expect(ROLE_APPLY_PAGE.test(`/roles/${slug}/apply`), slug).toBe(true)
+    }
+    for (const path of ['/roles/apply', '/roles/-x/apply', '/roles/A/apply', '/roles/a/b/apply'])
+      expect(isFormRoute(path), path).toBe(false)
+  })
+
+  it('loads a new document going onto or off an application', () => {
+    expect(crossesFormBoundary('/roles/a-new-role/apply', '/roles/a-new-role')).toBe(true)
+    expect(crossesFormBoundary('/roles/a-new-role', '/roles/a-new-role/apply')).toBe(true)
   })
 })

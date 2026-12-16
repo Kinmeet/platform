@@ -54,6 +54,7 @@
 @import './promise.css' layer(legacy);
 @import './privacy.css' layer(legacy);
 @import './statement.css' layer(legacy);
+@import './cookie-note.css' layer(legacy);
 @import './sign-in.css' layer(legacy);
 
 /*
