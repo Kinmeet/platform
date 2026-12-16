@@ -71,6 +71,8 @@ interface VersionRow {
   requested_by: string | null
 }
 
+/** Seconds in a day: the forms list gives arrival days, never times (#388). */
+const DAY = 86_400
 const FORM_COLUMNS = `id, slug, status, live_version, opens_at, closes_at, response_cap, response_count`
 const VERSION_COLUMNS = `id, form_id, state, number, definition, settings, edit_revision, edited_by, requested_by`
 
@@ -171,6 +173,12 @@ export interface ListedForm extends StoredForm {
   kept: number
   /** Of those, the ones with no decision yet (`decided_at` is set by a decision move). */
   waiting: number
+  /**
+   * The UTC day the oldest of the waiting ones arrived (Unix seconds at that day's start), or
+   * `null` when none waits. A day only, for the overview's "oldest waiting" line: never the exact
+   * time, whose it is or what it says (Ezra, #388).
+   */
+  oldestWaitingAt: number | null
 }
 
 /**
@@ -195,7 +203,10 @@ export async function listForms(
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?) AS kept,
          (SELECT COUNT(*) FROM forms_responses r
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?
-            AND r.decided_at IS NULL) AS waiting
+            AND r.decided_at IS NULL) AS waiting,
+         (SELECT MIN(r.received_at) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.decided_at IS NULL) AS oldest_waiting_at
        FROM forms_forms
        ${
          pendingOnly
@@ -205,13 +216,22 @@ export async function listForms(
        }
        ORDER BY slug`,
     )
-    .bind(now, now)
-    .all<FormRow & { purpose: unknown; kept: number; waiting: number }>()
+    .bind(now, now, now)
+    .all<
+      FormRow & {
+        purpose: unknown
+        kept: number
+        waiting: number
+        oldest_waiting_at: number | null
+      }
+    >()
   return results.map((row) => ({
     ...toForm(row),
     purpose: typeof row.purpose === 'string' ? row.purpose : null,
     kept: row.kept,
     waiting: row.waiting,
+    oldestWaitingAt:
+      row.oldest_waiting_at === null ? null : row.oldest_waiting_at - (row.oldest_waiting_at % DAY),
   }))
 }
 

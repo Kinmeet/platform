@@ -21,7 +21,6 @@ definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
-useHead({ title: () => data.value?.group.name ?? t('admin.groups.title') })
 
 const { data, status, error, refresh } = useFetch<{
   ok: true
@@ -32,6 +31,8 @@ const { data, status, error, refresh } = useFetch<{
   server: false,
   key: `admin:group:${id.value}`,
 })
+// The title reads the fetched data, so it comes after the fetch is declared (#384).
+useHead({ title: () => data.value?.group.name ?? t('admin.groups.title') })
 const { data: me } = useFetch<{ permissions: string[] }>('/api/admin/me', {
   server: false,
   key: 'admin:me',
@@ -77,11 +78,13 @@ async function send(name: string, path: string, body: Record<string, unknown>, d
   said.value = null
   try {
     const url: string = `/api/admin/groups/${encodeURIComponent(id.value)}${path}`
-    await $fetch(url, {
-      method: 'POST',
-      body,
-      retry: 0,
-    })
+    await withPasskeyCheck(() =>
+      $fetch(url, {
+        method: 'POST',
+        body,
+        retry: 0,
+      }),
+    )
     said.value = { ok: true, text: done }
     await refresh()
     return true

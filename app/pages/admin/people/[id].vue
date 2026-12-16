@@ -33,7 +33,6 @@ definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
-useHead({ title: () => data.value?.person.callName ?? t('admin.people.person.title') })
 
 const { data, status, error, refresh } = useFetch<{
   ok: true
@@ -44,6 +43,8 @@ const { data, status, error, refresh } = useFetch<{
   server: false,
   key: `admin:person:${id.value}`,
 })
+// The title reads the fetched data, so it comes after the fetch is declared (#384).
+useHead({ title: () => data.value?.person.callName ?? t('admin.people.person.title') })
 const { data: me } = useFetch<{ permissions: string[] }>('/api/admin/me', {
   server: false,
   key: 'admin:me',
@@ -76,9 +77,13 @@ async function act(name: string, path: string, body: Record<string, unknown>, do
   said.value = null
   try {
     // Never retried: every action is recorded, and a link replaces the one before.
-    const reply = await $fetch<{ ok: true; link?: { url: string; expiresAt: number } }>(
-      `/api/admin/people/${encodeURIComponent(id.value)}${path}`,
-      { method: 'POST', body, retry: 0 },
+    // The one exception is after the passkey re-check (#377): the refusal did nothing, so
+    // the second try is the first that counts.
+    const reply = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; link?: { url: string; expiresAt: number } }>(
+        `/api/admin/people/${encodeURIComponent(id.value)}${path}`,
+        { method: 'POST', body, retry: 0 },
+      ),
     )
     if (reply.link) link.value = reply.link
     said.value = { ok: true, text: done }

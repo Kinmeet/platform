@@ -102,7 +102,7 @@ New permission strings, added to `shared/auth/permissions.ts` as a P4 change wit
   - Sessions last 12 hours for managed accounts and 7 days for own-email helpers.
   - The cookie (`__Host-kinmeet_session`) and the hash-only storage are unchanged.
   - Platform sessions are checked against `people` and `role_assignments` on every request, so there is no 15-minute lag.
-- **Step-up** is unchanged in rule: a passkey within the last 5 minutes for fresh permissions. Platform-signed-in people confirm with their passkey on the platform, without the round trip to mail.
+- **Step-up** is unchanged in rule: a passkey within the last 5 minutes for fresh permissions. Platform-signed-in people confirm with their passkey on the platform, without the round trip to mail. Since #377 they do it in a small modal on the page that needs it (`AdminPasskeyCheck`, mounted once in `app.vue`, and `withPasskeyCheck` in `app/composables/usePasskeyCheck.ts`): the refused action opens it and is tried once more after the re-check. A refused request did nothing, so that second try is the first that counts. `/passkey/confirm` stays for links and for pages without JavaScript, and a Kinmeet mail session is offered the confirm-through-mail link instead.
 
 ### The provider
 
