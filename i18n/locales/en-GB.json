@@ -236,7 +236,8 @@
       },
       "purposes": {
         "say_hello": "Say hello messages",
-        "trustee_application": "Founding trustee applications"
+        "trustee_application": "Founding trustee applications",
+        "volunteer_application": "Volunteer applications"
       },
       "roles": {
         "organiser": "Organiser",
@@ -1000,6 +1001,7 @@
     "where_it_goes": {
       "heading": "Where this goes",
       "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
+      "body_volunteer": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not taken on, we delete it {months} months after we tell you. If you are, it becomes part of your volunteer record. The privacy notice has the details.",
       "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
     }
   },
@@ -1896,6 +1898,8 @@
       "say_hello": "{label} the name you choose to give us (a community name is fine), your email address and your message.",
       "trustee_application_label": "If you apply to be a founding trustee:",
       "trustee_application": "{label} your community name, your contact details and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
+      "volunteer_application_label": "If you apply for another volunteer role:",
+      "volunteer_application": "{label} your community name, your email address and your answers on the form. We only ask for your legal name and other details if we offer you a place.",
       "form_label": "When you send a form:",
       "form": "{label} Cloudflare Turnstile checks that you are a person, not a bot. It runs only on pages with forms."
     },
@@ -1921,6 +1925,11 @@
         "why": "To choose Kinmeet's first trustees",
         "basis": "Our legitimate interest in setting up the charity safely"
       },
+      "volunteer_application": {
+        "what": "Volunteer applications",
+        "why": "To choose the volunteers who help run Kinmeet",
+        "basis": "Our legitimate interest in running Kinmeet safely"
+      },
       "turnstile": {
         "what": "Turnstile check",
         "why": "To stop spam and abuse of our forms",
@@ -1937,6 +1946,8 @@
       "say_hello": "Say hello messages: {months} months after our last reply.",
       "trustee_application": "Trustee applications that are not taken forward: {months} months after we tell you.",
       "trustee_record": "If you become a trustee, your application becomes part of your trustee record, which we explain to you at the time.",
+      "volunteer_application": "Volunteer applications that are not taken forward: {months} months after we tell you.",
+      "volunteer_record": "If you become a volunteer, your application becomes part of your volunteer record, which we explain to you at the time.",
       "automatic": "The website deletes these automatically."
     },
     "rights": {
