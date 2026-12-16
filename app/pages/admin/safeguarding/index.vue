@@ -20,7 +20,6 @@ interface Item {
 }
 
 const { t, te } = useI18n()
-const route = useRoute()
 
 useHead({
   title: () => t('admin.safeguarding.title'),
@@ -37,9 +36,6 @@ const {
   key: 'admin:safeguarding',
 })
 const refusal = computed(() => (error.value ? (refusalOf(error.value) ?? 'failed') : null))
-const confirmLink = computed(
-  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.fullPath)}`,
-)
 
 function refusalText(code: string) {
   if (code === 'step_up_required') return t('admin.safeguarding.step_up')
@@ -68,9 +64,13 @@ async function show(summary: Summary) {
   said.value = null
   try {
     // Never retried: every opening is recorded, so one click is one opening.
-    const got = await $fetch<{ ok: true; item: Item }>(
-      `/api/admin/safeguarding/${encodeURIComponent(summary.id)}`,
-      { retry: 0 },
+    // The one exception is after the passkey re-check (#377): the refusal did nothing, so
+    // the second try is the first that counts.
+    const got = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; item: Item }>(
+        `/api/admin/safeguarding/${encodeURIComponent(summary.id)}`,
+        { retry: 0 },
+      ),
     )
     open.value = got.item
     summary.opened = true
@@ -97,7 +97,7 @@ async function show(summary: Summary) {
       <p v-if="opening">{{ t('admin.safeguarding.opening') }}</p>
       <UAlert v-if="said" color="error" variant="subtle" :title="said.text">
         <template v-if="said.stepUp" #description>
-          <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
       </UAlert>
     </div>
@@ -111,7 +111,7 @@ async function show(summary: Summary) {
       :title="refusalText(refusal)"
     >
       <template v-if="refusal === 'step_up_required'" #description>
-        <a :href="confirmLink">{{ t('admin.safeguarding.confirm') }}</a>
+        <AdminPasskeyCheckButton />
       </template>
       <template v-else-if="refusal !== 'forbidden'" #actions>
         <UButton :label="t('admin.safeguarding.try_again')" variant="outline" @click="refresh()" />

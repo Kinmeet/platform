@@ -1,0 +1,189 @@
+import { flushPromises } from '@vue/test-utils'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { defineEventHandler, setResponseStatus } from 'h3'
+import axe from 'axe-core'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import AdminLayout from '../../../app/layouts/admin.vue'
+import { withPasskeyCheck } from '../../../app/composables/usePasskeyCheck'
+import { refusalOf } from '../../../app/composables/useFormDraft'
+
+// The passkey re-check as a modal on the page that needs it (#377), against mocked routes and a
+// mocked browser passkey manager. Made-up data only. The ceremony itself is tested in
+// tests/unit/server/api/passkey.test.ts and the page in tests/nuxt/pages/passkey.test.ts.
+const browser = vi.hoisted(() => ({ refuse: null as null | { name?: string } }))
+vi.mock('@simplewebauthn/browser', () => ({
+  browserSupportsWebAuthn: () => true,
+  startAuthentication: async () => {
+    if (browser.refuse) throw Object.assign(new Error('made-up'), browser.refuse)
+    return { id: 'made-up', type: 'public-key' }
+  },
+}))
+
+/** How the made-up action answers: refused until the passkey is confirmed. */
+let confirmed = false
+let actions = 0
+let stepUpStart: { status: number; body: Record<string, unknown> }
+let finishes = 0
+
+registerEndpoint('/api/admin/me', {
+  method: 'GET',
+  handler: defineEventHandler(() => ({ ok: true, name: 'Test Organiser', permissions: [] })),
+})
+registerEndpoint('/api/admin/made-up-action', {
+  method: 'POST',
+  handler: defineEventHandler((event) => {
+    actions += 1
+    if (confirmed) return { ok: true }
+    setResponseStatus(event, 403)
+    return { ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' }
+  }),
+})
+registerEndpoint('/api/auth/passkey/step-up/start', {
+  method: 'POST',
+  handler: defineEventHandler((event) => {
+    setResponseStatus(event, stepUpStart.status)
+    return stepUpStart.body
+  }),
+})
+registerEndpoint('/api/auth/passkey/step-up/finish', {
+  method: 'POST',
+  handler: defineEventHandler(() => {
+    finishes += 1
+    confirmed = true
+    return { ok: true, next: '/admin/people/new' }
+  }),
+})
+
+/** A stand-in admin page with one action that needs the re-check. */
+const PageWithAction = defineComponent({
+  setup() {
+    const said = ref('')
+    async function act() {
+      try {
+        await withPasskeyCheck(() =>
+          $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 }),
+        )
+        said.value = 'Done.'
+      } catch (error) {
+        said.value = `Refused: ${refusalOf(error)}`
+      }
+    }
+    return () => [
+      h('h1', 'Sample admin page'),
+      h('button', { id: 'act', onClick: act }, 'Do the made-up thing'),
+      h('p', { id: 'said' }, said.value),
+    ]
+  },
+})
+
+let unmount: (() => void) | null = null
+beforeEach(() => {
+  confirmed = false
+  actions = 0
+  finishes = 0
+  browser.refuse = null
+  stepUpStart = { status: 200, body: { ok: true, options: { challenge: 'made-up' } } }
+})
+afterEach(() => {
+  unmount?.()
+  unmount = null
+})
+
+async function mountLayout() {
+  const wrapper = await mountSuspended(AdminLayout, {
+    route: '/admin/people/new',
+    attachTo: document.body,
+    slots: { default: () => h(PageWithAction) },
+  })
+  unmount = () => wrapper.unmount()
+  await flushPromises()
+  return wrapper
+}
+
+const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')
+const said = () => document.getElementById('said')?.textContent
+
+function buttonIn(root: HTMLElement, name: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes(name))
+  if (!found) throw new Error(`no button "${name}"`)
+  return found
+}
+
+describe('the passkey re-check modal', () => {
+  it('opens on the page when an action needs it, then does the action once confirmed', async () => {
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    expect(dialog()!.textContent).toContain("Confirm it's you")
+    expect(dialog()!.textContent).toContain("You'll stay on this page.")
+    expect(actions).toBe(1)
+
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(said()).toBe('Done.'))
+    expect(finishes).toBe(1)
+    // Tried once more after the re-check, and only once.
+    expect(actions).toBe(2)
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+  })
+
+  it('leaves the refusal on the page when the modal is closed without confirming', async () => {
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    dialog()!
+      .querySelector<HTMLButtonElement>('button[aria-label="Close without confirming"]')!
+      .click()
+    await vi.waitFor(() => expect(said()).toBe('Refused: step_up_required'))
+    expect(actions).toBe(1)
+    expect(finishes).toBe(0)
+  })
+
+  it('says what went wrong in the modal, and the person can try again', async () => {
+    await mountLayout()
+    browser.refuse = { name: 'NotAllowedError' }
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() =>
+      expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain(
+        'That was cancelled.',
+      ),
+    )
+    browser.refuse = null
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(said()).toBe('Done.'))
+  })
+
+  it('offers Kinmeet mail to someone who signed in through it, coming back to this page', async () => {
+    stepUpStart = { status: 403, body: { ok: false, error: 'not_a_passkey_session' } }
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    buttonIn(dialog()!, 'Confirm with your passkey').click()
+    await vi.waitFor(() => expect(dialog()!.textContent).toContain('through Kinmeet mail'))
+    const link = dialog()!.querySelector<HTMLAnchorElement>('a[href^="/api/auth/sign-in"]')!
+    expect(link.getAttribute('href')).toBe(
+      `/api/auth/sign-in?confirm=1&next=${encodeURIComponent('/admin/people/new')}`,
+    )
+    expect(link.textContent).toContain('Confirm with Kinmeet mail')
+  })
+
+  it('has no automatically detectable WCAG 2.2 AA failures when open, apart from contrast', async () => {
+    await mountLayout()
+    document.getElementById('act')!.click()
+    await vi.waitFor(() => expect(dialog()).not.toBeNull())
+    const results = await axe.run(dialog()!, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
+      // happy-dom has no layout, so contrast is checked in the signed-in browser scan instead.
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(results.violations.map((v) => v.id)).toEqual([])
+  })
+
+  it('refuses as before on a page with no modal, such as outside the admin layout', async () => {
+    const run = vi.fn(() => $fetch('/api/admin/made-up-action', { method: 'POST', retry: 0 }))
+    await expect(withPasskeyCheck(run)).rejects.toMatchObject({ statusCode: 403 })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+})

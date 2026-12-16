@@ -76,9 +76,13 @@ async function act(name: string, path: string, body: Record<string, unknown>, do
   said.value = null
   try {
     // Never retried: every action is recorded, and a link replaces the one before.
-    const reply = await $fetch<{ ok: true; link?: { url: string; expiresAt: number } }>(
-      `/api/admin/people/${encodeURIComponent(id.value)}${path}`,
-      { method: 'POST', body, retry: 0 },
+    // The one exception is after the passkey re-check (#377): the refusal did nothing, so
+    // the second try is the first that counts.
+    const reply = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; link?: { url: string; expiresAt: number } }>(
+        `/api/admin/people/${encodeURIComponent(id.value)}${path}`,
+        { method: 'POST', body, retry: 0 },
+      ),
     )
     if (reply.link) link.value = reply.link
     said.value = { ok: true, text: done }

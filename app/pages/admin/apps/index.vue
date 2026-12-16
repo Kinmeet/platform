@@ -35,9 +35,6 @@ const apps = computed(() => data.value?.apps ?? [])
 const groupChoices = computed(() => data.value?.groups ?? [])
 const groupName = (id: string) => groupChoices.value.find((group) => group.id === id)?.name ?? id
 const refusal = computed(() => (error.value ? (refusalOf(error.value) ?? 'failed') : null))
-const confirmLink = computed(
-  () => `/api/auth/sign-in?confirm=1&next=${encodeURIComponent(route.path)}`,
-)
 
 function refusalText(code: string) {
   if (code === 'step_up_required') return t('admin.apps.step_up')
@@ -95,9 +92,8 @@ async function register() {
   busy.value = 'register'
   said.value = null
   try {
-    const made = await $fetch<{ ok: true; clientId: string; clientSecret: string | null }>(
-      '/api/admin/apps',
-      {
+    const made = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; clientId: string; clientSecret: string | null }>('/api/admin/apps', {
         method: 'POST',
         retry: 0,
         body: {
@@ -110,7 +106,7 @@ async function register() {
           allowedRoles: roles.value,
           allowedGroups: groups.value,
         },
-      },
+      }),
     )
     shown.value = { clientId: made.clientId, secret: made.clientSecret }
     name.value = ''
@@ -131,9 +127,11 @@ async function rotate(app: App) {
   busy.value = app.id
   said.value = null
   try {
-    const made = await $fetch<{ ok: true; clientSecret: string }>(
-      `/api/admin/apps/${encodeURIComponent(app.id)}/rotate`,
-      { method: 'POST', retry: 0 },
+    const made = await withPasskeyCheck(() =>
+      $fetch<{ ok: true; clientSecret: string }>(
+        `/api/admin/apps/${encodeURIComponent(app.id)}/rotate`,
+        { method: 'POST', retry: 0 },
+      ),
     )
     shown.value = { clientId: app.clientId, secret: made.clientSecret }
     await refresh()
@@ -150,10 +148,12 @@ async function remove(app: App) {
   busy.value = app.id
   said.value = null
   try {
-    await $fetch(`/api/admin/apps/${encodeURIComponent(app.id)}/remove`, {
-      method: 'POST',
-      retry: 0,
-    })
+    await withPasskeyCheck(() =>
+      $fetch(`/api/admin/apps/${encodeURIComponent(app.id)}/remove`, {
+        method: 'POST',
+        retry: 0,
+      }),
+    )
     removing.value = null
     shown.value = null
     await refresh()
@@ -182,7 +182,7 @@ async function remove(app: App) {
         :title="said.text"
       >
         <template v-if="said.stepUp" #description>
-          <a :href="confirmLink">{{ t('admin.apps.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
       </UAlert>
       <UAlert
@@ -213,7 +213,7 @@ async function remove(app: App) {
       <p v-if="status === 'pending' && !data" role="status">{{ t('admin.apps.loading') }}</p>
       <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
         <template v-if="refusal === 'step_up_required'" #description>
-          <a :href="confirmLink">{{ t('admin.apps.confirm') }}</a>
+          <AdminPasskeyCheckButton />
         </template>
         <template v-else-if="isSignedOut(refusal)" #description>
           <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>

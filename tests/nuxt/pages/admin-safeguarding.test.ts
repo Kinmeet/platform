@@ -122,13 +122,13 @@ describe('the safeguarding lead’s view', () => {
     expect(opens).toBe(1)
   })
 
-  it('asks for a passkey check when one is needed, with a way back here', async () => {
+  it('asks for a passkey check when one is needed, on this page (#377)', async () => {
     listRefusal = { status: 403, error: 'step_up_required' }
     const page = await mount()
     expect(page.text()).toContain('Confirm it')
-    const link = page.get('a[href^="/api/auth/sign-in"]')
-    expect(link.attributes('href')).toContain('confirm=1')
-    expect(link.attributes('href')).toContain(encodeURIComponent('/'))
+    // The re-check opens here, in the admin layout's modal, rather than a link away.
+    expect(page.find('a[href^="/api/auth/sign-in"]').exists()).toBe(false)
+    expect(page.findAll('button').some((b) => b.text() === "Confirm it's you")).toBe(true)
   })
 
   it('tells anyone else the page is for the lead and deputy only', async () => {

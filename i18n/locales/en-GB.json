@@ -1729,6 +1729,15 @@
       "button": "Set up a passkey",
       "confirm": "Confirm with Kinmeet mail",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
+    },
+    "check": {
+      "title": "Confirm it's you",
+      "intro": "This needs you to confirm with the passkey you signed in with. You'll stay on this page.",
+      "close": "Close without confirming",
+      "through_mail": "You signed in through Kinmeet mail, so confirm it's you there. You'll come back to this page.",
+      "mail_button": "Confirm with Kinmeet mail",
+      "try_again_button": "Confirm it's you",
+      "confirmed": "Thanks, that's confirmed. You can try again now."
     }
   },
   "oauth": {
