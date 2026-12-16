@@ -12,7 +12,7 @@ const baseURL = `http://127.0.0.1:${port}`
 // Specs that drive the Worker itself rather than a page run once, not per browser.
 const workerSpecs = /(deletion-job|body-limits)\.spec\.ts/
 // The signed-in admin scan runs against its own Worker, with made-up sign-in settings (#192).
-const signedInSpecs = /admin-signed-in\.spec\.ts/
+const signedInSpecs = /(admin-signed-in|safeguarding-casework)\.spec\.ts/
 // Public pages with scripts off (plan 17.2, "No JS fallback").
 const noJavaScriptSpecs = /no-javascript\.spec\.ts/
 // What search engines see on live runs against its own Worker, with KINMEET_ENV=live (D-14, #198).
@@ -91,7 +91,13 @@ export default defineConfig({
     // scan (#192). Its own database, so the two never share state.
     {
       command: [
-        ...freshDatabase(SIGNED_IN_PERSIST_DIR, 'seed-forms', 'seed-admin', 'seed-directory'),
+        ...freshDatabase(
+          SIGNED_IN_PERSIST_DIR,
+          'seed-forms',
+          'seed-admin',
+          'seed-directory',
+          'seed-hello',
+        ),
         [
           `bunx wrangler dev --ip 127.0.0.1 --port ${SIGNED_IN_PORT}`,
           `--persist-to ${SIGNED_IN_PERSIST_DIR}`,
