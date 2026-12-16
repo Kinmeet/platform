@@ -411,9 +411,13 @@ function closedFocus(event: Event) {
 }
 // What a stage tile did, for screen readers: the table under it changes without a page load.
 // Set once a list has loaded, so it never announces the count of the list it replaces (Robin, #403).
+// Said once the list for a newly chosen stage has arrived, and not again after each move, which
+// would only repeat it (Robin, #403).
 const shownText = ref('')
+let shownFor: string | null | undefined
 watch(list, (got) => {
-  if (!got) return
+  if (!got || shownFor === stageFilter.value) return
+  shownFor = stageFilter.value
   shownText.value = stageFilter.value
     ? t('forms.responses.table.shown_at', {
         stage: stageName(listDefinition.value, stageFilter.value),

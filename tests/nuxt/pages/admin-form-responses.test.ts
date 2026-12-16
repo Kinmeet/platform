@@ -170,7 +170,7 @@ registerEndpoint(`${base}/responses`, {
         number: page.total - page.newer - n,
         deleteAfter: 1_830_000_000,
       })),
-      total: page.total,
+      total: asked ? shown.length : page.total,
       newer: page.newer,
       stages: { [stage]: page.total },
       next: page.next,
@@ -585,6 +585,12 @@ describe('a form’s responses', () => {
       .find((b) => b.text().includes('New'))!
       .trigger('click')
     await vi.waitFor(() => expect(status()).toBe('Responses at New: 1.'))
+    // A move doesn't say it again.
+    await openFirst(wrapper)
+    await button('Start checking').trigger('click')
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    await flushPromises()
+    expect(status()).toBe('Responses at New: 1.')
   })
 
   it('copies a link to the response, since its number can change (Ezra, #403)', async () => {
