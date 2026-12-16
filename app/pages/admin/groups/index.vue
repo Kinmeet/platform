@@ -57,9 +57,6 @@ async function create() {
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('admin.groups.title') }}</h1>
     <p>{{ t('admin.groups.lead') }}</p>
 
@@ -70,29 +67,31 @@ async function create() {
         <AdminPeopleRefusal :code="refusal" />
       </div>
       <p v-else-if="(data?.groups.length ?? 0) === 0">{{ t('admin.groups.none') }}</p>
-      <table v-else class="forms-table">
-        <caption class="sr-only">
-          {{
-            t('admin.groups.caption')
-          }}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{{ t('admin.groups.name') }}</th>
-            <th scope="col">{{ t('admin.groups.kind_heading') }}</th>
-            <th scope="col">{{ t('admin.groups.slug') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="group in data?.groups ?? []" :key="group.id">
-            <td>
-              <NuxtLink :to="`/admin/groups/${group.id}`">{{ group.name }}</NuxtLink>
-            </td>
-            <td>{{ t(`admin.groups.kinds.${group.kind}`) }}</td>
-            <td>{{ group.slug }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div v-else class="admin-table-scroll">
+        <table class="forms-table">
+          <caption class="sr-only">
+            {{
+              t('admin.groups.caption')
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ t('admin.groups.name') }}</th>
+              <th scope="col">{{ t('admin.groups.kind_heading') }}</th>
+              <th scope="col">{{ t('admin.groups.slug') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="group in data?.groups ?? []" :key="group.id">
+              <td>
+                <NuxtLink :to="`/admin/groups/${group.id}`">{{ group.name }}</NuxtLink>
+              </td>
+              <td>{{ t(`admin.groups.kinds.${group.kind}`) }}</td>
+              <td>{{ group.slug }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section v-if="canManage" aria-labelledby="groups-new">

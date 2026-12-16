@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { clearNuxtData } from '#imports'
 import { defineEventHandler, setResponseStatus } from 'h3'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,8 +9,11 @@ import AdminLayout from '../../../app/layouts/admin.vue'
 import { BEFORE_SIGN_OUT, SIGN_OUT_WAIT_MS } from '../../../app/utils/sign-out'
 import { SOURCE_CODE_URL } from '../../../shared/site-nav'
 
-// The admin layout's bar (APP-06, #208), against mocked routes. Made-up data only.
+// The admin layout (APP-06, #208): the dashboard's sidebar and top bar, against mocked routes.
+// Made-up data only.
 let signOuts = 0
+let permissions: string[] = []
+let unopened: number | 'unknown' | null = null
 let order: string[] = []
 /** What the stand-in page must finish before signing out; each test can swap it. */
 const finishes = async () => {
@@ -23,7 +27,8 @@ registerEndpoint('/api/admin/me', {
     name: 'Test Organiser',
     address: 'test.organiser@example.org',
     roles: ['secretary'],
-    permissions: [],
+    permissions,
+    safeguardingUnopened: unopened,
     fresh: false,
   })),
 })
@@ -45,6 +50,9 @@ afterEach(() => {
   signOuts = 0
   order = []
   pageWork = finishes
+  permissions = []
+  unopened = null
+  clearNuxtData('admin:me')
 })
 
 /** A page that, like the builder, has work to finish before signing out. */
@@ -81,8 +89,12 @@ describe('the admin layout', () => {
     expect(submit.text()).toBe('Sign out')
     expect(submit.attributes('type')).toBe('submit')
     expect(wrapper.get('main#main h1').text()).toBe('Sample admin page')
-    expect(wrapper.findAll('header a').map((a) => a.attributes('href'))).toEqual(['/', '/admin'])
-    expect(wrapper.get('header nav').attributes('aria-label')).toBe('Admin')
+    // The top bar says where the person is: the overview, as a trail rather than a heading.
+    expect(wrapper.get('header nav').attributes('aria-label')).toBe('You are here')
+    expect(wrapper.findAll('header h1')).toHaveLength(0)
+    // The sidebar's way home, and its one menu.
+    expect(wrapper.find('a[href="/"]').exists()).toBe(true)
+    expect(wrapper.findAll('nav[aria-label="Admin areas"]')).toHaveLength(1)
     // The same AGPL section 13 sentence and address as the public footer (#260, #274).
     expect(wrapper.get('footer').text()).toContain(
       "This website is open source. You can read and reuse the website's source code under the GNU Affero General Public Licence.",
@@ -90,6 +102,43 @@ describe('the admin layout', () => {
     const source = wrapper.findAll('footer a').find((a) => a.text() === "the website's source code")
     expect(source?.attributes('href')).toBe(SOURCE_CODE_URL)
     expect(SOURCE_CODE_URL).toBe('https://github.com/Kinmeet/platform')
+  })
+
+  it('lists only the areas the person may open, grouped by what they are for', async () => {
+    permissions = ['forms.edit', 'submissions.read', 'people.read']
+    const wrapper = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Applications'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/admin',
+      '/admin/hello',
+      '/admin/applications',
+      '/admin/forms/reviews',
+      '/admin/people',
+      '/admin/groups',
+      '/admin/passkey',
+    ])
+    // Say hello, applications and safeguarding are areas of their own; there is no forms entry.
+    expect(menu.text()).toContain('Messages')
+    expect(menu.text()).toContain('People and groups')
+    expect(menu.text()).not.toContain('Safeguarding')
+    expect(menu.find('a[href="/admin/forms"]').exists()).toBe(false)
+  })
+
+  it('shows the safeguarding lead how many items wait unopened, in words as well', async () => {
+    permissions = ['safeguarding.read']
+    unopened = 3
+    const wrapper = await mountLayout()
+    const menu = () => wrapper.get('nav[aria-label="Admin areas"]')
+    await vi.waitFor(() => expect(menu().text()).toContain('Safeguarding'))
+    const link = menu().get('a[href="/admin/safeguarding"]')
+    expect(link.text()).toContain('3 not yet opened')
+  })
+
+  it('shows the trail back to the area of the page', async () => {
+    const wrapper = await mountLayout('/admin/people/new')
+    const trail = wrapper.get('header nav')
+    expect(trail.findAll('a').map((a) => a.attributes('href'))).toEqual(['/admin', '/admin/people'])
   })
 
   it('says the person is still signed in when signing out is refused, and keeps focus', async () => {

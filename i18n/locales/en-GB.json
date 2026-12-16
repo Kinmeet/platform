@@ -1068,6 +1068,47 @@
       "sign_out_failed_title": "Signing out didn't work",
       "sign_out_failed": "Signing out didn't work, so you're still signed in. Try again, or close every window of this browser."
     },
+    "shell": {
+      "sidebar_label": "Admin areas",
+      "home_link": "Kinmeet home page",
+      "admin_badge": "Admin",
+      "breadcrumb_label": "You are here",
+      "groups": {
+        "inbox": "Messages",
+        "safeguarding": "Safeguarding",
+        "people": "People and groups",
+        "sign_in": "Sign-in"
+      },
+      "nav": {
+        "overview": "Overview",
+        "hello": "Say hello",
+        "applications": "Applications",
+        "reviews": "Reviews",
+        "safeguarding": "Safeguarding",
+        "people": "People",
+        "groups": "Groups and teams",
+        "directory": "Directory",
+        "apps": "Apps",
+        "passkey": "Passkey"
+      },
+      "open_menu": "Open the admin menu",
+      "narrow_menu": "Show the menu as icons only"
+    },
+    "overview": {
+      "title": "Overview",
+      "lead": "What needs you today, and the way into each area.",
+      "needs_you": "Needs you",
+      "everything_else": "Everything else",
+      "loading": "Loading",
+      "unknown": "Couldn't load the number",
+      "open_area": "Open {area}",
+      "tiles": {
+        "hello": "Messages kept",
+        "applications": "Waiting for a decision",
+        "reviews": "Waiting for your review",
+        "safeguarding": "Not yet opened"
+      }
+    },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
     "safeguarding_link": "Safeguarding",
