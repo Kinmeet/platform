@@ -55,6 +55,12 @@ describe('file questions', () => {
         { rule: 'type' },
       ])
   })
+  it('refuse a file whose description carries a prototype key', () => {
+    for (const key of ['__proto__', 'constructor']) {
+      const parsed = JSON.parse(`[${JSON.stringify(file(1)).slice(0, -1)},"${key}":{}}]`)
+      expect(issues(q('f', 'file'), parsed), key).toEqual([{ rule: 'type' }])
+    }
+  })
   it('never take more files than the engine allows', () => {
     const many = Array.from({ length: FILE_MAX.files + 1 }, (_, n) => file(n))
     expect(issues(q('f', 'file'), many)).toEqual([
@@ -128,6 +134,11 @@ describe('facts and attributes', () => {
       q('a', 'text.short', { visibleWhen: { left: { fact: 'constructor' }, op: 'answered' } }),
     ])
     expect(evaluate(def, {}, { today, facts: {} }).visible.a).toBe(false)
+    const proto = form([
+      q('a', 'text.short', { visibleWhen: { left: { fact: '__proto__' }, op: 'answered' } }),
+    ])
+    expect(evaluate(proto, {}, { today, facts: {} }).visible.a).toBe(false)
+    expect(evaluate(proto, {}, { today, attributes: {} }).visible.a).toBe(false)
   })
   it('are checked against the names the platform declares, when it declares them', () => {
     const def = form([q('a', 'text.short', { visibleWhen: when({ fact: 'member.active' }) })])

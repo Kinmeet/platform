@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   PATTERN_MAX,
+  STEP_BUDGET,
   checkDefinition,
   evaluate,
   patternFault,
@@ -66,6 +67,20 @@ describe('patterns that could run away are refused', () => {
     // Not starting with ^ means trying again from every place.
     expect(patternFault('.*foo.*', SHORT)).toBe('too-slow')
   })
+  it('counts a bounded repeat by its upper bound, since the engine re-matches its minimum', () => {
+    // Security's review of #339: each took 86 to 550 ms on its worst answer when a bounded repeat
+    // was counted by its range alone.
+    const chain = (repeat: string, times: number) => `^${repeat.repeat(times)}b`
+    expect(patternFault(chain('a{8,9}', 19), SHORT)).toBe('too-slow')
+    expect(patternFault(chain('a{25,34}', 6), SHORT)).toBe('too-slow')
+    expect(patternFault(chain('a{1500,1599}', 3), LONG)).toBe('too-slow')
+    expect(patternFault(chain('a{800,809}', 6), LONG)).toBe('too-slow')
+  })
+  it('keeps the budget small enough that one response with many checked answers stays cheap', () => {
+    // A repeating group can run a pattern up to 20 times per question, so each run must be cheap.
+    expect(STEP_BUDGET).toBe(100_000)
+    expect(patternFault('^a{0,9}a{0,9}a{0,9}a{0,9}a{0,9}a{0,9}b', SHORT)).toBe('too-slow')
+  })
   it('allows ordinary patterns', () => {
     for (const source of [
       '^[A-Z]{2}\\d{6}$',
@@ -76,6 +91,12 @@ describe('patterns that could run away are refused', () => {
       '^KM-[0-9]{4}$',
     ])
       expect(patternFault(source, SHORT), source).toBeNull()
+    for (const source of [
+      '^[A-Z]{2}\\d{6}[A-D]$',
+      '^[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}$',
+      '^\\d{4}-\\d{2}-\\d{2}$',
+    ])
+      expect(patternFault(source, LONG), source).toBeNull()
     expect(patternFault('\\bmeet\\b', LONG)).toBeNull()
     expect(patternFault('^\\d+$', LONG)).toBeNull()
   })

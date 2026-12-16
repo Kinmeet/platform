@@ -88,8 +88,11 @@ const COVERS: Record<FieldType, readonly QuestionType[]> = {
   confirm: ['consent'],
 }
 
-/** Question types where people write their own words. A form with any needs "pass to safeguarding" (SG6). */
-const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long']
+/**
+ * Question types where people send their own words or content. A form with any needs "pass to
+ * safeguarding" (SG6). A file is whatever the person chose to send, so it counts too.
+ */
+const FREE_TEXT: readonly QuestionType[] = ['text.short', 'text.long', 'file']
 
 /**
  * The least sensitive data class each question type may carry (FE-02). The class decides how an
@@ -108,7 +111,8 @@ const MINIMUM_CLASS: Partial<Record<QuestionType, DataClass>> = {
   phone: 'personal',
   url: 'personal',
   address: 'personal',
-  file: 'personal',
+  // A file is free content like long text, so the same floor (SG6).
+  file: 'free-text',
 }
 
 /** Where a class sits from least (`public`) to most (`special`) sensitive. */

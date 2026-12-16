@@ -89,6 +89,7 @@ describe('the purpose decides what may be asked', () => {
     }
     expect(hasFreeText(form([q('a', 'choice.single', { allowOther: true })]))).toBe(true)
     expect(hasFreeText(form([q('a', 'yesno')]))).toBe(false)
+    expect(hasFreeText(form([q('a', 'file')]))).toBe(true)
   })
 })
 
@@ -127,8 +128,9 @@ describe('a question is never marked less sensitive than its type (FE-02)', () =
     ).toEqual([])
   })
   it('names a minimum for every type where people write or give details', () => {
-    expect(minimumClass('text.long')).toBe('free-text')
-    for (const type of ['text.short', 'email', 'phone', 'url', 'address', 'file'] as const)
+    // A file is whatever the person chose to send, so it is treated like their own words (SG6).
+    for (const type of ['text.long', 'file'] as const) expect(minimumClass(type)).toBe('free-text')
+    for (const type of ['text.short', 'email', 'phone', 'url', 'address'] as const)
       expect(minimumClass(type)).toBe('personal')
     for (const type of ['yesno', 'choice.single', 'consent', 'number'] as const)
       expect(minimumClass(type)).toBe('public')
@@ -657,8 +659,8 @@ describe('the features brought back stay behind the policy (ADR-0011 amendment, 
     for (const purpose of Object.values(purposes))
       expect(purpose.fieldTypes as readonly string[]).not.toContain('file')
   })
-  it('refuses a file question below personal', () => {
-    expect(codes(form([q('f', 'file', { dataClass: 'internal' })]), staffOnly)).toContain(
+  it('refuses a file question below free-text', () => {
+    expect(codes(form([q('f', 'file', { dataClass: 'personal' })]), staffOnly)).toContain(
       'class-below-minimum@f',
     )
   })
