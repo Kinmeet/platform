@@ -23,7 +23,7 @@ import {
   reviewPlace,
   type SealedDb,
 } from '../../../../server/forms/sealing'
-import { reviewCommentsFor } from '../../../../server/forms/reviews'
+import { reviewCommentsFor, unlinkSecretStatements } from '../../../../server/forms/reviews'
 import { EDITOR, SECOND, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { SEALING_ENV, TEST_BLIND_INDEX_KEY, sealedDb } from '../../helpers/sealed-db'
 
@@ -70,18 +70,23 @@ async function everythingStored(responseId: string): Promise<string> {
  * A review round on a response with one submitted review, its name and comment sealed, or marked
  * as left in clear as migration 0016 leaves a review stored before it.
  */
-async function reviewed(sdb: SealedDb, responseId: string, { legacy = false } = {}) {
-  const round = crypto.randomUUID()
+async function reviewed(
+  sdb: SealedDb,
+  responseId: string,
+  { legacy = false, withComment = true, round = crypto.randomUUID() } = {},
+) {
   const reviewer = `mail:usr_${crypto.randomUUID().slice(0, 8)}`
   const name = legacy
     ? `${CLEAR_MARK}${REVIEWER}`
     : await seal(sdb.keys, reviewPlace(round, reviewer, 'reviewer_name'), REVIEWER)
-  const comment = legacy
-    ? `${CLEAR_MARK}${COMMENT}`
-    : await seal(sdb.keys, reviewPlace(round, reviewer, 'comment'), COMMENT)
+  const comment = !withComment
+    ? null
+    : legacy
+      ? `${CLEAR_MARK}${COMMENT}`
+      : await seal(sdb.keys, reviewPlace(round, reviewer, 'comment'), COMMENT)
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at, closed_at)
+      `INSERT OR IGNORE INTO forms_review_rounds (id, response_id, stage, opened_at, closed_at)
        VALUES (?, ?, 'chatting', ?, ?)`,
     ).bind(round, responseId, NOW, NOW),
     env.DB.prepare(
@@ -173,24 +178,56 @@ describe('what the database holds', () => {
       'envelope_open_failed',
     )
 
-    // A comment moved to another reviewer in the same round, or to another column, won't open.
+    // A comment copied to another reviewer's row in the same round won't open; that reviewer's
+    // own name, which is untouched, still does (Kit, #269).
     const e = await stored(sdb)
-    await reviewed(sdb, e.id)
-    expect(await reviewCommentsFor(sdb, e.id)).toEqual([
+    const first = await reviewed(sdb, e.id)
+    const second = await reviewed(sdb, e.id, { round: first.round, withComment: false })
+    await env.DB.prepare(
+      `UPDATE forms_reviews SET comment = (SELECT comment FROM forms_reviews WHERE reviewer = ?)
+       WHERE reviewer = ?`,
+    )
+      .bind(first.reviewer, second.reviewer)
+      .run()
+    const own = await env.DB.prepare(`SELECT reviewer_name FROM forms_reviews WHERE reviewer = ?`)
+      .bind(second.reviewer)
+      .first<{ reviewer_name: string }>()
+    expect(
+      await open(
+        sdb.keys,
+        reviewPlace(first.round, second.reviewer, 'reviewer_name'),
+        own!.reviewer_name,
+      ),
+    ).toBe(REVIEWER)
+    await expect(reviewCommentsFor(sdb, e.id)).rejects.toThrow('envelope_open_failed')
+
+    // A comment moved into the name column of its own row, reviewer unchanged, won't open as a name.
+    const f = await stored(sdb)
+    const mine = await reviewed(sdb, f.id)
+    expect(await reviewCommentsFor(sdb, f.id)).toEqual([
       { reviewer: REVIEWER, stage: 'chatting', comment: COMMENT },
     ])
-    await env.DB.prepare(
-      `UPDATE forms_reviews SET reviewer = 'mail:usr_another' WHERE response_id = ?`,
+    await env.DB.prepare(`UPDATE forms_reviews SET reviewer_name = comment WHERE reviewer = ?`)
+      .bind(mine.reviewer)
+      .run()
+    const swapped = await env.DB.prepare(
+      `SELECT reviewer_name, comment FROM forms_reviews WHERE reviewer = ?`,
     )
-      .bind(e.id)
-      .run()
-    await expect(reviewCommentsFor(sdb, e.id)).rejects.toThrow('envelope_open_failed')
-    await env.DB.prepare(`UPDATE forms_reviews SET reviewer_name = comment WHERE response_id = ?`)
-      .bind(e.id)
-      .run()
-    await expect(reviewCommentsFor(sdb, e.id)).rejects.toThrow('envelope_open_failed')
-    await env.DB.prepare(`DELETE FROM forms_responses WHERE id IN (?, ?, ?, ?, ?)`)
-      .bind(a.id, b.id, c.id, d.id, e.id)
+      .bind(mine.reviewer)
+      .first<{ reviewer_name: string; comment: string }>()
+    expect(
+      await open(sdb.keys, reviewPlace(mine.round, mine.reviewer, 'comment'), swapped!.comment),
+    ).toBe(COMMENT)
+    await expect(
+      open(
+        sdb.keys,
+        reviewPlace(mine.round, mine.reviewer, 'reviewer_name'),
+        swapped!.reviewer_name,
+      ),
+    ).rejects.toThrow('envelope_open_failed')
+    await expect(reviewCommentsFor(sdb, f.id)).rejects.toThrow('envelope_open_failed')
+    await env.DB.prepare(`DELETE FROM forms_responses WHERE id IN (?, ?, ?, ?, ?, ?)`)
+      .bind(a.id, b.id, c.id, d.id, e.id, f.id)
       .run()
   })
 
@@ -279,6 +316,54 @@ describe('data left in clear by migration 0016', () => {
     expect(isSealed(row!.comment)).toBe(true)
     expect(await everythingStored(id)).not.toContain(COMMENT)
     expect(await reviewCommentsFor(sdb, id)).toEqual(before)
+  })
+
+  it('seals the name on a review with no comment, and leaves the comment empty', async () => {
+    const sdb = await sealedDb(env.DB)
+    const { id } = await stored(sdb)
+    const { round, reviewer } = await reviewed(sdb, id, { legacy: true, withComment: false })
+    for (let i = 0; i < 20; i++) if ((await resealForms(sdb)).reviews === 0) break
+    const row = await env.DB.prepare(
+      `SELECT reviewer_name, comment FROM forms_reviews WHERE response_id = ?`,
+    )
+      .bind(id)
+      .first<{ reviewer_name: string; comment: string | null }>()
+    expect(isSealed(row!.reviewer_name)).toBe(true)
+    expect(row?.comment).toBeNull()
+    expect(
+      await open(sdb.keys, reviewPlace(round, reviewer, 'reviewer_name'), row!.reviewer_name),
+    ).toBe(REVIEWER)
+  })
+
+  it('seals the placeholder name a secret vote is left with once unlinked', async () => {
+    const sdb = await sealedDb(env.DB)
+    const { id } = await stored(sdb)
+    await reviewed(sdb, id)
+    // The round is closed, so unlinking rewrites the vote under a random `secret:` reviewer.
+    await env.DB.batch(unlinkSecretStatements(env.DB, id, 'chatting', NOW))
+    const unlinked = await env.DB.prepare(
+      `SELECT round_id, reviewer, reviewer_name FROM forms_reviews WHERE response_id = ?`,
+    )
+      .bind(id)
+      .first<{ round_id: string; reviewer: string; reviewer_name: string }>()
+    expect(unlinked?.reviewer).toMatch(/^secret:/)
+    expect(unlinked?.reviewer_name).toBe(`${CLEAR_MARK}-`)
+
+    for (let i = 0; i < 20; i++) if ((await resealForms(sdb)).reviews === 0) break
+    const after = await env.DB.prepare(
+      `SELECT reviewer_name FROM forms_reviews WHERE id IN
+      (SELECT id FROM forms_reviews WHERE response_id = ?)`,
+    )
+      .bind(id)
+      .first<{ reviewer_name: string }>()
+    expect(isSealed(after!.reviewer_name)).toBe(true)
+    expect(
+      await open(
+        sdb.keys,
+        reviewPlace(unlinked!.round_id, unlinked!.reviewer, 'reviewer_name'),
+        after!.reviewer_name,
+      ),
+    ).toBe('-')
   })
 
   it('never overwrites a review changed since the job read it', async () => {
