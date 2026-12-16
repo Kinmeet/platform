@@ -14,6 +14,11 @@ import { groupScopedRoles, p4Roles, type P4Role } from '../privacy/roles'
 export const permissions = [
   'forms.create',
   'forms.edit',
+  /**
+   * Reads a form's live version and the version waiting for approval, with its problems and
+   * revision, so a second approver sees what they approve (M0 audit SRV-02). Saves nothing.
+   */
+  'forms.review',
   /** Changes the live site, so it needs a fresh passkey check. */
   'forms.publish',
   /** The second approval; forms checks it is a different person. Fresh. */
@@ -131,6 +136,7 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
   secretary: [
     'forms.create',
     'forms.edit',
+    'forms.review',
     'forms.publish',
     'submissions.read',
     'submissions.move',
@@ -147,7 +153,9 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'directory.read',
   ],
   treasurer: ['directory.read'],
+  // A reader of trustee applications (P4, purposes.ts), so it may read responses.
   safeguarding_lead: [
+    'submissions.read',
     'safeguarding.read',
     'safeguarding.hand_over',
     'audit.read',
@@ -155,7 +163,10 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'people.suspend',
     'directory.read',
   ],
+  // Reviews what it approves. Records an outcome only on forms whose readers include one of the
+  // person's roles, such as the chair, which P4 gives to a trustee.
   trustee: [
+    'forms.review',
     'forms.approve_second',
     'submissions.decide',
     'people.read',
@@ -165,7 +176,15 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'passkeys.reset',
     'directory.read',
   ],
-  chair: ['audit.read', 'directory.read', 'apps.manage'],
+  // A reader of trustee applications (P4, purposes.ts), which have free text, so it can pass a
+  // disclosure to the safeguarding lead (SG6). It cannot read handed-over items.
+  chair: [
+    'submissions.read',
+    'safeguarding.hand_over',
+    'audit.read',
+    'directory.read',
+    'apps.manage',
+  ],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
 }

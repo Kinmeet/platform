@@ -49,7 +49,7 @@ async function stored(sdb: SealedDb) {
   const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE submission_id = ?`)
     .bind(submissionId)
     .first<{ id: string }>()
-  const decider = { id: SECOND, canDecide: true }
+  const decider = { id: SECOND, canMove: true, canDecide: true }
   await moveResponse(sdb, version, row!.id, { transition: 'chat', reason: null }, decider, NOW)
   await moveResponse(sdb, version, row!.id, { transition: 'appoint', reason: REASON }, decider, NOW)
   return { form, version, id: row!.id }
