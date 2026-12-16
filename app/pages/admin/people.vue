@@ -104,11 +104,15 @@ const filters = computed(() =>
 )
 
 const opened = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
-// Closing a person's slide-over puts focus back on their row, where the person was.
+// Closing a person's slide-over puts focus back on their row, where the person was. If an action
+// took them out of the list shown (closed under Everyone, suspended under Active), focus goes to
+// the page's heading instead of being lost (Robin and Theo, #401).
+const heading = ref<HTMLElement | null>(null)
 watch(opened, async (now, before) => {
   if (now || !before) return
   await nextTick()
-  document.querySelector<HTMLElement>(`[data-person="${CSS.escape(before)}"]`)?.focus()
+  const row = document.querySelector<HTMLElement>(`[data-person="${CSS.escape(before)}"]`)
+  ;(row ?? heading.value)?.focus()
 })
 const personLink = (id: string) => ({ path: `/admin/people/${id}`, query: route.query })
 const addLink = computed(() => ({ path: '/admin/people/new', query: route.query }))
@@ -118,7 +122,7 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
   <div class="admin-page">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="min-w-0 max-w-3xl">
-        <h1>{{ t('admin.people.title') }}</h1>
+        <h1 ref="heading" tabindex="-1">{{ t('admin.people.title') }}</h1>
         <p class="mt-2 text-muted">{{ t('admin.people.lead') }}</p>
       </div>
       <UButton
@@ -174,28 +178,31 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
       </div>
 
       <div v-if="shown.length > 0" class="admin-table-scroll">
-        <table class="forms-table people-table">
+        <table class="forms-table people-table" role="table">
           <caption class="sr-only">
             {{
               t('admin.people.caption')
             }}
           </caption>
-          <thead>
-            <tr>
-              <th scope="col">{{ t('admin.people.name') }}</th>
-              <th scope="col">{{ t('admin.people.status_heading') }}</th>
-              <th scope="col">{{ t('admin.people.roles_heading') }}</th>
-              <th scope="col">{{ t('admin.people.groups_heading') }}</th>
-              <th scope="col" class="admin-number">{{ t('admin.people.last_sign_in') }}</th>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{{ t('admin.people.name') }}</th>
+              <th scope="col" role="columnheader">{{ t('admin.people.status_heading') }}</th>
+              <th scope="col" role="columnheader">{{ t('admin.people.roles_heading') }}</th>
+              <th scope="col" role="columnheader">{{ t('admin.people.groups_heading') }}</th>
+              <th scope="col" role="columnheader" class="admin-number">
+                {{ t('admin.people.last_sign_in') }}
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             <tr
               v-for="person in shown"
               :key="person.id"
+              role="row"
               :class="{ 'people-table__open': opened === person.id }"
             >
-              <th scope="row">
+              <th scope="row" role="rowheader">
                 <NuxtLink
                   :to="personLink(person.id)"
                   :data-person="person.id"
@@ -212,14 +219,14 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
                   <template v-else>{{ t('admin.people.kinds.own_email') }}</template>
                 </span>
               </th>
-              <td :data-label="t('admin.people.status_heading')">
+              <td role="cell" :data-label="t('admin.people.status_heading')">
                 <UBadge
                   variant="subtle"
                   :color="peopleStatusColour[person.status]"
                   :label="t(`admin.people.statuses.${person.status}`)"
                 />
               </td>
-              <td :data-label="t('admin.people.roles_heading')">
+              <td role="cell" :data-label="t('admin.people.roles_heading')">
                 <span v-if="person.roles.length === 0" class="text-muted">{{
                   t('admin.people.no_roles')
                 }}</span>
@@ -227,7 +234,7 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
                   <li v-for="held in person.roles" :key="held.id">{{ roleText(held) }}</li>
                 </ul>
               </td>
-              <td :data-label="t('admin.people.groups_heading')">
+              <td role="cell" :data-label="t('admin.people.groups_heading')">
                 <span v-if="person.groups.length === 0" class="text-muted">{{
                   t('admin.people.no_groups')
                 }}</span>
@@ -240,7 +247,7 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
                   </li>
                 </ul>
               </td>
-              <td class="admin-number" :data-label="t('admin.people.last_sign_in')">
+              <td role="cell" class="admin-number" :data-label="t('admin.people.last_sign_in')">
                 <span v-if="person.lastSignInAt">{{ adminDay(person.lastSignInAt) }}</span>
                 <span v-else class="text-muted">{{ t('admin.people.person.never') }}</span>
               </td>

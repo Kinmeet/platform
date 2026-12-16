@@ -131,27 +131,43 @@ const roleItems = computed(() =>
 const groupItems = computed(() =>
   localGroups.value.map((group) => ({ value: group.id, label: group.name })),
 )
-const roleSelect = useTemplateRef<{ $el: HTMLElement }>('roleSelect')
+const grantButton = useTemplateRef<{ $el: HTMLElement }>('grantButton')
+// A missing role or group is shown on its field, not in the notice at the top (Robin, #401).
+const grantProblem = ref<'role_unknown' | 'role_needs_scope' | null>(null)
+const grantFieldError = (code: 'role_unknown' | 'role_needs_scope') =>
+  grantProblem.value === code ? peopleRefusal(code, { t, te }) : undefined
+// A select's root element isn't its button, so the button is found by the id the field gives it.
+const focusSelect = (id: string) => document.getElementById(id)?.focus()
 
 async function startGranting() {
   granting.value = true
   await nextTick()
-  roleSelect.value?.$el.querySelector<HTMLElement>('button, input')?.focus()
+  focusSelect('grant-role')
 }
 function stopGranting() {
   granting.value = false
+  grantProblem.value = null
   role.value = undefined
   scope.value = undefined
   approvalRef.value = ''
 }
+// Cancel removes the form, Cancel included, so focus goes back to the button that opened it.
+async function cancelGranting() {
+  stopGranting()
+  await nextTick()
+  grantButton.value?.$el.focus()
+}
 
 async function grant() {
+  grantProblem.value = null
   if (!role.value) {
-    said.value = { ok: false, code: 'role_unknown' }
+    grantProblem.value = 'role_unknown'
+    focusSelect('grant-role')
     return
   }
   if (needsGroup.value && !scope.value) {
-    said.value = { ok: false, code: 'role_needs_scope' }
+    grantProblem.value = 'role_needs_scope'
+    focusSelect('grant-scope')
     return
   }
   const ok = await act(
@@ -242,6 +258,7 @@ function afterDialog() {
           />
           <UButton
             v-if="can('roles.grant') && roleItems.length > 0 && !granting"
+            ref="grantButton"
             size="sm"
             variant="outline"
             icon="i-lucide-plus"
@@ -338,9 +355,14 @@ function afterDialog() {
             @submit.prevent="grant"
           >
             <h4>{{ t('admin.people.person.grant_heading') }}</h4>
-            <UFormField :label="t('admin.people.person.role')" name="role" required>
+            <UFormField
+              :label="t('admin.people.person.role')"
+              :error="grantFieldError('role_unknown')"
+              name="role"
+              required
+            >
               <USelect
-                ref="roleSelect"
+                id="grant-role"
                 v-model="role"
                 :items="roleItems"
                 :placeholder="t('admin.people.person.choose')"
@@ -351,10 +373,12 @@ function afterDialog() {
               v-if="needsGroup"
               :label="t('admin.people.person.group')"
               :help="t('admin.people.person.group_help')"
+              :error="grantFieldError('role_needs_scope')"
               name="scope"
               required
             >
               <USelect
+                id="grant-scope"
                 v-model="scope"
                 :items="groupItems"
                 :placeholder="t('admin.people.person.choose')"
@@ -382,7 +406,7 @@ function afterDialog() {
                 size="sm"
                 variant="outline"
                 :label="t('admin.people.person.cancel')"
-                @click="stopGranting"
+                @click="cancelGranting"
               />
             </div>
           </form>

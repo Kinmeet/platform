@@ -1256,11 +1256,9 @@
         "helper": "Helper"
       },
       "role_in_group": "{role} in {group}",
-      "managed_address": "{mailbox}{'@'}",
       "manager": "manager",
       "try_again": "Try again",
       "confirm": "Confirm it's you with your passkey",
-      "back": "Back to people",
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
@@ -1299,12 +1297,10 @@
         "title": "Add a person",
         "lead": "They start as invited, and become active the first time they sign in. Add their roles on their page afterwards.",
         "kind": "Kind of account",
-        "kind_help": "Anyone with frequent or sensitive access needs a Kinmeet address and a passkey. Helpers can use their own email address.",
         "managed": "A Kinmeet address, signing in with a passkey",
         "own_email": "Their own email address, as a helper",
         "name_help": "The name they go by in the community, never their legal name.",
         "mailbox": "Kinmeet address",
-        "mailbox_help": "The part before the {'@'}, such as sam for sam{'@'}{domain}.",
         "address": "Their email address",
         "address_help": "The address they gave when they applied. It is used only for signing in.",
         "submit": "Add this person",
@@ -1350,9 +1346,6 @@
         "grant": "Give this role",
         "granted": "The role has been given.",
         "choose": "Choose…",
-        "link_heading": "Passkey link",
-        "link_lead_first": "They need a link to set up their first passkey. A new link replaces any earlier one.",
-        "link_lead_recovery": "If they have lost their passkey, give them a new link. When they use it, every passkey they had stops working.",
         "make_link": "Make a new passkey link",
         "making": "Making the link…",
         "account_heading": "Suspend or close",
@@ -1380,7 +1373,7 @@
         "close_title": "Close {name}'s account?",
         "keep": "Keep the account"
       },
-      "caption": "Everyone with an account, with their kind of account, status, roles and groups",
+      "caption": "Everyone with an account, with how they sign in, status, roles, groups and when they last signed in",
       "filter_label": "Show",
       "filters": {
         "all": "Everyone",

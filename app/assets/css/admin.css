@@ -541,8 +541,10 @@
     align-items: start;
     justify-items: start;
   }
+  /* Shown on screen only: the cell's column header already names it to a screen reader (Robin, #401). */
   .admin-shell .people-table td::before {
     content: attr(data-label);
+    content: attr(data-label) / '';
     color: var(--colour-text-muted);
     font-size: var(--text-small);
   }
