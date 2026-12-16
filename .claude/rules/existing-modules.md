@@ -14,10 +14,10 @@ Source: the Head of Delivery, following the founder's feedback that we were hand
   - is unmaintained (no release or commit activity in the last year, or open security issues);
   - pulls in a large dependency tree for a small need;
   - conflicts with a made decision (F, SG, S, P or an ADR).
-- **Say what you found in the PR description**, under "Existing modules checked":
+- **For a PR that adds a feature or a dependency, say what you found in the PR description**, under "Existing modules checked":
   - the module or built-in feature adopted; or
   - each candidate considered and why it was rejected; or
   - "None found", with where you looked.
-- **A PR that builds a feature without that section is not done.**
+- **A PR that builds a feature without that section is not done.** Fixes, refactors, docs and copy changes don't need it.
 - **Adding a module is adding a dependency.** It is pinned in `bun.lock`, and the PR description gives the reason, as `security.md` requires. A non-obvious choice between candidates gets an ADR.
 - If an existing feature could be replaced by a module you find, open an issue rather than widening your PR.

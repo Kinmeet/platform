@@ -1,6 +1,6 @@
 # Record a review verdict as the reviewer bot
 
-- **Who may do this:** a reviewer persona (Tech Lead, Security, Privacy and Safeguarding, Accessibility, Test) who has finished a review. Never the builder of the pull request.
+- **Who may do this:** a reviewer persona the change needs (see Reviews in `.claude/rules/git-and-prs.md`) who has finished a review. Never the builder of the pull request.
 - **Access needed:** permission to run workflows on Kinmeet/platform. The bot's token is the Actions secret `REVIEWER_TOKEN`; nobody handles its value.
 - **Time needed:** a minute.
 - **Last tested:** not yet (needs the secret; see "Before you start").

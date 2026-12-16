@@ -46,12 +46,14 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 4. Terminology in all user-facing text: "all-ages" (never SFW/NSFW), "local group" or "group" (never chapter), "meet" (never moot), never name or compare other communities. British English everywhere, code comments included.
 5. Encrypted areas (safeguarding, password vault) are never readable by the server or the developer (P5). Nothing in M2c goes live with real data before the human outside security review.
 6. Live releases need the founder's approval. Staging deploys are automatic.
-7. Decisions in the F, SG, S and P documents are followed. A conflict found while building goes to the Head of Delivery as a question, not a silent change.
+7. Decisions in the F, SG, S and P documents are followed. A conflict found while building goes to the founder as a question, not a silent change.
 8. Never skip, disable or weaken a test to get green.
 
 **Update, 26 October 2026 (the founder's decisions on #36 and #95):** until the M2c sunset, handed-over disclosures are kept in the `safeguarding_items` table of the main D1, encrypted in the Worker with a key held as the `SAFEGUARDING_KEY` secret. This is a recorded exception to rule 5, because live code can decrypt them. Agents never query, change or export that table on a real database, and never see, set or rotate the live key, which only the founder holds. Before the first public form opens, the agents' Cloudflare access becomes read-only for Workers, Workers Builds, Access and D1 (go-live condition 6), so only reviewed code reaching the founder's `live` branch can run on live. A Time Travel restore of a live database is founder-only, because it also changes the safeguarding records. See [the safeguarding data rule](../.claude/rules/safeguarding-data.md).
 
 ## 4. Team structure
+
+**Update, 16 December 2026 (the founder):** while the founder is the only admin, the Engineering Manager and Head of Delivery steps below are paused. The thread that builds a pull request merges it, questions go straight to the founder, and reviews are risk-based ([git-and-prs](../.claude/rules/git-and-prs.md#reviews)). See "Early-stage settings" in `CLAUDE.md` for what brings them back.
 
 **Update, 25 October 2026 (the founder):** every team member is a named persona with their own working session. See [personas.md](personas.md) for names, handles, roles, reporting lines and attribution rules. Builders and reviewers are now personas that sit idle until assigned, rather than one-off subagents (personas may still use subagents for parallel chunks). Where this section says "hire", read "assign to the persona".
 
@@ -94,6 +96,8 @@ _Historical: the plan from October 2026. The current plan is in [docs/plan/](pla
 ## 8. Standing go-ahead from the founder (28 October 2026)
 
 The founder has given a standing go-ahead for **anything non-destructive**, and for destructive actions that **undo a temporary test** (for example deleting a probe branch, a throwaway Preview or made-up test data). When a session's permission check asks, quote this go-ahead.
+
+**Update, 16 December 2026:** the go-ahead also covers updating a pull request's branch, enabling auto-merge, squash-merging a pull request into `main` once its reviews are approved, its review threads are resolved and CI is green, and resolving review threads (a reviewer their own, a builder one they have fixed).
 
 These still need the founder each time:
 
