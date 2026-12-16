@@ -1,8 +1,9 @@
 /**
- * The volunteer directory (#234), read once in the browser and shared by the people page and the
- * groups page. The server sends community names, roles and groups only (firm rule 3, P3), and
+ * The volunteer directory (#234), read once in the browser and shared by the directory page and
+ * the org chart. The server sends community names, roles and groups only (firm rule 3, P3), and
  * checks `directory.read` on every call.
  */
+import { reportingLines } from '#shared/directory/reporting'
 
 export interface DirectoryGroupRef {
   id: string
@@ -60,5 +61,40 @@ export function useDirectory() {
       : role
   }
 
-  return { ...fetched, refusal, refusalText, roleTitle }
+  /** Who reports to whom, worked out from group managers and nesting (shared/directory). */
+  const lines = computed(() =>
+    fetched.data.value
+      ? reportingLines(fetched.data.value.people, fetched.data.value.groups)
+      : reportingLines([], []),
+  )
+  const personById = computed(
+    () => new Map((fetched.data.value?.people ?? []).map((person) => [person.id, person])),
+  )
+  const groupById = computed(
+    () => new Map((fetched.data.value?.groups ?? []).map((group) => [group.id, group])),
+  )
+  /** A group and every group inside it, at any depth. */
+  function groupAndInside(groupId: string): Set<string> {
+    const found = new Set<string>([groupId])
+    const queue = [groupId]
+    while (queue.length > 0) {
+      for (const child of groupById.value.get(queue.shift()!)?.subgroups ?? []) {
+        if (found.has(child.id)) continue
+        found.add(child.id)
+        queue.push(child.id)
+      }
+    }
+    return found
+  }
+
+  return {
+    ...fetched,
+    refusal,
+    refusalText,
+    roleTitle,
+    lines,
+    personById,
+    groupById,
+    groupAndInside,
+  }
 }

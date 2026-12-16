@@ -75,21 +75,44 @@ test('The directory shows active colleagues by community name, role and group on
   await expect(table.getByRole('rowheader', { name: 'Test Birch' })).toBeVisible()
   // The role comes from the team that Sample Group sits inside.
   await expect(table.getByText('Central team').first()).toBeVisible()
-  await expect(table.getByRole('link', { name: 'Sample Group (manager)' })).toBeVisible()
   // Suspended people are left out, and no sign-in address is ever shown.
   await expect(page.getByText('Test Suspended')).toHaveCount(0)
   await expect(page.locator('main')).not.toContainText('@')
   await expectNoAxeFailures(page)
 
-  await page.getByRole('main').getByRole('link', { name: 'Groups and teams' }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/admin/directory/groups')
-  const sample = page.getByRole('region', { name: /Sample Group/ })
-  await expect(sample.getByRole('link', { name: 'All group volunteers' })).toBeVisible()
-  await expect(sample.getByText('Test Ash')).toBeVisible()
-  await expect(sample.getByText('Test Birch')).toBeVisible()
-  const team = page.getByRole('region', { name: /All group volunteers/ })
-  await expect(team.getByRole('link', { name: 'Sample Group' })).toBeVisible()
+  // A group: who manages it above its members, and who each member reports to.
+  const groups = page.getByRole('navigation', { name: 'Groups' })
+  await groups.getByRole('link', { name: /^Sample Group\s*2 people$/ }).click()
+  await expect(page).toHaveURL((url) => url.searchParams.get('group') === 'sample')
+  await expect(page.getByRole('heading', { level: 2, name: 'Sample Group' })).toBeVisible()
+  await expect(groups.locator('[aria-current="page"]')).toHaveCount(1)
+  await expect(groups.locator('[aria-current="page"]')).toHaveAttribute(
+    'href',
+    '/admin/directory?group=sample',
+  )
+  const managers = page.getByRole('region', { name: 'Managed by' })
+  await expect(managers.getByRole('button', { name: /Test Ash/ })).toBeVisible()
+  const members = page.getByRole('region', { name: 'Members' })
+  const birch = members.getByRole('row', { name: /Test Birch/ })
+  await expect(birch.getByRole('cell', { name: 'Test Ash' })).toBeVisible()
   await expectNoAxeFailures(page)
+
+  // Search narrows the list and says how many it shows.
+  await page.getByRole('searchbox', { name: 'Search Sample Group' }).fill('Birch')
+  await expect(page.getByText('Showing 1 of 2')).toBeVisible()
+
+  // A person opens in a slide-over, with their reporting line.
+  await members.getByRole('button', { name: 'Test Birch' }).click()
+  const profile = page.getByRole('dialog', { name: 'Test Birch' })
+  await expect(profile.getByRole('button', { name: 'Test Ash' }).first()).toBeVisible()
+  await expect(profile).not.toContainText('@')
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(profile).toHaveCount(0)
+
+  // A group nobody manages says so.
+  await groups.getByRole('link', { name: /^All group volunteers\s*\d+ people$/ }).click()
+  await expect(page.getByText('Nobody manages All group volunteers yet.')).toBeVisible()
 })
 
 test('the dashboard sidebar names the areas, and on a phone it opens from the top bar', async ({
