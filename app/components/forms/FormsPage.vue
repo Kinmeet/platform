@@ -50,6 +50,8 @@ defineSlots<{
   before?: (props: { hasForm: boolean }) => unknown
   /** More for the page once the answers are kept: next steps, a way to send another. */
   sent?: (props: { again: () => void }) => unknown
+  /** A note under the answers on the "check and send" step, such as where they go (#310). */
+  'review-note'?: () => unknown
 }>()
 
 interface OpenForm {
@@ -306,6 +308,9 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
                 ref="turnstile"
                 :action="form.slug"
               />
+            </template>
+            <template v-if="$slots['review-note']" #review-note>
+              <slot name="review-note" />
             </template>
             <template #ended="{ stored }">
               <slot v-if="stored" name="sent" :again="again" />
