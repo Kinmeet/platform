@@ -75,6 +75,8 @@ export function buildPublicRoutes(content: PublishedContent): PublicRoute[] {
     { path: '/passkey/confirm', form: false },
     // A sign-in to a registered app that can't go ahead (#233). Not indexed.
     { path: '/oauth/blocked', form: false },
+    // Where an email sign-in link lands (#232); it uses the link only when the button is pressed. Not indexed.
+    { path: '/sign-in-link', form: false },
     // Say hello (#14): the spam check loads with the page (S5).
     { path: '/say-hello', form: true },
     // Each draftable page, once it's published.

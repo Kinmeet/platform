@@ -99,3 +99,4 @@ export type IdentityErrorCode =
   | 'cannot_sign_in'
   | 'enrolment_link_invalid'
   | 'enrolment_not_for_own_email'
+  | 'email_link_invalid'
