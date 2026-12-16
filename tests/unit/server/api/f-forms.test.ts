@@ -1098,6 +1098,32 @@ describe('admin routes on responses', () => {
     expect(JSON.stringify(got.body)).not.toContain('Sample Fox')
   })
 
+  it('treats a response past its deletion date as gone on every route that looks it up', async () => {
+    // responseOf filters on delete_after, so the detail read and a move find nothing before the
+    // daily job runs (Kit, #347).
+    const { id, rid } = await answered()
+    await env.DB.prepare(
+      `UPDATE forms_responses SET received_at = unixepoch() - 100, delete_after = unixepoch() - 1 WHERE id = ?`,
+    )
+      .bind(rid)
+      .run()
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const at = `/api/admin/f/${id}/responses/${rid}`
+    expect((await call('GET', at, { session: secretary })).status).toBe(404)
+    expect(
+      (await call('POST', `${at}/move`, { session: secretary, body: { transition: 'chat' } }))
+        .status,
+    ).toBe(404)
+    const row = await env.DB.prepare(`SELECT stage FROM forms_responses WHERE id = ?`)
+      .bind(rid)
+      .first<{ stage: string }>()
+    expect(row?.stage).toBe('received')
+    const audited = await env.DB.prepare(`SELECT count(*) AS n FROM audit_log WHERE target_id = ?`)
+      .bind(rid)
+      .first<{ n: number }>()
+    expect(audited?.n).toBe(0)
+  })
+
   it('refuses to export to a reader without the right to', async () => {
     const { id } = await answered(
       { definition: withDecision, settings: helloSettings },
@@ -2160,6 +2186,20 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     expect((await call('GET', '/api/admin/f/reviews', { session: a })).body.reviews).toMatchObject([
       { responseId: rid },
     ])
+  })
+
+  it('drops a response from the queue once it is past its deletion date (Ezra, #347)', async () => {
+    const { rid } = await received(marked)
+    const a = await reviewer('expireda')
+    expect((await call('GET', '/api/admin/f/reviews', { session: a })).body.reviews).toMatchObject([
+      { responseId: rid },
+    ])
+    await env.DB.prepare(
+      `UPDATE forms_responses SET received_at = unixepoch() - 100, delete_after = unixepoch() - 1 WHERE id = ?`,
+    )
+      .bind(rid)
+      .run()
+    expect((await call('GET', '/api/admin/f/reviews', { session: a })).body.reviews).toEqual([])
   })
 
   it('drops a round from the queue once released, unless the person reviewed it', async () => {
