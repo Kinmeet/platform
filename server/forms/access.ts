@@ -6,6 +6,7 @@ import { useDb } from '../utils/db/env'
 import { findPurpose } from '../../shared/privacy/purposes'
 import { mayRead } from './responses'
 import { isConflicted } from './reviews'
+import { sealedDbFromEvent, type SealedDb } from './sealing'
 import {
   findForm,
   liveVersion,
@@ -51,6 +52,16 @@ export async function readableForm(
 /** A refusal with a code, never a sentence. */
 export function refuse(status: number, error: string): never {
   throw createError({ statusCode: status, data: { ok: false, error } })
+}
+
+/**
+ * The database with the keys for its sealed columns (ADR-0015). Without `DATA_KEY` or
+ * `BLIND_INDEX_KEY` the route answers 503 and reads or stores nothing.
+ */
+export async function useSealedDb(event: H3Event): Promise<SealedDb> {
+  const sdb = await sealedDbFromEvent(event, useDb(event))
+  if (!sdb) refuse(503, 'unavailable')
+  return sdb
 }
 
 /**

@@ -49,6 +49,7 @@ import { invitePerson } from '../../../../server/identity/people'
 import { grantRoleToPerson } from '../../../../server/identity/roles'
 import { identityStoreFromEnv } from '../../../../server/identity/store'
 import { startPersonSession } from '../../../../server/utils/auth/sessions'
+import { SEALING_ENV, sealedDb } from '../../helpers/sealed-db'
 
 // The ADR-0011 forms' public and admin routes (#173), behind the real admin middleware.
 // Made-up test data and Cloudflare's documented dummy Turnstile values.
@@ -156,6 +157,7 @@ async function call(
           RATE_LIMIT_HMAC_KEY: 'test-only-hmac-key',
           FORM_RATE_LIMITER: limiter,
           FORM_GLOBAL_RATE_LIMITER: allow,
+          ...SEALING_ENV,
           ...AUTH_ENV,
           ...more,
         },
@@ -402,6 +404,8 @@ describe('POST /api/f/<slug>', () => {
     'SITE_ORIGIN',
     'FORM_RATE_LIMITER',
     'FORM_GLOBAL_RATE_LIMITER',
+    'DATA_KEY',
+    'BLIND_INDEX_KEY',
   ])('fails closed without %s: unavailable, nothing kept, a code only', async (setting) => {
     const { id, slug } = await openForm(env.DB)
     expect(
@@ -1114,6 +1118,38 @@ describe('admin routes on responses', () => {
     ).toMatchObject({ status: 403, body: { data: { error: 'forbidden' } } })
   })
 
+  it.each(['DATA_KEY', 'BLIND_INDEX_KEY'])(
+    'fails closed on the response screens without %s: unavailable, nothing shown or changed',
+    async (setting) => {
+      const { id, rid } = await answered()
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      const env_ = { [setting]: undefined }
+      const one = await call('GET', `/api/admin/f/${id}/responses/${rid}`, {
+        session: secretary,
+        env: env_,
+      })
+      expect(one.status).toBe(503)
+      expect(JSON.stringify(one.body)).toContain('unavailable')
+      expect(JSON.stringify(one.body)).not.toContain('sample.fox@example.org')
+      const moved = await call('POST', `/api/admin/f/${id}/responses/${rid}/move`, {
+        session: secretary,
+        env: env_,
+        body: { transition: 'chat' },
+      })
+      expect(moved.status).toBe(503)
+      const row = await env.DB.prepare(`SELECT stage FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ stage: string }>()
+      expect(row?.stage).toBe('received')
+      const looks = await env.DB.prepare(
+        `SELECT count(*) AS n FROM audit_log WHERE target_id = ? AND action = 'view_form_response'`,
+      )
+        .bind(rid)
+        .first<{ n: number }>()
+      expect(looks?.n).toBe(0)
+    },
+  )
+
   it('does not reach a response through another form', async () => {
     const a = await answered()
     const b = await answered()
@@ -1816,7 +1852,8 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     expect(await castBy(rid)).toEqual([
       {
         reviewer: 'mail:usr_testsecreta',
-        reviewer_name: 'Test Organiser',
+        // Stored sealed (ADR-0015), never in clear.
+        reviewer_name: expect.stringMatching(/^e1\.v1\./),
         status: 'submitted',
         vote: 'for',
         comment: null,
@@ -1841,7 +1878,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     // Released, the vote still counts but no longer says whose it was (Nadia, #196): a random
     // token for the reviewer, and the release time for when it was cast.
     const [cast] = await castBy(rid)
-    expect(cast).toMatchObject({ reviewer_name: '-', status: 'submitted', vote: 'for' })
+    expect(cast).toMatchObject({ reviewer_name: 'p0.-', status: 'submitted', vote: 'for' })
     expect(cast!.reviewer).toMatch(/^secret:[0-9a-f]{32}$/)
     const linked = await env.DB.prepare(
       `SELECT count(*) AS n FROM forms_reviews w
@@ -1903,7 +1940,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       .bind(rid)
       .first<{ reviewer: string; reviewer_name: string; scores: string }>()
     expect(row!.reviewer).toMatch(/^secret:/)
-    expect(row!.reviewer_name).toBe('-')
+    expect(row!.reviewer_name).toBe('p0.-')
     expect(JSON.parse(row!.scores)).toEqual({ clear: 4, kind: 2 })
   })
 
@@ -2159,7 +2196,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
     // A secretary with a conflict recorded on it doesn't get it in a file.
     await env.DB.prepare(
       `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
-       SELECT ?, id, response_id, ?, 'Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
+       SELECT ?, id, response_id, ?, 'p0.Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
     )
       .bind(crypto.randomUUID(), `mail:usr_testorganiser`, rid)
       .run()
@@ -2186,11 +2223,8 @@ describe('reviewing responses with a vote or marks (#173)', () => {
   })
 
   describe('one person signed in two ways (#340)', () => {
-    // Made-up standard-tier keys (ADR-0015), fresh for this run only, so platform sessions load.
-    const keys = {
-      DATA_KEY: `v1.${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))}`,
-      BLIND_INDEX_KEY: 'made-up blind index key for tests, 32 chars or more',
-    }
+    // The run's made-up standard-tier keys (ADR-0015), so platform sessions load.
+    const keys = SEALING_ENV
     const as = (session: string) => ({ session, env: keys })
     /** A Kinmeet mail session and a platform session for the same made-up person. */
     async function twoWays(name: string, roles: P4Role[] = ['central_team']) {
@@ -2279,9 +2313,18 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       ).toMatchObject([{ formId: id, responseId: rid, done: true }])
       // Changing it from the other sign-in changes the same review, not a second vote.
       expect(
-        (await call('PUT', `${at}/review`, { ...as(both.person), body: { vote: 'against' } }))
-          .status,
+        (
+          await call('PUT', `${at}/review`, {
+            ...as(both.person),
+            body: { vote: 'against', comment: 'A made-up second thought.' },
+          })
+        ).status,
       ).toBe(200)
+      // Sealed under the id the row is kept under, so it opens under both sign-ins.
+      for (const session of [both.person, both.mail])
+        expect((await call('GET', at, as(session))).body.review).toMatchObject({
+          mine: { vote: 'against', comment: 'A made-up second thought.' },
+        })
       expect(await reviewRows(rid)).toEqual([
         { reviewer: both.ids[0], status: 'submitted', vote: 'against' },
       ])
@@ -2308,6 +2351,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
 
     it('lets only one of two writes sent at once from the two sign-ins through', async () => {
       const definition = voted()
+      const sdb = await sealedDb(env.DB)
       const viewers = async (name: string) => {
         const both = await twoWays(name)
         const roles = ['central_team'] as const
@@ -2324,8 +2368,8 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       const votes = await started()
       const [mail, person] = await viewers('racevote')
       const saved = await Promise.all([
-        saveReview(env.DB, definition, votes, mail!, { vote: 'for' }),
-        saveReview(env.DB, definition, votes, person!, { vote: 'against' }),
+        saveReview(sdb, definition, votes, mail!, { vote: 'for' }),
+        saveReview(sdb, definition, votes, person!, { vote: 'against' }),
       ])
       expect(saved.filter((r) => r === 'saved')).toHaveLength(1)
       expect(await reviewRows(votes)).toHaveLength(1)
@@ -2333,8 +2377,8 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       const mixed = await started()
       const [mail2, person2] = await viewers('racemixed')
       await Promise.all([
-        declareConflict(env.DB, definition, mixed, mail2!),
-        saveReview(env.DB, definition, mixed, person2!, { vote: 'for' }),
+        declareConflict(sdb, definition, mixed, mail2!),
+        saveReview(sdb, definition, mixed, person2!, { vote: 'for' }),
       ])
       const rows = await reviewRows(mixed)
       expect(rows).toHaveLength(1)
@@ -2342,15 +2386,15 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       const reverse = await started()
       const [mail3, person3] = await viewers('racereverse')
       await Promise.all([
-        saveReview(env.DB, definition, reverse, person3!, { vote: 'for' }),
-        declareConflict(env.DB, definition, reverse, mail3!),
+        saveReview(sdb, definition, reverse, person3!, { vote: 'for' }),
+        declareConflict(sdb, definition, reverse, mail3!),
       ])
       expect(await reviewRows(reverse)).toHaveLength(1)
       const twice = await started()
       const [mail4, person4] = await viewers('racetwice')
       await Promise.all([
-        declareConflict(env.DB, definition, twice, mail4!),
-        declareConflict(env.DB, definition, twice, person4!),
+        declareConflict(sdb, definition, twice, mail4!),
+        declareConflict(sdb, definition, twice, person4!),
       ])
       expect(await reviewRows(twice)).toMatchObject([{ status: 'conflicted' }])
     })
@@ -2362,7 +2406,7 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       const both = await twoWays('twoexport', ['secretary'])
       await env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
-         SELECT ?, id, response_id, ?, 'Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
+         SELECT ?, id, response_id, ?, 'p0.Test Organiser', 'conflicted', unixepoch() FROM forms_review_rounds WHERE response_id = ?`,
       )
         .bind(crypto.randomUUID(), both.ids[1], rid)
         .run()

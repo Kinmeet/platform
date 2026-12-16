@@ -16,6 +16,9 @@ import {
 import { storeFromEnv } from '../../../../server/safeguarding/store'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
+import { sealedDb } from '../../helpers/sealed-db'
+import { seal } from '../../../../server/crypto/envelope'
+import { reviewPlace } from '../../../../server/forms/sealing'
 
 // "Pass to safeguarding" for an ADR-0011 response (SG6, #173). Made-up test data only.
 const NOW = Math.floor(Date.now() / 1000)
@@ -33,7 +36,7 @@ async function oneResponse() {
   const form = (await findForm(env.DB, id))!
   const version = (await liveVersion(env.DB, form))!
   await storeResponse(
-    env.DB,
+    await sealedDb(env.DB),
     form,
     version,
     { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
@@ -42,7 +45,7 @@ async function oneResponse() {
   const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
     .bind(id)
     .first<{ id: string }>()
-  const detail = (await readResponse(env.DB, id, row!.id, EDITOR, NOW))!
+  const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
   return { form, version, detail }
 }
 
@@ -58,18 +61,18 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(crypto.randomUUID(), round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, at)
-         VALUES (?, ?, ?, 'mail:usr_testother', 'Sample Reviewer', 'submitted', 'for', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testother', 'p0.Sample Reviewer', 'submitted', 'for', ?)`,
       ).bind(crypto.randomUUID(), round, detail.id, NOW),
     ])
     const content = handoverContent(
       form,
       version,
       detail,
-      await reviewCommentsFor(env.DB, detail.id),
+      await reviewCommentsFor(await sealedDb(env.DB), detail.id),
     )
     const s = await store()
     expect(
@@ -143,7 +146,7 @@ describe('passing a form response to safeguarding', () => {
       form,
       version,
       detail,
-      await reviewCommentsFor(env.DB, detail.id),
+      await reviewCommentsFor(await sealedDb(env.DB), detail.id),
     )
     expect(JSON.parse(content)).not.toHaveProperty('review_comments')
   })
@@ -158,7 +161,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const content = reviewCommentContent(form, detail.id, {
@@ -167,7 +170,13 @@ describe('passing a form response to safeguarding', () => {
       comment: 'A made-up worry.',
     })
     const s = await store()
-    const item = { id: review, content, receivedAt: NOW, comment: 'A made-up worry.' }
+    const item = {
+      id: review,
+      content,
+      receivedAt: NOW,
+      comment: 'A made-up worry.',
+      stored: 'p0.A made-up worry.',
+    }
     expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('handed_over')
     // The item's id is keyed on the review and the comment's words, not its time (#117, #343).
     const [stored] = await s.idsFor(`forms_reviews:${review}:A made-up worry.`)
@@ -217,7 +226,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const content = reviewCommentContent(form, detail.id, {
@@ -236,7 +245,13 @@ describe('passing a form response to safeguarding', () => {
       handedOverAt: NOW,
       handedOverBy: ACTOR,
     })
-    const item = { id: review, content, receivedAt: NOW, comment: 'A made-up worry.' }
+    const item = {
+      id: review,
+      content,
+      receivedAt: NOW,
+      comment: 'A made-up worry.',
+      stored: 'p0.A made-up worry.',
+    }
     expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('handed_over')
     const audit = await env.DB.prepare(
       `SELECT target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
@@ -254,18 +269,25 @@ describe('passing a form response to safeguarding', () => {
     const round = crypto.randomUUID()
     const review = crypto.randomUUID()
     const untouched = crypto.randomUUID()
+    // Sealed, as every comment is once the daily job has run (ADR-0015).
+    const { keys } = await sealedDb(env.DB)
+    const sealedWorry = await seal(
+      keys,
+      reviewPlace(round, 'mail:usr_testreviewer', 'comment'),
+      'A made-up worry.',
+    )
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'chatting', ?)`,
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
-      ).bind(review, round, detail.id, NOW),
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', ?, ?)`,
+      ).bind(review, round, detail.id, sealedWorry, NOW),
       // Another reviewer's comment, never passed on: it must stay.
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testother', 'Test Volunteer', 'submitted', 'against', 'A made-up aside.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testother', 'p0.Test Volunteer', 'submitted', 'against', 'p0.A made-up aside.', ?)`,
       ).bind(untouched, round, detail.id, NOW + 5),
     ])
     const content = reviewCommentContent(form, detail.id, {
@@ -290,7 +312,9 @@ describe('passing a form response to safeguarding', () => {
       SAFEGUARDING_KEY: makeTestKey(2),
       SAFEGUARDING_KEY_PREVIOUS: key,
     }))!
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
     const rows = await env.DB.prepare(
       `SELECT id, vote, comment FROM forms_reviews WHERE id IN (?, ?) ORDER BY vote DESC`,
     )
@@ -298,7 +322,7 @@ describe('passing a form response to safeguarding', () => {
       .all()
     expect(rows.results).toEqual([
       { id: review, vote: 'for', comment: null },
-      { id: untouched, vote: 'against', comment: 'A made-up aside.' },
+      { id: untouched, vote: 'against', comment: 'p0.A made-up aside.' },
     ])
     const audit = await env.DB.prepare(
       `SELECT actor, target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
@@ -308,7 +332,9 @@ describe('passing a form response to safeguarding', () => {
     // Once, in the name of whoever started it.
     expect(audit.results).toEqual([{ actor: EDITOR, target_id: first }])
     // Run again, it finds nothing left to finish.
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 60)).toBe(0)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 60),
+    ).toBe(0)
   })
 
   it('still finds the copy after the review is saved again with the same comment (#343)', async () => {
@@ -321,7 +347,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const content = reviewCommentContent(form, detail.id, {
@@ -351,7 +377,9 @@ describe('passing a form response to safeguarding', () => {
       SAFEGUARDING_KEY: makeTestKey(2),
       SAFEGUARDING_KEY_PREVIOUS: key,
     }))!
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
     expect(
       await env.DB.prepare(`SELECT vote, comment FROM forms_reviews WHERE id = ?`)
         .bind(review)
@@ -375,7 +403,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const before = reviewCommentContent(form, detail.id, {
@@ -395,7 +423,7 @@ describe('passing a form response to safeguarding', () => {
     })
     // Saved again later, under a new community name: the time and the name change, the words don't.
     await env.DB.prepare(
-      `UPDATE forms_reviews SET at = ?, reviewer_name = 'Test Organiser Two' WHERE id = ?`,
+      `UPDATE forms_reviews SET at = ?, reviewer_name = 'p0.Test Organiser Two' WHERE id = ?`,
     )
       .bind(NOW + 20, review)
       .run()
@@ -408,6 +436,7 @@ describe('passing a form response to safeguarding', () => {
       }),
       receivedAt: NOW + 20,
       comment: 'A made-up worry.',
+      stored: 'p0.A made-up worry.',
     }
     expect(await handOverReviewComment(env.DB, s, retry, ACTOR, NOW + 30)).toBe('handed_over')
     // Still one item for the concern: the first copy, as it was made.
@@ -433,15 +462,21 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A newer made-up note.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A newer made-up note.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const s = await store()
-    const item = { id: review, content: '{}', receivedAt: NOW, comment: 'An older made-up note.' }
+    const item = {
+      id: review,
+      content: '{}',
+      receivedAt: NOW,
+      comment: 'An older made-up note.',
+      stored: 'p0.An older made-up note.',
+    }
     expect(await handOverReviewComment(env.DB, s, item, ACTOR, NOW)).toBe('not_found')
     expect(
       await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`).bind(review).first(),
-    ).toEqual({ comment: 'A newer made-up note.' })
+    ).toEqual({ comment: 'p0.A newer made-up note.' })
   })
 
   it('keeps the comment if the copy in the store does not match', async () => {
@@ -454,7 +489,7 @@ describe('passing a form response to safeguarding', () => {
       ).bind(round, detail.id, NOW),
       env.DB.prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up worry.', ?)`,
+         VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up worry.', ?)`,
       ).bind(review, round, detail.id, NOW),
     ])
     const s = await store()
@@ -463,7 +498,13 @@ describe('passing a form response to safeguarding', () => {
       handOverReviewComment(
         env.DB,
         broken,
-        { id: review, content: '{}', receivedAt: NOW, comment: 'A made-up worry.' },
+        {
+          id: review,
+          content: '{}',
+          receivedAt: NOW,
+          comment: 'A made-up worry.',
+          stored: 'p0.A made-up worry.',
+        },
         ACTOR,
         NOW,
       ),
@@ -471,7 +512,7 @@ describe('passing a form response to safeguarding', () => {
     const row = await env.DB.prepare(`SELECT comment FROM forms_reviews WHERE id = ?`)
       .bind(review)
       .first()
-    expect(row).toEqual({ comment: 'A made-up worry.' })
+    expect(row).toEqual({ comment: 'p0.A made-up worry.' })
   })
 
   it('changes nothing for a response that is not there', async () => {

@@ -24,6 +24,7 @@ import {
 import { safeguardingAuditDeleteAfter } from '../../../../server/utils/retention'
 import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
+import { sealedDb } from '../../helpers/sealed-db'
 
 // The safety of "Pass to safeguarding" (#36, SG6, Nadia's condition 5 on #95): insert, verify,
 // then delete, so a failure part-way leaves the response where it was and a retry finishes it.
@@ -42,7 +43,7 @@ beforeEach(async () => {
   const form = (await findForm(env.DB, id))!
   version = (await liveVersion(env.DB, form))!
   await storeResponse(
-    env.DB,
+    await sealedDb(env.DB),
     form,
     version,
     { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
@@ -51,7 +52,7 @@ beforeEach(async () => {
   const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
     .bind(id)
     .first<{ id: string }>()
-  const detail = (await readResponse(env.DB, id, row!.id, EDITOR, NOW))!
+  const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
   item = { id: detail.id, content: handoverContent(form, version, detail), receivedAt: NOW }
 })
 
@@ -164,7 +165,7 @@ describe('pass to safeguarding', () => {
     )
     expect(
       await moveResponse(
-        env.DB,
+        await sealedDb(env.DB),
         version,
         item.id,
         { transition: 'chat', reason: null },
@@ -259,7 +260,7 @@ describe('errors', () => {
         const form = (await findForm(env.DB, id))!
         const live = (await liveVersion(env.DB, form))!
         await storeResponse(
-          env.DB,
+          await sealedDb(env.DB),
           form,
           live,
           {
@@ -272,7 +273,7 @@ describe('errors', () => {
         const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
           .bind(id)
           .first<{ id: string }>()
-        const detail = (await readResponse(env.DB, id, row!.id, EDITOR, NOW))!
+        const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
         item = { id: detail.id, content: handoverContent(form, live, detail), receivedAt: NOW }
       }
       await writer.insert({
@@ -328,7 +329,9 @@ describe('errors', () => {
       SAFEGUARDING_KEY_PREVIOUS: old,
     }))!
 
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW + 30)).toBe(1)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
     expect(await stillThere()).toBe(false)
 
     // Step 7: v1 is gone. A late retry finds nothing to move and stores nothing.
@@ -356,7 +359,9 @@ describe('errors', () => {
       SAFEGUARDING_KEY: makeTestKey(2),
       SAFEGUARDING_KEY_PREVIOUS: key,
     }))!
-    expect(await finishInterruptedHandovers(env.DB, rotating, NOW)).toBe(0)
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW),
+    ).toBe(0)
     expect(await stillThere()).toBe(true)
   })
 

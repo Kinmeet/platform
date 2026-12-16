@@ -33,16 +33,30 @@ async function addForm() {
   ])
 }
 
-async function addResponse(deleteAfter: number) {
+/** A made-up sealed address and its index, the shape the CHECKs need; nothing here opens. */
+const SEALED_ADDRESS = `e1.v1.${'A'.repeat(54)}.${'A'.repeat(16)}.${'A'.repeat(22)}`
+
+async function addResponse(deleteAfter: number, { sealed = false } = {}) {
   const id = uuid()
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, stage, received_at, delete_after)
-       VALUES (?, ?, ?, ?, 'en-GB', 'test.fox@example.com', 'received', ?, ?)`,
-    ).bind(id, uuid(), FORM, VERSION, RECEIVED, deleteAfter),
+      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, address_ciphertext, address_index, stage, received_at, delete_after)
+       VALUES (?, ?, ?, ?, 'en-GB', ?, ?, ?, 'received', ?, ?)`,
+    ).bind(
+      id,
+      uuid(),
+      FORM,
+      VERSION,
+      // As migration 0016 leaves an older row, or as a response is stored now (#224).
+      sealed ? null : 'test.fox@example.com',
+      sealed ? SEALED_ADDRESS : null,
+      sealed ? 'f'.repeat(64) : null,
+      RECEIVED,
+      deleteAfter,
+    ),
     env.DB.prepare(
       `INSERT INTO forms_answers (response_id, field_id, data_class, value)
-       VALUES (?, 'message', 'free-text', '"Made-up message."')`,
+       VALUES (?, 'message', 'free-text', 'p0."Made-up message."')`,
     ).bind(id),
   ])
   return id
@@ -125,6 +139,19 @@ describe('deleteExpiredRows (retention)', () => {
     expect(await remaining('forms_responses')).toEqual([])
   })
 
+  it('deletes a sealed address and its index with the response (Ezra, #269)', async () => {
+    await addResponse(NOW - DAY, { sealed: true })
+    const kept = await addResponse(NOW + DAY, { sealed: true })
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(1)
+    const left = await env.DB.prepare(
+      `SELECT group_concat(id) AS ids FROM forms_responses
+       WHERE address_ciphertext = ? OR address_index = ?`,
+    )
+      .bind(SEALED_ADDRESS, 'f'.repeat(64))
+      .first<{ ids: string }>()
+    expect(left?.ids).toBe(kept)
+  })
+
   it("deletes a response's review rounds and reviews with it, and keeps those of one still kept", async () => {
     // Reviews are reviewers' words about the response, so they never outlive it (#173).
     const review = async (responseId: string) => {
@@ -135,7 +162,7 @@ describe('deleteExpiredRows (retention)', () => {
         ).bind(round, responseId, RECEIVED),
         env.DB.prepare(
           `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
-           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'Test Organiser', 'submitted', 'for', 'A made-up note.', ?)`,
+           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up note.', ?)`,
         ).bind(uuid(), round, responseId, RECEIVED),
       ])
     }
@@ -234,13 +261,22 @@ interface WranglerLevel {
 }
 
 describe('deletion schedule', () => {
-  const cron = /'([^']+)': \['retention:delete-expired'\]/.exec(nuxtConfig)?.[1]
+  // The deletion job runs first; the re-sealing job (ADR-0015) shares its cron and runs after it.
+  const cron = /'([^']+)': \['retention:delete-expired'(?:, 'crypto:reseal-forms')?\]/.exec(
+    nuxtConfig,
+  )?.[1]
   const config = parseJsonc(wranglerConfig) as WranglerLevel & {
     env: Record<string, WranglerLevel>
   }
 
   it('runs daily at 03:17 UTC, as set in nuxt.config.ts', () => {
     expect(cron).toBe('17 3 * * *')
+  })
+
+  it('seals form data left in clear on the same cron as the deletion job', () => {
+    expect(nuxtConfig).toContain(
+      `'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`,
+    )
   })
 
   it('has the same cron at the top level (local) and in live, by name', () => {
