@@ -32,7 +32,15 @@ describe('search engine indexing', () => {
   })
 
   it('never covers result pages, the admin, the helper, the API, sign-in or passkey set-up', () => {
-    expect([...NEVER_INDEXED]).toEqual(['/f/', '/admin', '/helper', '/api', '/sign-in', '/passkey'])
+    expect([...NEVER_INDEXED]).toEqual([
+      '/f/',
+      '/admin',
+      '/helper',
+      '/api',
+      '/sign-in',
+      '/passkey',
+      '/oauth',
+    ])
   })
 
   it('uses live’s address for absolute URLs', () => {

@@ -10,9 +10,10 @@
 import type { H3Event } from 'h3'
 import { createError } from 'h3'
 import {
+  accessFor,
   FRESH_WITHIN_SECONDS,
   freshPermissions,
-  permissionsFor,
+  mayInGroup,
   type Permission,
 } from '../../../shared/auth/permissions'
 import type { P4Role } from '../../../shared/privacy/roles'
@@ -39,8 +40,16 @@ export interface Actor {
   address: string
   /** The name they go by in the community. */
   name: string
+  /** The roles held across the whole network (`unscopedRoles`). */
   roles: P4Role[]
+  /** Permissions that apply everywhere. */
   permissions: ReadonlySet<Permission>
+  /**
+   * Permissions that apply in one local group only, by group id, from
+   * group-scoped grants (organiser, group safeguarding contact, helper).
+   * Check them with `mayInGroup` or `requireGroupPermission`.
+   */
+  inGroup: ReadonlyMap<string, ReadonlySet<Permission>>
   /** When they last confirmed with a passkey (Unix seconds), or null. */
   reassertedAt: number | null
 }
@@ -48,15 +57,22 @@ export interface Actor {
 /** Where to send the browser for the passkey re-check; the page adds `&next=<its path>`. */
 export const CONFIRM_PATH = '/api/auth/sign-in?confirm=1'
 
+/**
+ * The actor for a Kinmeet mail session. Mail can't say which group a role
+ * is for, so a group-scoped role from mail gives nothing (`accessFor`).
+ */
 export function actorFromSession(session: Session): Actor {
+  const grants = session.roles.map((role) => ({ role, groupId: null }))
+  const access = accessFor(grants)
   return {
     id: session.subject,
     personId: null,
-    grants: session.roles.map((role) => ({ role, groupId: null })),
+    grants,
     address: session.address,
     name: session.name,
     roles: session.roles,
-    permissions: permissionsFor(session.roles),
+    permissions: access.permissions,
+    inGroup: access.inGroup,
     reassertedAt: session.reassertedAt,
   }
 }
@@ -79,7 +95,7 @@ export async function personActor(
   if (!row || !canSignIn(row)) return null
   const grants = await activeGrants(store, row.id, now)
   if (grants.length === 0) return null
-  const roles = unscopedRoles(grants)
+  const access = accessFor(grants)
   const open = await readPerson(store, row)
   return {
     id: session.subject,
@@ -87,8 +103,9 @@ export async function personActor(
     grants,
     address: open.loginEmail,
     name: open.callName,
-    roles,
-    permissions: permissionsFor(roles),
+    roles: unscopedRoles(grants),
+    permissions: access.permissions,
+    inGroup: access.inGroup,
     reassertedAt: session.reassertedAt,
   }
 }
@@ -121,11 +138,34 @@ export function requirePermission(
   if (!actor.permissions.has(permission)) {
     throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
   }
+  requireFreshIfNeeded(actor, permission, fresh)
+  return actor
+}
+
+/**
+ * The actor, if they may do this in the local group: from a network-wide
+ * role, or from a group-scoped role in that group (#231). Otherwise a 403,
+ * with the same fresh passkey rule as `requirePermission`.
+ */
+export function requireGroupPermission(
+  event: H3Event,
+  permission: Permission,
+  groupId: string,
+  { fresh = false }: { fresh?: boolean } = {},
+): Actor {
+  const actor = requireActor(event)
+  if (!mayInGroup(actor, permission, groupId)) {
+    throw createError({ statusCode: 403, data: { ok: false, error: 'forbidden' } })
+  }
+  requireFreshIfNeeded(actor, permission, fresh)
+  return actor
+}
+
+function requireFreshIfNeeded(actor: Actor, permission: Permission, fresh: boolean): void {
   if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) {
     throw createError({
       statusCode: 403,
       data: { ok: false, error: 'step_up_required', confirm: CONFIRM_PATH },
     })
   }
-  return actor
 }

@@ -32,6 +32,13 @@ export const oidcClients = sqliteTable(
     /** The first characters of the secret, to tell secrets apart on screen. */
     clientSecretPrefix: text('client_secret_prefix'),
     disabled: integer('disabled', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * P4 role ids that may use the client, as a JSON array (migration 0021).
+     * Empty here and in `allowedGroups` means anyone who can sign in.
+     */
+    allowedRoles: text('allowed_roles').notNull().default('[]'),
+    /** `groups.id` values whose members (and their subgroups' members) may use the client. */
+    allowedGroups: text('allowed_groups').notNull().default('[]'),
     /** An opaque actor id, never a name or address. */
     createdBy: text('created_by').notNull(),
     createdAt: integer('created_at').notNull(),

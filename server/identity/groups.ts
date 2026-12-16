@@ -11,6 +11,7 @@
  * drives and the calendar grant access to a group or a role, never to a
  * list of people kept elsewhere.
  */
+import type { BatchItem } from 'drizzle-orm/batch'
 import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { p4Roles, type P4Role } from '../../shared/privacy/roles'
 import {
@@ -40,6 +41,7 @@ export async function createGroup(
   input: { kind: GroupKind; slug: string; name: string },
   actorId: string,
   now: number = nowSeconds(),
+  also: (groupId: string) => BatchItem<'sqlite'>[] = () => [],
 ): Promise<string> {
   const slug = cleanSlug(input.slug)
   const name = input.name.trim().replace(/\s+/g, ' ')
@@ -47,9 +49,12 @@ export async function createGroup(
   const taken = await store.db.select({ id: groups.id }).from(groups).where(eq(groups.slug, slug))
   if (taken.length > 0) throw new IdentityError('group_slug_taken')
   const id = crypto.randomUUID()
-  await store.db
-    .insert(groups)
-    .values({ id, kind: input.kind, slug, name, createdAt: now, createdBy: actorId })
+  await store.db.batch([
+    store.db
+      .insert(groups)
+      .values({ id, kind: input.kind, slug, name, createdAt: now, createdBy: actorId }),
+    ...also(id),
+  ])
   return id
 }
 
@@ -116,6 +121,7 @@ export async function setMember(
   actorId: string,
   authority: MembershipAuthority,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<void> {
   const conferred = await rolesConferredBy(store, groupId, now)
   requireRoleAuthority(conferred, actorId, authority, await actorIdsOf(store, personId))
@@ -133,10 +139,13 @@ export async function setMember(
       throw new IdentityError('role_not_for_own_email')
     }
   }
-  await store.db
-    .insert(groupMembers)
-    .values({ groupId, personId, role, addedAt: now, addedBy: actorId })
-    .onConflictDoUpdate({ target: [groupMembers.groupId, groupMembers.personId], set: { role } })
+  await store.db.batch([
+    store.db
+      .insert(groupMembers)
+      .values({ groupId, personId, role, addedAt: now, addedBy: actorId })
+      .onConflictDoUpdate({ target: [groupMembers.groupId, groupMembers.personId], set: { role } }),
+    ...also,
+  ])
 }
 
 /** Removes someone. Leaving a team that carries roles ends them, so it is a role change too. */
@@ -147,6 +156,7 @@ export async function removeMember(
   actorId: string,
   authority: MembershipAuthority,
   now: number = nowSeconds(),
+  also: BatchItem<'sqlite'>[] = [],
 ): Promise<boolean> {
   requireRoleAuthority(
     await rolesConferredBy(store, groupId, now),
@@ -154,10 +164,19 @@ export async function removeMember(
     authority,
     await actorIdsOf(store, personId),
   )
-  const removed = await store.db
-    .delete(groupMembers)
+  // Checked first, so statements in `also` (an audit entry) never run for nothing.
+  const member = await store.db
+    .select({ personId: groupMembers.personId })
+    .from(groupMembers)
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.personId, personId)))
-    .returning({ personId: groupMembers.personId })
+  if (member.length === 0) return false
+  const [removed] = await store.db.batch([
+    store.db
+      .delete(groupMembers)
+      .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.personId, personId)))
+      .returning({ personId: groupMembers.personId }),
+    ...also,
+  ])
   return removed.length > 0
 }
 

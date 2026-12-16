@@ -343,6 +343,76 @@
   color: var(--colour-link-hover);
 }
 
+/* "Check and send" (#310): each page's answers in a flat patch, with Change at its top right, as
+   the application showed them before the engine. */
+.forms-check {
+  gap: var(--space-2);
+  padding: 18px 20px;
+  box-shadow: none;
+}
+
+.forms-check__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.forms-check__head h2 {
+  font-size: var(--text-band);
+}
+
+/* A button, as it changes the step in place, drawn as the link it was. */
+.forms-check__change {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--colour-link);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.forms-check__change:hover {
+  color: var(--colour-link-hover);
+}
+
+.forms-answers dt {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+}
+
+.forms-answers dd {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.forms-answers dd:last-child {
+  margin-bottom: 0;
+}
+
+/* A page to read before answering, such as the rules a consent box refers to. */
+.forms-question__link {
+  margin: 0 0 var(--space-2);
+}
+
+.forms-question__link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: var(--weight-bold);
+}
+
 @media (min-width: 40rem) {
   .forms-fill__actions {
     flex-direction: row;

@@ -38,6 +38,75 @@ const entry = (action: string, table: string, target: string | null, id = crypto
     .bind(id, NOW, action, table, target, LATER)
     .run()
 
+/** Every action and table 0023's CHECK allowed, and whether it names a row: what 0024 seeds. */
+const allowedBy0023: [action: string, table: string, needsTarget: 0 | 1][] = [
+  ['mark_replied', 'hello_messages', 1],
+  ['mark_replied', 'form_submissions', 1],
+  ['mark_replied', 'forms_responses', 1],
+  ['mark_outcome_told', 'applications', 1],
+  ['mark_outcome_told', 'form_submissions', 1],
+  ['mark_outcome_told', 'forms_responses', 1],
+  ['view_hello_messages', 'hello_messages', 0],
+  ['view_applications', 'applications', 0],
+  ['view_form_submissions', 'forms', 1],
+  ['view_form_submissions', 'forms_forms', 1],
+  ['create_form', 'forms', 1],
+  ['create_form', 'forms_forms', 1],
+  ['publish_form_version', 'forms', 1],
+  ['publish_form_version', 'forms_forms', 1],
+  ['open_form', 'forms', 1],
+  ['open_form', 'forms_forms', 1],
+  ['close_form', 'forms', 1],
+  ['close_form', 'forms_forms', 1],
+  ['request_second_approval', 'forms_forms', 1],
+  ['approve_form_version', 'forms_forms', 1],
+  ['view_form_responses', 'forms_forms', 1],
+  ['export_form_responses', 'forms_forms', 1],
+  ['withdraw_form_version', 'forms_forms', 1],
+  ['view_form_response', 'forms_responses', 1],
+  ['move_form_response', 'forms_responses', 1],
+  ['delete_form_response', 'forms_responses', 1],
+  ['review_form_response', 'forms_responses', 1],
+  ['declare_review_conflict', 'forms_responses', 1],
+  ['release_form_reviews', 'forms_responses', 1],
+  ['pass_to_safeguarding', 'safeguarding_items', 1],
+  ['open_safeguarding_item', 'safeguarding_items', 1],
+  ['register_oidc_client', 'oidc_clients', 1],
+  ['rotate_oidc_client_secret', 'oidc_clients', 1],
+  ['remove_oidc_client', 'oidc_clients', 1],
+  ['view_people', 'people', 0],
+  ['view_directory', 'people', 0],
+  ['view_person', 'people', 1],
+  ['invite_person', 'people', 1],
+  ['suspend_person', 'people', 1],
+  ['reinstate_person', 'people', 1],
+  ['close_person', 'people', 1],
+  ['issue_enrolment_link', 'people', 1],
+  ['grant_role', 'role_assignments', 1],
+  ['end_role', 'role_assignments', 1],
+  ['create_group', 'groups', 1],
+  ['view_group', 'groups', 1],
+  ['set_group_member', 'group_members', 1],
+  ['remove_group_member', 'group_members', 1],
+]
+
+// Rebuilds of audit_log made before 0024. Any other migration that rebuilds it would put an action
+// CHECK back (or drop the audit_actions trigger) on a database that has already run 0024, because
+// Wrangler applies every unapplied file whatever its number.
+const HISTORICAL_REBUILDS = [
+  '0003',
+  '0004',
+  '0005',
+  '0008',
+  '0010',
+  '0012',
+  '0013',
+  '0021',
+  '0022',
+  '0023',
+  '0024',
+]
+
 describe('audit actions as rows (0024)', () => {
   it('keeps every entry written before it, unchanged', async () => {
     await migrate(true)
@@ -62,6 +131,22 @@ describe('audit actions as rows (0024)', () => {
         target_id: 'made-up-response',
       },
     ])
+  })
+
+  it('seeds exactly the actions 0023 allowed, and keeps an entry of each written before it', async () => {
+    await migrate(true)
+    for (const [action, table, needsTarget] of allowedBy0023)
+      await entry(action, table, needsTarget ? 'made-up-target' : null)
+    await migrate(false)
+    const { results } = await db()
+      .prepare(`SELECT action, target_table, needs_target FROM audit_actions`)
+      .all<{ action: string; target_table: string; needs_target: number }>()
+    const seeded = results.map((r) => `${r.action} ${r.target_table} ${r.needs_target}`).sort()
+    expect(seeded).toEqual(allowedBy0023.map(([a, t, n]) => `${a} ${t} ${n}`).sort())
+    const count = await db().prepare('SELECT count(*) AS n FROM audit_log').first<{ n: number }>()
+    expect(count?.n).toBe(allowedBy0023.length)
+    for (const [action, table, needsTarget] of allowedBy0023)
+      await entry(action, table, needsTarget ? 'made-up-target' : null)
   })
 
   it('takes an entry the rules allow, and refuses any other', async () => {
@@ -125,5 +210,16 @@ describe('the live schema', () => {
       `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'audit_log_known_action'`,
     ).first()
     expect(trigger).not.toBeNull()
+  })
+})
+
+describe('later migrations', () => {
+  it('never rebuild audit_log again: a new action is an INSERT INTO audit_actions', () => {
+    const rebuilds = env.TEST_DB_MIGRATIONS.filter((m) =>
+      m.queries.some((q) =>
+        /audit_log_new|DROP\s+TABLE\s+(IF\s+EXISTS\s+)?"?audit_log"?\b/i.test(q),
+      ),
+    ).map((m) => m.name.slice(0, 4))
+    expect(rebuilds.filter((n) => !HISTORICAL_REBUILDS.includes(n))).toEqual([])
   })
 })

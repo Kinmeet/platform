@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 const OWN_DATE: Record<string, string> = {
   audit_log: 'delete_after',
   email_log: 'delete_after',
+  email_sign_in_links: 'delete_after',
   forms_responses: 'delete_after',
   people: 'delete_after',
   sessions: 'expires_at',

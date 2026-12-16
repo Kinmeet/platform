@@ -46,6 +46,8 @@ const KNOWN_KEYS = new Set([
   // Custom domains (#184): exposure, so part of the snapshot.
   'routes',
   'secrets',
+  // Email sign-in links (#232): who the binding may send as is part of the snapshot.
+  'send_email',
   'triggers',
   'vars',
   'workers_dev',
@@ -57,6 +59,7 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'observability',
   'r2_buckets',
   'ratelimits',
+  'send_email',
   'vars',
 ])
 
@@ -83,6 +86,7 @@ interface Level {
   kv_namespaces?: { binding: string; id: string }[]
   r2_buckets?: { binding: string; bucket_name: string; jurisdiction?: string }[]
   ratelimits?: { name: string; namespace_id: string }[]
+  send_email?: { name: string; allowed_sender_addresses?: string[] }[]
   previews?: Level
 }
 
@@ -108,6 +112,10 @@ function bindings(level: Level) {
     ratelimits: (level.ratelimits ?? []).map((r) => ({
       name: r.name,
       namespace_id: r.namespace_id,
+    })),
+    send_email: (level.send_email ?? []).map((e) => ({
+      name: e.name,
+      allowed_sender_addresses: e.allowed_sender_addresses ?? null,
     })),
   }
 }
