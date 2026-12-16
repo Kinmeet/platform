@@ -420,7 +420,8 @@ export type DeleteResult =
  * Deletes a draft role. A listed or open role must go back to draft first, so nothing on the
  * public site disappears in one step. A role with an application form is refused too: while the
  * role exists it holds that form back, and deleting it would put the form on the public site at
- * `/f/<slug>` without the publishing permission. Remove the form in the forms admin first.
+ * `/f/<slug>` without the publishing permission. Forms have no delete, so such a role stays
+ * as a draft, which keeps it and its form off the site.
  */
 export async function deleteRole(
   db: D1Database,

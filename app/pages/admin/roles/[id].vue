@@ -173,6 +173,8 @@ const busy = ref<string | null>(null)
 async function save() {
   if (busy.value || !role.value || !words.value) return
   busy.value = 'save'
+  // Saving with Enter in a field leaves focus there; only the Save button loses it while disabled.
+  const fromSave = document.activeElement?.id === 'role-save'
   try {
     await $fetch(`/api/admin/roles/${encodeURIComponent(role.value.id)}`, {
       method: 'PUT',
@@ -187,7 +189,7 @@ async function save() {
     await tell(live ? t('admin.roles.saved_live') : t('admin.roles.saved'))
     busy.value = null
     // The button was disabled while saving, which drops focus: give it back (WCAG 2.4.3).
-    await focusFirst('role-save')
+    if (fromSave) await focusFirst('role-save')
   } catch (failure) {
     await failed(failure)
   } finally {

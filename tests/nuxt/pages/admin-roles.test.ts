@@ -227,8 +227,10 @@ describe('the role editor', () => {
       attachTo: document.body,
     })
     await flushPromises()
+    ;(page.find('#role-save').element as HTMLButtonElement).focus()
     await page.find('form').trigger('submit')
     await flushPromises()
+    await vi.waitFor(() => expect(page.find('#role-announcement').text()).not.toBe(''))
     await vi.waitFor(() => expect(document.activeElement?.id).toBe('role-save'))
     const toDraft = page.findAll('.admin-roles__status button')[0]!
     await toDraft.trigger('click')
