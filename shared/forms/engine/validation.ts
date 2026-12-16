@@ -230,7 +230,10 @@ export function check(
   context: Context,
   other?: unknown,
 ): Issue[] {
-  if (unanswered(q, value)) return required ? [{ rule: 'required' }] : []
+  if (unanswered(q, value))
+    return required
+      ? [{ rule: 'required', ...(q.requiredMessage ? { message: q.requiredMessage } : {}) }]
+      : []
   const misshapen = shape(q, value, other)
   if (misshapen) return [misshapen]
   const issues: Issue[] = []
