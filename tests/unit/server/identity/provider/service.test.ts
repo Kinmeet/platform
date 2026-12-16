@@ -525,7 +525,15 @@ describe('code exchange', () => {
     session = await addSession()
     const next = await issueCode()
     await setClientDisabled(store, client.id, true, NOW + 1)
-    expect(await exchange(next)).toEqual({ error: 'access_denied', description: 'client_disabled' })
+    // Switching off ends the app's unused codes there and then (#399).
+    expect(await count('oidc_authorization_codes')).toBe(0)
+    expect(await exchange(next)).toMatchObject({ error: 'invalid_grant' })
+
+    // And the exchange itself still checks, for a code that outlives the switch some other way.
+    await setClientDisabled(store, client.id, false, NOW + 2)
+    const last = await issueCode()
+    await env.DB.prepare('UPDATE oidc_clients SET disabled = 1 WHERE id = ?').bind(client.id).run()
+    expect(await exchange(last)).toEqual({ error: 'access_denied', description: 'client_disabled' })
   })
 })
 

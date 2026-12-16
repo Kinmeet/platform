@@ -10,7 +10,7 @@ const text = computed(() => peopleRefusal(props.code, { t, te }))
 <template>
   <UAlert color="error" variant="subtle" :title="text">
     <template v-if="props.code === 'step_up_required'" #description>
-      <a :href="passkeyConfirmLink(route.fullPath)">{{ t('admin.people.confirm') }}</a>
+      <AdminPasskeyCheckButton />
     </template>
     <template v-else-if="isSignedOut(props.code)" #description>
       <a :href="signInAgainLink(route.fullPath)">{{ t('admin.sign_in_again') }}</a>

@@ -315,10 +315,9 @@ describe('a form’s responses', () => {
     await vi.waitFor(() =>
       expect(wrapper.text()).toContain("Deleting needs you to confirm it's you."),
     )
-    const link = wrapper.find('a[href^="/api/auth/sign-in?confirm=1"]')
-    expect(link.attributes('href')).toContain(
-      encodeURIComponent(`/admin/forms/${FORM_ID}/responses`),
-    )
+    // The re-check opens on this page (#377), so the open response stays where it was.
+    expect(wrapper.find('a[href^="/api/auth/sign-in?confirm=1"]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((b) => b.text() === "Confirm it's you")).toBe(true)
   })
 
   it('passes free text to safeguarding after a check', async () => {
