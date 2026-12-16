@@ -37,6 +37,7 @@ function slots(def: Definition): Slot[] {
   at('form.submitLabel', p, 'submitLabel')
   at('form.confirmation', p, 'confirmation')
   const question = (q: Question) => {
+    at(`item:${q.id}.heading`, q, 'heading')
     at(`item:${q.id}.label`, q, 'label')
     at(`item:${q.id}.help`, q, 'help')
     at(`item:${q.id}.link`, q.link, 'label')

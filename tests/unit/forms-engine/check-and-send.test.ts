@@ -290,3 +290,61 @@ describe('words an admin writes for links and required messages', () => {
     ).toBe(true)
   })
 })
+
+describe('a heading on a question', () => {
+  const settings: FormSettings = {
+    purpose: 'trustee_application',
+    readers: ['secretary'],
+    audience: 'anyone',
+  }
+  const one = (extra: Partial<Question>): Definition => ({
+    format: 1,
+    pages: [{ id: 'p', title: 'Page', items: [q('ok', 'consent', { required: true, ...extra })] }],
+  })
+
+  it('parses', () => {
+    const parsed = parseDefinition(one({ heading: 'Sample rules' }))
+    expect(parsed.ok).toBe(true)
+  })
+
+  it('is refused when empty or over 120 characters', () => {
+    expect(parseDefinition(one({ heading: '' })).ok).toBe(false)
+    expect(parseDefinition(one({ heading: 'a'.repeat(121) })).ok).toBe(false)
+    expect(parseDefinition(one({ heading: 'a'.repeat(120) })).ok).toBe(true)
+  })
+
+  it('can be translated, next to the label', () => {
+    const def = one({ heading: 'Sample rules' })
+    expect(textEntries(def).filter((e) => e.key.startsWith('item:ok.'))).toEqual([
+      { key: 'item:ok.heading', text: 'Sample rules' },
+      { key: 'item:ok.label', text: 'Sample ok' },
+    ])
+  })
+
+  it('follows the copy rules', () => {
+    const def = one({ heading: 'Chapter rules' })
+    expect(
+      policyProblems(def, settings)
+        .filter((p) => p.code === 'copy')
+        .map((p) => p.at),
+    ).toEqual(['item:ok.heading'])
+  })
+
+  it('is read by the sensitive-term check', () => {
+    const staff = { ...settings, audience: 'staff' as const }
+    const before = one({ heading: 'Sample rules' })
+    const after = one({ heading: 'Medical rules' })
+    expect(
+      needsSecondApproval(
+        { definition: before, settings: staff },
+        { definition: before, settings: staff },
+      ),
+    ).toBe(false)
+    expect(
+      needsSecondApproval(
+        { definition: before, settings: staff },
+        { definition: after, settings: staff },
+      ),
+    ).toBe(true)
+  })
+})
