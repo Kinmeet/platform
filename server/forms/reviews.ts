@@ -96,29 +96,43 @@ export function openRoundStatement(
   responseId: string,
   stage: string,
   now: number,
+  moveId?: string,
 ): D1PreparedStatement {
-  return db
-    .prepare(
-      `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at)
-       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
-    )
-    .bind(crypto.randomUUID(), responseId, stage, now, responseId, stage)
+  const statement = db.prepare(
+    `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at)
+     SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)` +
+      (moveId ? MOVED : ''),
+  )
+  const binds = [crypto.randomUUID(), responseId, stage, now, responseId, stage]
+  return moveId ? statement.bind(...binds, moveId) : statement.bind(...binds)
 }
 
-/** Closes any round a response has open, as it moves to `to`. What was written stays for the record. */
+/**
+ * The guard a move adds to each statement after its update, with the move's id bound last: the
+ * move's own row exists, which it does only if this batch's update changed the response. Two
+ * identical moves at once both see the new stage, so the stage alone is not enough (SRV-13, #227).
+ */
+const MOVED = ` AND EXISTS (SELECT 1 FROM forms_moves WHERE id = ?)`
+
+/**
+ * Closes any round a response has open, as it moves to `to`. What was written stays for the record.
+ * Unlike the round-open and unlink statements, `moveId` is required: a move is its only caller, and
+ * a late identical move must close nothing.
+ */
 export function closeRoundsStatement(
   db: D1Database,
   responseId: string,
   to: string,
   now: number,
+  moveId: string,
 ): D1PreparedStatement {
   return db
     .prepare(
       `UPDATE forms_review_rounds SET closed_at = ?
        WHERE response_id = ? AND closed_at IS NULL
-         AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+         AND EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)` + MOVED,
     )
-    .bind(now, responseId, responseId, to)
+    .bind(now, responseId, responseId, to, moveId)
 }
 
 /** Deletes a response's rounds and reviews, before the response itself goes. */
@@ -144,10 +158,14 @@ export function unlinkSecretStatements(
   responseId: string,
   stage: string,
   now: number,
+  moveId?: string,
 ): D1PreparedStatement[] {
-  const ended = `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
+  const ended =
+    `response_id = ? AND status = 'submitted' AND reviewer NOT LIKE 'secret:%'
          AND round_id IN (SELECT id FROM forms_review_rounds WHERE response_id = ? AND stage = ?
-                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))`
+                          AND (released_at IS NOT NULL OR closed_at IS NOT NULL))` +
+    (moveId ? MOVED : '')
+  const guard = moveId ? [moveId] : []
   return [
     // The random order matters: without it the rows would come back in index order (by reviewer)
     // and their new rowids would follow it. Marks are kept as well as votes, so a secret round in
@@ -159,8 +177,10 @@ export function unlinkSecretStatements(
                 'secret:' || lower(hex(randomblob(16))), 'p0.-', 'submitted', vote, scores, NULL, ?
          FROM forms_reviews WHERE ${ended} ORDER BY random()`,
       )
-      .bind(now, responseId, responseId, stage),
-    db.prepare(`DELETE FROM forms_reviews WHERE ${ended}`).bind(responseId, responseId, stage),
+      .bind(now, responseId, responseId, stage, ...guard),
+    db
+      .prepare(`DELETE FROM forms_reviews WHERE ${ended}`)
+      .bind(responseId, responseId, stage, ...guard),
   ]
 }
 

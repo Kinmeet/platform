@@ -588,43 +588,26 @@ export async function moveResponse(
     db
       .prepare(
         `INSERT INTO forms_moves (id, response_id, transition, from_stage, to_stage, reason, actor, at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`,
       )
-      .bind(
-        moveId,
-        responseId,
-        move.key,
-        row.stage,
-        move.to,
-        sealedReason,
-        actor.id,
-        now,
-        responseId,
-        move.to,
-      ),
+      .bind(moveId, responseId, move.key, row.stage, move.to, sealedReason, actor.id, now),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
          SELECT ?, ?, ?, 'move_form_response', 'forms_responses', ?, ?
-         WHERE EXISTS (SELECT 1 FROM forms_responses WHERE id = ? AND stage = ?)`,
+         WHERE EXISTS (SELECT 1 FROM forms_moves WHERE id = ?)`,
       )
-      .bind(
-        crypto.randomUUID(),
-        now,
-        actor.id,
-        responseId,
-        auditLogDeleteAfter(now),
-        responseId,
-        move.to,
-      ),
+      .bind(crypto.randomUUID(), now, actor.id, responseId, auditLogDeleteAfter(now), moveId),
     // Leaving a stage ends its round, and unlinks a secret vote from who cast it; arriving in one
-    // that asks for review opens another.
-    closeRoundsStatement(db, responseId, move.to, now),
+    // that asks for review opens another. The move row is written only if the update changed the
+    // response, and everything after it needs that row, so of two identical moves at once only
+    // the one that moved writes anything (SRV-13, #227).
+    closeRoundsStatement(db, responseId, move.to, now, moveId),
     ...(reviewAt(version.definition, row.stage)?.secret
-      ? unlinkSecretStatements(db, responseId, row.stage, now)
+      ? unlinkSecretStatements(db, responseId, row.stage, now, moveId)
       : []),
     ...(reviewAt(version.definition, move.to)
-      ? [openRoundStatement(db, responseId, move.to, now)]
+      ? [openRoundStatement(db, responseId, move.to, now, moveId)]
       : []),
   ])
   return (updated?.meta.changes ?? 0) === 1 ? 'moved' : 'changed'
