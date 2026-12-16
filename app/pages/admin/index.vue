@@ -2,7 +2,8 @@
 // The admin home (#32): where a signed-in volunteer starts. Each area links from here; what a
 // person may do in it is checked again on the server. Today that is say hello messages
 // and applications (#322), the reviews waiting for this person, and, for the safeguarding lead and
-// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93).
+// deputy only, what has been passed to safeguarding, with how many items nobody has opened yet (#93),
+// and people and groups (#230).
 // The admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
@@ -15,6 +16,8 @@ const { data: me } = useFetch<{
   safeguardingUnopened: number | 'unknown' | null
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 // The link follows the permission, so a failed count never hides it (Ezra, #244).
+// People and groups (#230): shown to the roles that can read them; the server checks again.
+const peopleReader = computed(() => me.value?.permissions.includes('people.read') ?? false)
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
@@ -25,7 +28,12 @@ const forms = computed(() => me.value?.permissions.includes('forms.edit') ?? fal
 const reviews = computed(() => me.value?.permissions.includes('submissions.read') ?? false)
 const nothing = computed(
   () =>
-    me.value !== undefined && me.value !== null && !forms.value && !lead.value && !reviews.value,
+    me.value !== undefined &&
+    me.value !== null &&
+    !forms.value &&
+    !lead.value &&
+    !reviews.value &&
+    !peopleReader.value,
 )
 </script>
 
@@ -51,6 +59,16 @@ const nothing = computed(
         }}</NuxtLink>
         <p class="text-sm">{{ t('admin.reviews_help') }}</p>
       </li>
+      <template v-if="peopleReader">
+        <li>
+          <NuxtLink to="/admin/people" class="underline">{{ t('admin.people_link') }}</NuxtLink>
+          <p class="text-sm">{{ t('admin.people_help') }}</p>
+        </li>
+        <li>
+          <NuxtLink to="/admin/groups" class="underline">{{ t('admin.groups_link') }}</NuxtLink>
+          <p class="text-sm">{{ t('admin.groups_help') }}</p>
+        </li>
+      </template>
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
         <p class="text-sm">{{ t('admin.passkey_help') }}</p>

@@ -123,6 +123,13 @@ export const accessRoutes: readonly string[] = [
   // Setting up a platform passkey from a Kinmeet mail session (#232), until the switch-over.
   '/admin/passkey',
   '/admin/safeguarding',
+  // People and groups (#230). The person is made up and not seeded, so its page says so; the
+  // group is seeded by tests/e2e/seed-admin.ts.
+  '/admin/people',
+  '/admin/people/new',
+  '/admin/people/00000000-0000-4000-8000-0000000f0401',
+  '/admin/groups',
+  '/admin/groups/00000000-0000-4000-8000-0000000f0301',
 ]
 
 /**

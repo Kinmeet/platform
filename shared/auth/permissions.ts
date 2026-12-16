@@ -42,6 +42,25 @@ export const permissions = [
   'incidents.report',
   /** The person's own training record, and nobody else's. */
   'training.read_own',
+  /**
+   * People admin (ADR-0016 "Who may do what", #230): the list of people, with
+   * community names, status, roles and groups, never an own-email address.
+   * Not in the ADR's table, which assumed a list; kept to the roles that act
+   * on people or groups.
+   */
+  'people.read',
+  /** Creates an `invited` person. */
+  'people.invite',
+  /** Suspends and reinstates; ends sessions at once. Fresh. */
+  'people.suspend',
+  /** Closes an account and ends its roles; deleted 30 days later. Fresh. */
+  'people.close',
+  /** Grants and ends roles, and moves people in or out of teams that carry roles. Fresh. */
+  'roles.grant',
+  /** Creates groups and adds or removes members of groups that carry no roles. */
+  'groups.manage',
+  /** Issues a one-time passkey enrolment link, given out of band. Fresh. */
+  'passkeys.reset',
 ] as const
 
 export type Permission = (typeof permissions)[number]
@@ -53,6 +72,10 @@ export const freshPermissions: ReadonlySet<Permission> = new Set<Permission>([
   'submissions.export',
   'submissions.delete',
   'safeguarding.read',
+  'people.suspend',
+  'people.close',
+  'roles.grant',
+  'passkeys.reset',
 ])
 
 /** How recent the passkey check must be for a fresh permission (plan 5.2). */
@@ -88,7 +111,13 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
   organiser: helperPermissions,
   group_safeguarding_contact: helperPermissions,
   helper: helperPermissions,
-  central_team: ['submissions.read', 'submissions.move', 'safeguarding.hand_over'],
+  central_team: [
+    'submissions.read',
+    'submissions.move',
+    'safeguarding.hand_over',
+    'people.read',
+    'groups.manage',
+  ],
   secretary: [
     'forms.create',
     'forms.edit',
@@ -99,10 +128,30 @@ export const rolePermissions: Readonly<Record<P4Role, readonly Permission[]>> = 
     'submissions.export',
     'submissions.delete',
     'safeguarding.hand_over',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'groups.manage',
+    'passkeys.reset',
   ],
   treasurer: [],
-  safeguarding_lead: ['safeguarding.read', 'safeguarding.hand_over', 'audit.read'],
-  trustee: ['forms.approve_second', 'submissions.decide'],
+  safeguarding_lead: [
+    'safeguarding.read',
+    'safeguarding.hand_over',
+    'audit.read',
+    'people.read',
+    'people.suspend',
+  ],
+  trustee: [
+    'forms.approve_second',
+    'submissions.decide',
+    'people.read',
+    'people.invite',
+    'people.close',
+    'roles.grant',
+    'passkeys.reset',
+  ],
   chair: ['audit.read'],
   // No personal data, ever (plan 5.6).
   developer: ['system.health'],
