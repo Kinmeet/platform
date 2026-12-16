@@ -16,6 +16,9 @@ export const SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-for-local
 /** A third, which the sign-out test with JavaScript off ends (#249). */
 export const NO_JS_SIGN_OUT_SESSION_VALUE = 'e2e-made-up-session-to-sign-out-without-js-local-only'
 
+/** A made-up data key (ADR-0015 form), for local end-to-end runs only. */
+export const E2E_DATA_KEY = 'v1.e2eMadeUpDataKeyForLocalRunsOnly00000000000='
+
 /**
  * Made-up sign-in settings, so the admin pages run as they do where sign-in is set up. The
  * provider is never asked: the seeded session is marked as checked, so it is not due a check.
@@ -26,11 +29,12 @@ export const SIGNED_IN_VARS: Record<string, string> = {
   OIDC_CLIENT_SECRET: 'e2e-made-up-value',
   OIDC_ADDRESS_DOMAIN: 'example.org',
   AUTH_SECRET: 'e2e-made-up-value-for-local-runs-only-0000',
-  // Made-up standard-tier keys (ADR-0015), so the people admin can open names (#230).
-  DATA_KEY: 'v1.ZTJlLW1hZGUtdXAtZGF0YS1rZXktbG9jYWwtb25seSE=',
-  BLIND_INDEX_KEY: 'e2e-made-up-blind-index-key-local-runs-only',
   // The site's own address, so actions (such as signing out) pass the same-origin check (#208).
   SITE_ORIGIN: `http://127.0.0.1:${SIGNED_IN_PORT}`,
+  // Made-up standard-tier keys, so the identity tables can be read (#234). seed-directory.ts
+  // seals its made-up people with the same data key.
+  DATA_KEY: E2E_DATA_KEY,
+  BLIND_INDEX_KEY: 'e2e-made-up-blind-index-key-for-local-runs-only',
 }
 
 /** A made-up draft form whose settings keep answers too long, so it has a problem to show. */
