@@ -240,6 +240,14 @@ describe('words an admin writes for links and required messages', () => {
     ])
   })
 
+  it("gives the author's message when a required question is left empty (#310)", () => {
+    const def = one({ requiredMessage: 'Tick the box to carry on.' })
+    const found = evaluate(def, {}, { today: '2026-12-15' }).issues.ok
+    expect(found).toEqual([{ rule: 'required', message: 'Tick the box to carry on.' }])
+    // Without one, the platform's own words are used, as before.
+    expect(evaluate(one({}), {}, { today: '2026-12-15' }).issues.ok).toEqual([{ rule: 'required' }])
+  })
+
   it('follows the copy rules', () => {
     const def = one({
       link: { href: 'https://www.example.org/rules', label: 'Read the chapter rules' },

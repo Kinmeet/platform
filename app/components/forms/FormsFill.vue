@@ -9,6 +9,7 @@ import {
   nextStep,
   otherKey,
   respondentQuestion,
+  reviewOf,
   type Answers,
   type Context,
   type Definition,
@@ -18,6 +19,7 @@ import {
   type Item,
   type Question,
   type Respondent,
+  type ReviewLine,
   type Value,
 } from '#shared/forms/engine'
 import { figureName, figureText } from '#shared/forms/figures'
@@ -54,6 +56,10 @@ const checked = ref(false)
 const ended = ref<Ending | 'sent' | null>(null)
 watch(ended, (value) => emit('ended', value))
 const variant = computed(() => props.variant ?? 'plain')
+/** The form ends with a "check and send" step, where the person reads everything back (#310). */
+const reviewOn = computed(() => props.definition.presentation?.review === true)
+/** On that step: the questions are put away and the answers are read back. */
+const reviewing = ref(false)
 /** Sent, or ended on a page that keeps the answers: there is nothing to go back to. */
 const stored = computed(() => ended.value === 'sent' || ended.value?.submits === true)
 // An edit in the builder can remove the open page, or the route can stop passing through it.
@@ -77,11 +83,26 @@ watch(pageId, () => {
   if (restarting) restarting = false
   else settle()
 })
+const settledEvaluation = computed(() => evaluate(props.definition, settled.value, props.context))
 const stepRoute = computed(() => {
-  const route = evaluate(props.definition, settled.value, props.context).route
+  const route = settledEvaluation.value.route
   // A builder edit can take the open page off the settled route; the live one always has it.
   return route.includes(pageId.value) ? route : evaluation.value.route
 })
+// The "check and send" step is on the list while the settled answers lead somewhere that sends; a
+// route to an ending that keeps nothing skips it, as `nextStep` does.
+const reviewStep = computed(
+  () =>
+    reviewOn.value &&
+    (reviewing.value ||
+      !settledEvaluation.value.ending ||
+      settledEvaluation.value.ending.submits === true),
+)
+/** Where the person is on the step list, counted from 0: the extra last step while checking. */
+const stepAt = computed(() =>
+  reviewing.value ? stepRoute.value.length : stepRoute.value.indexOf(pageId.value),
+)
+const stepCount = computed(() => stepRoute.value.length + (reviewStep.value ? 1 : 0))
 type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
 // after midnight, say). Shown against their questions in our own words until anything changes.
@@ -106,11 +127,25 @@ const pageOf = (path: string) =>
         (item.kind === 'row' && item.items.some((q) => q.id === path)),
     ),
   )?.id
-// The button says Send only where pressing it sends: an ending that keeps nothing is a Continue.
+// The button says Send only where pressing it sends: an ending that keeps nothing is a Continue,
+// and so is the last page of a form that is checked before it is sent.
 const last = computed(() => {
-  const step = nextStep(evaluation.value, pageId.value)
-  return !('page' in step) && (!('ending' in step) || step.ending.submits)
+  if (reviewing.value) return true
+  const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
+  return !('page' in step) && !('review' in step) && (!('ending' in step) || step.ending.submits)
 })
+// Each answer's words are worked out once per line, not once per place the template reads them.
+const review = computed(() =>
+  reviewing.value
+    ? reviewOf(props.definition, evaluation.value).map((part) => ({
+        ...part,
+        lines: part.lines.map((line) => ({
+          ...line,
+          shown: answerWords(t, line.question, line.value, line.other),
+        })),
+      }))
+    : [],
+)
 const top = useTemplateRef<HTMLElement>('top')
 const heading = useTemplateRef<HTMLElement>('heading')
 // The page's heading names the form, so it is a form landmark (Robin, #247).
@@ -138,6 +173,7 @@ async function deliver(): Promise<boolean> {
   refused.value = Object.fromEntries(found.map((path) => [path, [{ rule: 'server' }]]))
   const first = found[0] ? pageOf(found[0]) : undefined
   if (first) {
+    reviewing.value = false
     pageId.value = first
     checked.value = true
     await nextTick()
@@ -147,14 +183,23 @@ async function deliver(): Promise<boolean> {
 }
 async function next() {
   if (sending.value) return
+  if (reviewing.value) {
+    if (await deliver()) go(() => (ended.value = 'sent'))
+    return
+  }
   if (Object.keys(issuesOnPage(props.definition, evaluation.value, pageId.value)).length) {
     checked.value = true
     await nextTick()
     summary.value?.focus()
     return
   }
-  const step = nextStep(evaluation.value, pageId.value)
+  const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
   if ('page' in step) return go(() => (pageId.value = step.page))
+  if ('review' in step)
+    return go(() => {
+      settle()
+      reviewing.value = true
+    })
   if ('ending' in step) {
     if (step.ending.submits && !(await deliver())) return
     return go(() => (ended.value = step.ending))
@@ -236,12 +281,24 @@ function toAnswer(path: string) {
   target?.scrollIntoView({ block: 'start' })
   ;(control ?? target)?.focus()
 }
-const back = () => go(() => (pageId.value = evaluation.value.route[at.value - 1]!))
+// Back from "check and send" is the last page, where the person was.
+const back = () =>
+  go(() => {
+    if (reviewing.value) reviewing.value = false
+    else pageId.value = evaluation.value.route[at.value - 1]!
+  })
+/** "Change" on the check step: back to that page. Continue then goes on through the route. */
+const change = (target: string) =>
+  go(() => {
+    reviewing.value = false
+    pageId.value = target
+  })
 /** Starts again with nothing filled in, as "Send another message" does. */
 function restart() {
   return go(() => {
     answers.value = {}
     ended.value = null
+    reviewing.value = false
     const first = props.definition.pages[0]!.id
     restarting = pageId.value !== first
     pageId.value = first
@@ -312,12 +369,22 @@ const issueText = (path: string) => {
   return issue ? issueMessage(t, issue) : ''
 }
 // The step list's names for the pages on the person's route.
-const stepTitles = computed(() =>
-  stepRoute.value.map((id) => {
-    const p = props.definition.pages.find((each) => each.id === id)!
-    return p.title || t('forms.fill.page_n', { n: props.definition.pages.indexOf(p) + 1 })
-  }),
-)
+const titleOf = (id: string) => {
+  const p = props.definition.pages.find((each) => each.id === id)!
+  return p.title || t('forms.fill.page_n', { n: props.definition.pages.indexOf(p) + 1 })
+}
+const stepTitles = computed(() => [
+  ...stepRoute.value.map(titleOf),
+  ...(reviewStep.value ? [t('forms.fill.review.title')] : []),
+])
+/** The step list's titles are the author's, but for our own "Check and send". */
+const ourStep = computed(() => (reviewStep.value ? stepRoute.value.length : -1))
+/**
+ * A question's name on the check step: its short heading where it has one ("Trustee rules"),
+ * otherwise its label. TODO(#312): read `heading` directly once #312 adds it to Question.
+ */
+const lineName = (line: ReviewLine) =>
+  (line.question as Question & { heading?: string }).heading?.trim() || line.question.label.trim()
 const headingClass = computed(
   () =>
     ({
@@ -343,10 +410,11 @@ const headingClass = computed(
     <div v-if="variant === 'steps' && !stored" class="forms-fill__side">
       <p v-if="eyebrow" class="forms-eyebrow">{{ eyebrow }}</p>
       <FormsSteps
-        v-if="!ended && stepRoute.length > 1"
+        v-if="!ended && stepCount > 1"
         :titles="stepTitles"
-        :at="stepRoute.indexOf(pageId)"
+        :at="stepAt"
         :text-lang="textLang"
+        :ours="ourStep"
       />
     </div>
     <div v-if="ended" key="ended" class="forms-fill__main forms-ended" role="status">
@@ -389,19 +457,21 @@ const headingClass = computed(
     >
       <!-- An application lists its problems above the step's heading, as before (#308). -->
       <FormsErrorSummary
-        v-if="variant === 'steps' && checked && summaryItems.length"
+        v-if="variant === 'steps' && !reviewing && checked && summaryItems.length"
         ref="summary"
         :items="summaryItems"
         @go="toAnswer"
       />
       <FormsText
-        v-if="variant === 'plain' && at === 0 && definition.presentation?.introduction"
+        v-if="
+          variant === 'plain' && !reviewing && at === 0 && definition.presentation?.introduction
+        "
         :lang="textLang"
         :text="definition.presentation.introduction"
       />
       <div class="forms-fill__heading-block">
-        <p v-if="variant !== 'steps' && stepRoute.length > 1" class="forms-fill__step">
-          {{ t('forms.fill.step', { n: stepRoute.indexOf(pageId) + 1, count: stepRoute.length }) }}
+        <p v-if="variant !== 'steps' && stepCount > 1" class="forms-fill__step">
+          {{ t('forms.fill.step', { n: stepAt + 1, count: stepCount }) }}
         </p>
         <component
           :is="variant === 'steps' ? 'h1' : 'h2'"
@@ -409,24 +479,81 @@ const headingClass = computed(
           ref="heading"
           tabindex="-1"
           :class="headingClass"
-          :lang="page.title ? textLang : undefined"
+          :lang="!reviewing && page.title ? textLang : undefined"
         >
-          {{ page.title || t('forms.fill.page_n', { n: definition.pages.indexOf(page) + 1 }) }}
+          {{
+            reviewing
+              ? t('forms.fill.review.title')
+              : page.title || t('forms.fill.page_n', { n: definition.pages.indexOf(page) + 1 })
+          }}
         </component>
         <FormsText
-          v-if="variant === 'steps' && at === 0 && definition.presentation?.introduction"
+          v-if="
+            variant === 'steps' && !reviewing && at === 0 && definition.presentation?.introduction
+          "
           :lang="textLang"
           :text="definition.presentation.introduction"
         />
-        <p v-if="page.help" class="forms-fill__help" :lang="textLang">{{ page.help }}</p>
+        <p v-if="!reviewing && page.help" class="forms-fill__help" :lang="textLang">
+          {{ page.help }}
+        </p>
       </div>
       <FormsErrorSummary
-        v-if="variant !== 'steps' && checked && summaryItems.length"
+        v-if="variant !== 'steps' && !reviewing && checked && summaryItems.length"
         ref="summary"
         :items="summaryItems"
         @go="toAnswer"
       />
-      <template v-for="item in page.items" :key="item.id">
+      <!-- "Check and send" (#310): each page on the route with its answers, as the application
+           showed them before the engine. Every answer is text, never markup. -->
+      <template v-if="reviewing">
+        <section
+          v-for="(part, index) in review"
+          :key="part.page"
+          class="patch patch--flat forms-check"
+          :aria-labelledby="`${headingId}-check-${index}`"
+        >
+          <div class="forms-check__head">
+            <h2 :id="`${headingId}-check-${index}`" :lang="part.title ? textLang : undefined">
+              {{ titleOf(part.page) }}
+            </h2>
+            <button type="button" class="forms-check__change" @click="change(part.page)">
+              <span aria-hidden="true">{{ t('forms.fill.review.change') }}</span>
+              <span class="sr-only">
+                <i18n-t keypath="forms.fill.review.change_label" scope="global">
+                  <template #section>
+                    <span :lang="part.title ? textLang : undefined">{{ titleOf(part.page) }}</span>
+                  </template>
+                </i18n-t>
+              </span>
+            </button>
+          </div>
+          <dl v-if="part.lines.length" class="forms-answers">
+            <template v-for="line in part.lines" :key="line.path">
+              <dt>
+                <i18n-t
+                  v-if="line.path.split('.').length === 3"
+                  keypath="forms.fill.review.in_entry"
+                  scope="global"
+                >
+                  <template #n>{{ Number(line.path.split('.')[1]) + 1 }}</template>
+                  <template #question>
+                    <span :lang="textLang">{{ lineName(line) }}</span>
+                  </template>
+                </i18n-t>
+                <span v-else :lang="lineName(line) ? textLang : undefined">
+                  {{ lineName(line) || t('forms.fill.untitled') }}
+                </span>
+              </dt>
+              <dd :lang="line.shown.authors ? textLang : undefined">
+                {{ line.shown.text }}
+              </dd>
+            </template>
+          </dl>
+        </section>
+        <slot name="review-note" />
+      </template>
+      <template v-for="item in reviewing ? [] : page.items" :key="item.id">
         <div v-if="item.kind === 'content' && visible(item.id)" class="note">
           <FormsText :lang="textLang" :text="item.text" />
         </div>
@@ -535,7 +662,7 @@ const headingClass = computed(
         </fieldset>
       </template>
       <dl
-        v-if="calculated.length"
+        v-if="!reviewing && calculated.length"
         class="divide-y divide-default rounded-lg bg-elevated/50 px-3 text-sm"
         aria-live="polite"
       >
@@ -544,7 +671,9 @@ const headingClass = computed(
           <dd class="font-medium tabular-nums">{{ c.text || '–' }}</dd>
         </div>
       </dl>
-      <slot name="before-send" :last="last" />
+      <!-- With a check step, sending is only from there, so the spam check and any send problem
+           are shown there too (#310). -->
+      <slot v-if="!reviewOn || reviewing" name="before-send" :last="last" />
       <!-- Continue first, then Back beside it as a link-like button, as the site's forms were. -->
       <div class="forms-fill__actions">
         <UButton
@@ -560,7 +689,7 @@ const headingClass = computed(
           :loading="sending"
         />
         <UButton
-          v-if="at > 0"
+          v-if="at > 0 || reviewing"
           type="button"
           class="justify-center"
           :label="t('forms.fill.back')"
@@ -568,7 +697,7 @@ const headingClass = computed(
           @click="back"
         />
       </div>
-      <slot name="after-send" :last="last" />
+      <slot v-if="!reviewOn || reviewing" name="after-send" :last="last" />
     </form>
   </div>
 </template>
