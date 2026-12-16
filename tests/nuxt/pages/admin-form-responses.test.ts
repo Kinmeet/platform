@@ -122,6 +122,9 @@ registerEndpoint(`${base}/responses`, {
   handler: defineEventHandler(() => ({
     ok: true,
     responses: [{ id: RESPONSE_ID, stage, receivedAt: 1_798_000_000, locale: 'en-GB' }],
+    total: 1,
+    newer: 0,
+    next: null,
   })),
 })
 registerEndpoint(`${base}/responses/${RESPONSE_ID}`, {
