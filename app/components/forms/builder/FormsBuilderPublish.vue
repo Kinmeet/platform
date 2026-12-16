@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Publishing, approving and opening a form (ADR-0011). Publishing runs the engine's checks and
 // the purpose rules on the server again. Where the purpose needs a second approver, the version
-// waits for someone who neither asked for it nor last edited it. Publishing and approving ask for
-// the passkey again.
+// waits for someone who neither asked for it nor changed it. Publishing and approving ask for
+// the passkey again. Only the controls the person's permissions allow are offered (#165).
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
 
 const props = defineProps<{
@@ -12,6 +12,7 @@ const props = defineProps<{
     status: 'draft' | 'open' | 'closed'
     liveVersion: number | null
   }
+  can: { edit: boolean; publish: boolean; approve: boolean }
   working: { state: 'draft' | 'pending'; editRevision: number } | null
   problems: readonly AnyProblem[]
   publishable: boolean
@@ -131,8 +132,14 @@ const setStatus = (status: 'open' | 'closed') =>
     <template v-if="working?.state === 'pending'">
       <p>{{ t('forms.builder.publish.pending') }}</p>
       <div class="forms-publish__actions">
-        <UButton :loading="busy" :label="t('forms.builder.publish.approve')" @click="approve" />
         <UButton
+          v-if="can.approve"
+          :loading="busy"
+          :label="t('forms.builder.publish.approve')"
+          @click="approve"
+        />
+        <UButton
+          v-if="can.edit"
           variant="outline"
           :disabled="busy"
           :label="t('forms.builder.publish.withdraw')"
@@ -140,7 +147,8 @@ const setStatus = (status: 'open' | 'closed') =>
         />
       </div>
     </template>
-    <template v-else>
+    <p v-else-if="!can.edit && can.approve">{{ t('forms.builder.publish.nothing_waiting') }}</p>
+    <template v-else-if="can.edit">
       <h3>{{ t('forms.builder.publish.checks') }}</h3>
       <p v-if="errors.length === 0">{{ t('forms.builder.publish.ready') }}</p>
       <ul v-else class="forms-publish__problems">
@@ -157,6 +165,7 @@ const setStatus = (status: 'open' | 'closed') =>
         </ul>
       </template>
       <UButton
+        v-if="can.publish"
         :loading="busy"
         :disabled="!publishable || !working || draft.state.value !== 'saved'"
         :label="t('forms.builder.publish.publish')"
@@ -164,7 +173,7 @@ const setStatus = (status: 'open' | 'closed') =>
       />
     </template>
 
-    <div v-if="form.liveVersion !== null" class="forms-publish__actions">
+    <div v-if="form.liveVersion !== null && can.publish" class="forms-publish__actions">
       <h3>{{ t('forms.builder.publish.opening') }}</h3>
       <UButton
         v-if="form.status !== 'open'"

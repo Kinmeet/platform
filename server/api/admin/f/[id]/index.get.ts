@@ -1,7 +1,7 @@
 import { defineEventHandler, getRouterParam } from 'h3'
 import { findForm, liveVersion, problemsOf, workingVersion } from '../../../../forms/store'
 import { refuse } from '../../../../forms/access'
-import { requirePermission } from '../../../../utils/auth/actor'
+import { requireAnyPermission } from '../../../../utils/auth/actor'
 import { useDb } from '../../../../utils/db/env'
 
 /**
@@ -9,13 +9,20 @@ import { useDb } from '../../../../utils/db/env'
  * stops the working version being published, and the revision a save starts from (#173). Holds
  * admin-written text only. A first save after a publish must carry the live version's revision
  * (`saveDraft`), so `revision` is the working version's, else the live one's, else 0.
+ *
+ * Someone who reviews without editing (`forms.review`, #165) sees the live version and a version
+ * waiting for approval, never a draft still being written, so they approve exactly the version
+ * they were shown. `can` tells the screen which controls to offer; every route checks again.
  */
 export default defineEventHandler(async (event) => {
-  requirePermission(event, 'forms.edit')
+  const actor = requireAnyPermission(event, ['forms.edit', 'forms.review'])
+  const editor = actor.permissions.has('forms.edit')
   const db = useDb(event)
   const form = await findForm(db, getRouterParam(event, 'id') ?? '')
   if (!form) refuse(404, 'not_found')
-  const [live, working] = await Promise.all([liveVersion(db, form), workingVersion(db, form.id)])
+  const [live, found] = await Promise.all([liveVersion(db, form), workingVersion(db, form.id)])
+  const working = editor || found?.state === 'pending' ? found : null
+  if (!editor && !live && !working) refuse(404, 'not_found')
   return {
     ok: true,
     form,
@@ -23,5 +30,10 @@ export default defineEventHandler(async (event) => {
     working,
     revision: working?.editRevision ?? live?.editRevision ?? 0,
     problems: working ? problemsOf(working.definition, working.settings) : null,
+    can: {
+      edit: editor,
+      publish: actor.permissions.has('forms.publish'),
+      approve: actor.permissions.has('forms.approve_second'),
+    },
   }
 })
