@@ -38,6 +38,7 @@
 ## Check it worked
 
 - The response screens still open responses, old and new.
+- Signing in with a passkey still works, and an app that signs in through the platform still accepts its tokens: people's names and the provider's signing key are sealed with the same key and stay under the previous key until #348 (Nadia, #269).
 - The last job run logged `reseal_done` with all counts 0, and no `reseal_values_unopened`.
 
 ## If something goes wrong / how to undo
