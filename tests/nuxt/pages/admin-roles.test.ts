@@ -93,7 +93,14 @@ describe('the admin home', () => {
   it('links to volunteer roles for someone who may edit them', async () => {
     const page = await mountSuspended(AdminHome)
     await flushPromises()
-    const link = page.findAll('a').find((a) => a.text() === 'Volunteer roles')
+    // On the dashboard overview (#372) each link is a row: its name, then what it is for.
+    const link = page
+      .findAll('a')
+      .find(
+        (a) =>
+          a.find('.admin-list__name').exists() &&
+          a.find('.admin-list__name').text() === 'Volunteer roles',
+      )
     expect(link?.attributes('href')).toBe('/admin/roles')
     page.unmount()
   })

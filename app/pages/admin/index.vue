@@ -24,6 +24,8 @@ const peopleReader = computed(() => can('people.read'))
 const lead = computed(() => can('safeguarding.read'))
 const directory = computed(() => can('directory.read'))
 const managesApps = computed(() => can('apps.manage'))
+// The volunteer roles the site lists (ADR-0020).
+const volunteerRoles = computed(() => can('volunteer_roles.edit'))
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
 // it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
 // view is its own ticket (#325).
@@ -39,6 +41,7 @@ const nothing = computed(
     !reviews.value &&
     !peopleReader.value &&
     !managesApps.value &&
+    !volunteerRoles.value &&
     !directory.value,
 )
 
@@ -135,6 +138,7 @@ const others = computed(() =>
     peopleReader.value && { to: '/admin/people', icon: 'i-lucide-users', key: 'people' },
     peopleReader.value && { to: '/admin/groups', icon: 'i-lucide-tent-tree', key: 'groups' },
     directory.value && { to: '/admin/directory', icon: 'i-lucide-book-user', key: 'directory' },
+    volunteerRoles.value && { to: '/admin/roles', icon: 'i-lucide-id-card', key: 'roles' },
     managesApps.value && { to: '/admin/apps', icon: 'i-lucide-app-window', key: 'apps' },
     { to: '/admin/passkey', icon: 'i-lucide-key-round', key: 'passkey' },
   ].filter((item): item is { to: string; icon: string; key: string } => Boolean(item)),

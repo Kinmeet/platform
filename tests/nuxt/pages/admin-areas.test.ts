@@ -215,62 +215,151 @@ describe('say hello messages', () => {
 })
 
 describe('applications', () => {
-  it('lists one row per application form, by role, with its state and count', async () => {
+  const TRUSTEE_ROLE = '00000000-0000-4000-8000-0000000a0001'
+  const TREASURER_ROLE = '00000000-0000-4000-8000-0000000a0005'
+  const LEAD_ROLE = '00000000-0000-4000-8000-0000000a0004'
+  const role = (id: string, slug: string, title: string, status = 'draft') => ({
+    id,
+    slug,
+    status,
+    title,
+  })
+  const form = (
+    id: string,
+    slug: string,
+    extra: Partial<{
+      status: 'draft' | 'open' | 'closed'
+      liveVersion: number | null
+      kept: number
+      waiting: number
+      newest: number | null
+    }> = {},
+  ) => ({
+    id,
+    slug,
+    status: 'open' as 'draft' | 'open' | 'closed',
+    liveVersion: 2 as number | null,
+    kept: 0,
+    waiting: 0,
+    newest: null as number | null,
+    ...extra,
+  })
+  type Overview = {
+    canCreate: boolean
+    canEditRoles: boolean
+    rows: { form: ReturnType<typeof form>; role: ReturnType<typeof role> | null }[]
+    rolesWithoutForm: ReturnType<typeof role>[]
+  }
+  const overview = (): Overview => ({
+    canCreate: true,
+    canEditRoles: true,
+    rows: [
+      {
+        // 14 December 2026, 12:00 UTC.
+        form: form(TRUSTEE, 'trustee', { kept: 7, waiting: 3, newest: 1797249600 }),
+        role: role(TRUSTEE_ROLE, 'trustee', 'Trustee', 'open'),
+      },
+      {
+        form: form(TRUSTEE_DRAFT, 'safeguarding-lead', { status: 'draft', liveVersion: null }),
+        role: role(LEAD_ROLE, 'safeguarding-lead', 'Safeguarding lead'),
+      },
+      { form: form(UNKNOWN, 'sample-check', { kept: 2 }), role: null },
+    ],
+    rolesWithoutForm: [role(TREASURER_ROLE, 'treasurer', 'Treasurer')],
+  })
+  let data: Overview
+
+  beforeEach(() => {
+    clearNuxtData('admin:applications')
+    data = overview()
+  })
+  registerEndpoint('/api/admin/applications', {
+    method: 'GET',
+    handler: defineEventHandler((event) => {
+      if (refusal) {
+        setResponseStatus(event, refusal.status)
+        return { ok: false, error: refusal.error }
+      }
+      return { ok: true, ...data }
+    }),
+  })
+
+  it('names each application form by its role, with its state and counts', async () => {
     const wrapper = await mount(Applications, '/admin/applications')
     expect(wrapper.find('h1').text()).toBe('Applications')
-    const rows = wrapper.findAll('tbody tr')
-    expect(rows).toHaveLength(2)
-    expect(rows[0]!.find('th').text()).toContain('Founding trustee applications')
-    expect(rows[0]!.find('th').text()).toContain('/f/sample-trustees')
-    expect(rows[0]!.text()).toContain('Closed')
-    // Waiting for a decision, then kept.
-    expect(rows[0]!.findAll('td')[1]!.text()).toBe('1')
-    expect(rows[0]!.findAll('td')[2]!.text()).toBe('2')
     expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
       'Role',
-      'State',
+      'Form',
       'Waiting for a decision',
-      'Applications kept',
-      'Read or change',
+      'Kept',
+      'Actions',
     ])
-    expect(rows[1]!.text()).toContain('Not published')
-    const links = rows[0]!.findAll('a')
-    expect(links.map((a) => [a.text(), a.attributes('href')])).toEqual([
-      ['Read applications', `/admin/forms/${TRUSTEE}/responses`],
-      ['Change the questions', `/admin/forms/${TRUSTEE}`],
-    ])
-    // Each link is described by its row's role.
-    for (const a of links) expect(a.attributes('aria-describedby')).toBe(`role-${TRUSTEE}`)
+    const rows = wrapper.findAll('tbody tr')
+    // The unpublished form isn't a row: nobody can apply with it yet.
+    expect(rows).toHaveLength(2)
+    const trustee = rows[0]!.find('th').text()
+    expect(trustee).toContain('Trustee')
+    expect(trustee).toContain('/roles/trustee/apply')
+    expect(trustee).toContain('Newest 14 December 2026')
+    expect(rows[0]!.text()).toContain('Taking applications')
+    expect(rows[0]!.find('.admin-applications__waiting').text()).toBe('3')
+    expect(rows[0]!.findAll('td')[2]!.text()).toBe('7')
+    // A form with no role is named by its address, so two never share a name.
+    expect(rows[1]!.find('th').text()).toContain('Form at /f/sample-check')
+    expect(rows[1]!.find('th').text()).toContain('No applications yet')
+    expect(rows[1]!.findAll('td')[1]!.text()).toBe('None')
+    expect(wrapper.text()).not.toContain('Founding trustee applications')
   })
 
-  it('leaves out say hello and any form whose purpose has no area', async () => {
+  it('gives each row one way to read its applications, named by its role', async () => {
     const wrapper = await mount(Applications, '/admin/applications')
-    for (const id of [HELLO, UNKNOWN])
-      expect(hrefs(wrapper).some((href) => href?.includes(id))).toBe(false)
+    const read = wrapper.findAll('tbody tr')[0]!.find('a')
+    expect(read.text()).toBe('Read applications')
+    expect(read.attributes('href')).toBe(`/admin/forms/${TRUSTEE}/responses`)
+    expect(read.attributes('aria-label')).toBe('Read applications for Trustee')
+    const more = wrapper.findAll('tbody tr')[0]!.find('button[aria-label="More for Trustee"]')
+    expect(more.exists()).toBe(true)
   })
 
-  it('says so when no role has an application form', async () => {
-    forms = allForms().filter((form) => form.purpose !== 'trustee_application')
+  it('says a form is not open while its role is not open', async () => {
+    data.rows[0]!.role!.status = 'listed'
     const wrapper = await mount(Applications, '/admin/applications')
-    expect(wrapper.text()).toContain('No role has an application form yet.')
-    expect(wrapper.find('table').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr')[0]!.text()).toContain('Role not open')
   })
 
-  it('opens applications for another role, offering only application purposes', async () => {
+  it('folds away the roles nobody can apply for yet, with the way on for each', async () => {
     const wrapper = await mount(Applications, '/admin/applications')
-    expect(wrapper.text()).toContain('Open applications for another role')
-    expect(wrapper.text()).toContain('Which role?')
-    const select = wrapper.findComponent({ name: 'USelect' })
-    expect((select.props('items') as { value: string }[]).map((item) => item.value)).toEqual([
-      'trustee_application',
-    ])
-    select.vm.$emit('update:modelValue', 'trustee_application')
-    await wrapper.find('input[autocomplete="off"]').setValue('sample-round-three')
-    await wrapper.find('form.forms-new').trigger('submit')
+    const toggle = wrapper.find('button[aria-controls="applications-not-yet-list"]')
+    expect(toggle.text()).toBe('Not taking applications yet (2)')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const items = wrapper.findAll('#applications-not-yet-list li').map((li) => li.text())
+    expect(items[0]).toContain('Safeguarding lead')
+    expect(items[0]).toContain('Questions not published yet')
+    expect(items[1]).toContain('Treasurer')
+    expect(items[1]).toContain('No questions yet')
+    expect(link(wrapper, 'Finish the questions')?.attributes('href')).toBe(
+      `/admin/forms/${TRUSTEE_DRAFT}`,
+    )
+    await expectNoAxeViolations(wrapper.element as Element)
+  })
+
+  it('opens applications for a role at its own address, from a side panel', async () => {
+    const wrapper = await mount(Applications, '/admin/applications')
+    const open = wrapper.findAll('button').find((b) => b.text() === 'Open applications for a role')
+    await open!.trigger('click')
+    await flushPromises()
+    // Only one role has no form, so it is chosen already, and so is the only kind.
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('The form will be at /roles/treasurer/apply.'),
+    )
+    const form = document.body.querySelector('form.forms-new') as HTMLFormElement
+    form.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
     expect(created).toEqual([
       {
-        slug: 'sample-round-three',
+        slug: 'treasurer',
         settings: {
           purpose: 'trustee_application',
           readers: ['secretary', 'safeguarding_lead', 'chair'],
@@ -280,12 +369,24 @@ describe('applications', () => {
     ])
   })
 
-  it('asks for a role before sending anything', async () => {
+  it('offers no way to open applications to someone who may not start a form', async () => {
+    data.canCreate = false
     const wrapper = await mount(Applications, '/admin/applications')
-    await wrapper.find('form.forms-new').trigger('submit')
-    await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('Choose the role.')
-    expect(created).toEqual([])
+    expect(wrapper.text()).not.toContain('Open applications for a role')
+  })
+
+  it('shows a designed empty state when there are no roles', async () => {
+    data = { ...overview(), rows: [], rolesWithoutForm: [] }
+    const wrapper = await mount(Applications, '/admin/applications')
+    expect(wrapper.text()).toContain('No volunteer roles yet')
+    expect(link(wrapper, 'Go to volunteer roles')?.attributes('href')).toBe('/admin/roles')
+    expect(wrapper.find('table').exists()).toBe(false)
+  })
+
+  it('offers to sign in again when the sign-in has ended', async () => {
+    refusal = { status: 401, error: 'signed_out' }
+    const wrapper = await mount(Applications, '/admin/applications')
+    await vi.waitFor(() => expect(link(wrapper, 'Sign in again')).toBeDefined())
   })
 
   it('has no automatically detectable WCAG 2.2 AA failures, apart from contrast', async () => {

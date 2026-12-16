@@ -645,7 +645,8 @@ test.describe('the admin areas', () => {
       'href',
       '/admin/hello',
     )
-    await expect(main.getByRole('link', { name: 'Applications' })).toHaveAttribute(
+    // From its start: the volunteer roles link's description mentions applications too.
+    await expect(main.getByRole('link', { name: /^Applications/ })).toHaveAttribute(
       'href',
       '/admin/applications',
     )
@@ -678,29 +679,43 @@ test.describe('the admin areas', () => {
   }) => {
     await open(page, '/admin/applications')
     const table = page.locator('main table')
-    await expect(table.getByRole('rowheader').first()).toContainText('Founding trustee')
+    // Rows are named by the volunteer role that shares the form's address (ADR-0020).
+    await expect(table.getByRole('rowheader').first()).toContainText('Trustee')
+    await expect(table.getByRole('rowheader').first()).toContainText('/roles/trustee/apply')
+    await expect(table).not.toContainText('Founding trustee')
     await expect(table).not.toContainText('/f/hello')
     const row = table.getByRole('row').filter({ hasText: '/f/sample-form' })
-    await expect(row).toContainText('Open')
+    await expect(row).toContainText('Taking applications')
     // One made-up application, not yet decided: waiting and kept.
     await expect(row.getByRole('cell').nth(1)).toHaveText('1')
     await expect(row.getByRole('cell').nth(2)).toHaveText('1')
-    await expect(table.getByRole('row').filter({ hasText: '/f/sample-draft' })).toContainText(
-      'Not published',
-    )
-    await expect(
-      page.getByRole('heading', { name: 'Open applications for another role' }),
-    ).toBeVisible()
+    // A form that isn't published waits below, folded away.
+    const toggle = page.getByRole('button', { name: /^Not taking applications yet/ })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(page.locator('#applications-not-yet-list')).toContainText('/f/sample-draft')
+    await expectNoAxeFailures(page)
 
-    await row.getByRole('link', { name: 'Read applications' }).click()
+    await row.getByRole('link', { name: 'Read applications for Form at /f/sample-form' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}\/responses$/)
     await page.getByRole('link', { name: 'Back to applications' }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
 
-    await row.getByRole('link', { name: 'Change the questions' }).click()
+    await table
+      .getByRole('row')
+      .filter({ hasText: '/f/sample-form' })
+      .getByRole('button', { name: 'More for Form at /f/sample-form' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Change the questions' }).click()
     await expect(page).toHaveURL(/\/admin\/forms\/[0-9a-f-]{36}$/)
     await page.getByRole('link', { name: 'Back to applications' }).click()
     await expect(page).toHaveURL((url) => url.pathname === '/admin/applications')
+
+    // Opening applications for a role happens in a side panel, at the role's own address.
+    await page.getByRole('button', { name: 'Open applications for a role' }).click()
+    const panel = page.getByRole('dialog', { name: 'Open applications for a role' })
+    await expect(panel).toBeVisible()
+    await expectNoAxeFailures(page)
   })
 
   test('the forms list still works, though nothing links to it', async ({ page }) => {
