@@ -874,6 +874,91 @@ describe('the response list (SRV-10, #226)', () => {
   })
 })
 
+describe('the response list by stage (#387)', () => {
+  async function stored(n: number) {
+    const { id } = await openForm(env.DB)
+    const form = (await findForm(env.DB, id))!
+    const version = (await liveVersion(env.DB, form))!
+    for (let i = 0; i < n; i++)
+      await storeResponse(
+        await sealedDb(env.DB),
+        form,
+        version,
+        { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
+        NOW + Math.floor(i / 2),
+      )
+    return { id }
+  }
+  const setStage = (responseId: string, stage: string) =>
+    env.DB.prepare(`UPDATE forms_responses SET stage = ? WHERE id = ?`)
+      .bind(stage, responseId)
+      .run()
+
+  it('numbers responses from the oldest, and gives each its deletion date', async () => {
+    const { id } = await stored(3)
+    const page = await listResponses(env.DB, id, EDITOR, NOW)
+    expect(page.responses.map((r) => r.number)).toEqual([3, 2, 1])
+    for (const r of page.responses) expect(r.deleteAfter).toBeGreaterThan(NOW)
+    const kept = await env.DB.prepare(`SELECT delete_after FROM forms_responses WHERE id = ?`)
+      .bind(page.responses[0]!.id)
+      .first<{ delete_after: number }>()
+    expect(page.responses[0]!.deleteAfter).toBe(kept!.delete_after)
+  })
+
+  it('counts each stage, and narrows the list to one while each keeps its number', async () => {
+    const { id } = await stored(4)
+    const all = await listResponses(env.DB, id, EDITOR, NOW)
+    const [fourth, , second] = all.responses
+    await setStage(fourth!.id, 'interview')
+    await setStage(second!.id, 'interview')
+
+    const narrowed = await listResponses(env.DB, id, EDITOR, NOW, { stage: 'interview' })
+    expect(narrowed.responses.map((r) => [r.id, r.number])).toEqual([
+      [fourth!.id, 4],
+      [second!.id, 2],
+    ])
+    expect(narrowed.total).toBe(2)
+    expect(narrowed.stages).toEqual({ received: 2, interview: 2 })
+    expect(all.stages).toEqual({ received: 4 })
+  })
+
+  it('pages within a stage', async () => {
+    const { id } = await stored(5)
+    const all = await listResponses(env.DB, id, EDITOR, NOW)
+    for (const r of all.responses.slice(0, 3)) await setStage(r.id, 'interview')
+    const first = await listResponses(env.DB, id, EDITOR, NOW, { stage: 'interview', limit: 2 })
+    expect(first).toMatchObject({ total: 3, newer: 0 })
+    const second = await listResponses(env.DB, id, EDITOR, NOW, {
+      stage: 'interview',
+      before: first.next,
+      limit: 2,
+    })
+    expect(second).toMatchObject({ total: 3, newer: 2, next: null })
+    expect(second.responses.map((r) => r.number)).toEqual([3])
+  })
+
+  it('treats a stage that is not one as no filter', async () => {
+    const { id } = await stored(2)
+    for (const stage of ["x' OR 1=1", '', 7, ['received'], 'a'.repeat(65)]) {
+      const page = await listResponses(env.DB, id, EDITOR, NOW, { stage })
+      expect(page.total).toBe(2)
+    }
+    expect((await listResponses(env.DB, id, EDITOR, NOW, { stage: 'nowhere' })).total).toBe(0)
+  })
+
+  it('leaves a response past its date out of the counts and the numbers', async () => {
+    const { id } = await stored(3)
+    const all = await listResponses(env.DB, id, EDITOR, NOW)
+    const oldest = all.responses.at(-1)!
+    await env.DB.prepare(`UPDATE forms_responses SET delete_after = ? WHERE id = ?`)
+      .bind(NOW + 10, oldest.id)
+      .run()
+    const page = await listResponses(env.DB, id, EDITOR, NOW + 10)
+    expect(page.responses.map((r) => r.number)).toEqual([2, 1])
+    expect(page.stages).toEqual({ received: 2 })
+  })
+})
+
 describe('retention (deletion job)', () => {
   it('deletes a response at its date, with its answers and moves, and leaves the others', async () => {
     const { id } = await openForm(env.DB)

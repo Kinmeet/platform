@@ -313,10 +313,23 @@ export function mayRead(version: StoredVersion, roles: readonly P4Role[]): boole
 /** How many responses one page of the list holds. */
 export const LIST_PAGE = 500
 
+/** A row of the list: what the screen shows without opening the answers (#387). */
+export interface ListedResponse extends ResponseSummary {
+  /**
+   * Its place among the form's responses kept now, oldest first, whatever the filter, so a row
+   * keeps its number when the list is narrowed to one stage.
+   */
+  number: number
+  /** When the deletion job removes it, in seconds. */
+  deleteAfter: number
+}
+
 export interface ResponsePage {
-  responses: ResponseSummary[]
-  /** How many responses the form has now, on every page. */
+  responses: ListedResponse[]
+  /** How many responses the list holds now (at the filtered stage, if any), on every page. */
   total: number
+  /** How many responses the form keeps at each stage, unfiltered, for the stage counts. */
+  stages: Record<string, number>
   /** How many of them are newer than this page, so the page can number its rows. */
   newer: number
   /** The cursor for the next, older page, or `null` when this page reaches the oldest. */
@@ -326,6 +339,8 @@ export interface ResponsePage {
 /** A list cursor: the receipt time and id of the last row shown. Anything else is no cursor. */
 const CURSOR = /^(\d{1,12})\.([A-Za-z0-9-]{1,64})$/
 const cursorOf = (r: { received_at: number; id: string }) => `${r.received_at}.${r.id}`
+/** A stage key to filter by. Anything else is no filter. */
+const STAGE_KEY = /^[A-Za-z0-9_-]{1,64}$/
 
 /**
  * One page of a form's responses, newest first, `LIST_PAGE` at a time. A response past its
@@ -337,14 +352,20 @@ export async function listResponses(
   formId: string,
   actor: string,
   now = nowSeconds(),
-  { before, limit = LIST_PAGE }: { before?: unknown; limit?: number } = {},
+  {
+    before,
+    stage: asked,
+    limit = LIST_PAGE,
+  }: { before?: unknown; stage?: unknown; limit?: number } = {},
 ): Promise<ResponsePage> {
   const cursor = typeof before === 'string' ? CURSOR.exec(before) : null
   const at = cursor ? Number(cursor[1]) : null
   const id = cursor ? cursor[2]! : null
+  const stage = typeof asked === 'string' && STAGE_KEY.test(asked) ? asked : null
   // Rows newer than the cursor: received later, or at the same second with a larger id.
   const newerThan = `(received_at > ?2 OR (received_at = ?2 AND id >= ?3))`
-  const [, rows, counts] = await db.batch([
+  const kept = `form_id = ?1 AND delete_after > ?4 AND (?6 IS NULL OR stage = ?6)`
+  const [, rows, counts, stages] = await db.batch([
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -353,17 +374,29 @@ export async function listResponses(
       .bind(crypto.randomUUID(), now, actor, formId, auditLogDeleteAfter(now)),
     db
       .prepare(
-        `SELECT id, stage, received_at, version_id, locale FROM forms_responses
-         WHERE form_id = ?1 AND delete_after > ?4 AND (?2 IS NULL OR NOT ${newerThan})
+        // The number counts every response kept, at any stage, up to and including this one.
+        `SELECT r.id, r.stage, r.received_at, r.version_id, r.locale, r.delete_after,
+           (SELECT count(*) FROM forms_responses o
+             WHERE o.form_id = ?1 AND o.delete_after > ?4
+               AND (o.received_at < r.received_at
+                 OR (o.received_at = r.received_at AND o.id <= r.id))) AS number
+         FROM forms_responses r
+         WHERE ${kept} AND (?2 IS NULL OR NOT ${newerThan})
          ORDER BY received_at DESC, id DESC LIMIT ?5`,
       )
-      .bind(formId, at, id, now, limit + 1),
+      .bind(formId, at, id, now, limit + 1, stage),
     db
       .prepare(
         `SELECT count(*) AS total, coalesce(sum(?2 IS NOT NULL AND ${newerThan}), 0) AS newer
-         FROM forms_responses WHERE form_id = ?1 AND delete_after > ?4`,
+         FROM forms_responses WHERE ${kept}`,
       )
-      .bind(formId, at, id, now),
+      .bind(formId, at, id, now, null, stage),
+    db
+      .prepare(
+        `SELECT stage, count(*) AS n FROM forms_responses
+         WHERE form_id = ?1 AND delete_after > ?2 GROUP BY stage`,
+      )
+      .bind(formId, now),
   ])
   const found = (rows?.results ?? []) as {
     id: string
@@ -371,6 +404,8 @@ export async function listResponses(
     received_at: number
     version_id: string
     locale: Locale
+    delete_after: number
+    number: number
   }[]
   const page = found.slice(0, limit)
   const count = (counts?.results?.[0] ?? { total: 0, newer: 0 }) as { total: number; newer: number }
@@ -381,9 +416,14 @@ export async function listResponses(
       receivedAt: r.received_at,
       versionId: r.version_id,
       locale: r.locale,
+      number: r.number,
+      deleteAfter: r.delete_after,
     })),
     total: count.total,
     newer: count.newer,
+    stages: Object.fromEntries(
+      ((stages?.results ?? []) as { stage: string; n: number }[]).map((s) => [s.stage, s.n]),
+    ),
     next: found.length > limit ? cursorOf(page[page.length - 1]!) : null,
   }
 }

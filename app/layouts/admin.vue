@@ -38,9 +38,10 @@ function entry(key: string, to: string, icon: string, extra: NavigationMenuItem 
 // are separate areas, and there is no general forms entry. A form's own pages light up the area
 // they belong to, which the page says through `useAdminArea`.
 const area = useAdminArea()
-// A page that sets the area sets it again once loaded; leaving it clears it first.
-const removeGuard = useRouter().beforeEach(() => {
-  area.value = null
+// A page that sets the area sets it again once loaded; leaving it clears it first. A change to
+// the query alone (a view or filter on the same page, #387) stays in the same area.
+const removeGuard = useRouter().beforeEach((to, from) => {
+  if (to.path !== from.path) area.value = null
 })
 onUnmounted(removeGuard)
 const unopened = computed(() => me.value?.safeguardingUnopened)
