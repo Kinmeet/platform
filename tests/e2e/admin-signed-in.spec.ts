@@ -642,11 +642,12 @@ test('adding a person shows them on the list and their page, which pass the scan
   await confirm.getByRole('checkbox', { name: /I understand closing can.t be undone/ }).check()
   await closeButton.click()
   await expect(confirm).toBeHidden()
-  // The passkey re-check opens on the page first (#377); closed without confirming, the
+  // The passkey re-check opens on the page first (#377), above the slide-over: its button is
+  // clicked, which only works if nothing covers it (#401). Closed without confirming, the
   // refusal is said and focused as before.
   const dialog = page.getByRole('dialog', { name: "Confirm it's you" })
   await expect(dialog).toBeVisible()
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('button', { name: 'Close without confirming' }).click()
   await expect(dialog).toBeHidden()
   const notice = details.locator('[role="status"][tabindex="-1"]')
   await expect(notice).toContainText("This needs you to confirm it's you, with your passkey.")
