@@ -17,15 +17,6 @@ const signedInSpecs = /admin-signed-in\.spec\.ts/
 const noJavaScriptSpecs = /no-javascript\.spec\.ts/
 // What search engines see on live runs against its own Worker, with KINMEET_ENV=live (D-14, #198).
 const liveSpecs = /robots-live\.spec\.ts/
-// The cookie note (#366) floats over the page's corner, so every other spec
-// starts with it closed, as a returning visitor would see the site.
-// cookie-note.spec.ts clears this to test the note itself.
-const cookieNoteClosed = {
-  cookies: [],
-  origins: [
-    { origin: baseURL, localStorage: [{ name: 'kinmeet-cookie-note-closed', value: 'yes' }] },
-  ],
-}
 
 /** A fresh local D1 with every migration and the made-up forms, in its own folder. */
 const freshDatabase = (dir: string, ...seeds: string[]) => [
@@ -57,12 +48,12 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      use: { ...devices['Desktop Chrome'], storageState: cookieNoteClosed },
+      use: { ...devices['Desktop Chrome'] },
       testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
     },
     {
       name: 'mobile',
-      use: { ...devices['Pixel 7'], storageState: cookieNoteClosed },
+      use: { ...devices['Pixel 7'] },
       testIgnore: [workerSpecs, signedInSpecs, noJavaScriptSpecs, liveSpecs],
     },
     {

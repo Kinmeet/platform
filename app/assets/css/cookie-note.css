@@ -1,30 +1,28 @@
-/* The light-hearted cookie note (#366): a small patch in the bottom corner,
-   tilted like a sticker, that never covers more than a strip of the page. */
+/* The light-hearted cookie note (#366). On phones, and whenever the page is
+   zoomed in, it sits in the page under the header, so it never covers what
+   someone is reading or has focused (WCAG 1.4.10, 2.4.11). On wide, tall
+   screens it floats in the bottom corner, and the footer gets room at the end
+   so nothing is left underneath it. Only the icon is tilted: the text stays
+   level so it's easy to read. */
 .cookie-note {
-  position: fixed;
-  z-index: 40;
-  right: var(--space-4);
-  bottom: var(--space-4);
-  left: var(--space-4);
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--space-3) var(--space-4);
   align-items: start;
-  max-width: 26rem;
-  margin-left: auto;
+  margin: var(--space-4) var(--gutter) 0;
   padding: var(--space-4) var(--space-5);
   border: var(--border);
   border-radius: var(--radius-patch);
   background: var(--colour-cream);
   box-shadow: var(--shadow-patch);
   color: var(--colour-text);
-  transform: rotate(-1deg);
 }
 
 .cookie-note__icon {
   width: 2rem;
   height: 2rem;
   color: var(--colour-sunwarm);
+  transform: rotate(-12deg);
 }
 
 .cookie-note__text {
@@ -47,8 +45,18 @@
   justify-self: start;
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (min-width: 60rem) and (min-height: 40rem) {
   .cookie-note {
-    transform: none;
+    position: fixed;
+    z-index: 40;
+    right: var(--space-5);
+    bottom: var(--space-5);
+    max-width: 26rem;
+    margin: 0;
+  }
+
+  /* Room at the end, in the footer's own colour, so its links can scroll clear of the note. */
+  body:has(.cookie-note) .site-footer {
+    padding-bottom: 20rem;
   }
 }
