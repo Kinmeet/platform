@@ -24,7 +24,12 @@ import conflictHandler from '../../../../server/api/admin/f/[id]/responses/[rid]
 import releaseHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/release.post'
 import commentHandOverHandler from '../../../../server/api/admin/f/[id]/responses/[rid]/review/[review]/safeguarding.post'
 import queueHandler from '../../../../server/api/admin/f/reviews.get'
-import { QUEUE_MAX, unlinkSecretStatements } from '../../../../server/forms/reviews'
+import {
+  QUEUE_MAX,
+  declareConflict,
+  saveReview,
+  unlinkSecretStatements,
+} from '../../../../server/forms/reviews'
 import { RESPONSE_BODY_CAP } from '../../../../server/forms/submit'
 import { permissionsFor, type Permission } from '../../../../shared/auth/permissions'
 import { findPurpose } from '../../../../shared/privacy/purposes'
@@ -2286,6 +2291,53 @@ describe('reviewing responses with a vote or marks (#173)', () => {
       expect(await reviewRows(rid)).toEqual([
         { reviewer: both.ids[0], status: 'conflicted', vote: null },
       ])
+    })
+
+    it('keeps a released round in the queue for a person who reviewed it by the other sign-in', async () => {
+      const { rid, at } = await received(voted({ quorum: 1 }))
+      const a = await reviewer('tworeleasea')
+      await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+      const both = await twoWays('tworelease')
+      await call('PUT', `${at}/review`, { ...as(both.mail), body: { vote: 'for' } })
+      const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+      expect((await call('POST', `${at}/review/release`, { session: secretary })).status).toBe(200)
+      expect(
+        (await call('GET', '/api/admin/f/reviews', as(both.person))).body.reviews,
+      ).toMatchObject([{ responseId: rid, done: true, released: true }])
+    })
+
+    it('lets only one of two writes sent at once from the two sign-ins through', async () => {
+      const definition = voted()
+      const viewers = async (name: string) => {
+        const both = await twoWays(name)
+        const roles = ['central_team'] as const
+        const permissions = permissionsFor(roles)
+        return both.ids.map((id) => ({ id, name: 'Test Organiser', roles, permissions }))
+      }
+      const started = async () => {
+        const { rid, at } = await received(definition)
+        const a = await reviewer(`racea${rid.slice(0, 6)}`)
+        await call('POST', `${at}/move`, { session: a, body: { transition: 'start' } })
+        return rid
+      }
+      // Two votes at once: one is saved, the other refused, and one vote is counted.
+      const votes = await started()
+      const [mail, person] = await viewers('racevote')
+      const saved = await Promise.all([
+        saveReview(env.DB, definition, votes, mail!, { vote: 'for' }),
+        saveReview(env.DB, definition, votes, person!, { vote: 'against' }),
+      ])
+      expect(saved.filter((r) => r === 'saved')).toHaveLength(1)
+      expect(await reviewRows(votes)).toHaveLength(1)
+      // A conflict and a vote at once: never a vote counted beside the conflict.
+      const mixed = await started()
+      const [mail2, person2] = await viewers('racemixed')
+      await Promise.all([
+        declareConflict(env.DB, definition, mixed, mail2!),
+        saveReview(env.DB, definition, mixed, person2!, { vote: 'for' }),
+      ])
+      const rows = await reviewRows(mixed)
+      expect(rows).toHaveLength(1)
     })
 
     it('leaves a response out of an export, and refuses its deletion, under either sign-in', async () => {

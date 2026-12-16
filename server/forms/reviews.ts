@@ -171,8 +171,9 @@ export async function isConflicted(
   db: D1Database,
   responseId: string,
   viewerId: string,
+  ids?: readonly string[],
 ): Promise<boolean> {
-  const ids = await sameSignInIds(db, viewerId)
+  ids ??= await sameSignInIds(db, viewerId)
   const row = await db
     .prepare(
       `SELECT 1 AS yes FROM forms_reviews WHERE response_id = ? AND status = 'conflicted'
@@ -184,12 +185,28 @@ export async function isConflicted(
 }
 
 /**
+ * Guards on the review write itself, so two requests from one person's two sign-ins at once can't
+ * both pass the checks above and write two rows (Nadia, #359). D1 runs one statement at a time, so
+ * each guard holds at the moment of the write. Bind: round id, the JSON list of the person's ids,
+ * and the id being written under.
+ */
+const NO_OTHER_ID = `NOT EXISTS (SELECT 1 FROM forms_reviews AS o WHERE o.round_id = ?
+                       AND o.reviewer IN (SELECT value FROM json_each(?)) AND o.reviewer <> ?)`
+/** No conflict declared on the response under any of the person's ids. Bind: response id, ids. */
+const NOT_CONFLICTED_AS = `NOT EXISTS (SELECT 1 FROM forms_reviews AS c WHERE c.response_id = ?
+                       AND c.reviewer IN (SELECT value FROM json_each(?)) AND c.status = 'conflicted')`
+
+/**
  * The reviewer id this person's review in a round is kept under: the one they already wrote it as,
  * under any id they sign in as, or this session's. So a person has one review per round, whichever
  * way they signed in (#340).
  */
-async function reviewerIdIn(db: D1Database, roundId: string, viewerId: string): Promise<string> {
-  const ids = await sameSignInIds(db, viewerId)
+async function reviewerIdIn(
+  db: D1Database,
+  roundId: string,
+  viewerId: string,
+  ids: readonly string[],
+): Promise<string> {
   if (ids.length === 1) return viewerId
   const row = await db
     .prepare(
@@ -362,15 +379,24 @@ async function openFor(
   def: Definition,
   responseId: string,
   viewer: Viewer,
-): Promise<{ round: RoundRow; review: Review; me: string } | Exclude<ReviewResult, 'saved'>> {
+): Promise<
+  { round: RoundRow; review: Review; me: string; ids: string } | Exclude<ReviewResult, 'saved'>
+> {
   const round = await latestRound(db, responseId)
   const review = round ? reviewAt(def, round.stage) : undefined
   if (!round || !review) return 'not_found'
   if (!reviews(viewer, review)) return 'not_reviewer'
   if (round.closedAt !== null) return 'closed'
   if (round.releasedAt !== null) return 'released'
-  if (await isConflicted(db, responseId, viewer.id)) return 'conflicted'
-  return { round, review, me: await reviewerIdIn(db, round.id, viewer.id) }
+  // Every id this person signs in as, looked up once for the checks and the write.
+  const ids = await sameSignInIds(db, viewer.id)
+  if (await isConflicted(db, responseId, viewer.id, ids)) return 'conflicted'
+  return {
+    round,
+    review,
+    me: await reviewerIdIn(db, round.id, viewer.id, ids),
+    ids: JSON.stringify(ids),
+  }
 }
 
 /**
@@ -388,7 +414,7 @@ export async function saveReview(
 ): Promise<ReviewResult> {
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
-  const { round, review, me } = open
+  const { round, review, me, ids } = open
   let vote: Vote | null = null
   let scores: string | null = null
   if (review.mode === 'vote') {
@@ -410,6 +436,7 @@ export async function saveReview(
       .prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, scores, comment, at)
          SELECT ?, ?, ?, ?, ?, 'submitted', ?, ?, ?, ? WHERE EXISTS (${TAKES_REVIEWS})
+           AND ${NO_OTHER_ID} AND ${NOT_CONFLICTED_AS}
          ON CONFLICT (round_id, reviewer) DO UPDATE SET
            reviewer_name = excluded.reviewer_name, vote = excluded.vote, scores = excluded.scores,
            comment = excluded.comment, at = excluded.at
@@ -426,6 +453,11 @@ export async function saveReview(
         comment || null,
         now,
         round.id,
+        round.id,
+        ids,
+        me,
+        responseId,
+        ids,
       ),
     reviewAudit(db, 'review_form_response', viewer.id, responseId, now, {
       sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'submitted' AND at = ?`,
@@ -448,12 +480,12 @@ export async function declareConflict(
 ): Promise<ReviewResult> {
   const open = await openFor(db, def, responseId, viewer)
   if (typeof open === 'string') return open
-  const { round, me } = open
+  const { round, me, ids } = open
   const [written] = await db.batch([
     db
       .prepare(
         `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, at)
-         SELECT ?, ?, ?, ?, ?, 'conflicted', ? WHERE EXISTS (${TAKES_REVIEWS})
+         SELECT ?, ?, ?, ?, ?, 'conflicted', ? WHERE EXISTS (${TAKES_REVIEWS}) AND ${NO_OTHER_ID}
          ON CONFLICT (round_id, reviewer) DO UPDATE SET
            status = 'conflicted', vote = NULL, scores = NULL, comment = NULL, at = excluded.at
          WHERE forms_reviews.status = 'submitted'`,
@@ -466,6 +498,9 @@ export async function declareConflict(
         viewer.name.slice(0, 200) || '-',
         now,
         round.id,
+        round.id,
+        ids,
+        me,
       ),
     reviewAudit(db, 'declare_review_conflict', viewer.id, responseId, now, {
       sql: `SELECT 1 FROM forms_reviews WHERE round_id = ? AND reviewer = ? AND status = 'conflicted' AND at = ?`,
