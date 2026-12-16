@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page, type Response } from '@playwright/test'
-import { accessRoutes } from '../../shared/routes'
+import { accessRoutes, draftRoutes } from '../../shared/routes'
+import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
   DRAFT_FORM,
@@ -40,6 +41,13 @@ async function open(page: Page, path: string) {
   expect(response?.status()).toBe(200)
   expect(new URL(page.url()).pathname).toBe(path)
   await expect(page.locator('h1')).toBeVisible()
+  // The page itself, not either of the site's error pages, which have h1s of their own (#384).
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: /^(Something went wrong|We can't find that page)$/,
+    }),
+  ).toHaveCount(0)
 }
 
 async function expectNoAxeFailures(page: Page) {
@@ -759,4 +767,28 @@ test('the passkey routes load in the built Worker', async ({ page, baseURL }) =>
     data: {},
   })
   expect(response.status()).not.toBe(500)
+})
+
+// Each draft page as a signed-in admin reads it (the founder, 16 December 2026): the page with a
+// "Draft, not public" notice, asked not to be indexed, with the same scan. Visitors still get a
+// 404 (the public-site tests). The all-ages promise stays a 404 until its copy is written.
+for (const path of draftRoutes.filter((route) => route !== promisePage.path)) {
+  test(`draft ${path} is readable by a signed-in admin, marked as a draft and not indexed`, async ({
+    page,
+  }) => {
+    const response = await page.goto(path, { waitUntil: 'networkidle' })
+    expect(response?.status()).toBe(200)
+    expect(response?.headers()['x-robots-tag']).toContain('noindex')
+    await expect(page.getByText('Draft, not public')).toBeVisible()
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(1)
+    await expectNoAxeFailures(page)
+  })
+}
+
+test('a draft page whose copy is not written stays a 404 even to a signed-in admin', async ({
+  page,
+}) => {
+  expect(promisePage.published).toBe(false)
+  const response = await page.goto(promisePage.path)
+  expect(response?.status()).toBe(404)
 })

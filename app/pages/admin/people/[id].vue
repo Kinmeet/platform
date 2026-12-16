@@ -33,7 +33,6 @@ definePageMeta({ layout: 'admin' })
 const { t, te } = useI18n()
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
-useHead({ title: () => data.value?.person.callName ?? t('admin.people.person.title') })
 
 const { data, status, error, refresh } = useFetch<{
   ok: true
@@ -44,6 +43,8 @@ const { data, status, error, refresh } = useFetch<{
   server: false,
   key: `admin:person:${id.value}`,
 })
+// The title reads the fetched data, so it comes after the fetch is declared (#384).
+useHead({ title: () => data.value?.person.callName ?? t('admin.people.person.title') })
 const { data: me } = useFetch<{ permissions: string[] }>('/api/admin/me', {
   server: false,
   key: 'admin:me',
