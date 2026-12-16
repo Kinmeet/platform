@@ -97,10 +97,10 @@ export async function handOverResponse(
 }
 
 /**
- * Deletes the response, its answers, moves and reviews, and writes the audit entry, in one batch. The
+ * Deletes the response, its answers, moves, reviews and mail, and writes the audit entry, in one batch. The
  * entry goes first and only while the response is still there, so there is exactly one entry for
  * each real deletion, whatever item id a racing or retried hand-over used (Nadia, #264). Answers,
- * moves and reviews go before the response because D1 counts what a cascade removes in `changes`.
+ * moves, reviews and mail go before the response because D1 counts what a cascade removes in `changes`.
  */
 async function removeHandedOver(
   main: D1Database,
@@ -109,7 +109,7 @@ async function removeHandedOver(
   actorId: string,
   now: number,
 ): Promise<boolean> {
-  const [, , , , , removed] = await main.batch([
+  const [, , , , , , removed] = await main.batch([
     main
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -130,6 +130,9 @@ async function removeHandedOver(
     // and their rounds can go too (Ezra, #196).
     main.prepare('DELETE FROM forms_reviews WHERE response_id = ?').bind(responseId),
     main.prepare('DELETE FROM forms_review_rounds WHERE response_id = ?').bind(responseId),
+    // Our replies and theirs are in the content too (`handoverContent`, Ezra on #411). They go
+    // before the response, or the cascade would count them in `changes`.
+    main.prepare('DELETE FROM mail_messages WHERE response_id = ?').bind(responseId),
     main.prepare('DELETE FROM forms_responses WHERE id = ?').bind(responseId),
   ])
   return (removed?.meta.changes ?? 0) === 1
