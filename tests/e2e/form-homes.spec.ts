@@ -295,6 +295,8 @@ test.describe('the trustee application', () => {
     await expect(fresh.getByRole('heading', { level: 1, name: /Your answers/ })).toBeVisible()
     await fresh.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
     expect(turnstile.hits(), 'no spam check before the check step').toBe(0)
+    // The last page of questions passes the scan too, as it did before the check step (Kit, #194).
+    await expectNoAxeViolations(fresh)
     // Sending is only from the check step, so the spam check loads there (#310).
     await fresh.getByRole('button', { name: fill.continue }).click()
     await expect(fresh.getByRole('heading', { name: fill.review.title })).toBeVisible()
