@@ -35,7 +35,8 @@ const WITH_PARENT: Record<string, [column: string, parent: string]> = {
  * No personal data, beyond the id of the staff member who made or changed a row. How long those
  * staff ids are kept on forms, versions and groups is a P3 question for area 5, asked on #228;
  * until it is answered they stay as long as the row does. `forms_version_editors` (#254) holds
- * only the staff ids of a draft's editors, and publishing the version deletes its rows.
+ * only the staff ids of a draft's editors, and publishing the version deletes its rows. A draft
+ * that is never published keeps them as long as the version does, pending the same question.
  */
 const STAFF_IDS_ONLY = [
   'forms_forms',
