@@ -7,11 +7,19 @@ const links = liveLinks(mainNav)
 
 /**
  * True on the link's own page and on the pages under it (a role's page sits under Roles), so the
- * header shows where the person is. The link's own page also gets `aria-current="page"` from
- * NuxtLink, so screen readers hear it too.
+ * header shows where the person is.
  */
 function isCurrent(path: string): boolean {
   return route.path === path || route.path.startsWith(`${path}/`)
+}
+
+/**
+ * The same for screen readers: "page" on the link's own page, "true" on a page under it. NuxtLink
+ * only sets the first, on an exact match (Robin, #369).
+ */
+function ariaCurrent(path: string): 'page' | 'true' | undefined {
+  if (route.path === path) return 'page'
+  return isCurrent(path) ? 'true' : undefined
 }
 </script>
 
@@ -25,6 +33,7 @@ function isCurrent(path: string): boolean {
         v-for="link in links"
         :key="link.id"
         :to="linkHref(link)"
+        :aria-current="ariaCurrent(link.path)"
         :class="[
           link.id === 'say_hello' ? 'button button--secondary button--small' : 'site-nav__link',
           { 'is-current': isCurrent(link.path) },

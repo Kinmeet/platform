@@ -29,7 +29,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 14px var(--gutter-wide);
+  padding: 14px var(--gutter);
   border-bottom: 3px solid var(--colour-bark);
   background: var(--colour-cream);
 }
@@ -73,7 +73,7 @@
 
 /*
  * Where the person is: the link's page or a page under it. An underline, not colour alone, so it
- * shows in every contrast theme (WCAG 1.4.1).
+ * shows in every contrast theme (WCAG 1.4.1). The Say hello button gets the same underline.
  */
 .site-nav__link.is-current {
   text-decoration: underline;
@@ -82,13 +82,21 @@
 }
 
 .site-nav .button--small.is-current {
-  background: var(--colour-selected);
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
 }
 
 .site-nav .button--small {
   min-height: var(--target-min);
   padding: 0 14px;
   font-size: 1rem;
+}
+
+/* On the public pages the header's contents line up with the page's 80rem column on a wide
+   screen. The admin screens keep the plain gutter, to line up with their own content. */
+.site--public .site-header {
+  padding-inline: var(--gutter-wide);
 }
 
 /* Footer */

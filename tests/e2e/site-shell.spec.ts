@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { publicRoutes } from '../../shared/routes'
 import { SOURCE_CODE_URL } from '../../shared/site-nav'
 
@@ -92,32 +92,69 @@ test('the footer links to both font licences', async ({ page, request }) => {
   }
 })
 
+/** The link's underline, as the browser draws it. */
+async function underline(link: Locator) {
+  return link.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      line: style.textDecorationLine,
+      thickness: parseFloat(style.textDecorationThickness) || 0,
+    }
+  })
+}
+
 test('the header shows which section the page is in', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' })
-  // On the list itself, Roles is the current page, for screen readers as well as by eye.
+  const roles = nav.getByRole('link', { name: 'Roles' })
+  const sayHello = nav.getByRole('link', { name: 'Say hello' })
+  // On the list itself, Roles is the current page, for screen readers and by a thick underline,
+  // not colour alone (WCAG 1.4.1).
   await page.goto('/roles')
-  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page')
-  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveClass(/is-current/)
-  // A role's page sits under Roles, so the header still marks it.
+  await expect(roles).toHaveAttribute('aria-current', 'page')
+  expect(await underline(roles)).toEqual({ line: 'underline', thickness: 3 })
+  // A role's page sits under Roles, so the header still marks it, as the current section.
   await page.goto('/roles/trustee')
-  await expect(nav.getByRole('link', { name: 'Roles' })).toHaveClass(/is-current/)
-  await expect(nav.getByRole('link', { name: 'Say hello' })).not.toHaveClass(/is-current/)
+  await expect(roles).toHaveAttribute('aria-current', 'true')
+  expect(await underline(roles)).toEqual({ line: 'underline', thickness: 3 })
+  await expect(sayHello).not.toHaveAttribute('aria-current')
+  // The Say hello button gets the same underline on its own page.
+  await page.goto('/say-hello')
+  await expect(sayHello).toHaveAttribute('aria-current', 'page')
+  expect(await underline(sayHello)).toEqual({ line: 'underline', thickness: 3 })
+  await expect(roles).not.toHaveAttribute('aria-current')
+  expect((await underline(roles)).line).toBe('none')
   await page.goto('/')
-  await expect(nav.locator('.is-current')).toHaveCount(0)
+  await expect(nav.locator('[aria-current]')).toHaveCount(0)
 })
 
 // On a wide screen the content stays centred and no wider than --page-max (80rem), while the
-// header and footer bands still run edge to edge.
-test('keeps the content within the page width on a wide screen', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1000 })
-  for (const path of ['/', '/roles/trustee', '/say-hello']) {
-    await page.goto(path)
-    const header = await page.getByRole('banner').boundingBox()
-    expect(header?.width, path).toBe(1920)
-    const wordmark = await page.getByRole('banner').getByRole('link').first().boundingBox()
-    const heading = await page.getByRole('heading', { level: 1 }).boundingBox()
-    // (1920 - 1280) / 2 = 320: the wordmark and the page heading share that left edge.
-    expect(Math.round(wordmark!.x), path).toBe(320)
-    expect(Math.round(heading!.x), path).toBe(320)
-  }
-})
+// header and footer bands still run edge to edge. Worked out from the page's own width, so a
+// visible scrollbar doesn't change the answer. Sign-in and passkey pages have a layout of their
+// own and are left out.
+const sitePages = publicRoutes.filter((route) => !/^\/(sign-in|passkey|oauth)/.test(route.path))
+
+for (const width of [1920, 2560]) {
+  test(`keeps the content within the page width on a ${width}px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    for (const route of sitePages) {
+      await page.goto(route.path)
+      const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+        clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }))
+      expect(scrollWidth, route.path).toBeLessThanOrEqual(clientWidth)
+      const edge = (clientWidth - 1280) / 2
+      const header = await page.getByRole('banner').boundingBox()
+      expect(header?.width, route.path).toBe(clientWidth)
+      const wordmark = await page.getByRole('banner').locator('.wordmark').first().boundingBox()
+      expect(Math.abs(wordmark!.x - edge), route.path).toBeLessThan(1)
+      const heading = await page.getByRole('heading', { level: 1 }).first().boundingBox()
+      expect(heading!.x, route.path).toBeGreaterThanOrEqual(edge - 1)
+      expect(heading!.x + heading!.width, route.path).toBeLessThanOrEqual(clientWidth - edge + 1)
+      if (!route.focused) {
+        const footer = await page.getByRole('contentinfo').boundingBox()
+        expect(footer?.width, route.path).toBe(clientWidth)
+      }
+    }
+  })
+}

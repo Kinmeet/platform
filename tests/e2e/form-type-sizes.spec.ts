@@ -18,21 +18,33 @@ async function type(page: Page, selector: string) {
     })
 }
 
+/** The smallest computed font size of every element matching a selector. */
+async function smallest(page: Page, selector: string) {
+  const sizes = await page
+    .locator(selector)
+    .evaluateAll((elements) => elements.map((e) => parseFloat(getComputedStyle(e).fontSize)))
+  expect(sizes.length, selector).toBeGreaterThan(0)
+  return Math.min(...sizes)
+}
+
+// Every place a person types. Below 16px, iOS Safari zooms in on focus.
+const typed = 'form input:not([type=hidden]):not([type=checkbox]):not([type=radio]), form textarea'
+
 // The desktop and mobile projects both run these.
 test('say hello: labels, hints, inputs and the button are readable sizes', async ({ page }) => {
   await page.goto('/say-hello')
   await waitForApp(page)
   const title = await type(page, 'h1')
   const label = await type(page, 'form label')
-  const hint = await type(page, 'form [id$="-description"]')
-  const input = await type(page, 'form input[type="text"]')
   const button = await type(page, 'form button[type="submit"]')
   expect(label.size).toBeGreaterThanOrEqual(16)
   expect(label.weight).toBeGreaterThanOrEqual(600)
-  expect(hint.size).toBeGreaterThanOrEqual(15)
-  expect(input.size).toBeGreaterThanOrEqual(16)
+  expect(await smallest(page, 'form [id$="-description"]')).toBeGreaterThanOrEqual(15)
+  expect(await smallest(page, typed)).toBeGreaterThanOrEqual(16)
   expect(button.size).toBeGreaterThanOrEqual(16)
-  expect(title.size).toBeGreaterThan(label.size * 1.5)
+  // The display scale (#283: at least text-3xl), well above the form's own heading.
+  expect(title.size).toBeGreaterThanOrEqual(30)
+  expect(title.size).toBeGreaterThan((await type(page, 'form h2, main h2')).size)
 })
 
 test('a stored form: a question outranks its answers', async ({ page }) => {
@@ -45,6 +57,28 @@ test('a stored form: a question outranks its answers', async ({ page }) => {
   expect(question.size).toBeGreaterThanOrEqual(16)
   expect(question.weight).toBeGreaterThanOrEqual(600)
   expect(question.size).toBeGreaterThanOrEqual(option.size)
+  expect(
+    await smallest(page, 'form [id$="-description"], form [id$="-hint"]'),
+  ).toBeGreaterThanOrEqual(15)
   expect(button.size).toBeGreaterThanOrEqual(16)
-  expect(title.size).toBeGreaterThan(question.size * 1.5)
+  expect(title.size).toBeGreaterThanOrEqual(30)
+})
+
+// A consent box's statement is a sentence to read, in regular weight as before the forms port,
+// while a radio answer is a short, bold tile (forms-look differences, #369).
+test('a stored form: the consent statement is regular weight, the answers bold', async ({
+  page,
+}) => {
+  await page.goto(storedFormExample)
+  await waitForApp(page)
+  const statement = await page
+    .getByRole('checkbox')
+    .first()
+    .evaluate((box) => {
+      const label = box.closest('[data-slot="root"]')?.querySelector('[data-slot="label"]')
+      return Number(getComputedStyle(label ?? box).fontWeight)
+    })
+  const option = await type(page, 'form [role="radiogroup"] label')
+  expect(statement).toBe(400)
+  expect(option.weight).toBeGreaterThanOrEqual(600)
 })
