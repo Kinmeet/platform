@@ -20,6 +20,7 @@ import {
   PLATFORM_CHECKS,
   hasFreeText,
   needsSecondApproval,
+  secondApprovalReasons,
   readsFacts,
   classesFor,
   minimumClass,
@@ -412,6 +413,28 @@ describe('forms in Welsh', () => {
     expect(needsSecondApproval(englishOnly, { definition: welsh(english), settings })).toBe(true)
     // The same Welsh again needs nobody else.
     expect(needsSecondApproval(before, { definition: welsh(english), settings })).toBe(false)
+  })
+  it('says why a version needs a second approver, for someone approving their own', () => {
+    const englishSettings: FormSettings = { ...settings, locales: ['en-GB'] }
+    expect(secondApprovalReasons(null, { definition: english, settings })).toEqual(['new_form'])
+    const before = { definition: welsh(english), settings }
+    expect(secondApprovalReasons(before, { definition: welsh(english), settings })).toEqual([])
+    expect(
+      secondApprovalReasons(
+        { definition: english, settings: englishSettings },
+        { definition: welsh(english), settings },
+      ),
+    ).toEqual(['languages', 'unchecked_language_text'])
+    expect(
+      secondApprovalReasons(before, {
+        definition: welsh(english),
+        settings: { ...settings, readers: [...settings.readers, 'chair'] },
+      }),
+    ).toEqual(['readers'])
+    // Agrees with needsSecondApproval: a reason exactly when it says one is needed.
+    expect(secondApprovalReasons(before, { definition: welsh(english), settings }).length > 0).toBe(
+      needsSecondApproval(before, { definition: welsh(english), settings }),
+    )
   })
   it('needs a second approver to turn a language on, but not to turn it off', () => {
     const englishSettings: FormSettings = { ...settings, locales: ['en-GB'] }

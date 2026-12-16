@@ -76,6 +76,28 @@ describe('requireGroupPermission', () => {
     expect(requireGroupPermission(fresh, 'submissions.export', YORK).id).toBeTruthy()
   })
 
+  it('gives most fresh permissions 30 minutes, but safeguarding, roles and passkey resets five', () => {
+    // Confirmed with a passkey ten minutes ago (the founder, 16 December 2026).
+    const tenMinutesAgo = eventFor(
+      [
+        { role: 'secretary', groupId: null },
+        { role: 'safeguarding_lead', groupId: null },
+      ],
+      NOW - 10 * 60,
+    )
+    expect(requireGroupPermission(tenMinutesAgo, 'submissions.export', YORK).id).toBeTruthy()
+    for (const strict of ['safeguarding.read', 'roles.grant', 'passkeys.reset'] as const)
+      expect(failure(() => requireGroupPermission(tenMinutesAgo, strict, YORK))).toEqual({
+        ok: false,
+        error: 'step_up_required',
+        confirm: '/api/auth/sign-in?confirm=1',
+      })
+    const halfAnHourAgo = eventFor([{ role: 'secretary', groupId: null }], NOW - 31 * 60)
+    expect(
+      failure(() => requireGroupPermission(halfAnHourAgo, 'submissions.export', YORK)),
+    ).toEqual({ ok: false, error: 'step_up_required', confirm: '/api/auth/sign-in?confirm=1' })
+  })
+
   it('needs a signed-in actor', () => {
     const none = { context: {} } as unknown as H3Event
     expect(failure(() => requireGroupPermission(none, 'incidents.report', LEEDS))).toEqual({

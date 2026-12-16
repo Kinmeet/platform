@@ -47,6 +47,8 @@ interface Loaded {
   revision: number
   /** What the person may do here; the server checks again on every call (#165). */
   can: { edit: boolean; publish: boolean; approve: boolean }
+  /** Set while a version waits for approval: why, and whether this person may approve alone. */
+  approval: { reasons: string[]; alone: boolean } | null
 }
 
 definePageMeta({ layout: 'admin' })
@@ -436,6 +438,7 @@ function onKey(event: KeyboardEvent) {
             :form="data.form"
             :can="data.can"
             :working="data.working"
+            :approval="data.approval"
             :problems="problems"
             :publishable="canPublish"
             :public-page="draft.settings.value.audience === 'anyone'"

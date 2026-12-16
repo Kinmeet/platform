@@ -330,6 +330,30 @@ describe('reviewing without editing (#165)', () => {
     await expectNoAxeViolations(wrapper.element)
   })
 
+  it('lets the only approver approve their own version once they tick each reason checked', async () => {
+    const wrapper = await mountSuspended(FormsBuilderPublish, {
+      props: {
+        form: { id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 1 },
+        can: { edit: true, publish: true, approve: true },
+        working: { state: 'pending', editRevision: 4 },
+        approval: { reasons: ['readers', 'logic'], alone: true },
+        problems: [],
+        publishable: true,
+        publicPage: true,
+      },
+      global: { provide: { [FORM_DRAFT as symbol]: { state: ref('saved'), revision: ref(4) } } },
+    })
+    wrappers.push(wrapper)
+    const publish = wrapper.find('.forms-publish')
+    expect(publish.text()).toContain("you're the only person who can approve forms")
+    expect(publish.text()).toContain('Who can read the answers has changed.')
+    const approveButton = () => button(wrapper, 'Approve and publish')
+    expect(approveButton().attributes('disabled')).toBeDefined()
+    await wrapper.find('input[type="checkbox"], button[role="checkbox"]').trigger('click')
+    await flushPromises()
+    expect(approveButton().attributes('disabled')).toBeUndefined()
+  })
+
   it('offers no approval to an editor who may not approve', async () => {
     const wrapper = await mountSuspended(FormsBuilderPublish, {
       props: {

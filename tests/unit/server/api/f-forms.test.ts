@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test'
 import { createApp, createRouter, toWebHandler, type EventHandler } from 'h3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import adminAccess from '../../../../server/middleware/10.admin-sign-in'
 import publicGet from '../../../../server/api/f/[slug].get'
 import publicPost from '../../../../server/api/f/[slug].post'
@@ -54,7 +54,14 @@ import {
 import { sayHello, sayHelloSettings } from '../../../../shared/forms/seeds/say-hello'
 import { addMonths } from '../../../../server/utils/retention'
 import { bodyLimitFor } from '../../../../shared/routes'
-import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+import {
+  EDITOR,
+  SECOND,
+  addOtherApprover,
+  openForm,
+  sampleSlug,
+  trusteeAnswers,
+} from '../../helpers/forms-v2'
 import { AUTH_ENV, TEST_ACTOR, cookie, signedIn } from '../utils/auth/signed-in'
 import { invitePerson } from '../../../../server/identity/people'
 import { grantRoleToPerson } from '../../../../server/identity/roles'
@@ -89,6 +96,12 @@ beforeEach(async () => {
 })
 
 afterEach(() => vi.restoreAllMocks())
+
+// Someone besides the people acting below holds forms.approve_second, so the second-person rule
+// applies throughout this file. The only-approver exception is tested in approve-alone.test.ts.
+beforeAll(async () => {
+  await addOtherApprover(env.DB)
+})
 
 function app() {
   const router = createRouter()

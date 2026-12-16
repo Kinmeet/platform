@@ -1,4 +1,5 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types'
+import { anotherApproverExists } from './approvers'
 import {
   checkDefinition,
   parseDefinition,
@@ -110,7 +111,7 @@ function toVersion(row: VersionRow): StoredVersion {
 /** An audit entry written only if the version did get published in the same batch. */
 const publishedAudit = (
   db: D1Database,
-  action: 'publish_form_version' | 'approve_form_version',
+  action: 'publish_form_version' | 'approve_form_version' | 'approve_form_version_alone',
   formId: string,
   versionId: string,
   actor: string,
@@ -440,7 +441,9 @@ function publishStatements(
   actor: string,
   now: number,
   approvedBy: string | null,
-  options: { audit: 'publish_form_version' | 'approve_form_version' } = {
+  options: {
+    audit: 'publish_form_version' | 'approve_form_version' | 'approve_form_version_alone'
+  } = {
     audit: 'publish_form_version',
   },
 ) {
@@ -567,6 +570,10 @@ export async function sameSignInIds(db: D1Database, actor: string): Promise<stri
  * The second person's approval. They must be someone other than whoever asked to publish and
  * whoever saved any revision of it (`forms_version_editors`), under any id they sign in as
  * (`sameSignInIds`), and they approve exactly the version they were shown.
+ *
+ * The one exception (the founder, 16 December 2026): while nobody else holds
+ * `forms.approve_second` (`anotherApproverExists`), the person who asked for it or changed it may
+ * approve it themselves, and it is audited as `approve_form_version_alone`.
  */
 export async function approve(
   db: D1Database,
@@ -583,8 +590,6 @@ export async function approve(
   // One person can act as `mail:<sub>` and as `person:<id>` while sign-in moves to the platform
   // (#280, #282), so check every id they sign in as, not only this session's.
   const ids = await sameSignInIds(db, actor)
-  if (ids.some((id) => id === working.requestedBy || id === working.editedBy))
-    return { ok: false, error: 'same_person' }
   const edited = await db
     .prepare(
       `SELECT 1 FROM forms_version_editors
@@ -592,15 +597,27 @@ export async function approve(
     )
     .bind(working.id, ...ids)
     .first()
-  if (edited) return { ok: false, error: 'same_person' }
+  const own =
+    Boolean(edited) || ids.some((id) => id === working.requestedBy || id === working.editedBy)
+  if (own && (await anotherApproverExists(db, ids, now))) return { ok: false, error: 'same_person' }
   // The rules may have changed since it was asked for: check again.
   const problems = problemsOf(working.definition, working.settings)
   if (!problems.publishable) return { ok: false, error: 'checks_failed', problems }
   // The approver publishes, so the version records them, with the person who asked already on
   // record as `requested_by` and in the `request_second_approval` entry.
-  const { number, statements } = publishStatements(db, form, working, actor, now, actor, {
-    audit: 'approve_form_version',
-  })
+  // Approving alone records no second approver (`approved_by` stays empty, and the table refuses
+  // one equal to `requested_by`); the audit action says it was approved alone.
+  const { number, statements } = publishStatements(
+    db,
+    form,
+    working,
+    actor,
+    now,
+    own ? null : actor,
+    {
+      audit: own ? 'approve_form_version_alone' : 'approve_form_version',
+    },
+  )
   const results = await db.batch(statements)
   if ((results[1]?.meta.changes ?? 0) !== 1) return { ok: false, error: 'changed' }
   return { ok: true, result: 'published', number }

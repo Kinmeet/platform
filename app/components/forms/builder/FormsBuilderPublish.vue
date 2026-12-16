@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // Publishing, approving and opening a form (ADR-0011). Publishing runs the engine's checks and
 // the purpose rules on the server again. Where the purpose needs a second approver, the version
-// waits for someone who neither asked for it nor changed it. Publishing and approving ask for
-// the passkey again. Only the controls the person's permissions allow are offered (#165).
+// waits for someone who neither asked for it nor changed it, unless nobody else can approve
+// forms: then the only approver may approve their own version once they have ticked that they
+// checked each reason (the founder, 16 December 2026). Publishing and approving ask for the
+// passkey again. Only the controls the person's permissions allow are offered (#165).
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
 
 const props = defineProps<{
@@ -14,6 +16,7 @@ const props = defineProps<{
   }
   can: { edit: boolean; publish: boolean; approve: boolean }
   working: { state: 'draft' | 'pending'; editRevision: number } | null
+  approval?: { reasons: string[]; alone: boolean } | null
   problems: readonly AnyProblem[]
   publishable: boolean
   publicPage: boolean
@@ -25,6 +28,7 @@ const { t, te } = useI18n()
 const busy = ref(false)
 const said = ref<{ tone: 'success' | 'error'; text: string } | null>(null)
 const stepUp = ref(false)
+const checkedAlone = ref(false)
 const signedOut = ref(false)
 const signInLink = computed(() => signInAgainLink(`/admin/forms/${props.form.id}`))
 const confirmLink = computed(
@@ -130,11 +134,21 @@ const setStatus = (status: 'open' | 'closed') =>
     </div>
 
     <template v-if="working?.state === 'pending'">
-      <p>{{ t('forms.builder.publish.pending') }}</p>
+      <template v-if="can.approve && approval?.alone">
+        <p>{{ t('forms.builder.publish.alone.lead') }}</p>
+        <ul class="forms-publish__problems">
+          <li v-for="reason in approval.reasons" :key="reason">
+            {{ t(`forms.builder.publish.alone.reasons.${reason}`) }}
+          </li>
+        </ul>
+        <UCheckbox v-model="checkedAlone" :label="t('forms.builder.publish.alone.checked')" />
+      </template>
+      <p v-else>{{ t('forms.builder.publish.pending') }}</p>
       <div class="forms-publish__actions">
         <UButton
           v-if="can.approve"
           :loading="busy"
+          :disabled="approval?.alone === true && !checkedAlone"
           :label="t('forms.builder.publish.approve')"
           @click="approve"
         />

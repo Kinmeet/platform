@@ -14,6 +14,7 @@ import {
   accessFor,
   FRESH_WITHIN_SECONDS,
   freshPermissions,
+  freshWindowFor,
   mayInGroup,
   type Permission,
 } from '../../../shared/auth/permissions'
@@ -120,15 +121,24 @@ export function requireActor(event: H3Event): Actor {
   return actor
 }
 
-export function isFresh(actor: Actor, now: number = Math.floor(Date.now() / 1000)): boolean {
-  return actor.reassertedAt !== null && now - actor.reassertedAt <= FRESH_WITHIN_SECONDS
+/**
+ * Whether the actor confirmed with a passkey recently enough: within `within` seconds, by default
+ * the general window. For a particular permission pass `freshWindowFor(permission)`, so the
+ * strict ones (safeguarding, roles, passkey resets) keep five minutes.
+ */
+export function isFresh(
+  actor: Actor,
+  now: number = Math.floor(Date.now() / 1000),
+  within: number = FRESH_WITHIN_SECONDS,
+): boolean {
+  return actor.reassertedAt !== null && now - actor.reassertedAt <= within
 }
 
 /**
  * The actor, if they hold the permission; otherwise a 403. A fresh
- * permission, or `{ fresh: true }`, also needs a passkey check within the
- * last five minutes: without one the 403 says `step_up_required` and where
- * to confirm.
+ * permission, or `{ fresh: true }`, also needs a recent passkey check
+ * (`freshWindowFor`: 30 minutes, or five for the strict ones): without one the
+ * 403 says `step_up_required` and where to confirm.
  */
 export function requirePermission(
   event: H3Event,
@@ -163,7 +173,11 @@ export function requireGroupPermission(
 }
 
 function requireFreshIfNeeded(actor: Actor, permission: Permission, fresh: boolean): void {
-  if ((fresh || freshPermissions.has(permission)) && !isFresh(actor)) throw stepUp()
+  if (
+    (fresh || freshPermissions.has(permission)) &&
+    !isFresh(actor, undefined, freshWindowFor(permission))
+  )
+    throw stepUp()
 }
 
 /**
