@@ -104,6 +104,13 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: fill.continue }).click()
   }
 
+  /** The form asks people to check their answers before sending (#310, #312). */
+  async function checkAndSend(page: Page) {
+    await page.getByRole('button', { name: fill.continue }).click()
+    await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
+    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+  }
+
   test('asks for what is missing before going on', async ({ page }) => {
     await useTurnstileStandIn(page)
     await open(page)
@@ -176,7 +183,7 @@ test.describe('filling it in', () => {
     await page.getByRole('button', { name: fill.continue }).click()
     await expect(page.getByRole('heading', { level: 2, name: answers!.title })).toBeVisible()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
@@ -199,7 +206,7 @@ test.describe('filling it in', () => {
     await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     await expect(sendProblem(page)).toContainText(fill.failed)
     await expect(sendProblem(page)).toBeFocused()
     await expect(page.getByLabel(/Why would you like/)).toHaveValue('A made-up reason for a test.')
@@ -222,7 +229,7 @@ test.describe('filling it in', () => {
     await page.getByLabel(/Your email address/).fill('sample.fox@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
-    await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
+    await checkAndSend(page)
     // Back on the page with the answer, which says what to do.
     await expect(page.getByRole('heading', { level: 2, name: aboutYou!.title })).toBeVisible()
     const summary = errorSummary(page)

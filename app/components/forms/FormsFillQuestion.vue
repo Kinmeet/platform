@@ -26,10 +26,7 @@ const nameLang = computed(() => (q.value.label.trim() ? props.textLang : undefin
 // its legend, so the question names the group and every part in it.
 // A consent box with a heading is a group too: the heading names it, as "Trustee rules" did
 // before the engine, and the statement is the box's own label (#310).
-// TODO(#312): read `q.value.heading` directly once #312 adds it to Question.
-const heading = computed(
-  () => (q.value as Question & { heading?: string }).heading?.trim() || undefined,
-)
+const heading = computed(() => q.value.heading?.trim() || undefined)
 const headed = computed(() => q.value.type === 'consent' && heading.value !== undefined)
 const grouped = computed(
   () =>

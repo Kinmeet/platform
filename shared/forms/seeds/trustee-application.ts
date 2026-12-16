@@ -3,12 +3,16 @@ import type { FormSettings } from '../policy'
 
 /**
  * The founding-trustee application (F8), as the first form in the engine's format. Its wording is
- * the reviewed version 1 text of the ADR-0010 `trustee` form; only the shape is new. Stored text
- * is shown as plain text, so the GOV.UK rules link is written out as its address. The first
+ * the reviewed version 1 text of the ADR-0010 `trustee` form; only the shape is new. The first
  * stage asks for a community name and an address to reply to, and nothing else about the person.
  *
  * The two answers that stop an application (under 18, or not independent of the founding team) now
  * route to endings that do not submit, so nothing is stored, as the old stop reasons did.
+ *
+ * This is version 2 (migration 0020, #312), which brings back what the form did before the engine:
+ * a "check and send" step, the GOV.UK rules as a link under a "Trustee rules" heading, a nickname
+ * for the browser to suggest, and the old words for each answer left out. Version 1, as 0011
+ * stored it, is frozen in `tests/unit/migrations/fixtures/forms-v1.ts`.
  */
 export const trusteeApplication: Definition = {
   format: 1,
@@ -20,6 +24,7 @@ export const trusteeApplication: Definition = {
     confirmation:
       'Thanks for applying. We will reply by email to arrange a chat. Nothing is decided yet.',
     progress: true,
+    review: true,
   },
   pages: [
     {
@@ -33,6 +38,7 @@ export const trusteeApplication: Definition = {
           type: 'yesno',
           label: 'Are you 18 or over?',
           required: true,
+          requiredMessage: 'Choose an answer to carry on.',
           dataClass: 'internal',
         },
         {
@@ -53,6 +59,7 @@ export const trusteeApplication: Definition = {
             { id: 'friend', label: "Yes: we're friends, or know each other" },
             { id: 'not_sure', label: 'Not sure' },
           ],
+          requiredMessage: 'Choose an answer to carry on.',
         },
         {
           kind: 'content',
@@ -71,10 +78,16 @@ export const trusteeApplication: Definition = {
           id: 'rules',
           key: 'trustee_rules_confirmed',
           type: 'consent',
+          heading: 'Trustee rules',
           label:
             "I've read the Charity Commission's rules on who can't be a trustee, and as far as I know none apply to me.",
-          help: 'Read the rules on GOV.UK: https://www.gov.uk/guidance/automatic-disqualification-rules-for-charity-trustees-and-charity-senior-positions',
+          link: {
+            href: 'https://www.gov.uk/guidance/automatic-disqualification-rules-for-charity-trustees-and-charity-senior-positions',
+            label: 'Read the rules on GOV.UK',
+          },
           required: true,
+          requiredMessage:
+            'Tick the box to confirm, or go back if one of the rules applies to you.',
           dataClass: 'internal',
         },
       ],
@@ -101,8 +114,10 @@ export const trusteeApplication: Definition = {
           label: 'What should we call you?',
           help: "Your community name is fine. We don't need your legal name at this stage.",
           required: true,
+          requiredMessage: 'Tell us what to call you. A community name is fine.',
           dataClass: 'personal',
           validation: [{ rule: 'maxLength', value: 60 }],
+          autocomplete: 'nickname',
         },
         {
           kind: 'respondent',
@@ -124,6 +139,7 @@ export const trusteeApplication: Definition = {
           label: 'Why would you like to be a trustee?',
           help: "A few sentences is plenty. There's no right answer.",
           required: true,
+          requiredMessage: 'Answer this question to carry on. A few sentences is plenty.',
           dataClass: 'free-text',
           validation: [{ rule: 'maxLength', value: 2000 }],
         },
