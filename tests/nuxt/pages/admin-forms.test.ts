@@ -770,7 +770,7 @@ describe('form builder', () => {
     await button(wrapper, 'Publish this version').trigger('click')
     await vi.waitFor(() =>
       expect(wrapper.find('.forms-publish').text()).toContain(
-        'Publishing needs you to confirm it is you.',
+        "Publishing needs you to confirm it's you.",
       ),
     )
     const link = wrapper.find('.forms-publish a[href^="/api/auth/sign-in"]')

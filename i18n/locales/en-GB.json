@@ -24,7 +24,7 @@
       "close": "Fair enough"
     },
     "footer": {
-      "tagline": "Free, all-ages park meets for the alterhuman family. Being founded in the open, autumn 2026.",
+      "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
       "fonts": "Fonts: {fredoka} and {atkinson}, shared under an open font licence.",
       "fonts_fredoka": "Fredoka",
       "fonts_atkinson": "Atkinson Hyperlegible Next",
@@ -39,7 +39,7 @@
       "title": "We're starting Kinmeet. Want to help?",
       "lede": "Kinmeet will be free, all-ages meets in parks for the alterhuman family: games, crafts and good company, run by local volunteers. Before the first one, we need a few more people.",
       "see_roles": "See the roles",
-      "art_button": "Make us some art! It's a paid role",
+      "art_button": "Make art for us: it's a paid role",
       "art_label": "A picnic in a park: blankets in an open ring, everyone welcome"
     },
     "roles": {
@@ -78,7 +78,7 @@
           },
           "asks": {
             "heading": "What it asks",
-            "body": "An evening a month for a video meeting. Replying to messages within a week. Reading the minutes and the accounts when they're published."
+            "body": "An evening a month for a video meeting, replying to messages within a week, and reading the minutes and the accounts when they're published."
           },
           "gets": {
             "heading": "What you get",
@@ -166,7 +166,7 @@
         "volunteer": "Volunteer",
         "trustee": "A trustee role",
         "how_many": "1 person",
-        "time": "Minutes a week"
+        "time": "A few minutes a week"
       }
     },
     "pilot-group-lead": {
@@ -269,7 +269,7 @@
       "type_rating": "Choose a rating.",
       "type_scale": "Choose a number on the scale.",
       "option": "Choose from the options given.",
-      "other": "Tell us what \"something else\" is.",
+      "other": "Tell us what 'something else' is.",
       "minEntries": "Add at least {min}.",
       "maxEntries": "You can add up to {max}.",
       "minLength": "Write at least {min} characters.",
@@ -438,7 +438,7 @@
         "title_help": "The main heading on the form's page.",
         "introduction": "Introduction",
         "submit_label": "Send button",
-        "submit_label_help": "Leave empty to use \"Send\".",
+        "submit_label_help": "Leave empty to use 'Send'.",
         "confirmation": "After sending",
         "confirmation_help": "What people read once their answers are sent. Say what happens next.",
         "page": "Page",
@@ -455,7 +455,7 @@
         "option_down": "Move option {n} down",
         "option_remove": "Remove option {n}",
         "option_add": "Add an option",
-        "allow_other": "Offer \"something else\"",
+        "allow_other": "Offer 'something else'",
         "allow_other_help": "People can write their own answer, so it counts as free text.",
         "class": "How sensitive the answer is",
         "key": "Export name: {key}",
@@ -535,14 +535,14 @@
         "close": "Close the form",
         "now_open": "The form is open and taking answers.",
         "now_closed": "The form is closed. Nobody can send answers until it opens again.",
-        "confirm": "Confirm it is you with your passkey, then try again"
+        "confirm": "Confirm it's you with your passkey, then try again"
       },
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
         "forbidden": "Your role can't do this.",
         "signed_out": "Your sign-in has ended. Sign in again to carry on.",
         "sign_in_unavailable": "Signing in isn't working at the moment. Try again in a few minutes.",
-        "step_up_required": "Publishing needs you to confirm it is you.",
+        "step_up_required": "Publishing needs you to confirm it's you.",
         "not_found": "This form doesn't exist, or it has been removed.",
         "slug_invalid": "Use 2 to 32 lower-case letters, numbers and dashes, starting and ending with a letter or number.",
         "slug_reserved": "That address is used by the website. Choose another.",
@@ -589,7 +589,7 @@
         "returned-no-way-back": "Answers can't be sent back for changes yet. Choose another kind of stage.",
         "stage-unreachable": "No move leads here, so no answers will reach it.",
         "stage-dead-end": "No move leads on from here, and it is not an ending.",
-        "review-wrong-kind": "Only a stage that means \"being considered\" can ask for review.",
+        "review-wrong-kind": "Only a stage that means 'being considered' can ask for review.",
         "review-no-reviewers": "Nobody is asked to review here.",
         "review-no-criteria": "Add at least one thing for reviewers to mark.",
         "criterion-no-label": "Each thing to mark needs a name.",
@@ -838,7 +838,7 @@
         "move_n": "Move {n}",
         "move_named": "Move {n}: {name}",
         "move_label": "Button",
-        "move_label_help": "For example \"Accept\".",
+        "move_label_help": "For example 'Accept'.",
         "from": "From",
         "to": "To",
         "who": "Who makes it",
@@ -874,7 +874,7 @@
         "outcome_told_history": "{when}: the outcome was told."
       },
       "title": "Answers to /f/{slug}",
-      "lead": "Answers are deleted automatically when their keeping time ends. Every look is recorded in the audit log.",
+      "lead": "Answers are deleted automatically on their deletion date. Every look is recorded in the audit log.",
       "list": "Answers received",
       "none": "No answers have been received yet.",
       "item": "Answer {n}",
@@ -909,7 +909,7 @@
       "refusals": {
         "not_decided": "The outcome can only be told once a decision has been made.",
         "already_told": "The outcome has already been recorded as told.",
-        "not_counted": "This form does not count its keeping time from that.",
+        "not_counted": "This form doesn't use this to decide how long it keeps answers, so nothing was recorded.",
         "reason_needed": "Write a reason for the record first.",
         "decide_needed": "Only someone who can make decisions can do this.",
         "move_needed": "Your role can record a decision, but this move is for the people who handle answers.",
@@ -917,7 +917,7 @@
         "changed": "Someone else moved this answer first.",
         "no_free_text": "This form has no free text, so there is nothing to pass on.",
         "unavailable": "Safeguarding is not available right now. Nothing was moved. Try again later, or tell the safeguarding lead another way.",
-        "step_up_required": "Deleting needs you to confirm it is you.",
+        "step_up_required": "Deleting needs you to confirm it's you.",
         "conflicted": "You have declared a conflict of interest on this response, so you can't open it.",
         "not_reviewer": "You aren't one of the reviewers at this stage.",
         "closed": "This response has moved on, so it can no longer be reviewed.",
@@ -1005,7 +1005,7 @@
         "yes": "Export the responses",
         "done": "Responses in the file: {n}. Delete it when you have finished with it.",
         "partial": "The file has the newest {n} responses only. Delete it when you have finished with it.",
-        "step_up": "Exporting needs you to confirm it is you.",
+        "step_up": "Exporting needs you to confirm it's you.",
         "group_column": "{group}: {question}",
         "columns": {
           "response": "Response",
@@ -1156,7 +1156,7 @@
       "managed_address": "{mailbox}{'@'}",
       "manager": "manager",
       "try_again": "Try again",
-      "confirm": "Confirm it is you with your passkey",
+      "confirm": "Confirm it's you with your passkey",
       "back": "Back to people",
       "refusals": {
         "failed": "That didn't work. Check your connection and try again.",
@@ -1164,7 +1164,7 @@
         "signed_out": "Your sign-in has ended. Sign in again to carry on.",
         "unavailable": "People can't be managed here yet, because this site isn't fully set up. Try again later.",
         "sign_in_unavailable": "Signing in isn't working at the moment. Try again in a few minutes.",
-        "step_up_required": "This needs you to confirm it is you, with your passkey.",
+        "step_up_required": "This needs you to confirm it's you, with your passkey.",
         "not_found": "This person or group doesn't exist, or has been removed.",
         "invalid": "Check what you entered and try again.",
         "own_account": "You can't do this to your own account. Ask another person who can.",
@@ -1230,7 +1230,7 @@
         "passkey": "Passkey",
         "has_passkey": "Set up",
         "no_passkey": "Not set up yet",
-        "roles_lead": "Roles decide what someone can see and do. Giving or ending a role needs you to confirm it is you.",
+        "roles_lead": "Roles decide what someone can see and do. Giving or ending a role needs you to confirm it's you.",
         "end_role": "End this role",
         "ending": "Ending…",
         "role_ended": "The role has ended.",
@@ -1319,14 +1319,14 @@
       "rotate": "Replace the secret",
       "remove": "Remove this app",
       "remove_confirm": "Remove it for good",
-      "remove_warning": "Removing an app signs everyone out of it within 15 minutes. This cannot be undone.",
+      "remove_warning": "Removing an app signs everyone out of it within 15 minutes. This can't be undone.",
       "removed": "The app has been removed.",
       "cancel": "Keep it",
       "register": "Register an app",
       "name": "Name",
       "name_help": "The name people see, such as Kinmeet mail. Up to 80 characters.",
       "redirect_uris": "Addresses to send people back to",
-      "redirect_help": "One full https address per line, exactly as the app sends it. Up to 10. Patterns and wildcards are not allowed.",
+      "redirect_help": "One full https address per line, exactly as the app sends it. Up to 10. Patterns and wildcards aren't allowed.",
       "has_secret": "This app runs on a server and can keep a secret",
       "has_secret_help": "Leave this unticked for an app that runs in a browser or on a phone. It then proves itself with PKCE alone.",
       "roles": "Roles that may use it",
@@ -1336,21 +1336,21 @@
       "saving": "Saving…",
       "created": "The app is registered.",
       "rotated": "The secret has been replaced. The old one no longer works.",
-      "secret_once": "Copy this secret into the app now. It is shown only once and cannot be shown again.",
+      "secret_once": "Copy this secret into the app now. It's shown only once and can't be shown again.",
       "secret": "Client secret",
-      "step_up": "Confirm it is you with your passkey to do this.",
+      "step_up": "Confirm it's you with your passkey to do this.",
       "confirm": "Confirm with your passkey",
       "try_again": "Try again",
       "refusals": {
-        "forbidden": "You do not have permission to manage apps.",
+        "forbidden": "You don't have permission to manage apps.",
         "invalid": "Check the details and try again.",
         "client_name_invalid": "Give the app a name of up to 80 characters.",
         "redirect_uri_invalid": "Each address must be a full https address with no wildcard, written exactly as the app sends it. Up to 10.",
-        "role_unknown": "One of the roles is not one we know.",
-        "group_not_found": "One of the groups is not there any more. Reload the page and try again.",
-        "client_not_found": "That app is not there any more.",
+        "role_unknown": "One of the roles isn't one we know.",
+        "group_not_found": "One of the groups isn't there any more. Reload the page and try again.",
+        "client_not_found": "That app isn't there any more.",
         "client_is_public": "This app has no secret to replace.",
-        "unavailable": "This cannot be done just now. Try again later, and if it keeps happening, tell the founder.",
+        "unavailable": "This can't be done just now. Try again later, and if it keeps happening, tell the founder.",
         "failed": "Something went wrong. Try again."
       }
     },
@@ -1385,7 +1385,7 @@
         "new": "Open applications for another role",
         "new_lead": "Choose the role first. It decides what the form may ask, who reads the applications and how long they are kept.",
         "purpose": "Which role?",
-        "purpose_help": "You can only choose a role we've already agreed what to ask for.",
+        "purpose_help": "You can only choose a role whose questions we've already agreed.",
         "purpose_missing": "Choose the role.",
         "waiting": "Waiting for a decision"
       }
@@ -1473,7 +1473,7 @@
         "heading": "What Kinmeet is",
         "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
         "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
-        "never": "Meets will never be paid events, never in someone's home, never overnight and never involve alcohol. Kinmeet does not campaign.",
+        "never": "Meets will never be paid events. They'll never be held in someone's home, never run overnight and never involve alcohol. Kinmeet doesn't campaign.",
         "where": "We are starting in England and Wales."
       },
       "when": {
@@ -1483,15 +1483,15 @@
       },
       "run": {
         "heading": "Who runs Kinmeet",
-        "board": "A board of 3 to 5 trustees runs Kinmeet. They are adults who are not related to each other.",
-        "roles": "The trustees include a chair, a treasurer, a secretary and a safeguarding lead.",
-        "decisions": "The trustees decide things together, by a majority vote, and only when enough of them are there.",
+        "board": "A board of 3 to 5 trustees will run Kinmeet once they're appointed. They'll be adults who aren't related to each other.",
+        "roles": "The trustees will include a chair, a treasurer, a secretary and a safeguarding lead.",
+        "decisions": "The trustees will decide things together, by a majority vote, and only when enough of them are there.",
         "reserved": "Some decisions can only be made by the board, never by one person: our rules, our policies, starting a new local group, choosing organisers, spending over a set amount, and statements we make in public.",
         "safeguarding": "If someone may be at risk, the safeguarding lead can act straight away, without waiting for the board."
       },
       "open": {
         "heading": "What we publish",
-        "publish": "We work in the open. We will publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
+        "publish": "We work in the open, so we'll publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
         "never": "We never publish safeguarding cases, anything that could identify someone, security details or bank statements.",
         "names": "Our website names organisers and trustees by their role and community name only, never by their legal name."
       }
@@ -1656,22 +1656,22 @@
   "signIn": {
     "title": "Signing in",
     "intro": "Sign in to the Kinmeet admin pages with your passkey.",
-    "lead": "We could not sign you in to the Kinmeet admin pages.",
+    "lead": "We couldn't sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
-      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one that ends in your name.",
-      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
-      "passkey_required": "To do this, confirm it is you with your passkey. A password is not enough for this step.",
+      "address_not_allowed": "Sign in with your own Kinmeet mail address, the one with your name before the {'@'}.",
+      "no_role": "Your account doesn't have a role here yet. Ask the secretary if you think it should.",
+      "passkey_required": "To do this, confirm it's you with your passkey. A password isn't enough for this step.",
       "expired": "Signing in took too long, or was started in another browser. Please try again.",
-      "refused": "Kinmeet mail did not confirm who you are. Please try again.",
-      "unavailable": "Kinmeet mail cannot be reached just now. Please try again in a few minutes."
+      "refused": "Kinmeet mail didn't confirm who you are. Please try again.",
+      "unavailable": "Kinmeet mail can't be reached just now. Please try again in a few minutes."
     },
     "tryAgain": "Try again",
     "passkey": {
       "button": "Sign in with your passkey",
-      "recovered": "Your passkeys were replaced using a recovery link. If you did not do this, tell the secretary straight away.",
+      "recovered": "Your passkeys were replaced using a recovery link. If you didn't do this, tell the secretary straight away.",
       "continue": "Continue",
-      "noPasskey": "No passkey yet? Ask the secretary for an enrolment link."
+      "noPasskey": "No passkey yet? Ask the secretary for a passkey link."
     },
     "mail": {
       "heading": "Signing in through Kinmeet mail",
@@ -1688,7 +1688,7 @@
       "problem": {
         "bad_request": "Enter your whole email address.",
         "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-        "unavailable": "We cannot send sign-in links just now. Please try again later.",
+        "unavailable": "We can't send sign-in links just now. Please try again later.",
         "failed": "Something went wrong. Please try again."
       }
     }
@@ -1697,25 +1697,25 @@
     "problem": {
       "expired": "That took too long. Please try again.",
       "cancelled": "That was cancelled. You can try again when you are ready.",
-      "not_supported": "This browser cannot use passkeys. Try an up-to-date browser, or another device.",
+      "not_supported": "This browser can't use passkeys. Try an up-to-date browser, or another device.",
       "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-      "unavailable": "Passkeys are not available here just now. Please try again in a few minutes.",
+      "unavailable": "Passkeys aren't available here just now. Please try again in a few minutes.",
       "failed": "Something went wrong. Please try again.",
       "signed_out": "You have been signed out. Please sign in again.",
-      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
-      "passkey_refused": "That passkey does not work here. Try the passkey you set up for Kinmeet, or ask the secretary for an enrolment link.",
-      "no_role": "Your account does not have a role here yet. Ask the secretary if you think it should.",
+      "cannot_sign_in": "This account can't sign in at the moment. If you think this is wrong, ask the secretary.",
+      "passkey_refused": "That passkey doesn't work here. Try the passkey you set up for Kinmeet, or ask the secretary for a passkey link.",
+      "no_role": "Your account doesn't have a role here yet. Ask the secretary if you think it should.",
       "link_missing": "This page needs the whole link you were given. Open the link again, exactly as you received it.",
       "link_expired": "This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.",
       "already_on_device": "This device already has a Kinmeet passkey for your account. You can use it to sign in.",
       "already_enrolled": "You already have a passkey here. Use it to sign in.",
-      "not_fresh": "To keep your account safe, confirm it is you with Kinmeet mail first, then come back to this page.",
-      "not_matched": "Your Kinmeet mail account is not linked to an account here yet. Ask the secretary to link it.",
+      "not_fresh": "To keep your account safe, confirm it's you with Kinmeet mail first, then come back to this page.",
+      "not_matched": "Your Kinmeet mail account isn't linked to an account here yet. Ask the secretary to link it.",
       "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
     },
     "enrol": {
       "title": "Set up your passkey",
-      "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There is no password to remember.",
+      "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There's no password to remember.",
       "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
       "button": "Set up a passkey",
       "done": "Your passkey is ready. Sign in with it now.",
@@ -1723,7 +1723,7 @@
       "signIn": "Go to sign in"
     },
     "confirm": {
-      "title": "Confirm it is you",
+      "title": "Confirm it's you",
       "intro": "To do this, confirm with the passkey you signed in with. It only takes a moment.",
       "button": "Confirm with your passkey",
       "back": "Go back without confirming"
@@ -1738,15 +1738,15 @@
   },
   "oauth": {
     "blocked": {
-      "title": "You cannot sign in to this app",
+      "title": "You can't sign in to this app",
       "reasons": {
-        "client_not_allowed": "Your Kinmeet account is not one of the accounts this app is for. If you think it should be, ask the secretary.",
-        "account_disabled": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
-        "no_account": "You are signed in through Kinmeet mail, but your account is not linked to an account here yet. Ask the secretary to link it.",
-        "unknown_client": "The app that sent you here is not registered with Kinmeet. Go back to the app and tell whoever runs it.",
-        "bad_redirect": "The app that sent you here asked to send you back to an address it has not registered, so we stopped. Go back to the app and tell whoever runs it.",
-        "invalid_request": "The app that sent you here made a request we cannot accept. Go back to the app and tell whoever runs it.",
-        "unavailable": "Signing in to apps is not available just now. Please try again in a few minutes."
+        "client_not_allowed": "Your Kinmeet account isn't one of the accounts this app is for. If you think it should be, ask the secretary.",
+        "account_disabled": "This account can't sign in at the moment. If you think this is wrong, ask the secretary.",
+        "no_account": "You're signed in through Kinmeet mail, but your account isn't linked to an account here yet. Ask the secretary to link it.",
+        "unknown_client": "The app that sent you here isn't registered with Kinmeet. Go back to the app and tell whoever runs it.",
+        "bad_redirect": "The app that sent you here asked to send you back to an address it hasn't registered, so we stopped. Go back to the app and tell whoever runs it.",
+        "invalid_request": "The app that sent you here made a request we can't accept. Go back to the app and tell whoever runs it.",
+        "unavailable": "Signing in to apps isn't available just now. Please try again in a few minutes."
       },
       "other_account": "Sign in with a different account",
       "home": "Go to the Kinmeet home page"
@@ -1759,10 +1759,10 @@
     "problem": {
       "link_missing": "This page needs the whole link from your email. Open the link again, exactly as you received it.",
       "link_expired": "This link has expired or has already been used. Ask for a new one on the sign-in page.",
-      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask your group's organiser.",
-      "no_role": "Your account does not have a role here yet. Ask your group's organiser if you think it should.",
+      "cannot_sign_in": "This account can't sign in at the moment. If you think this is wrong, ask your group's organiser.",
+      "no_role": "Your account doesn't have a role here yet. Ask your group's organiser if you think it should.",
       "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-      "unavailable": "Signing in is not available here just now. Please try again in a few minutes.",
+      "unavailable": "Signing in isn't available here just now. Please try again in a few minutes.",
       "failed": "Something went wrong. Please try again."
     },
     "again": "Ask for a new link"
@@ -1773,8 +1773,8 @@
       "greeting": "Hello,",
       "intro": "Here is your link to sign in to Kinmeet:",
       "expiry": "It works once, for 15 minutes.",
-      "ignore": "If you did not ask for this, you can ignore this email. Nobody can sign in without the link.",
-      "noReply": "Replies to this address are not read."
+      "ignore": "If you didn't ask for this, you can ignore this email. Nobody can sign in without the link.",
+      "noReply": "Replies to this address aren't read."
     }
   }
 }

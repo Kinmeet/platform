@@ -117,14 +117,14 @@ describe('the sign-in page', () => {
     finish = { status: 403, body: { ok: false, error: 'cannot_sign_in' } }
     const page = await mount(SignIn, '/sign-in')
     await press(page)
-    expect(alertText(page)).toContain('cannot sign in at the moment')
+    expect(alertText(page)).toContain("can't sign in at the moment")
   })
 
   it('says when the browser cannot use passkeys, or the person cancelled', async () => {
     browser.supported = false
     const page = await mount(SignIn, '/sign-in')
     await press(page)
-    expect(alertText(page)).toContain('cannot use passkeys')
+    expect(alertText(page)).toContain("can't use passkeys")
     browser.supported = true
     browser.refuse = { name: 'NotAllowedError' }
     await press(page)
@@ -218,7 +218,7 @@ describe('the passkey confirm page', () => {
     const page = await mount(Confirm, '/passkey/confirm?next=/admin/forms')
     expect(page.get('a[href="/admin/forms"]').text()).toBe('Go back without confirming')
     await press(page)
-    expect(alertText(page)).toContain('That passkey does not work here')
+    expect(alertText(page)).toContain("That passkey doesn't work here")
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
@@ -258,7 +258,7 @@ describe('setting up a passkey from Kinmeet mail', () => {
       }),
     })
     await press(page)
-    expect(alertText(page)).toContain('confirm it is you with Kinmeet mail first')
+    expect(alertText(page)).toContain("confirm it's you with Kinmeet mail first")
     expect(page.get('[role="alert"] a').attributes('href')).toBe(
       '/api/auth/sign-in?confirm=1&next=%2Fadmin%2Fpasskey',
     )
