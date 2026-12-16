@@ -170,7 +170,7 @@ export async function recordEvent(
     db
       .prepare(
         `UPDATE mail_messages SET delete_after = (SELECT delete_after FROM forms_responses WHERE id = ?1)
-         WHERE response_id = ?1`,
+         WHERE response_id = ?1 AND sent_at IS NOT NULL`,
       )
       .bind(responseId),
   ])

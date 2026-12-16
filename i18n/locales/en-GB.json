@@ -1703,7 +1703,7 @@
           "send_failed": "The reply couldn't be sent. Nothing was saved. Please try again in a few minutes.",
           "not_hello": "Only say hello messages can be answered from this page.",
           "invalid": "The reply has to be plain text, up to 10,000 characters. Check it and try again.",
-          "rate_limited": "You've sent a lot of replies in the last hour. Wait a while, then try again."
+          "rate_limited": "You've sent a lot of replies in the last hour. Try again in an hour."
         }
       },
       "applications": {

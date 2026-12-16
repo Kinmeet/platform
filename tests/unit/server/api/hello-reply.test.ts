@@ -256,11 +256,17 @@ describe('POST /api/admin/f/:id/responses/:rid/reply', () => {
       .run()
     const before = await stored(m.id)
     // Five at the same moment: only the two with room get through (Nadia, #411).
+    const binding = { send: vi.fn().mockResolvedValue({ messageId: 'cf-sample' }) }
     const answers = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
-        call(replyPath(m), ['central_team'], { body: { text: `Made-up reply ${i}.` } }),
+        call(replyPath(m), ['central_team'], {
+          body: { text: `Made-up reply ${i}.` },
+          env: { KINMEET_ENV: 'live', MAIL: binding, HELLO_EMAIL_FROM: 'hello@example.org' },
+        }),
       ),
     )
+    // Only two emails went out.
+    expect(binding.send).toHaveBeenCalledTimes(2)
     expect(answers.map((a) => a.status).sort()).toEqual([200, 200, 429, 429, 429])
     for (const refused of answers.filter((a) => a.status === 429))
       expect((refused.body.data as { error?: string }).error).toBe('rate_limited')

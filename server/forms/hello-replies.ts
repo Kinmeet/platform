@@ -41,6 +41,12 @@ export function helloReplyEmail(text: string): { subject: string; text: string }
 /** How many replies one person may send from the page in an hour (Nadia, #411). */
 export const REPLIES_PER_HOUR = 30
 
+/**
+ * How long a claimed reply is kept if its send never finishes, in seconds. Confirming it moves its
+ * date on to the response's; otherwise the daily job deletes it.
+ */
+export const CLAIM_SECONDS = 15 * 60
+
 export type ReplyResult =
   | { result: 'sent'; id: string }
   | { result: 'no_address' }
@@ -79,7 +85,7 @@ export async function sendHelloReply(
   const claimed = await db
     .prepare(
       `INSERT INTO mail_messages (id, mailbox, direction, response_id, body, actor, provider_id, at, delete_after)
-       SELECT ?1, 'hello', 'out', ?2, ?3, ?4, NULL, ?5, delete_after
+       SELECT ?1, 'hello', 'out', ?2, ?3, ?4, NULL, ?5, ?9
        FROM forms_responses
        WHERE id = ?2
          AND (SELECT count(*) FROM mail_messages
@@ -95,6 +101,7 @@ export async function sendHelloReply(
       now - 60 * 60,
       JSON.stringify(input.actorIds ?? [input.actor]),
       REPLIES_PER_HOUR,
+      now + CLAIM_SECONDS,
     )
     .run()
   if ((claimed.meta.changes ?? 0) !== 1) {
@@ -119,7 +126,10 @@ export async function sendHelloReply(
     input.actor,
     now,
     [
-      db.prepare(`UPDATE mail_messages SET provider_id = ? WHERE id = ?`).bind(providerId, id),
+      // Confirmed: shown from now on, and kept as long as the response (the event's last step).
+      db
+        .prepare(`UPDATE mail_messages SET provider_id = ?, sent_at = ? WHERE id = ?`)
+        .bind(providerId, now, id),
       db
         .prepare(
           `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
@@ -154,7 +164,8 @@ export async function mailOf(
 ): Promise<MailItem[]> {
   const { results } = await sdb.db
     .prepare(
-      `SELECT id, direction, body, actor, at FROM mail_messages WHERE response_id = ? ORDER BY at, id`,
+      `SELECT id, direction, body, actor, at FROM mail_messages
+       WHERE response_id = ? AND sent_at IS NOT NULL ORDER BY at, id`,
     )
     .bind(responseId)
     .all<{ id: string; direction: 'out' | 'in'; body: string; actor: string | null; at: number }>()

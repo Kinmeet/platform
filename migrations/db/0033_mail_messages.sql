@@ -25,6 +25,12 @@ CREATE TABLE mail_messages (
   -- The id Cloudflare gave the send, kept to trace a delivery problem.
   provider_id TEXT CHECK (provider_id IS NULL OR length(provider_id) BETWEEN 1 AND 255),
   at INTEGER NOT NULL,
+  -- When it was confirmed: for a reply we send, when the send worked and was recorded; for one
+  -- that comes in, when it arrived. A reply is claimed before it is sent, to hold its place under
+  -- the hourly limit, with no `sent_at` and a deletion date a few minutes away. Until it is
+  -- confirmed it is never shown or handed over, and if the send never finishes (a closed tab, a
+  -- cancelled request) the daily job deletes it (Nadia and Ezra, #411).
+  sent_at INTEGER CHECK (sent_at IS NULL OR sent_at >= at),
   delete_after INTEGER NOT NULL CHECK (delete_after > at)
 ) STRICT;
 

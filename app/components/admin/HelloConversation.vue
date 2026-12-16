@@ -204,6 +204,7 @@ async function act(path: string, body: Record<string, unknown> | undefined, said
     busyWith.value = null
     await focusFirst(`${uid}-problem`)
   } finally {
+    // Also cleared above, before focus moves: a disabled button can't take focus.
     busyWith.value = null
   }
 }
@@ -248,6 +249,7 @@ async function send() {
     busyWith.value = null
     await focusFirst(`${uid}-problem`)
   } finally {
+    // Also cleared above, before focus moves: a disabled button can't take focus.
     busyWith.value = null
   }
 }

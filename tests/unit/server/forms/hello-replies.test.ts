@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
+  CLAIM_SECONDS,
   REPLY_MAX,
   cleanReply,
   helloReplyEmail,
@@ -282,6 +283,35 @@ describe('keeping and deleting replies', () => {
     expect(await rows(hello.id)).toEqual([])
     const copy = await store.readBack((await store.idsFor(`forms_responses:${hello.id}`))[0]!)
     expect(copy!.content).toBe(content)
+  })
+
+  it('never shows, keeps or hands over a reply whose send did not finish', async () => {
+    const hello = await helloMessage()
+    const sdb = await sealedDb(env.DB)
+    // A send that never comes back, as when the tab is closed and the request cancelled.
+    const stuck: MailboxSender = { mode: 'live', send: () => new Promise(() => {}) }
+    void sendHelloReply(
+      sdb,
+      stuck,
+      { version: hello.version, responseId: hello.id, actor: EDITOR, text: 'Never sent.' },
+      NOW,
+    )
+    await vi.waitFor(async () => expect(await rows(hello.id)).toHaveLength(1))
+    const [claimed] = await rows(hello.id)
+    expect(claimed).toMatchObject({ sent_at: null, delete_after: NOW + CLAIM_SECONDS })
+    // Not in the conversation, and so not in a hand-over either.
+    expect(await mailOf(sdb, hello.id, [EDITOR])).toEqual([])
+    // A reply that does finish moves only itself on, not the stuck one.
+    await sendHelloReply(
+      sdb,
+      captureSender('hello'),
+      { version: hello.version, responseId: hello.id, actor: EDITOR, text: 'Sent.' },
+      NOW + 60,
+    )
+    expect((await mailOf(sdb, hello.id, [EDITOR])).map((m) => m.text)).toEqual(['Sent.'])
+    // The daily job deletes the stuck claim once its few minutes are up.
+    await deleteExpiredRows(env.DB, NOW + CLAIM_SECONDS)
+    expect((await rows(hello.id)).map((r) => r.sent_at)).toEqual([NOW + 60])
   })
 
   it('deletes a message past its own date even if its response were kept', async () => {
