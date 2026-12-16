@@ -25,15 +25,15 @@ Migrations live in `migrations/db/` and are applied by `wrangler d1 migrations a
 
 1. **Forward-only.** Never edit, rename, reorder or delete a migration once it has merged (the one exception is below, under [If a migration fails on live](#if-a-migration-fails-on-live)). To change something, write a new migration.
 2. **Every migration works with the code already on live.** It runs before the new code is deployed, and a rollback leaves it in place. So a release may only add things the current code ignores: new tables, new nullable or defaulted columns, new indexes.
-3. **Change a schema in steps (expand, then contract),** each in its own release:
+3. **Change a schema in steps (expand, then contract),** each in its own release. **Relaxed until the first public meet is announced** (the founder, 16 December 2026): expand and contract may share one release when the migration copies the data across in the same file, and the release pull request names every table or column it drops. Rule 2 still applies to anything the release doesn't change. The steps:
    1. **Expand:** add the new table or column. Release.
    2. **Move:** code writes to both and reads the new one; a migration copies the old data across if needed. Release.
    3. **Contract:** once no live code uses the old table or column, drop it. Release.
 
    Renaming a column, making a column `NOT NULL`, or splitting a table all follow these steps.
 
-4. **Destructive steps** (dropping a table or a column with data) need a note in the pull request and the EM's agreement, and must be in a release of their own.
-5. **A release with a migration gets a Time Travel bookmark** of `kinmeet-live` before the merge ([release runbook](release.md), step 4).
+4. **Destructive steps** (dropping a table or a column with data) need a note in the pull request and must be named on the release pull request. The founder's merge of the release is the agreement. Until the first public meet is announced, they may share a release with other changes.
+5. **A release that drops data gets a Time Travel bookmark** of `kinmeet-live` before the merge ([release runbook](release.md), step 4). For other releases with a migration it is optional: the bookmark for a time can be found later with `--timestamp`, for up to 30 days.
 6. **Never name `safeguarding_items` in a hand-run command** on any real database ([safeguarding data rule](../../.claude/rules/safeguarding-data.md)). Its schema changes only through reviewed migrations.
 
 ## Check the state of a database
@@ -55,7 +55,7 @@ The deploy command stops at the failed migration, so the new code is not deploye
 1. Don't run anything on the live database by hand. Tell the founder and the Tech Lead on the release pull request, with the error from the build log (no data).
 2. Find out why it failed on live when it passed on the Preview database. Usually live has data the made-up data didn't (duplicates against a new unique index, nulls against a new `NOT NULL`).
 3. Fix it with a pull request to `main`. The next live build retries the failed file, so that file has to succeed on live. This is **the one exception** to "never edit a merged migration", because live never recorded the file. The same exception is in the `kinmeet-new-migration` skill. It is allowed only under all of these conditions:
-   - **The EM and the Tech Lead both agree** on the pull request. Treat it as a destructive step (rule 4): the usual fix cleans or rewrites live rows before the schema change, in the same file.
+   - **The Tech Lead agrees** on the pull request. Treat it as a destructive step (rule 4): the usual fix cleans or rewrites live rows before the schema change, in the same file.
    - **The clean-up runs first on live.** The Preview database has already recorded the original file under that name and won't run the edited one, so no remote database runs the new SQL before live does. Test it against made-up data shaped like the failure, in the unit tests.
    - **The SQL is safe to re-run.** The rollback described above should mean nothing from the failed attempt stuck, but write the edited file so it also works if part of it did: `CREATE ... IF NOT EXISTS`, `DROP ... IF EXISTS`, and clean-up statements that change nothing the second time.
    - **It never names `safeguarding_items`.**
