@@ -723,8 +723,9 @@ const whenOrNull = (value: unknown, now: number): number | null | undefined => {
  * counts from (`deleteAfterFor`, D-12), so it must be in the future: to close a form now, close it.
  * A cap below the number of responses the form has received is refused. Writes `set_form_window`
  * once for each accepted call, even one that repeats the values already set. A save that another
- * changed the closing time under is refused as `changed`, so the caller reads the form again. While the round is
- * running, responses dated from the old closing time are re-dated from the new one.
+ * changed the closing time under is refused as `changed`, so the caller reads the form again.
+ * While the round is running, its responses dated from the old closing time are re-dated from the
+ * new one. A window set after the round ended starts the next round.
  */
 export async function setWindow(
   db: D1Database,
@@ -754,9 +755,9 @@ export async function setWindow(
   const versions = await publishedVersions(db, formId)
   // A round still running moves with its closing time. Once it has ended, by closing or by its
   // closing time passing, a new window is for the next round, and the finished round's responses
-  // keep their dates (Ezra, #225). A round that ended at its closing time dated its responses from
-  // that time, which is past, so no later move's `from` can match them; one that was closed has its
-  // successor's start recorded when the form opens again.
+  // keep their dates (Ezra, #225). So a window set after the round ended starts the next round,
+  // as opening a closed form does. Matching on the date alone isn't enough: `addMonths` clamps to
+  // the month's end, so two different closes can give the same date.
   const roundRunning = form.status === 'open' && (form.closesAt === null || form.closesAt > now)
   const [changed] = await db.batch([
     // The count guard keeps a response that arrived since the read from breaking the cap's CHECK.
@@ -764,10 +765,11 @@ export async function setWindow(
     // closing time that stands (Theo, #225).
     db
       .prepare(
-        `UPDATE forms_forms SET opens_at = ?, closes_at = ?, response_cap = ?
-         WHERE id = ? AND (? IS NULL OR response_count <= ?) AND closes_at IS ?`,
+        `UPDATE forms_forms SET opens_at = ?1, closes_at = ?2, response_cap = ?3,
+           round_started_at = CASE WHEN ?6 THEN round_started_at ELSE ?7 END
+         WHERE id = ?4 AND (?3 IS NULL OR response_count <= ?3) AND closes_at IS ?5`,
       )
-      .bind(opensAt, closesAt, cap, formId, cap, cap, form.closesAt),
+      .bind(opensAt, closesAt, cap, formId, form.closesAt, roundRunning ? 1 : 0, now),
     db
       .prepare(
         `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
