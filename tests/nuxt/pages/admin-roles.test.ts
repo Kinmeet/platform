@@ -4,7 +4,6 @@ import { clearNuxtData } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler } from 'h3'
 import { beforeEach, describe, expect, it } from 'vitest'
-import AdminHome from '../../../app/pages/admin/index.vue'
 import RolesList from '../../../app/pages/admin/roles/index.vue'
 import RoleEditor from '../../../app/pages/admin/roles/[id].vue'
 import type { RoleText, VolunteerRole } from '../../../shared/volunteer-roles'
@@ -104,16 +103,6 @@ async function noAxeFailures(element: Element) {
   })
   expect(results.violations.map((v) => v.id)).toEqual([])
 }
-
-describe('the admin home', () => {
-  it('links to volunteer roles for someone who may edit them', async () => {
-    const page = await mountSuspended(AdminHome)
-    await flushPromises()
-    const link = page.findAll('a').find((a) => a.text() === 'Volunteer roles')
-    expect(link?.attributes('href')).toBe('/admin/roles')
-    page.unmount()
-  })
-})
 
 describe('the volunteer roles list', () => {
   it('lists every role in order, with where it shows and its form, and ways to move it', async () => {

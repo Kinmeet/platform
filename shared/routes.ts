@@ -69,7 +69,7 @@ export interface PublishedContent {
 /**
  * Volunteer roles live in D1 and are opened in the admin (ADR-0020), so which role pages exist is
  * not known here. Their pages are matched by pattern (`ROLE_PAGE`, `ROLE_APPLY_PAGE`), as stored
- * forms are. The trustee role, which migration 0028 seeds as open with its stored form, stands
+ * forms are. The trustee role, which migration 0029 seeds as open with its stored form, stands
  * for them in the route list, so the no-third-party, accessibility and header tests load a role
  * page and an application.
  */
@@ -153,7 +153,7 @@ export const accessRoutes: readonly string[] = [
   // The volunteer directory and its groups page (#234).
   '/admin/directory',
   '/admin/directory/groups',
-  // Volunteer roles (ADR-0020). The trustee role's id comes from migration 0028.
+  // Volunteer roles (ADR-0020). The trustee role's id comes from migration 0029.
   '/admin/roles',
   '/admin/roles/00000000-0000-4000-8000-0000000a0001',
 ]

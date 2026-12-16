@@ -414,3 +414,18 @@
   color: var(--ui-error);
   font-size: var(--text-sm);
 }
+
+.forms-publish__alone {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.forms-publish__alone legend {
+  margin-bottom: 0.5rem;
+}
+
+.forms-publish__error {
+  color: var(--ui-error);
+  margin-top: 0.5rem;
+}

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   deleteResponse,
   listResponses,
@@ -27,7 +27,14 @@ import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../../../shared/forms/seeds/trustee-application'
-import { EDITOR, SECOND, openForm, sampleSlug, trusteeAnswers } from '../../helpers/forms-v2'
+import {
+  EDITOR,
+  SECOND,
+  addOtherApprover,
+  openForm,
+  sampleSlug,
+  trusteeAnswers,
+} from '../../helpers/forms-v2'
 import { sealedDb } from '../../helpers/sealed-db'
 import { isSealed, open } from '../../../../server/crypto/envelope'
 import { addressIndex, addressPlace } from '../../../../server/forms/sealing'
@@ -85,6 +92,12 @@ const auditCount = (action: string, target: string) =>
 
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM forms_responses').run()
+})
+
+// Someone besides the people acting below holds forms.approve_second, so the second-person rule
+// applies throughout this file. The only-approver exception is tested in approve-alone.test.ts.
+beforeAll(async () => {
+  await addOtherApprover(env.DB)
 })
 
 describe('creating forms', () => {

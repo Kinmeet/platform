@@ -14,6 +14,7 @@ interface Waiting {
   released: boolean
 }
 
+definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 useHead({
   title: () => t('forms.responses.queue.title'),
@@ -44,9 +45,6 @@ const groups = computed(() => [
 
 <template>
   <div class="admin-page">
-    <p>
-      <NuxtLink to="/admin">{{ t('admin.title') }}</NuxtLink>
-    </p>
     <h1>{{ t('forms.responses.queue.title') }}</h1>
     <p>{{ t('forms.responses.queue.lead') }}</p>
 

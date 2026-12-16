@@ -14,7 +14,7 @@ A role's application form is already a stored form (ADR-0011) with the role's sl
 
 ## Decision
 
-Volunteer roles live in a `volunteer_roles` table (migration 0028), one row per role, with a slug, a status, a position and the role's words per locale as JSON. The admin's new **Volunteer roles** area adds roles, edits their words, orders them, and moves them between three statuses:
+Volunteer roles live in a `volunteer_roles` table (migration 0029), one row per role, with a slug, a status, a position and the role's words per locale as JSON. The admin's new **Volunteer roles** area adds roles, edits their words, orders them, and moves them between three statuses:
 
 - `draft`: in the admin only;
 - `listed`: a card on the home page and `/roles`, with no page;

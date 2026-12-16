@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   accessFor,
   freshPermissions,
+  freshWindowFor,
+  strictFreshPermissions,
   groupsWhere,
   knownRoles,
   mayInGroup,
@@ -99,6 +101,19 @@ describe('role permissions', () => {
       p4Roles.filter((role) => rolePermissions[role].includes(permission))
     expect(holders('volunteer_roles.edit')).toEqual(['secretary'])
     expect(holders('volunteer_roles.publish')).toEqual(['secretary'])
+  })
+
+  it('keep five minutes for safeguarding, roles and passkey resets, and give the rest 30', () => {
+    expect([...strictFreshPermissions].sort()).toEqual(
+      ['passkeys.reset', 'roles.grant', 'safeguarding.read'].sort(),
+    )
+    for (const permission of strictFreshPermissions) {
+      expect(freshPermissions.has(permission)).toBe(true)
+      expect(freshWindowFor(permission)).toBe(5 * 60)
+    }
+    expect(freshWindowFor('forms.publish')).toBe(30 * 60)
+    expect(freshWindowFor('forms.approve_second')).toBe(30 * 60)
+    expect(freshWindowFor('submissions.export')).toBe(30 * 60)
   })
 
   it('give the people admin permissions only to the roles ADR-0016 names (#230)', () => {

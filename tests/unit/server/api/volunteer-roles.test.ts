@@ -149,7 +149,7 @@ async function save(session: string, id: string, revision: number, text: RoleTex
   })
 }
 
-describe('the roles migration 0028 seeds', () => {
+describe('the roles migration 0029 seeds', () => {
   it('keeps the trustee open with its page and the other five as drafts', async () => {
     const list = await call('GET', '/api/roles')
     expect(list.status).toBe(200)

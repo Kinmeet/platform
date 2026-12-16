@@ -1,4 +1,4 @@
-// What migration 0028 seeds (ADR-0020): the volunteer roles as they were in code, so the end-to-end
+// What migration 0029 seeds (ADR-0020): the volunteer roles as they were in code, so the end-to-end
 // tests can check the pages draw them. The trustee is open; the rest are drafts. If an admin changes
 // a role on a test database, these stop matching it, which is what the tests should catch.
 import type { RoleStatus, RoleText } from '../../shared/volunteer-roles'

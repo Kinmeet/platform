@@ -38,7 +38,7 @@ The main D1 database, bound to the Worker as `DB`. Its migrations live in `migra
 
 | Table             | Holds                                                                                                                                                                                                                                                                                  |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `volunteer_roles` | One row per volunteer role (`0028`, #378): id, slug (unique, the address and the application form's slug), status (`draft`, `listed`, `open`), position on the list, a revision for saves, and the words as JSON per locale (title, summary, tags and the role page). No personal data |
+| `volunteer_roles` | One row per volunteer role (`0029`, #378): id, slug (unique, the address and the application form's slug), status (`draft`, `listed`, `open`), position on the list, a revision for saves, and the words as JSON per locale (title, summary, tags and the role page). No personal data |
 
 ## Deletion job
 

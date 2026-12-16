@@ -1,9 +1,12 @@
 <script setup lang="ts">
 // Publishing, approving and opening a form (ADR-0011). Publishing runs the engine's checks and
 // the purpose rules on the server again. Where the purpose needs a second approver, the version
-// waits for someone who neither asked for it nor changed it. Publishing and approving ask for
-// the passkey again. Only the controls the person's permissions allow are offered (#165).
+// waits for someone who neither asked for it nor changed it, unless nobody else can approve
+// forms: then the only approver may approve their own version once they have ticked that they
+// checked each reason (the founder, 16 December 2026). Publishing and approving ask for the
+// passkey again. Only the controls the person's permissions allow are offered (#165).
 import { problemKey, type AnyProblem } from '#shared/forms/builder/problems'
+import type { SecondApprovalReason } from '#shared/forms/policy'
 
 const props = defineProps<{
   form: {
@@ -14,6 +17,7 @@ const props = defineProps<{
   }
   can: { edit: boolean; publish: boolean; approve: boolean }
   working: { state: 'draft' | 'pending'; editRevision: number } | null
+  approval?: { reasons: SecondApprovalReason[]; alone: boolean } | null
   problems: readonly AnyProblem[]
   publishable: boolean
   publicPage: boolean
@@ -25,6 +29,25 @@ const { t, te } = useI18n()
 const busy = ref(false)
 const said = ref<{ tone: 'success' | 'error'; text: string } | null>(null)
 const stepUp = ref(false)
+const checkedAlone = ref(false)
+const aloneUnchecked = ref(false)
+// Approving alone: the person ticks that they checked each reason. The button stays usable, so
+// a click without the tick says why and moves focus to the tick box, rather than a disabled
+// button that gives no reason. The server refuses it too (`confirm_required`).
+const alone = computed(() => props.can.approve && props.approval?.alone === true)
+// The rules can relax after a version was asked for, leaving nothing to check.
+const aloneReasons = computed(() => (alone.value ? (props.approval?.reasons ?? []) : []))
+watch(checkedAlone, (checked) => {
+  if (checked) aloneUnchecked.value = false
+})
+// A reloaded form is a new version to check.
+watch(
+  () => props.working?.editRevision,
+  () => {
+    checkedAlone.value = false
+    aloneUnchecked.value = false
+  },
+)
 const signedOut = ref(false)
 const signInLink = computed(() => signInAgainLink(`/admin/forms/${props.form.id}`))
 const confirmLink = computed(
@@ -77,12 +100,23 @@ const publish = () =>
         ? t('forms.builder.publish.awaiting')
         : t('forms.builder.publish.published', { n: Number(r.number) }),
   )
-const approve = () =>
-  act(
+const approve = async () => {
+  if (aloneReasons.value.length > 0 && !checkedAlone.value) {
+    aloneUnchecked.value = true
+    // After the error and its aria-describedby are on the page, so it is read with the focus.
+    await nextTick()
+    document.getElementById('forms-publish-alone-check')?.focus()
+    return
+  }
+  return act(
     'approve',
-    () => ({ revision: props.working?.editRevision }),
+    () => ({
+      revision: props.working?.editRevision,
+      ...(alone.value ? { confirmedAlone: true } : {}),
+    }),
     (r) => t('forms.builder.publish.published', { n: Number(r.number) }),
   )
+}
 const withdraw = () =>
   act(
     'withdraw',
@@ -130,7 +164,34 @@ const setStatus = (status: 'open' | 'closed') =>
     </div>
 
     <template v-if="working?.state === 'pending'">
-      <p>{{ t('forms.builder.publish.pending') }}</p>
+      <fieldset v-if="aloneReasons.length" class="forms-publish__alone">
+        <legend>{{ t('forms.builder.publish.alone.lead') }}</legend>
+        <ul id="forms-publish-alone-reasons" class="forms-publish__problems">
+          <li v-for="reason in aloneReasons" :key="reason">
+            {{
+              te(`forms.builder.publish.alone.reasons.${reason}`)
+                ? t(`forms.builder.publish.alone.reasons.${reason}`)
+                : t('forms.builder.publish.alone.reasons.other')
+            }}
+          </li>
+        </ul>
+        <UCheckbox
+          id="forms-publish-alone-check"
+          v-model="checkedAlone"
+          :label="t('forms.builder.publish.alone.checked')"
+          :aria-describedby="
+            aloneUnchecked
+              ? 'forms-publish-alone-reasons forms-publish-alone-error'
+              : 'forms-publish-alone-reasons'
+          "
+          :aria-invalid="aloneUnchecked || undefined"
+        />
+        <p v-if="aloneUnchecked" id="forms-publish-alone-error" class="forms-publish__error">
+          {{ t('forms.builder.publish.alone.unchecked') }}
+        </p>
+      </fieldset>
+      <p v-else-if="alone">{{ t('forms.builder.publish.alone.lead_none') }}</p>
+      <p v-else>{{ t('forms.builder.publish.pending') }}</p>
       <div class="forms-publish__actions">
         <UButton
           v-if="can.approve"
