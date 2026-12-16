@@ -7,11 +7,13 @@
 :root {
   --ui-primary: var(--colour-wilder-green);
   --ui-error: var(--colour-error-base);
-  /* A success alert's words; Nuxt UI's own green is too light on cream (#173). */
+  /* Nuxt UI's own amber is far too light on cream (#368). */
+  --ui-warning: var(--colour-warning-base);
+  /* Nuxt UI's own green is too light on cream (#173). Notices draw their words in bark
+     (app.config.ts, #368); this is for anything else Nuxt UI colours as success. */
   --ui-success: var(--colour-wilder-green);
-  /* A warning or info alert's words; Nuxt UI's own yellow and blue are too light on cream. Info is
-     the body text colour, so it stays apart from success's green. */
-  --ui-warning: var(--colour-warning-deep);
+  /* Nuxt UI's own blue is too light on cream. Info is the body text colour, so it stays apart
+     from success's green. */
   --ui-info: var(--colour-text);
   --ui-text: var(--colour-text);
   --ui-text-muted: var(--colour-text-muted);

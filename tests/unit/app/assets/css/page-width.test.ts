@@ -54,7 +54,7 @@ describe('--gutter-wide padding', () => {
 // warning or info alert can't drift back to Nuxt UI's own yellow or blue (Kit, #369).
 describe('Nuxt UI alert colours', () => {
   it.each([
-    ['--ui-warning', 'var(--colour-warning-deep)'],
+    ['--ui-warning', 'var(--colour-warning-base)'],
     ['--ui-info', 'var(--colour-text)'],
     ['--ui-success', 'var(--colour-wilder-green)'],
     ['--ui-error', 'var(--colour-error-base)'],
