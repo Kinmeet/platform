@@ -127,6 +127,9 @@ export const accessRoutes: readonly string[] = [
   '/admin/safeguarding',
   // Registered apps for the platform's sign-in provider (#233).
   '/admin/apps',
+  // The volunteer directory and its groups page (#234).
+  '/admin/directory',
+  '/admin/directory/groups',
 ]
 
 /**

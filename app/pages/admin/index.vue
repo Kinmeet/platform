@@ -17,6 +17,7 @@ const { data: me } = useFetch<{
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 // The link follows the permission, so a failed count never hides it (Ezra, #244).
 const lead = computed(() => me.value?.permissions.includes('safeguarding.read') ?? false)
+const directory = computed(() => me.value?.permissions.includes('directory.read') ?? false)
 const unopened = computed(() => me.value?.safeguardingUnopened ?? null)
 const managesApps = computed(() => me.value?.permissions.includes('apps.manage') ?? false)
 // Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
@@ -32,7 +33,8 @@ const nothing = computed(
     !forms.value &&
     !lead.value &&
     !reviews.value &&
-    !managesApps.value,
+    !managesApps.value &&
+    !directory.value,
 )
 </script>
 
@@ -57,6 +59,10 @@ const nothing = computed(
           t('admin.reviews_link')
         }}</NuxtLink>
         <p class="text-sm">{{ t('admin.reviews_help') }}</p>
+      </li>
+      <li v-if="directory">
+        <NuxtLink to="/admin/directory" class="underline">{{ t('admin.directory_link') }}</NuxtLink>
+        <p class="text-sm">{{ t('admin.directory_help') }}</p>
       </li>
       <li>
         <NuxtLink to="/admin/passkey" class="underline">{{ t('admin.passkey_link') }}</NuxtLink>
