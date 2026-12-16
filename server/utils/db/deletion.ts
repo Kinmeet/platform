@@ -26,6 +26,8 @@ export interface DeletionCounts {
   webauthn_ceremonies: number
   /** Unused enrolment links past their 24 hours (#232). */
   enrolment_links: number
+  /** Email sign-in links past their hour, used or not, and those of people deleted now (#232). */
+  email_sign_in_links: number
 }
 
 export async function deleteExpiredRows(
@@ -49,6 +51,7 @@ export async function deleteExpiredRows(
     ,
     ,
     ,
+    emailLinks,
     people,
     ceremonies,
     links,
@@ -130,6 +133,13 @@ export async function deleteExpiredRows(
         'DELETE FROM enrolment_links WHERE person_id IN (SELECT id FROM people WHERE delete_after <= ?)',
       )
       .bind(now),
+    // Before `people`, so its count is people only (the cascade is the safety net).
+    db
+      .prepare(
+        `DELETE FROM email_sign_in_links WHERE delete_after <= ?1
+           OR person_id IN (SELECT id FROM people WHERE delete_after <= ?1)`,
+      )
+      .bind(now),
     db.prepare('DELETE FROM people WHERE delete_after <= ?').bind(now),
     db.prepare('DELETE FROM webauthn_ceremonies WHERE expires_at <= ?').bind(now),
     db.prepare('DELETE FROM enrolment_links WHERE expires_at <= ?').bind(now),
@@ -144,5 +154,6 @@ export async function deleteExpiredRows(
     oidc_refresh_tokens: refreshTokens?.meta.changes ?? 0,
     webauthn_ceremonies: ceremonies?.meta.changes ?? 0,
     enrolment_links: links?.meta.changes ?? 0,
+    email_sign_in_links: emailLinks?.meta.changes ?? 0,
   }
 }

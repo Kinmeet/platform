@@ -17,8 +17,10 @@
  * - **People and roles** come from `people` and `role_assignments`. `sub`
  *   is the person's id. Suspended or closed people (`canSignIn`) get no
  *   codes, and their refresh fails and ends the family.
- * - **No per-client roles.** The fork refused anyone with no role in the
- *   app; here roles are claims and the client decides what they allow.
+ * - **No per-client roles table.** Roles are claims from `role_assignments`.
+ *   A client may name the roles and groups whose people may use it
+ *   (`mayUseClient`, migration 0021); anyone else is refused, as the fork
+ *   refused anyone with no role in the app.
  * - **A replayed code ends the tokens issued from it** (RFC 6749 section
  *   4.1.2). The fork only refused it.
  * - **The session** is the platform's `sessions` row, and must be the
@@ -44,7 +46,7 @@ import { base64url, pkceChallenge, sha256Hex } from '../../utils/auth/crypto'
 import { canSignIn, getPerson, readPerson } from '../people'
 import { activeGrants, unscopedRoles, type Grant } from '../roles'
 import { IdentityError, nowSeconds, type IdentityStore } from '../store'
-import { isRegisteredRedirectUri } from './clients'
+import { isRegisteredRedirectUri, mayUseClient } from './clients'
 import { currentSigningKey, verificationKey } from './keys'
 import { signJwt, timingSafeEqual, verifyJwt, type JwtPayload } from './jwt'
 
@@ -72,14 +74,20 @@ const sessions = sqliteTable('sessions', {
   subject: text('subject').notNull(),
   amr: text('amr').notNull(),
   authTime: integer('auth_time').notNull(),
+  reassertedAt: integer('reasserted_at'),
   expiresAt: integer('expires_at').notNull(),
 })
 
 interface SessionFacts {
   id: string
-  /** Who signed in on it (`mail:<sub>`, migration 0009). */
+  /** Who signed in on it: `mail:<sub>` or `person:<id>` (migration 0019). */
   subject: string
   amr: string[]
+  /**
+   * When the person last proved who they are on this session: the sign-in,
+   * or a later passkey re-check (`reasserted_at`), whichever is newer. This
+   * is the `auth_time` that `prompt=login` and `max_age` are measured by.
+   */
   authTime: number
   expiresAt: number
 }
@@ -231,7 +239,12 @@ export function authorisationResponseUrl(
 // ---------------------------------------------------------------------------
 // Access checks.
 
-export type AccessFailure = 'login_required' | 'account_disabled' | 'client_disabled'
+export type AccessFailure =
+  | 'login_required'
+  | 'account_disabled'
+  | 'client_disabled'
+  /** The client names roles or groups, and the person has none of them. */
+  | 'client_not_allowed'
 
 async function liveSession(
   store: IdentityStore,
@@ -256,19 +269,18 @@ async function liveSession(
     id: row.idHash,
     subject: row.subject,
     amr,
-    authTime: row.authTime,
+    authTime: Math.max(row.authTime, row.reassertedAt ?? 0),
     expiresAt: row.expiresAt,
   }
 }
 
 /**
- * The session subjects that mean this person signed in. Today every session
- * comes from a Kinmeet mail sign-in, so it is `mail:` and their `oidc_sub`.
- * When #232 adds `sessions.person_id` (migration 0019, #282), own-email
- * helpers, who have no `oidc_sub`, sign in on the platform: match that
- * column to `person.id` here as a second way, rather than in each caller.
+ * The session subjects that mean this person signed in: a platform session
+ * is `person:` and their id (migration 0019); a Kinmeet mail session, until
+ * the switch-over, is `mail:` and their `oidc_sub`.
  */
-function sessionIsTheirs(session: SessionFacts, person: Person): boolean {
+export function sessionIsTheirs(session: { subject: string }, person: Person): boolean {
+  if (session.subject === `person:${person.id}`) return true
   return person.oidcSub !== null && session.subject === `mail:${person.oidcSub}`
 }
 
@@ -288,7 +300,11 @@ export async function checkAccess(
   { ok: true; person: Person; session: SessionFacts } | { ok: false; reason: AccessFailure }
 > {
   const fresh = await store.db
-    .select({ disabled: oidcClients.disabled })
+    .select({
+      disabled: oidcClients.disabled,
+      allowedRoles: oidcClients.allowedRoles,
+      allowedGroups: oidcClients.allowedGroups,
+    })
     .from(oidcClients)
     .where(eq(oidcClients.id, client.id))
     .limit(1)
@@ -297,6 +313,9 @@ export async function checkAccess(
   if (!person || !canSignIn(person)) return { ok: false, reason: 'account_disabled' }
   const session = await liveSession(store, sessionId, now)
   if (!session || !sessionIsTheirs(session, person)) return { ok: false, reason: 'login_required' }
+  if (!(await mayUseClient(store, fresh[0], person.id, now))) {
+    return { ok: false, reason: 'client_not_allowed' }
+  }
   return { ok: true, person, session }
 }
 
@@ -673,7 +692,11 @@ export async function userInfo(
 ): Promise<Record<string, unknown> | null> {
   if (typeof claims.sub !== 'string' || typeof claims.client_id !== 'string') return null
   const client = await store.db
-    .select({ disabled: oidcClients.disabled })
+    .select({
+      disabled: oidcClients.disabled,
+      allowedRoles: oidcClients.allowedRoles,
+      allowedGroups: oidcClients.allowedGroups,
+    })
     .from(oidcClients)
     .where(eq(oidcClients.clientId, claims.client_id))
     .limit(1)
@@ -681,6 +704,7 @@ export async function userInfo(
   const rows = await store.db.select().from(people).where(eq(people.id, claims.sub)).limit(1)
   const person = rows[0]
   if (!person || !canSignIn(person)) return null
+  if (!(await mayUseClient(store, client[0], person.id, now))) return null
   const scope = typeof claims.scope === 'string' ? claims.scope : 'openid'
   return {
     sub: person.id,

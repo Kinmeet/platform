@@ -161,6 +161,9 @@ test.describe('the trustee application', () => {
     await page.getByLabel(/Your email address/).fill('test.applicant@example.org')
     await page.getByRole('button', { name: fill.continue }).click()
     await page.getByLabel(/Why would you like/).fill('A made-up reason for a test.')
+    // The application is checked before it is sent (#310, #312).
+    await page.getByRole('button', { name: fill.continue }).click()
+    await expect(page.getByRole('heading', { name: fill.review.title })).toBeVisible()
     await page.getByRole('button', { name: trusteeApplication.presentation!.submitLabel! }).click()
     await expect(page.getByRole('heading', { level: 1, name: en.apply.sent.title })).toBeVisible()
     await page.reload()

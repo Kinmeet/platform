@@ -97,6 +97,8 @@ useHead({
       </p>
       <p>{{ t('signIn.passkey.noPasskey') }}</p>
 
+      <SignInEmailLink />
+
       <h2>{{ t('signIn.mail.heading') }}</h2>
       <p>{{ t('signIn.mail.intro') }}</p>
       <!-- A form, not a link: it starts a sign-in at Kinmeet mail rather than

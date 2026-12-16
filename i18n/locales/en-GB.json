@@ -1095,6 +1095,60 @@
       "handed_over_by": "Passed on by"
     },
     "safeguarding_unknown": "Couldn't check for items not yet opened",
+    "apps_link": "Apps that sign in through Kinmeet",
+    "apps_help": "Register an app so people can sign in to it with their Kinmeet account, replace its secret or remove it.",
+    "apps": {
+      "title": "Apps that sign in through Kinmeet",
+      "lead": "These apps can ask people to sign in with their Kinmeet account. Each app only gets the people you allow, and only to the addresses you register. Every change is recorded in the audit log.",
+      "loading": "Loading…",
+      "list": "Registered apps",
+      "none": "No apps are registered yet.",
+      "client_id": "Client ID",
+      "redirects": "Addresses it may send people back to",
+      "kind": "Kind",
+      "confidential": "Server app, with a secret",
+      "public": "Browser or mobile app, without a secret",
+      "secret_starts": "Secret starts with",
+      "who": "Who may use it",
+      "everyone": "Everyone who can sign in",
+      "rotate": "Replace the secret",
+      "remove": "Remove this app",
+      "remove_confirm": "Remove it for good",
+      "remove_warning": "Removing an app signs everyone out of it within 15 minutes. This cannot be undone.",
+      "removed": "The app has been removed.",
+      "cancel": "Keep it",
+      "register": "Register an app",
+      "name": "Name",
+      "name_help": "The name people see, such as Kinmeet mail. Up to 80 characters.",
+      "redirect_uris": "Addresses to send people back to",
+      "redirect_help": "One full https address per line, exactly as the app sends it. Up to 10. Patterns and wildcards are not allowed.",
+      "has_secret": "This app runs on a server and can keep a secret",
+      "has_secret_help": "Leave this unticked for an app that runs in a browser or on a phone. It then proves itself with PKCE alone.",
+      "roles": "Roles that may use it",
+      "groups": "Groups whose members may use it",
+      "who_help": "Leave every box unticked to let everyone who can sign in use it. Otherwise, only people with a ticked role, or in a ticked group, can.",
+      "submit": "Register the app",
+      "saving": "Saving…",
+      "created": "The app is registered.",
+      "rotated": "The secret has been replaced. The old one no longer works.",
+      "secret_once": "Copy this secret into the app now. It is shown only once and cannot be shown again.",
+      "secret": "Client secret",
+      "step_up": "Confirm it is you with your passkey to do this.",
+      "confirm": "Confirm with your passkey",
+      "try_again": "Try again",
+      "refusals": {
+        "forbidden": "You do not have permission to manage apps.",
+        "invalid": "Check the details and try again.",
+        "client_name_invalid": "Give the app a name of up to 80 characters.",
+        "redirect_uri_invalid": "Each address must be a full https address with no wildcard, written exactly as the app sends it. Up to 10.",
+        "role_unknown": "One of the roles is not one we know.",
+        "group_not_found": "One of the groups is not there any more. Reload the page and try again.",
+        "client_not_found": "That app is not there any more.",
+        "client_is_public": "This app has no secret to replace.",
+        "unavailable": "This cannot be done just now. Try again later, and if it keeps happening, tell the founder.",
+        "failed": "Something went wrong. Try again."
+      }
+    },
     "areas": {
       "back": {
         "hello": "Back to say hello messages",
@@ -1131,7 +1185,45 @@
         "waiting": "Waiting for a decision"
       }
     },
-    "nothing_yet": "There's nothing here for your role yet."
+    "nothing_yet": "There's nothing here for your role yet.",
+    "directory_link": "Directory",
+    "directory_help": "See who else volunteers, by community name, with their roles and groups.",
+    "directory": {
+      "title": "Directory",
+      "lead": "Everyone whose volunteer account is in use, by the name they go by in the community. Accounts that are suspended, closed or not yet set up aren't listed. You only see their roles and groups here, never their contact details.",
+      "groups_link": "Groups and teams",
+      "people_link": "People",
+      "loading": "Loading…",
+      "try_again": "Try again",
+      "none": "Nobody is listed yet.",
+      "name": "Name",
+      "roles": "Roles",
+      "groups": "Groups",
+      "no_roles": "No roles",
+      "no_groups": "No groups",
+      "scoped_role": "{role} for {group}",
+      "manages": "{group} (manager)",
+      "refusals": {
+        "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
+        "forbidden": "Your roles don't include the directory.",
+        "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
+        "failed": "Something went wrong. Try again."
+      },
+      "group_page": {
+        "title": "Groups and teams",
+        "lead": "Local groups and teams, with who manages each and who is in it. Everyone in a group inside another also counts as being in that one.",
+        "none": "No groups have been set up yet.",
+        "local_group": "Local group",
+        "team": "Team",
+        "roles": "Roles that come with being in it",
+        "managers": "Managed by",
+        "members": "Members",
+        "no_managers": "Nobody manages this group yet.",
+        "no_members": "No members yet.",
+        "inside": "Sits inside",
+        "subgroups": "Groups inside it"
+      }
+    }
   },
   "error_page": {
     "not_found": {
@@ -1380,6 +1472,20 @@
       "heading": "Signing in through Kinmeet mail",
       "intro": "Until everyone has a passkey here, you can still sign in through Kinmeet mail.",
       "button": "Sign in through Kinmeet mail"
+    },
+    "email": {
+      "heading": "Signing in with an email link",
+      "intro": "If you help at a local group and signed up with your own email address, we can email you a link to sign in.",
+      "label": "Your email address",
+      "hint": "Use the address you gave when you signed up to help.",
+      "button": "Email me a link",
+      "sent": "If that address can sign in here, we have sent it a link. It works once, for 15 minutes. Check your inbox, and your spam folder too.",
+      "problem": {
+        "bad_request": "Enter your whole email address.",
+        "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+        "unavailable": "We cannot send sign-in links just now. Please try again later.",
+        "failed": "Something went wrong. Please try again."
+      }
     }
   },
   "passkey": {
@@ -1423,6 +1529,47 @@
       "button": "Set up a passkey",
       "confirm": "Confirm with Kinmeet mail",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
+    }
+  },
+  "oauth": {
+    "blocked": {
+      "title": "You cannot sign in to this app",
+      "reasons": {
+        "client_not_allowed": "Your Kinmeet account is not one of the accounts this app is for. If you think it should be, ask the secretary.",
+        "account_disabled": "This account cannot sign in at the moment. If you think this is wrong, ask the secretary.",
+        "no_account": "You are signed in through Kinmeet mail, but your account is not linked to an account here yet. Ask the secretary to link it.",
+        "unknown_client": "The app that sent you here is not registered with Kinmeet. Go back to the app and tell whoever runs it.",
+        "bad_redirect": "The app that sent you here asked to send you back to an address it has not registered, so we stopped. Go back to the app and tell whoever runs it.",
+        "invalid_request": "The app that sent you here made a request we cannot accept. Go back to the app and tell whoever runs it.",
+        "unavailable": "Signing in to apps is not available just now. Please try again in a few minutes."
+      },
+      "other_account": "Sign in with a different account",
+      "home": "Go to the Kinmeet home page"
+    }
+  },
+  "signInLink": {
+    "title": "Sign in with your link",
+    "intro": "Press the button to finish signing in. The link works once, for 15 minutes.",
+    "button": "Sign in",
+    "problem": {
+      "link_missing": "This page needs the whole link from your email. Open the link again, exactly as you received it.",
+      "link_expired": "This link has expired or has already been used. Ask for a new one on the sign-in page.",
+      "cannot_sign_in": "This account cannot sign in at the moment. If you think this is wrong, ask your group's organiser.",
+      "no_role": "Your account does not have a role here yet. Ask your group's organiser if you think it should.",
+      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
+      "unavailable": "Signing in is not available here just now. Please try again in a few minutes.",
+      "failed": "Something went wrong. Please try again."
+    },
+    "again": "Ask for a new link"
+  },
+  "email": {
+    "signInLink": {
+      "subject": "Your link to sign in to Kinmeet",
+      "greeting": "Hello,",
+      "intro": "Here is your link to sign in to Kinmeet:",
+      "expiry": "It works once, for 15 minutes.",
+      "ignore": "If you did not ask for this, you can ignore this email. Nobody can sign in without the link.",
+      "noReply": "Replies to this address are not read."
     }
   }
 }

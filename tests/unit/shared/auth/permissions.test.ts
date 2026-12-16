@@ -28,8 +28,27 @@ describe('role permissions', () => {
     expect(readers).toEqual(['safeguarding_lead'])
   })
 
+  it('let only the chair manage the apps people sign in to (#233)', () => {
+    const managers = p4Roles.filter((role) => rolePermissions[role].includes('apps.manage'))
+    expect(managers).toEqual(['chair'])
+  })
+
   it('give the developer no personal data', () => {
     expect(rolePermissions.developer).toEqual(['system.health'])
+  })
+
+  it('let only network-wide roles see the directory (#234)', () => {
+    const readers = p4Roles.filter((role) => rolePermissions[role].includes('directory.read'))
+    // Not the developer (plan 5.6), not helpers, who read no one else's data (plan 5.4, #231),
+    // and not the group roles, which act in their own group only (ADR-0016; Ezra, #334).
+    const excluded: readonly string[] = [
+      'developer',
+      'helper',
+      'organiser',
+      'group_safeguarding_contact',
+    ]
+    expect(readers).toEqual(p4Roles.filter((role) => !excluded.includes(role)))
+    expect(freshPermissions.has('directory.read')).toBe(false)
   })
 
   it('need a fresh passkey for publishing, second approval, export, delete and safeguarding', () => {
@@ -48,7 +67,14 @@ describe('role permissions', () => {
     const roles = knownRoles(['chair', 'owner', 42, 'central_team'])
     expect(roles).toEqual(['central_team', 'chair'])
     expect([...permissionsFor(roles)].sort()).toEqual(
-      ['audit.read', 'safeguarding.hand_over', 'submissions.move', 'submissions.read'].sort(),
+      [
+        'apps.manage',
+        'audit.read',
+        'directory.read',
+        'safeguarding.hand_over',
+        'submissions.move',
+        'submissions.read',
+      ].sort(),
     )
     expect(knownRoles('secretary')).toEqual([])
   })
