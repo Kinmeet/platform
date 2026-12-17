@@ -77,7 +77,7 @@ function stateOf(row: Row): 'open' | 'role_not_open' | 'closed' {
 const newestOf = (row: Row) =>
   row.form.newest === null
     ? t('admin.areas.applications.no_applications')
-    : t('admin.areas.applications.newest', { when: adminDay(row.form.newest) })
+    : t('admin.areas.applications.newest', { when: adminLongDay(row.form.newest) })
 
 function menuFor(row: Row): DropdownMenuItem[] {
   const items: DropdownMenuItem[] = [
@@ -119,18 +119,22 @@ function openPanel(slug?: string) {
 }
 
 // The overview's "Open applications for a role" opens the panel straight away (`?open=1`, D16),
-// once the roles are known. Without a role to open it for, the page's own words say why.
-const unwatchOpen = watch(
-  data,
-  (value) => {
-    if (!value || route.query.open !== '1') return
-    if (value.canCreate && freeRoles.value.length > 0) openPanel()
-    const { open: _, ...rest } = route.query
-    void navigateTo({ path: route.path, query: rest }, { replace: true })
-    void nextTick(() => unwatchOpen())
-  },
-  { immediate: true },
-)
+// once the roles are known. Without a role to open it for, the page's own words say why. Watched
+// only when asked, and only until the roles arrive.
+if (route.query.open === '1') {
+  const unwatchOpen = watch(
+    data,
+    (value) => {
+      if (!value) return
+      if (value.canCreate && freeRoles.value.length > 0) openPanel()
+      const { open: _, ...rest } = route.query
+      void navigateTo({ path: route.path, query: rest }, { replace: true })
+      // Called on a later tick: with `immediate`, the handle doesn't exist on the first run yet.
+      void nextTick(() => unwatchOpen())
+    },
+    { immediate: true },
+  )
+}
 
 const notYetOpen = ref(false)
 // With nothing taking applications, the roles waiting are the page's content, so they start open.

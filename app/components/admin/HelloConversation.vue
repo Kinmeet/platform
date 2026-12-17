@@ -156,7 +156,7 @@ const timeline = computed(() => {
 })
 const canSend = computed(() => props.can.reply && !!props.sending)
 
-const date = adminDay
+const date = adminLongDay
 const when = adminWhen
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString()
 

@@ -6,7 +6,7 @@ import type { GroupOverview } from '~/utils/groups-admin'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ groups: GroupOverview[] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const kind = ref<'local_group' | 'team'>('local_group')
 const name = ref('')
@@ -32,6 +32,8 @@ watch(open, (now) => {
 watch(name, (value) => {
   if (!slugTouched.value) slug.value = slugFrom(value)
 })
+// A refused short name is said on its own box, so the reason is read with the field that fixes it.
+const slugRefusal = computed(() => (said.value?.startsWith('group_slug_') ? said.value : null))
 const slugLine = computed(() =>
   slug.value
     ? t('admin.groups.slug_line', { slug: slug.value })
@@ -78,7 +80,7 @@ async function create() {
   } catch (failure) {
     said.value = refusalOf(failure) ?? 'failed'
     // A short name that is taken or can't be used is fixed in its own box.
-    if (said.value.includes('slug')) {
+    if (slugRefusal.value) {
       slugEditing.value = true
       await focusFirst('group-new-slug')
     }
@@ -122,6 +124,7 @@ async function create() {
           :help="t('admin.groups.slug_help')"
           :line="slugLine"
           :change-label="t('admin.groups.slug_change')"
+          :error="slugRefusal ? peopleRefusal(slugRefusal, { t, te }) : undefined"
           :maxlength="40"
           @touched="slugTouched = true"
         />
@@ -134,7 +137,7 @@ async function create() {
           />
         </UFormField>
         <div role="status" aria-live="polite">
-          <AdminPeopleRefusal v-if="said" :code="said" />
+          <AdminPeopleRefusal v-if="said && !slugRefusal" :code="said" />
         </div>
         <div class="flex flex-wrap gap-3">
           <UButton

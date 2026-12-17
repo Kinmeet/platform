@@ -84,13 +84,16 @@ watch(data, (loaded) => (adminArea.value = formAreaOf(loaded)), { immediate: tru
 // words someone is typing.
 const draft = shallowRef<FormDraft | null>(null)
 // The tab says the form's name, as the heading does, rather than its address (D18).
+// Until the form loads, the plain forms title, never "Build: " with nothing after it.
 useHead({
   title: () =>
-    t('forms.builder.page_title', {
-      name:
-        draft.value?.definition.value.presentation?.title?.trim() ||
-        (data.value ? `/f/${data.value.form.slug}` : ''),
-    }),
+    data.value
+      ? t('forms.builder.page_title', {
+          name:
+            draft.value?.definition.value.presentation?.title?.trim() ||
+            `/f/${data.value.form.slug}`,
+        })
+      : t('forms.builder.list.title'),
 })
 // Counts the drafts made, so the panels are drawn afresh for each one (FormsBuilderDraft).
 const draftNumber = ref(0)

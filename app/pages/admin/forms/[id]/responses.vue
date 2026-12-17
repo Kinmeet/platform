@@ -161,7 +161,8 @@ const formName = computed(
 )
 useHead({ title: () => t('forms.responses.page_title', { name: formName.value }) })
 
-// The admin's two date forms (D10): full timestamps, and days for columns and deletion dates.
+// The admin's date forms (D10): full timestamps, and short days for columns and cards. A date in
+// a sentence uses the full month (adminLongDay).
 const at = adminWhen
 const day = adminDay
 
@@ -842,12 +843,12 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
           ? open.version === null
             ? t('forms.responses.reader_facts_unversioned', {
                 when: at(open.response.receivedAt),
-                day: day(open.summary.deleteAfter),
+                day: adminLongDay(open.summary.deleteAfter),
               })
             : t('forms.responses.reader_facts', {
                 when: at(open.response.receivedAt),
                 version: open.version,
-                day: day(open.summary.deleteAfter),
+                day: adminLongDay(open.summary.deleteAfter),
               })
           : ''
       "

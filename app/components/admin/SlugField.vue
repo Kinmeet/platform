@@ -27,16 +27,23 @@ async function change() {
 </script>
 
 <template>
-  <div v-if="!editing" class="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <p :id="`${id}-line`" class="text-sm">{{ line }}</p>
-    <UButton
-      size="sm"
-      variant="link"
-      class="min-h-6 px-0"
-      :label="t('admin.slug_field.change')"
-      :aria-label="changeLabel"
-      @click="change"
-    />
+  <!-- Collapsed, the help still shows, as it is often the only place that says the address can't
+       be changed later; the button is described by the address and the help, so a keyboard user
+       hears what Change would change. -->
+  <div v-if="!editing" class="flex flex-col gap-1">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <p :id="`${id}-line`" class="text-sm">{{ line }}</p>
+      <UButton
+        size="sm"
+        variant="link"
+        class="min-h-6 px-0"
+        :label="t('admin.slug_field.change')"
+        :aria-label="changeLabel"
+        :aria-describedby="`${id}-line ${id}-help`"
+        @click="change"
+      />
+    </div>
+    <p :id="`${id}-help`" class="text-sm text-muted">{{ help }}</p>
   </div>
   <UFormField v-else :label="label" :help="help" :error="error" :name="id" required>
     <UInput

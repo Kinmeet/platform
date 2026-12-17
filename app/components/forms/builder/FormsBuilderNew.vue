@@ -68,7 +68,10 @@ async function create() {
   }
   if (slug.value === '' || slugProblem.value) {
     createProblem.value = slugProblem.value ?? 'slug_invalid'
-    if (props.fixedSlug === undefined) slugEditing.value = true
+    if (props.fixedSlug === undefined) {
+      slugEditing.value = true
+      await focusFirst('forms-new-slug')
+    }
     return
   }
   creating.value = true

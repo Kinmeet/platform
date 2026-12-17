@@ -3,6 +3,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { defineEventHandler, setResponseStatus } from 'h3'
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useRouter } from '#imports'
 import OrgChart from '../../../app/pages/admin/directory/org-chart.vue'
 
 // The org chart (#234): the board, then who reports to whom, from the directory's mocked route.
@@ -115,6 +116,19 @@ describe('the org chart', () => {
     expect(names(page, '.org-person--dim')).toEqual(['Test Dell'])
     // The board marks the line the same way as the tree (Robin, #410).
     expect(names(page, '.org-board .org-person--line')).toEqual(['Test Cedar'])
+  })
+
+  it('follows the address when it changes on its own, as with Back and Forward (D9)', async () => {
+    const page = await mount('/admin/directory/org-chart?q=birch')
+    const box = () => page.get<HTMLInputElement>('input[type="search"]').element.value
+    expect(box()).toBe('birch')
+    await useRouter().push('/admin/directory/org-chart?q=ash')
+    await flushPromises()
+    expect(box()).toBe('ash')
+    expect(names(page, '.org-person--match')).toEqual(['Test Ash'])
+    await useRouter().push('/admin/directory/org-chart')
+    await flushPromises()
+    expect(box()).toBe('')
   })
 
   it('says so when nobody matches', async () => {

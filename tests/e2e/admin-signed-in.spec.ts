@@ -1352,3 +1352,16 @@ test('the role editor asks before leaving with unsaved changes (D3)', async ({ p
     .click()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/roles')
 })
+
+test('a groups search that matches nothing has a way back to the whole list (D8)', async ({
+  page,
+}) => {
+  await open(page, '/admin/groups')
+  const search = page.getByRole('searchbox', { name: 'Search groups and teams' })
+  await search.fill('nothing-matches-this')
+  await page.getByRole('button', { name: 'Show every group and team' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  const list = page.getByRole('navigation', { name: 'Groups and teams' })
+  await expect(list.getByRole('link', { name: /Sample Group/ }).first()).toBeVisible()
+})

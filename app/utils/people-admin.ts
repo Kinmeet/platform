@@ -44,6 +44,16 @@ export function adminDay(seconds: number): string {
   return dayFormat.format(new Date(seconds * 1000))
 }
 
+const longDayFormat = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'long',
+  timeZone: 'Europe/London',
+})
+
+/** Unix seconds as "25 October 2026", for a date in a sentence, where months are in full. */
+export function adminLongDay(seconds: number): string {
+  return longDayFormat.format(new Date(seconds * 1000))
+}
+
 /**
  * A Kinmeet mailbox suggested from a community name (E3): lower-case, accents taken off, words
  * joined by dots, and only letters, numbers, dots and dashes, never two dots together or one at

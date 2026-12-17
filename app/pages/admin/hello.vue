@@ -66,8 +66,8 @@ const form = computed(() => data.value?.forms.find((f) => f.id === data.value?.f
 const others = computed(() => data.value?.forms.filter((f) => f.id !== data.value?.form) ?? [])
 const address = (slug: string) => `/f/${slug}`
 
-// Days in the admin's one short form, year included, like every admin list (D10).
-const date = adminDay
+// Days in full in a sentence or tile, and short, year included, in the list's rows (D10).
+const date = adminLongDay
 const short = adminDay
 // Whole days since, counted when the list was loaded.
 const now = ref(Math.floor(Date.now() / 1000))

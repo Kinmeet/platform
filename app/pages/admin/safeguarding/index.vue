@@ -408,7 +408,11 @@ const statusColour = (value: CaseStatus) =>
       variant="subtle"
       :title="refusalText(refusal)"
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else-if="canTryAgain(refusal)" #actions>
         <UButton :label="t('admin.safeguarding.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>

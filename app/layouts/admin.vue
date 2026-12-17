@@ -334,7 +334,9 @@ function onMenuCloseAutoFocus(event: Event) {
           </template>
           <template #title>
             <!-- On a phone the bar has room for one place, not a trail cut to "Overv… > Peo…",
-                 so only the current one shows; the menu has the overview (D20). -->
+                 so only the current one shows; the menu has the overview (D20). The earlier
+                 places are hidden from screen readers too, on purpose: the menu is the way
+                 there, so don't bring them back with visibility tricks. -->
             <UBreadcrumb
               :items="breadcrumb"
               :aria-label="t('admin.shell.breadcrumb_label')"

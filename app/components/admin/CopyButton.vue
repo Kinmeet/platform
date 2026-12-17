@@ -35,7 +35,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       size="sm"
       :icon="state === 'copied' ? 'i-lucide-check' : 'i-lucide-copy'"
       :label="state === 'copied' ? t('admin.copy.copied') : props.label"
-      :aria-label="props.ariaLabel"
+      :aria-label="state === 'copied' ? undefined : props.ariaLabel"
       @click="copy"
     />
     <span role="status" :class="state === 'failed' ? 'text-sm' : 'sr-only'">

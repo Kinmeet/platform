@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { clearNuxtData } from '#imports'
+import { clearNuxtData, useRoute } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -209,7 +209,7 @@ describe('applications', () => {
     const trustee = rows[0]!.find('th').text()
     expect(trustee).toContain('Trustee')
     expect(trustee).toContain('/roles/trustee/apply')
-    expect(trustee).toContain('Newest 14 Dec 2026')
+    expect(trustee).toContain('Newest 14 December 2026')
     expect(rows[0]!.text()).toContain('Taking applications')
     expect(rows[0]!.find('.admin-applications__waiting').text()).toBe('3')
     expect(rows[0]!.findAll('td')[2]!.text()).toBe('7')
@@ -344,6 +344,22 @@ describe('applications', () => {
       'Choose the kind of application.',
     )
     expect(created).toEqual([])
+  })
+
+  it("opens the panel from the overview's quick action, then drops ?open=1 (D16)", async () => {
+    await mount(Applications, '/admin/applications?open=1')
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('The form will be at /roles/treasurer/apply.'),
+    )
+    await vi.waitFor(() => expect(useRoute().fullPath).toBe('/admin/applications'))
+  })
+
+  it('drops ?open=1 without a panel when there is no role to open it for (D16)', async () => {
+    data.rolesWithoutForm = []
+    const wrapper = await mount(Applications, '/admin/applications?open=1')
+    await vi.waitFor(() => expect(useRoute().fullPath).toBe('/admin/applications'))
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(wrapper.text()).not.toContain('Open applications for a role')
   })
 
   it('offers no way to open applications to someone who may not start a form', async () => {
