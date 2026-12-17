@@ -3,8 +3,8 @@
 // tracking cookies, so no consent banner is needed; the founder wanted one
 // anyway, to say so. It starts as a small "About cookies" button that rides in
 // the bottom corner while the page scrolls and comes to rest over the end of the
-// page, just above the footer (a sticky dock that takes no room, cookie-note.css). Pressing it grows the
-// button into the note; "Fair enough" puts it away for the visit. It never
+// page, just above the footer (a sticky dock that takes no room,
+// cookie-note.css). Pressing it grows the button into the note; "Fair enough" puts it away for the visit. It never
 // takes focus on its own or blocks the page, and the footer never makes room
 // for it, so the footer stays the same size.
 //
@@ -14,12 +14,16 @@
 //
 // Its height (plus its gap from the window's edge) is kept in
 // --cookie-note-space on <html>, so the page scrolls focused controls clear of
-// it (WCAG 2.4.11).
+// it (WCAG 2.4.11). While the note is open, the same room is kept in
+// --cookie-note-room at the end of the page's last section, so the open note
+// never covers the last of the content where it rests.
 import { privacyPage } from '#shared/pages/privacy'
 import { hasPage } from '#shared/site-nav'
 
 const STORAGE_KEY = 'kinmeet-cookie-note-closed'
 const SPACE_VAR = '--cookie-note-space'
+const ROOM_VAR = '--cookie-note-room'
+const DOCK_VAR = '--cookie-note-dock'
 // How long the button takes to grow into the note, or shrink back.
 const MORPH_MS = 320
 
@@ -35,16 +39,16 @@ const open = ref(false)
 const shell = useTemplateRef<HTMLElement>('shell')
 const toggle = useTemplateRef<HTMLButtonElement>('toggle')
 const panel = useTemplateRef<HTMLElement>('panel')
+const dock = useTemplateRef<HTMLElement>('dock')
 let observer: ResizeObserver | undefined
 
 function measure() {
   const element = shell.value
   if (!element) return
   const gap = parseFloat(getComputedStyle(element).bottom) || 0
-  document.documentElement.style.setProperty(
-    SPACE_VAR,
-    `${Math.ceil(element.offsetHeight + gap)}px`,
-  )
+  const space = `${Math.ceil(element.offsetHeight + gap)}px`
+  document.documentElement.style.setProperty(SPACE_VAR, space)
+  if (open.value) document.documentElement.style.setProperty(ROOM_VAR, space)
 }
 
 function stopMeasuring() {
@@ -70,7 +74,11 @@ onMounted(() => {
   reserved.value = shown.value
 })
 
-onBeforeUnmount(stopMeasuring)
+onBeforeUnmount(() => {
+  stopMeasuring()
+  document.documentElement.style.removeProperty(ROOM_VAR)
+  document.documentElement.style.removeProperty(DOCK_VAR)
+})
 
 /**
  * Switch between the button and the note, growing or shrinking the shell from
@@ -118,10 +126,16 @@ async function expand() {
 
 async function collapse() {
   await morph(false)
+  // Back to the button's room. "Fair enough" keeps the room instead, so the page stays still.
+  document.documentElement.style.removeProperty(ROOM_VAR)
   toggle.value?.focus({ preventScroll: true })
 }
 
 function close() {
+  // In a short window the dock is in the page (cookie-note.css): it keeps its height after
+  // closing, so the page doesn't move.
+  const height = dock.value?.offsetHeight
+  if (height) document.documentElement.style.setProperty(DOCK_VAR, `${height}px`)
   shown.value = false
   open.value = false
   try {
@@ -129,16 +143,17 @@ function close() {
   } catch {
     // Nothing to do: the note stays closed until the next page load.
   }
-  // The button that had focus has gone, so give focus to the page's content. Without
-  // preventScroll the window would jump to the top of the content.
-  document.getElementById('main')?.focus({ preventScroll: true })
+  // The button that had focus has gone, so focus stays at the note's place in the page: Tab
+  // goes on to the footer, Shift+Tab back into the content. Without preventScroll the window
+  // would jump to where the dock is.
+  dock.value?.focus({ preventScroll: true })
 }
 </script>
 
 <template>
   <!-- The dock takes no room itself: the button rests in room kept inside the page's own
        last section, so it never gets a band of its own. -->
-  <div v-if="reserved" class="cookie-note-dock">
+  <div v-if="reserved" ref="dock" class="cookie-note-dock" tabindex="-1">
     <div v-if="shown" ref="shell" class="cookie-note" :class="{ 'is-open': open }">
       <section
         v-if="open"

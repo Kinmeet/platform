@@ -23,7 +23,14 @@
 .site:has(.cookie-note-dock) .ends-on-sand::after {
   content: '';
   display: block;
-  height: 4.5rem;
+  /* The open note's own room while it is open (set by CookieNote.vue), so it never covers the
+     last of the content where it rests (WCAG 2.4.11). */
+  height: max(4.5rem, var(--cookie-note-room, 0px));
+}
+
+/* It only takes focus after "Fair enough", to keep the reading position; there is nothing to see. */
+.cookie-note-dock:focus {
+  outline: none;
 }
 
 /* Anchored to the dock's bottom right, so it grows up and to the left. */
@@ -140,12 +147,27 @@ html:has(.cookie-note) {
     position: static;
     display: flex;
     justify-content: flex-end;
+    box-sizing: border-box;
     height: auto;
+    /* Its height when "Fair enough" was pressed (set by CookieNote.vue), so the page stays still. */
+    min-height: var(--cookie-note-dock, auto);
     padding: var(--space-6) var(--gutter);
   }
 
   .cookie-note {
     position: static;
+  }
+
+  /* Here the dock itself is the room, so no extra room in the last section. It takes the last
+     section's colour, and keeps its height after closing, so there is never a band of its own
+     and closing moves nothing. */
+  .site:has(.cookie-note-dock):not(:has(.ends-on-sand)) .site__main::after,
+  .site:has(.cookie-note-dock) .ends-on-sand::after {
+    content: none;
+  }
+
+  .site:has(.ends-on-sand) .cookie-note-dock {
+    background: var(--colour-sand);
   }
 
   /* In the page it covers nothing, so no room needs keeping clear of it. */
