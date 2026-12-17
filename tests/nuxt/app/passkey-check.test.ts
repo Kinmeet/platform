@@ -168,8 +168,9 @@ describe('the passkey re-check modal', () => {
     await vi.waitFor(() => expect(dialog()).not.toBeNull())
     buttonIn(dialog()!, 'Confirm with your passkey').click()
     await vi.waitFor(() =>
+      // The browser says the same when the person cancels and when the device has no passkey.
       expect(dialog()!.querySelector('[role="alert"]')!.textContent).toContain(
-        'That was cancelled.',
+        "We didn't get a passkey. If you cancelled, try again.",
       ),
     )
     // Focus is not lost while the button was busy: it is back on the way on.

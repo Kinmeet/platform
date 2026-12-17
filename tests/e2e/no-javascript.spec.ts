@@ -45,3 +45,19 @@ for (const route of routes) {
     expect(otherOrigins).toEqual([])
   })
 }
+
+// The email link's token is after `#`, so only the browser can read it. Until it has, the page
+// must not offer "Ask for a new link" (a quick tap would leave a working link unused) nor say
+// to press a button that isn't there. With scripts off it says the link needs JavaScript and
+// links back to the sign-in page instead (ADR-0018's pattern for forms).
+test('the email link page says it needs JavaScript and offers a way back', async ({ page }) => {
+  await page.goto(`/sign-in-link#${'made-up-email-link-token-'.padEnd(43, 'x')}`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(en.signInLink.title)
+  await expect(page.getByText(en.signInLink.noscript, { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: en.signInLink.noscriptLink, exact: true }),
+  ).toHaveAttribute('href', '/sign-in')
+  await expect(page.getByText('Press the button to finish signing in')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: en.signInLink.again })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: en.signInLink.button, exact: true })).toHaveCount(0)
+})
