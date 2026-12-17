@@ -28,7 +28,9 @@ export const EMAIL_LINK_MIN_RESPONSE_MS = 400
  * Something that isn't shaped like an address (one `@`, with text on both
  * sides) is refused as `bad_request`, as the page refuses it before sending.
  * That is a check of the format only, so it says nothing about who has an
- * account.
+ * account. That is also why that refusal comes straight back, before the
+ * minimum time below: its timing depends on what was typed, never on whether
+ * anyone has an account.
  *
  * Without the mailer (no `SIGN_IN_EMAIL` binding or sender address) every
  * request answers 503 `unavailable`, for every address alike.

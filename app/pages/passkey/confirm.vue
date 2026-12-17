@@ -16,8 +16,9 @@ const { t, te } = useI18n()
 const route = useRoute()
 const next = computed(() => (typeof route.query.next === 'string' ? route.query.next : '/admin'))
 const back = computed(() => (/^\/admin(\/|$)/.test(next.value) ? next.value : '/admin'))
-// Signing in again comes back to the same place; the server checks `next` again.
-const signInAgain = computed(() => `/sign-in?${new URLSearchParams({ next: next.value })}`)
+// Signing in again comes back to the same admin page, from the already-checked `back`; the
+// server checks `next` once more.
+const signInAgain = computed(() => `/sign-in?${new URLSearchParams({ next: back.value })}`)
 
 const busy = ref(false)
 const failure = ref<string | null>(null)

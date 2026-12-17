@@ -19,15 +19,30 @@ const sent = ref(false)
 const failure = ref<string | null>(null)
 /** The problem with what was typed, shown on the field rather than under the button. */
 const fieldProblem = ref<string | null>(null)
+/**
+ * The same problem, said once more in the status region but not shown. Sent with Enter, focus is
+ * already on the field, so moving it there tells a screen reader nothing, and most don't read a
+ * changed description on a focused field (WCAG 4.1.3). Emptied first, so a second try is heard.
+ */
+const spokenProblem = ref('')
 
 async function showOnField() {
   fieldProblem.value = t('signIn.email.problem.bad_request')
+  spokenProblem.value = ''
+  await nextTick()
+  spokenProblem.value = fieldProblem.value
   await focusFirst('email-link-address')
+}
+
+function clearProblem() {
+  fieldProblem.value = null
+  spokenProblem.value = ''
 }
 
 async function request() {
   failure.value = null
   sent.value = false
+  spokenProblem.value = ''
   const typed = address.value.trim()
   if (!looksLikeEmailAddress(typed)) {
     await showOnField()
@@ -75,7 +90,7 @@ async function request() {
           spellcheck="false"
           required
           class="w-full"
-          @update:model-value="fieldProblem = null"
+          @update:model-value="clearProblem"
         />
       </UFormField>
       <UButton
@@ -89,6 +104,7 @@ async function request() {
       />
     </form>
     <div id="email-link-announcement" role="status" aria-live="polite" tabindex="-1">
+      <p v-if="spokenProblem" class="sr-only">{{ spokenProblem }}</p>
       <UAlert
         v-if="sent"
         color="success"

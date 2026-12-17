@@ -258,8 +258,8 @@ describe('the passkey confirm page', () => {
     await press(page)
     expect(alertText(page)).toBe("You've been signed out. Sign in again.")
     expect(page.find('#passkey-button').exists()).toBe(false)
-    // Signing in again comes back here (the router writes the query plainly); the server checks
-    // `next` again.
+    // Signing in again comes back here, built from the already-checked admin address (the router
+    // writes the query plainly); the server checks `next` again.
     await expectFocusOn(page, 'a[href="/sign-in?next=/admin/forms"]')
   })
 
@@ -277,6 +277,13 @@ describe('the passkey confirm page', () => {
     const page = await mount(Confirm, '/passkey/confirm?next=https://example.com')
     expect(page.find('a[href="https://example.com"]').exists()).toBe(false)
     expect(page.find('a[href="/admin"]').exists()).toBe(true)
+  })
+
+  it('never sends signing in again anywhere but an admin page', async () => {
+    finish = { status: 401, body: { ok: false, error: 'signed_out' } }
+    const page = await mount(Confirm, '/passkey/confirm?next=https://example.com')
+    await press(page)
+    expect(page.get('#passkey-next').attributes('href')).toBe('/sign-in?next=/admin')
   })
 })
 

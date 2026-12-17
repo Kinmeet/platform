@@ -89,7 +89,8 @@ describe('the page an email link lands on', () => {
       )
     })
     expect(page.find('#sign-in-link-button').exists()).toBe(false)
-    expect(page.get('a[href="/sign-in"]').text()).toBe('Ask for a new link')
+    expect(page.get('#sign-in-link-again').text()).toBe('Ask for a new link')
+    expect(page.get('#sign-in-link-again').attributes('href')).toBe('/sign-in')
     // The intro says to press the button, so it goes with the button.
     expect(page.text()).not.toContain('Press the button to finish signing in')
     await expectFocusOn(page, '#sign-in-link-announcement')
@@ -108,7 +109,8 @@ describe('the page an email link lands on', () => {
     const page = await mount(SignInLink, '/sign-in-link')
     expect(page.get('[role="alert"]').text()).toContain('needs the whole link')
     expect(page.find('#sign-in-link-button').exists()).toBe(false)
-    expect(page.get('a[href="/sign-in"]').text()).toBe('Ask for a new link')
+    expect(page.get('#sign-in-link-again').text()).toBe('Ask for a new link')
+    expect(page.get('#sign-in-link-again').attributes('href')).toBe('/sign-in')
     expect(page.text()).not.toContain('Press the button to finish signing in')
     // On opening, focus is left alone so the skip link stays first (the alert region speaks).
     expect(document.activeElement).not.toBe(page.get('#sign-in-link-announcement').element)
@@ -139,7 +141,7 @@ describe('asking for an email link on the sign-in page', () => {
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
-  const WHOLE_ADDRESS = 'Enter your whole email address, like name@example.com'
+  const WHOLE_ADDRESS = 'Enter your whole email address, like name@example.com.'
 
   /** Submits what was typed, when the page should catch it on the field without sending. */
   async function askOnField(address: string) {
@@ -160,8 +162,11 @@ describe('asking for an email link on the sign-in page', () => {
     const described = (input.attributes('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
     const words = described.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
     expect(words).toContain(WHOLE_ADDRESS)
-    // Not under the button.
-    expect(page.get('#email-link-announcement').text()).toBe('')
+    // Not shown under the button: the status region says it again, for screen readers only.
+    const region = page.get('#email-link-announcement')
+    expect(region.text()).toBe(WHOLE_ADDRESS)
+    expect(region.find('[data-slot="root"]').exists()).toBe(false)
+    expect(region.get('p').classes()).toContain('sr-only')
     await expectFocusOn(page, '#email-link-address')
     expect(await a11y(page.element as Element)).toEqual([])
   }
@@ -181,12 +186,40 @@ describe('asking for an email link on the sign-in page', () => {
     })
   }
 
+  // Sent with Enter, focus is already on the field, so moving it there says nothing new: the
+  // status region must carry the problem, and again on a second try with the same problem.
+  it('announces the problem when sent from the focused field, every time', async () => {
+    const page = await mount(SignInEmailLink)
+    const input = page.get('#email-link-address')
+    await input.setValue('test.helper')
+    ;(input.element as HTMLInputElement).focus()
+    const region = page.get('#email-link-announcement')
+    const heard: string[] = []
+    new MutationObserver(() => heard.push(region.text())).observe(region.element, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await page.get('form').trigger('submit')
+      await vi.waitFor(async () => {
+        await flushPromises()
+        expect(region.text()).toBe(WHOLE_ADDRESS)
+      })
+    }
+    expect(document.activeElement).toBe(input.element)
+    // Emptied and filled again, so the second try is announced too.
+    expect(heard.filter((text) => text === WHOLE_ADDRESS).length).toBeGreaterThanOrEqual(2)
+    expect(requestCalls).toEqual([])
+  })
+
   it('clears the problem on the field once the person types again', async () => {
     const page = await askOnField('test.helper')
     await page.get('#email-link-address').setValue('test.helper@example.com')
     await flushPromises()
     expect(page.text()).not.toContain(WHOLE_ADDRESS)
     expect(page.get('#email-link-address').attributes('aria-invalid')).not.toBe('true')
+    expect(page.get('#email-link-announcement').text()).toBe('')
   })
 
   it('shows the server refusing the body on the field too', async () => {

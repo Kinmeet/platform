@@ -2307,7 +2307,7 @@
       "button": "Email me a link",
       "sent": "If that address can sign in here, we've sent it a link. It works once, for {minutes} minutes. Check your inbox, and your spam folder too.",
       "problem": {
-        "bad_request": "Enter your whole email address, like name{'@'}example.com",
+        "bad_request": "Enter your whole email address, like name{'@'}example.com.",
         "rate_limited": "There have been too many attempts. Wait a minute and try again.",
         "unavailable": "We can't send sign-in links just now. Try again later.",
         "failed": "Something went wrong. Try again."
@@ -2402,7 +2402,9 @@
       "unavailable": "Signing in isn't available here just now. Try again in a few minutes.",
       "failed": "Something went wrong. Try again."
     },
-    "again": "Ask for a new link"
+    "again": "Ask for a new link",
+    "noscript": "Signing in with this link needs JavaScript. Turn it on in your browser, then open the link from your email again.",
+    "noscriptLink": "Go to the sign-in page"
   },
   "email": {
     "signInLink": {
