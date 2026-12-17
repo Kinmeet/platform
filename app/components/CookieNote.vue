@@ -154,7 +154,15 @@ function close() {
   <!-- The dock takes no room itself: the button rests in room kept inside the page's own
        last section, so it never gets a band of its own. -->
   <div v-if="reserved" ref="dock" class="cookie-note-dock" tabindex="-1">
-    <div v-if="shown" ref="shell" class="cookie-note" :class="{ 'is-open': open }">
+    <!-- A landmark of its own, so a screen reader moving by region finds the button: the dock
+         sits between main and the footer, outside both. -->
+    <aside
+      v-if="shown"
+      ref="shell"
+      class="cookie-note"
+      :class="{ 'is-open': open }"
+      :aria-label="t('site.cookie_note.label')"
+    >
       <section
         v-if="open"
         id="cookie-note-panel"
@@ -203,6 +211,6 @@ function close() {
         <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
         <span>{{ t('site.cookie_note.open') }}</span>
       </button>
-    </div>
+    </aside>
   </div>
 </template>

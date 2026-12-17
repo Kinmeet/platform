@@ -6,6 +6,7 @@ const { t } = useI18n()
 
 <template>
   <UAlert
+    class="draft-notice w-auto"
     color="warning"
     variant="subtle"
     :title="t('draft_preview.title')"

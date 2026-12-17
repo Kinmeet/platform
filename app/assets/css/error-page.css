@@ -1,6 +1,6 @@
 /* The missing page and error page (#18): one patch with a way home. */
 .error-page {
-  padding: 28px var(--gutter-wide) var(--space-7);
+  padding: var(--page-top) var(--gutter-wide) var(--space-7);
 }
 
 .error-page__patch {

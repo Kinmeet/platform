@@ -23,10 +23,14 @@
     box-shadow var(--press-duration);
 }
 
-.button:hover {
-  color: var(--colour-bark);
-  transform: translate(2px, 2px);
-  box-shadow: var(--shadow-button-pressed);
+/* Only where something can hover: after a tap on a phone, :hover sticks and the button would
+   look pressed until the next tap elsewhere. */
+@media (hover: hover) {
+  .button:hover {
+    color: var(--colour-bark);
+    transform: translate(2px, 2px);
+    box-shadow: var(--shadow-button-pressed);
+  }
 }
 
 .button:active {
@@ -203,4 +207,11 @@
   --colour-focus: var(--colour-bark);
 
   color: var(--colour-text);
+}
+
+/* The draft notice (DraftNotice.vue) sits in the page's own column, inside the same side margin
+   as the content under it, rather than running edge to edge on a phone. Its width is the
+   w-auto utility, since Nuxt UI's own w-full would beat a width here. */
+.draft-notice {
+  margin: var(--space-4) var(--gutter-wide) 0;
 }

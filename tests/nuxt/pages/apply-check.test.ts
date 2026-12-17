@@ -13,6 +13,18 @@ vi.mock('../../../shared/routes', async (original) => ({
   crossesFormBoundary: () => false,
 }))
 
+// Whether the privacy notice is published, so the note's link can be checked both ways. Every
+// other page is as the site lists it.
+const privacy = vi.hoisted(() => ({ published: false }))
+vi.mock('../../../shared/site-nav', async (original) => {
+  const nav = await original<typeof import('../../../shared/site-nav')>()
+  return {
+    ...nav,
+    hasPage: (path: string, routes?: Parameters<typeof nav.hasPage>[1]) =>
+      path === '/privacy' ? privacy.published : nav.hasPage(path, routes),
+  }
+})
+
 // "Where this goes" on the trustee application's check step (#310, Ezra and Kit on #331): the
 // fixed note and the SG6 paragraph, with the keeping time from P3. A made-up one-page form.
 const definition: Definition = {
@@ -185,5 +197,38 @@ describe('the trustee application’s check step', () => {
     expect(t('apply.where_it_goes.body', { months: 6 })).toContain(
       'Only the secretary, the chair, and the safeguarding lead and their deputy read it.',
     )
+  })
+})
+
+// The note pointed to the privacy notice while that page was a 404 (A3, as Say hello does it), and
+// its title was a paragraph where Say hello's is a heading (A18).
+describe('the "where this goes" note', () => {
+  it('has a heading at the level of the check step’s sections', async () => {
+    const { wrapper, note, t } = await checkStepNote('trustee')
+    const heading = note.find('h2')
+    expect(heading.exists()).toBe(true)
+    expect(heading.text()).toBe(t('apply.where_it_goes.heading'))
+    wrapper.unmount()
+  })
+
+  it('says nothing about the privacy notice while that page is unpublished', async () => {
+    privacy.published = false
+    const { wrapper, note, t } = await checkStepNote('trustee')
+    expect(note.text()).not.toContain(t('apply.where_it_goes.privacy_link'))
+    expect(note.find('a').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('links the privacy notice once it is published', async () => {
+    privacy.published = true
+    try {
+      const { wrapper, note, t } = await checkStepNote('sample-helper')
+      const link = note.find('a')
+      expect(link.text()).toBe(t('apply.where_it_goes.privacy_link'))
+      expect(link.attributes('href')).toBe('/privacy')
+      wrapper.unmount()
+    } finally {
+      privacy.published = false
+    }
   })
 })

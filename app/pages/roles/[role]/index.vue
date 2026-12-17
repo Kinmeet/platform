@@ -12,9 +12,9 @@ const role = await useOpenRole(route.params.role)
 const applyPath = `/roles/${role.slug}/apply`
 const sayHello = hasPage('/say-hello')
 
-useHead({
+usePageHead({
   title: () => role.title,
-  meta: [{ name: 'description', content: () => role.summary }],
+  description: () => role.summary,
 })
 </script>
 
