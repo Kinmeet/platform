@@ -68,8 +68,11 @@
     "turnstile": {
       "notice": "A Cloudflare spam check runs when you press Send. It's the only outside script on this site.",
       "interactive": "One more step: tick the spam check box below to send.",
-      "unavailable": "The spam check couldn't load, so this form can't be sent at the moment. Your answers are still here. Check your connection, then reload the page.",
-      "failed": "The spam check didn't work that time. Your answers are still here. Please try sending again."
+      "unavailable": "The spam check couldn't load, so this form can't be sent yet. Your answers are still here. Check your connection, then press Try the spam check again.",
+      "failed": "The spam check didn't work that time. Your answers are still here. Try sending again.",
+      "retry": "Try the spam check again",
+      "retrying": "Trying the spam check again.",
+      "ready": "The spam check is ready. You can send now."
     },
     "fill": {
       "step": "Step {n} of {count}",
@@ -86,7 +89,7 @@
       "fix_item": "{question}: {message}",
       "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
-      "other": "Please tell us what",
+      "other": "Tell us what",
       "other_option": "Something else",
       "yes": "Yes",
       "no": "No",
@@ -99,6 +102,7 @@
       "entry": "Entry {n}",
       "add_entry": "Add another",
       "remove_entry": "Remove entry {n}",
+      "entries_full": "You've added the most you can ({max}).",
       "untitled": "Untitled question",
       "page_n": "Page {n}",
       "email": "Your email address",
@@ -106,9 +110,9 @@
       "not_here": "This question can't be answered here yet.",
       "address": {
         "line1": "Address line 1",
-        "line2": "Address line 2",
+        "line2": "Address line 2 (optional)",
         "town": "Town or city",
-        "county": "County",
+        "county": "County (optional)",
         "postcode": "Postcode"
       },
       "language": "Language",
@@ -122,6 +126,7 @@
       "language_confirm": {
         "title": "Change the language?",
         "body": "Changing the language starts the form again. What you've filled in won't be kept.",
+        "stay": "Keep this language",
         "leave": "Change and start again"
       },
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
@@ -133,11 +138,14 @@
       "unavailable_title": "We couldn't load this form",
       "unavailable": "Something went wrong on our side. Please try again in a few minutes.",
       "try_again": "Try again",
-      "version_changed": "This form changed while you were filling it in. Your answers are still here. Reload the page to see the new version, then check your answers and send again.",
+      "version_changed": "This form changed while you were filling it in. Your answers are still here. Press Reload the form to get the new version, then check your answers and send again.",
       "reload": "Reload the form",
+      "reloaded": "This is the new version of the form. Check your answers, then send them again.",
       "rate_limited": "That's a lot of sends in a short time. Please wait a minute, then try again. Your answers are still here.",
       "failed": "That didn't send. Your answers are still here. Check your connection, then try again.",
-      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent.",
+      "send_unavailable": "Something went wrong on our side, so your answers weren't sent. They're still here. Try again in a few minutes.",
+      "full": "This form filled up while you were answering it, so your answers weren't sent.",
+      "send_closed": "This form closed while you were answering it, so your answers weren't sent.",
       "link_new_tab": "{label} (opens in a new tab)",
       "review": {
         "title": "Check and send",
@@ -150,15 +158,18 @@
     },
     "issues": {
       "required": "Answer this question.",
+      "required_choice": "Choose an answer.",
+      "required_consent": "Tick the box to go on.",
       "type": "This answer isn't the kind this question takes.",
       "type_email": "Enter an email address, like name{'@'}example.com.",
-      "type_phone": "Enter a phone number.",
+      "type_phone": "Enter a phone number, like 01632 960 001.",
       "type_url": "Enter a web address, like https://example.com.",
       "type_number": "Enter a number.",
       "type_money": "Enter an amount of money.",
       "type_date": "Enter a date.",
       "type_time": "Enter a time.",
       "type_datetime": "Enter a date and a time.",
+      "type_address": "Enter the first line of the address, the town or city, and the postcode.",
       "type_consent": "Tick the box to go on.",
       "type_rating": "Choose a rating.",
       "type_scale": "Choose a number on the scale.",
@@ -168,6 +179,14 @@
       "maxEntries": "You can add up to {max}.",
       "minLength": "Write at least {min} characters.",
       "maxLength": "Keep it to {max} characters or fewer.",
+      "maxLength_part": {
+        "line1": "Keep address line 1 to {max} characters or fewer.",
+        "line2": "Keep address line 2 to {max} characters or fewer.",
+        "town": "Keep the town or city to {max} characters or fewer.",
+        "county": "Keep the county to {max} characters or fewer.",
+        "postcode": "Keep the postcode to {max} characters or fewer.",
+        "country": "Keep the country to {max} characters or fewer."
+      },
       "server": "Check this answer and try again.",
       "min": "This must be at least {min}.",
       "max": "This must be no more than {max}.",

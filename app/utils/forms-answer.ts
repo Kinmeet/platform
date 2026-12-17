@@ -22,7 +22,7 @@ const ADDRESS_PARTS = ['line1', 'line2', 'town', 'county', 'postcode', 'country'
  * Always `en-GB`, not the site's locale: our copy rules want UK dates, and the engine stores a
  * plain calendar date, so it is read at midnight UTC and shown in UTC to keep the same day.
  */
-function ukDate(date: string): string {
+export function ukDate(date: string): string {
   const parsed = new Date(`${date}T00:00:00Z`)
   if (Number.isNaN(parsed.getTime())) return date
   return new Intl.DateTimeFormat('en-GB', {

@@ -13,7 +13,9 @@ import { isFormRoute } from '#shared/routes'
 // had it (normally Send) when the "tick the box" widget closes, so a
 // keyboard user isn't dropped at the top of the page (2.4.3).
 // `action` is the form's slug; the server checks the token was made for it.
-const props = defineProps<{ action: string }>()
+// `quiet` hides the "couldn't load" line and its button while the form's own problem box says
+// the same thing after Send, so the message is on the page once.
+const props = defineProps<{ action: string; quiet?: boolean }>()
 
 const { t, locale } = useI18n()
 const route = useRoute()
@@ -26,17 +28,21 @@ const interactive = ref(false)
 let widget: TurnstileWidget | null = null
 let focusBefore: HTMLElement | null = null
 // Settles once the script has loaded or given up, so a Send pressed while
-// it's still loading waits for it rather than failing (#17).
-let settled: () => void
-const loaded = new Promise<void>((resolve) => (settled = resolve))
+// it's still loading waits for it rather than failing (#17). A retry starts
+// a new one.
+let loaded: Promise<void> = Promise.resolve()
 
 // Status text lives in one region that is always on the page, so screen
 // readers announce each change (4.1.3). "Couldn't load" is polite here
 // because it can arrive while someone is typing; the form repeats it in its
 // error summary when Send is pressed.
+// `quiet` hides only "couldn't load", which the form's problem box says then; trying again and
+// being ready are said here either way, so a retry from the box is heard too (4.1.3).
 const statusText = computed(() => {
   if (interactive.value) return t('forms.turnstile.interactive')
-  if (status.value === 'unavailable') return t('forms.turnstile.unavailable')
+  if (retrying.value) return t('forms.turnstile.retrying')
+  if (status.value === 'unavailable') return props.quiet ? '' : t('forms.turnstile.unavailable')
+  if (retried.value && status.value === 'ready') return t('forms.turnstile.ready')
   return ''
 })
 
@@ -46,13 +52,14 @@ function onInteractive(needed: boolean) {
   if (closing && focusBefore?.isConnected) focusBefore.focus()
 }
 
-onMounted(async () => {
+/** Loads the script and draws the widget. True once the spam check is ready. */
+async function load(): Promise<boolean> {
   const siteKey = config.public.turnstileSiteKey
   if (!siteKey || !isFormRoute(route.path) || !root.value || !container.value) {
     status.value = 'unavailable'
-    settled()
-    return
+    return false
   }
+  status.value = 'loading'
   try {
     const api = await loadTurnstileScript(TURNSTILE_SCRIPT_SRC, TURNSTILE_LOAD_TIMEOUT_MS)
     widget = createTurnstileWidget(api, container.value, {
@@ -64,11 +71,41 @@ onMounted(async () => {
       onInteractive,
     })
     status.value = 'ready'
+    return true
   } catch {
     status.value = 'unavailable'
-  } finally {
-    settled()
+    return false
   }
+}
+
+// The button stays, busy, while it tries, and takes focus back if it fails again.
+const retrying = ref(false)
+const retried = ref(false)
+const retryButtonId = useId()
+/**
+ * Tries to load the spam check again, in place, so nobody has to reload the page and lose their
+ * answers. Once it is ready, focus goes to the form's Send button, where it is needed next.
+ */
+async function retry(): Promise<boolean> {
+  if (widget) return true
+  if (retrying.value) return false
+  retrying.value = true
+  const ready = load()
+  loaded = ready.then(() => undefined)
+  const done = await ready
+  retrying.value = false
+  retried.value = done
+  if (done)
+    root.value?.closest('form')?.querySelector<HTMLElement>('button[type="submit"]')?.focus()
+  else if (!props.quiet) {
+    await nextTick()
+    document.getElementById(retryButtonId)?.focus()
+  }
+  return done
+}
+
+onMounted(() => {
+  loaded = load().then(() => undefined)
 })
 
 onBeforeUnmount(() => widget?.remove())
@@ -82,6 +119,7 @@ defineExpose({
     return widget.getToken()
   },
   reset: () => widget?.reset(),
+  retry,
 })
 </script>
 
@@ -96,6 +134,17 @@ defineExpose({
     >
       {{ statusText }}
     </p>
+    <UButton
+      v-if="(status === 'unavailable' || retrying) && !quiet"
+      :id="retryButtonId"
+      type="button"
+      class="mb-3"
+      :loading="retrying"
+      :label="t('forms.turnstile.retry')"
+      color="neutral"
+      variant="outline"
+      @click="retry"
+    />
     <div ref="container" class="turnstile__widget" />
     <p class="turnstile__notice muted small">{{ t('forms.turnstile.notice') }}</p>
   </div>

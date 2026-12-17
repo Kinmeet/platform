@@ -12,11 +12,16 @@ const props = defineProps<{
   textLang?: string
   /** The step whose title is ours, not the author's: "Check and send" (#310). */
   ours?: number
+  /**
+   * Steps the person has already gone on from, so going Back doesn't show later ones they filled
+   * in as not started. Steps before the current one are always done.
+   */
+  done?: readonly number[]
 }>()
 const { t } = useI18n()
 const langOf = (index: number) => (index === props.ours ? undefined : props.textLang)
 const state = (index: number) =>
-  index < props.at ? 'done' : index === props.at ? 'current' : 'todo'
+  index === props.at ? 'current' : index < props.at || props.done?.includes(index) ? 'done' : 'todo'
 </script>
 
 <template>

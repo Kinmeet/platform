@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Answers, Definition, Question, Value } from '../../../shared/forms/engine'
+import type { Answers, Definition, Item, Question, Value } from '../../../shared/forms/engine'
+import { check } from '../../../shared/forms/engine/validation'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -58,7 +59,7 @@ describe('a scale question', () => {
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent ?? '')
       .join(' ')
-    expect(error).toContain('Answer this question.')
+    expect(error).toContain('Choose an answer.')
   })
 
   it('gives the number chosen', async () => {
@@ -104,14 +105,14 @@ describe('the "Something else" box', () => {
     }
     const wrapper = await question({ question: choice, modelValue: 'other' })
     const label = wrapper.find('label[for$="-other"]')
-    expect(label.text()).toBe('Please tell us what')
+    expect(label.text()).toBe('Tell us what')
     const input = wrapper.find('input[aria-labelledby]')
     expect(input.attributes('placeholder')).toBeUndefined()
     const name = (input.attributes('aria-labelledby') ?? '')
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent?.trim())
       .join(' ')
-    expect(name).toBe('Please tell us what Where did you hear about us?')
+    expect(name).toBe('Tell us what Where did you hear about us?')
   })
 })
 
@@ -178,7 +179,13 @@ describe('an address question', () => {
     })
     expectOwnParts(
       wrapper.findAll('input').map((i) => i.element),
-      ['Address line 1', 'Address line 2', 'Town or city', 'County', 'Postcode'],
+      [
+        'Address line 1',
+        'Address line 2 (optional)',
+        'Town or city',
+        'County (optional)',
+        'Postcode',
+      ],
     )
   })
 
@@ -259,8 +266,31 @@ describe('a date and time question', () => {
       'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
     })
     await wrapper.find('input[type="date"]').setValue('2026-12-20')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T00:00'])
     await wrapper.find('input[type="time"]').setValue('18:30')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
+  })
+
+  it('never takes a date on its own for midnight', async () => {
+    const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
+    await wrapper.find('input[type="date"]').setValue('2026-12-20')
+    // Kept as it is, so the engine says a time is needed too, not stored as 00:00.
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20'])
+    expect(check(when, '2026-12-20', true, { today: '2026-12-15', guest: true })).toEqual([
+      { rule: 'type' },
+    ])
+  })
+
+  it('keeps a time typed first when the date follows', async () => {
+    const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
+    await wrapper.find('input[type="time"]').setValue('18:30')
+    expect((wrapper.find('input[type="time"]').element as HTMLInputElement).value).toBe('18:30')
+    await wrapper.find('input[type="date"]').setValue('2026-12-20')
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
   })
 })
@@ -643,7 +673,7 @@ describe('the page’s frame and states (#308)', () => {
         ? 'legend'
         : child.textContent === 'Another made-up hint.'
           ? 'hint'
-          : child.textContent?.includes('Answer this question.')
+          : child.textContent?.includes('Choose an answer.')
             ? 'error'
             : 'choices',
     )
@@ -655,7 +685,7 @@ describe('the page’s frame and states (#308)', () => {
     const radios = group.find('[role="radiogroup"]').element
     expect(nameOf(radios)).toBe('Second on the page')
     expect(describedBy(radios)).toContain('Another made-up hint.')
-    expect(describedBy(radios)).toContain('Answer this question.')
+    expect(describedBy(radios)).toContain('Choose an answer.')
     expect(radios.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -779,13 +809,18 @@ describe('a long answer (#323)', () => {
     expect(status.text()).toBe('You have 10 characters left')
   })
 
-  it('a short answer says no limit and has no count', async () => {
+  it('a short answer has no limit line, but counts in its last tenth like a long one', async () => {
     const wrapper = await question({
-      question: { ...long, type: 'text.short', help: undefined },
-      modelValue: undefined,
+      question: { ...long, type: 'text.short', help: undefined, validation: [] },
+      modelValue: 'a'.repeat(150),
     })
     expect(wrapper.find('[data-slot="description"]').exists()).toBe(false)
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    const status = wrapper.find('[role="status"]')
+    await pause()
+    expect(status.text()).toBe('')
+    await wrapper.setProps({ modelValue: 'a'.repeat(185) })
+    await pause()
+    expect(status.text()).toBe('You have 15 characters left')
   })
 })
 
@@ -1339,5 +1374,207 @@ describe('a consent question with a heading (#310, #312)', () => {
     expect(await name(headed)).toBe('Sample rules')
     const { heading: _, ...plain } = headed
     expect(await name(plain as Question)).toBe('I have read the sample rules.')
+  })
+})
+
+// Smoothing out filling in forms: made-up questions and answers only.
+describe('what a question tells the browser and screen readers', () => {
+  const ask = (type: Question['type'], extra: Partial<Question> = {}): Question => ({
+    kind: 'question',
+    id: 'sample',
+    key: 'sample',
+    type,
+    label: 'A made-up question',
+    dataClass: 'internal',
+    ...extra,
+  })
+
+  it('says a radio group is required, and only when it is', async () => {
+    const needed = await question({ question: scale, required: true })
+    expect(needed.find('[role="radiogroup"]').attributes('aria-required')).toBe('true')
+    const optional = await question({ question: { ...scale, id: 'other-scale' } })
+    expect(optional.find('[role="radiogroup"]').attributes('aria-required')).not.toBe('true')
+  })
+
+  it('keeps spellcheck and capitals off an email address', async () => {
+    const input = (await question({ question: ask('email') })).find('input')
+    expect(input.attributes('spellcheck')).toBe('false')
+    expect(input.attributes('autocapitalize')).toBe('none')
+  })
+
+  it('gives a name capitals and no spellcheck, and leaves other short answers alone', async () => {
+    const name = (await question({ question: ask('text.short', { autocomplete: 'name' }) })).find(
+      'input',
+    )
+    expect(name.attributes('spellcheck')).toBe('false')
+    expect(name.attributes('autocapitalize')).toBe('words')
+    // A community name may be lower case on purpose: no spellcheck, but no capitals forced.
+    const nickname = (
+      await question({ question: ask('text.short', { autocomplete: 'nickname' }) })
+    ).find('input')
+    expect(nickname.attributes('spellcheck')).toBe('false')
+    expect(nickname.attributes('autocapitalize')).toBeUndefined()
+    const plain = (await question({ question: ask('text.short') })).find('input')
+    expect(plain.attributes('spellcheck')).toBeUndefined()
+    expect(plain.attributes('autocapitalize')).toBeUndefined()
+  })
+
+  it('writes a postcode in capitals, without spellcheck', async () => {
+    const wrapper = await question({ question: ask('address') })
+    const postcode = wrapper.find('input[autocomplete="postal-code"]')
+    expect(postcode.attributes('autocapitalize')).toBe('characters')
+    expect(postcode.attributes('spellcheck')).toBe('false')
+  })
+
+  it('has no penny-at-a-time buttons on an amount of money', async () => {
+    const wrapper = await question({ question: ask('money') })
+    expect(wrapper.find('[data-slot="increment"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="decrement"]').exists()).toBe(false)
+    expect(wrapper.find('input').attributes('inputmode')).toBe('decimal')
+  })
+
+  it('counts what is left in the "Something else" box in its last tenth', async () => {
+    const choice = ask('choice.single', {
+      allowOther: true,
+      options: [{ id: 'friend', label: 'A friend' }],
+    })
+    const wrapper = await question({
+      question: choice,
+      modelValue: 'other',
+      other: 'a'.repeat(400),
+    })
+    const status = wrapper.find('[role="status"]')
+    await wrapper.setProps({ other: 'a'.repeat(460) })
+    await new Promise((done) => setTimeout(done, 800))
+    expect(status.text()).toBe('You have 40 characters left')
+  })
+})
+
+describe('a repeating group at its most', () => {
+  it('says why there is no "Add another"', async () => {
+    const most: Definition = {
+      ...grouped,
+      pages: [
+        {
+          ...grouped.pages[0]!,
+          items: [{ ...(grouped.pages[0]!.items[0] as Extract<Item, { kind: 'group' }>), max: 2 }],
+        },
+      ],
+    }
+    const wrapper = await fill({ definition: most, modelValue: { people: [{}, {}] } })
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Add another')).toBe(false)
+    expect(wrapper.text()).toContain("You've added the most you can (2).")
+  })
+})
+
+describe('sending', () => {
+  const answerFirstPage = async (wrapper: Awaited<ReturnType<typeof fill>>) => {
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await press(wrapper, 'Continue')
+  }
+
+  it('turns Back off and says it is sending until the answers are in', async () => {
+    let done: (kept: boolean) => void = () => {}
+    const wrapper = await fill({
+      definition: threeQuestions,
+      send: () => new Promise<boolean>((resolve) => (done = resolve)),
+    })
+    await answerFirstPage(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await nextTick()
+    const back = wrapper.findAll('button').find((b) => b.text() === 'Back')!
+    expect(back.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button[type="submit"]').text()).toBe('Sending')
+    done(false)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('Last page')
+    expect(
+      wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Back')!
+        .attributes('disabled'),
+    ).toBeUndefined()
+  })
+
+  it("uses our words for the rule the server named, with the question's own limit", async () => {
+    const limited: Definition = {
+      ...threeQuestions,
+      pages: [
+        {
+          ...threeQuestions.pages[0]!,
+          items: threeQuestions.pages[0]!.items.map((item) =>
+            item.id === 'zeta' ? { ...item, validation: [{ rule: 'maxLength', value: 60 }] } : item,
+          ) as Item[],
+        },
+        threeQuestions.pages[1]!,
+      ],
+    }
+    const wrapper = await fill({
+      definition: limited,
+      send: async () => ({ issues: { zeta: [{ rule: 'maxLength' }] } }),
+    })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    expect(wrapper.find('[data-testid="error-summary"]').text()).toContain(
+      'First on the page: Keep it to 60 characters or fewer.',
+    )
+  })
+
+  it('says when the server turned down answers no page asks for', async () => {
+    const wrapper = await fill({
+      definition: threeQuestions,
+      send: async () => ({ issues: { nowhere: [{ rule: 'required' }] } }),
+    })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    expect(wrapper.emitted('unplaced')).toHaveLength(1)
+    expect(wrapper.find('h2').text()).toBe('Last page')
+  })
+
+  it('reads the sent message once: its heading takes focus, and it is not a live region too', async () => {
+    const wrapper = await fill({ definition: threeQuestions, send: async () => true })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    const ended = wrapper.find('.forms-ended')
+    expect(ended.attributes('role')).toBeUndefined()
+    expect(document.activeElement).toBe(ended.find('h2').element)
+  })
+})
+
+describe('the step list after going Back', () => {
+  const page = (id: string, title: string) => ({
+    id,
+    title,
+    items: [
+      {
+        kind: 'question' as const,
+        id: `${id}q`,
+        key: `${id}q`,
+        type: 'yesno' as const,
+        label: `A made-up question on ${title}`,
+        required: true,
+        dataClass: 'internal' as const,
+      },
+    ],
+  })
+  const three: Definition = {
+    format: 1,
+    pages: [page('p1', 'One'), page('p2', 'Two'), page('p3', 'Three')],
+  }
+
+  it('keeps the steps already filled in as done', async () => {
+    const wrapper = await fill({ definition: three, variant: 'steps' })
+    for (let i = 0; i < 2; i++) {
+      await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+      await press(wrapper, 'Continue')
+    }
+    await press(wrapper, 'Back')
+    await press(wrapper, 'Back')
+    const states = wrapper
+      .find('ol[aria-label="Application steps"]')
+      .findAll('.forms-steps__status')
+      .map((s) => s.text())
+    expect(states).toEqual(['Current step', 'Done', 'Not started'])
   })
 })
