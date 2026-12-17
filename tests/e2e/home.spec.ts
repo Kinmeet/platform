@@ -70,16 +70,19 @@ test.describe('home page', () => {
     await page.goto('/')
     const roleTitle = await page.locator('#roles h3').first().boundingBox()
     const bandTitle = await page.locator('#parents-title').boundingBox()
-    expect(roleTitle && bandTitle).toBeTruthy()
-    expect(Math.abs(roleTitle!.x - bandTitle!.x)).toBeLessThanOrEqual(1)
+    if (!roleTitle || !bandTitle) throw new Error('role or band title not rendered')
+    expect(Math.abs(roleTitle.x - bandTitle.x)).toBeLessThanOrEqual(1)
+  })
 
+  // From 56rem (home.css) the role card is a grid, with the button centred beside the words.
+  test('centres the role button on the card on wide screens', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', 'phones stack the button under the tags')
+    await page.goto('/')
     const item = await page.locator('.role-list__item').first().boundingBox()
     const button = await page.locator('.role-list__link').first().boundingBox()
-    const viewport = page.viewportSize()
-    if (item && button && viewport && viewport.width >= 56 * 16) {
-      const itemMiddle = item.y + item.height / 2
-      const buttonMiddle = button.y + button.height / 2
-      expect(Math.abs(itemMiddle - buttonMiddle)).toBeLessThanOrEqual(2)
-    }
+    if (!item || !button) throw new Error('role card or button not rendered')
+    const itemMiddle = item.y + item.height / 2
+    const buttonMiddle = button.y + button.height / 2
+    expect(Math.abs(itemMiddle - buttonMiddle)).toBeLessThanOrEqual(2)
   })
 })

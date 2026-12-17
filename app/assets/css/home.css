@@ -108,7 +108,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--card-inset);
+  padding: var(--card-inset, var(--space-5));
 }
 
 .role-list__item + .role-list__item {
@@ -135,7 +135,7 @@
 
 .home-parents {
   margin: 0 var(--gutter-wide);
-  padding: var(--card-inset);
+  padding: var(--card-inset, var(--space-5));
 }
 
 .home-parents__text :is(h2, p) {
