@@ -117,10 +117,11 @@ export async function authoriseUrl(config: AuthConfig, input: AuthoriseInput): P
     code_challenge: input.challenge,
     code_challenge_method: 'S256',
   })
-  if (input.fresh) {
-    query.set('prompt', 'login')
-    query.set('max_age', '0')
-  }
+  // Only `prompt=login`, never `max_age=0` as well: Kinmeet mail drops `prompt` when it sends
+  // the browser back to its authorise page after signing in, but keeps `max_age`, and a sign-in
+  // is always a second or more old by then, so it asks again for ever. The callback checks
+  // `auth_time` itself (within two minutes), which is what `max_age` was for.
+  if (input.fresh) query.set('prompt', 'login')
   return `${authorization}?${query}`
 }
 

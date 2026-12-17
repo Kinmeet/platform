@@ -128,7 +128,9 @@ describe('starting to sign in', () => {
   it('asks for a fresh sign-in for the passkey re-check', async () => {
     const { location } = await start('?confirm=1')
     expect(location.searchParams.get('prompt')).toBe('login')
-    expect(location.searchParams.get('max_age')).toBe('0')
+    // No max_age: Kinmeet mail keeps it after the sign-in and would ask again for ever. The
+    // callback checks auth_time itself.
+    expect(location.searchParams.has('max_age')).toBe(false)
   })
 
   it('answers 503 when sign-in is not set up', async () => {
