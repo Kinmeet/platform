@@ -38,7 +38,7 @@ sequenceDiagram
 ```
 
 - Roles are P4 role ids, granted per app in Kinmeet mail (hyphens in mail, mapped to underscores).
-- **Fresh passkey check** (publish, second approval, export, delete now, safeguarding read): the browser goes back to mail with `prompt=login&max_age=0`. The answer is accepted only if it's the same person, `amr` includes `hwk` and `auth_time` is within 2 minutes.
+- **Fresh passkey check** (publish, second approval, export, delete now, safeguarding read): the browser goes back to mail with `prompt=login` (no `max_age`, which Kinmeet mail keeps after the sign-in and would loop on). The answer is accepted only if it's the same person, `amr` includes `hwk` and `auth_time` is within 2 minutes.
 - Fails closed (503) if configuration is missing or mail can't be reached.
 - **Known limits of the bridge:** own-email accounts can't sign in; removing someone takes up to 15 minutes to reach the platform; whoever controls Kinmeet mail can grant roles; if mail is down, nobody can get into admin (R13).
 
