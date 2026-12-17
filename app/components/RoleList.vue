@@ -22,16 +22,16 @@ const heading = `h${props.headingLevel}`
       <div class="role-list__about">
         <component :is="heading">{{ role.title }}</component>
         <p>{{ role.summary }}</p>
+        <ul class="tag-list">
+          <li
+            v-for="(tag, index) in role.tags"
+            :key="index"
+            :class="tag.paid ? 'tag tag--paid' : 'tag'"
+          >
+            {{ tag.text }}
+          </li>
+        </ul>
       </div>
-      <ul class="tag-list">
-        <li
-          v-for="(tag, index) in role.tags"
-          :key="index"
-          :class="tag.paid ? 'tag tag--paid' : 'tag'"
-        >
-          {{ tag.text }}
-        </li>
-      </ul>
       <NuxtLink
         v-if="role.path"
         :to="role.path"
