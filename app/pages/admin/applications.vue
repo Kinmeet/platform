@@ -40,7 +40,7 @@ const { data, status, error, refresh } = useFetch<{
   rows: Row[]
   rolesWithoutForm: (Role & { takenBy: string | null })[]
 }>('/api/admin/applications', { server: false, key: 'admin:applications' })
-const loading = computed(() => status.value === 'pending' && !data.value)
+const loading = computed(() => isLoading(status.value, data.value))
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 const rows = computed(() => data.value?.rows ?? [])
@@ -74,11 +74,10 @@ function stateOf(row: Row): 'open' | 'role_not_open' | 'closed' {
   return 'open'
 }
 
-const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
 const newestOf = (row: Row) =>
   row.form.newest === null
     ? t('admin.areas.applications.no_applications')
-    : t('admin.areas.applications.newest', { when: day.format(new Date(row.form.newest * 1000)) })
+    : t('admin.areas.applications.newest', { when: adminDay(row.form.newest) })
 
 function menuFor(row: Row): DropdownMenuItem[] {
   const items: DropdownMenuItem[] = [
@@ -119,6 +118,20 @@ function openPanel(slug?: string) {
   panelOpen.value = true
 }
 
+// The overview's "Open applications for a role" opens the panel straight away (`?open=1`, D16),
+// once the roles are known. Without a role to open it for, the page's own words say why.
+const unwatchOpen = watch(
+  data,
+  (value) => {
+    if (!value || route.query.open !== '1') return
+    if (value.canCreate && freeRoles.value.length > 0) openPanel()
+    const { open: _, ...rest } = route.query
+    void navigateTo({ path: route.path, query: rest }, { replace: true })
+    void nextTick(() => unwatchOpen())
+  },
+  { immediate: true },
+)
+
 const notYetOpen = ref(false)
 // With nothing taking applications, the roles waiting are the page's content, so they start open.
 // Decided once, when the list first arrives (the fetch is client-only, so it starts empty), and
@@ -152,7 +165,7 @@ const unwatchFirstLoad = watch(
       />
     </div>
 
-    <p v-if="loading" role="status">{{ t('forms.fill.loading') }}</p>
+    <p v-if="loading" role="status">{{ t('admin.areas.applications.loading') }}</p>
     <UAlert
       v-else-if="error"
       color="error"

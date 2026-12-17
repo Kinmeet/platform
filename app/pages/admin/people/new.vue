@@ -23,6 +23,11 @@ function close() {
 const kind = ref<'managed' | 'own_email'>('managed')
 const callName = ref('')
 const mailbox = ref('')
+// The mailbox follows the name until someone edits it (E3), like a group's short name.
+const mailboxTouched = ref(false)
+watch(callName, (value) => {
+  if (!mailboxTouched.value) mailbox.value = mailboxFrom(value)
+})
 const address = ref('')
 const busy = ref(false)
 const problem = ref<string | null>(null)
@@ -87,6 +92,7 @@ async function add() {
     added.value = { id: reply.id, name: callName.value.trim(), link: reply.link }
     callName.value = ''
     mailbox.value = ''
+    mailboxTouched.value = false
     address.value = ''
     refreshNuxtData('admin:people')
     await nextTick()
@@ -166,6 +172,7 @@ function another() {
               maxlength="64"
               class="min-w-0 flex-1"
               :ui="{ base: 'rounded-e-none' }"
+              @input="mailboxTouched = true"
             />
             <span class="people-mailbox__domain" aria-hidden="true">@{{ domain }}</span>
           </div>

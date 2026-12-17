@@ -80,16 +80,18 @@ const { data, error, status, refresh } = useFetch<Loaded>(
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 watch(data, (loaded) => (adminArea.value = formAreaOf(loaded)), { immediate: true })
 
-useHead({
-  title: () =>
-    t('forms.builder.page_title', {
-      slug: data.value?.form.slug ?? '',
-    }),
-})
-
 // The draft is made once, from the first load: later loads refresh the form's state, never the
 // words someone is typing.
 const draft = shallowRef<FormDraft | null>(null)
+// The tab says the form's name, as the heading does, rather than its address (D18).
+useHead({
+  title: () =>
+    t('forms.builder.page_title', {
+      name:
+        draft.value?.definition.value.presentation?.title?.trim() ||
+        (data.value ? `/f/${data.value.form.slug}` : ''),
+    }),
+})
 // Counts the drafts made, so the panels are drawn afresh for each one (FormsBuilderDraft).
 const draftNumber = ref(0)
 let scope = effectScope()
@@ -326,7 +328,7 @@ function onKey(event: KeyboardEvent) {
     <div ref="noticeBox" tabindex="-1" role="status">
       <UAlert v-if="notice" color="success" variant="subtle" :title="notice" />
     </div>
-    <p v-if="status === 'pending' && !data" role="status">{{ t('forms.fill.loading') }}</p>
+    <p v-if="isLoading(status, data)" role="status">{{ t('forms.fill.loading') }}</p>
     <UAlert
       v-else-if="error"
       color="error"
@@ -359,7 +361,10 @@ function onKey(event: KeyboardEvent) {
               "
             />
             <span>/f/{{ data.form.slug }}</span>
-            <NuxtLink :to="`/admin/forms/${data.form.id}/responses`">
+            <NuxtLink
+              :to="`/admin/forms/${data.form.id}/responses`"
+              class="inline-flex min-h-6 items-center"
+            >
               {{ t('forms.builder.responses_link') }}
             </NuxtLink>
           </p>

@@ -401,7 +401,7 @@ takeCreatedRefusal()
 
 <template>
   <div ref="root" class="groups-detail">
-    <p v-if="status === 'pending' && !data" role="status" class="groups-detail__pad">
+    <p v-if="isLoading(status, data)" role="status" class="groups-detail__pad">
       {{ t('admin.groups.loading_one') }}
     </p>
     <div v-else-if="refusal" class="groups-detail__pad flex flex-col gap-3">
@@ -411,7 +411,7 @@ takeCreatedRefusal()
         {{ t('admin.groups.all') }}
       </NuxtLink>
       <div role="alert" tabindex="-1" data-refusal>
-        <AdminPeopleRefusal :code="refusal" />
+        <AdminPeopleRefusal :code="refusal" :retry="refresh" />
       </div>
     </div>
     <template v-else-if="data && group">

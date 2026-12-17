@@ -29,6 +29,6 @@ export function useAreaForms(area: FormArea, { immediate = true }: { immediate?:
     (data.value?.forms ?? []).filter((form) => areaOf(form.purpose) === area),
   )
   const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
-  const loading = computed(() => status.value === 'pending' && !data.value)
+  const loading = computed(() => isLoading(status.value, data.value))
   return { forms, error, refusal, loading, status, refresh }
 }

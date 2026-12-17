@@ -161,22 +161,9 @@ const formName = computed(
 )
 useHead({ title: () => t('forms.responses.page_title', { name: formName.value }) })
 
-const when = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'long',
-  timeStyle: 'short',
-  timeZone: 'Europe/London',
-})
-const short = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/London',
-})
-const dayOnly = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
-const at = (seconds: number) => when.format(new Date(seconds * 1000))
-const atShort = (seconds: number) => short.format(new Date(seconds * 1000))
-const day = (seconds: number) => dayOnly.format(new Date(seconds * 1000))
+// The admin's two date forms (D10): full timestamps, and days for columns and deletion dates.
+const at = adminWhen
+const day = adminDay
 
 // Stage names come from the version each response was sent on; the list uses the newest.
 const stageName = (def: Definition | undefined, key: string) =>
@@ -677,14 +664,18 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
       </UAlert>
     </div>
 
-    <p v-if="status === 'pending' && !list" role="status">{{ t('forms.fill.loading') }}</p>
+    <p v-if="isLoading(status, list)" role="status">{{ t('forms.responses.loading') }}</p>
     <UAlert
       v-else-if="error"
       color="error"
       variant="subtle"
       :title="refusalText(refusal ?? 'failed')"
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else #actions>
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
@@ -798,7 +789,7 @@ const handOver = () => act('safeguarding', undefined, t('forms.responses.handed_
         :columns="columns"
         :targets="targets"
         :current="open?.response.id ?? null"
-        :at="atShort"
+        :at="day"
         :day="day"
         @open="
           (rid: string) => {

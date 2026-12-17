@@ -182,7 +182,7 @@
       "maxFiles": "Attach no more than {max} files."
     },
     "builder": {
-      "page_title": "Build /f/{slug}",
+      "page_title": "Build: {name}",
       "version": "version {n}",
       "undo": "Undo",
       "redo": "Redo",
@@ -222,10 +222,11 @@
         "title": "Forms",
         "lead": "Forms people fill in on the website. Each one collects only what its purpose allows, and its answers are deleted automatically.",
         "heading": "Your forms",
+        "loading": "Loading the forms",
         "empty": "There are no forms yet.",
         "empty_review": "No forms are waiting for a second approver.",
         "address": "Address",
-        "state": "State",
+        "state": "Status",
         "responses": "Answers kept",
         "new": "Start a new form",
         "new_lead": "Choose what the form is for first. The purpose decides what it may ask, who reads the answers and how long they are kept.",
@@ -233,6 +234,9 @@
         "purpose_help": "Only purposes in the reviewed data map can be chosen.",
         "slug": "Web address",
         "slug_help": "The end of the form's address, such as trustees for /f/trustees. Lower-case letters, numbers and dashes.",
+        "slug_line": "It will be at /f/{slug}",
+        "slug_line_empty": "Its web address is made from what it's for.",
+        "slug_change": "Change the web address",
         "create": "Start the form"
       },
       "purposes": {
@@ -850,6 +854,7 @@
       "stage_received": "Received",
       "queue": {
         "title": "Reviews",
+        "loading": "Loading the reviews",
         "lead": "Responses at a stage your role reviews, oldest first.",
         "oldest": "Review the oldest",
         "none": "Nothing is waiting for your review",
@@ -959,6 +964,7 @@
         }
       },
       "page_title": "Responses: {name}",
+      "loading": "Loading the responses",
       "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted. To refer to one, copy its link from the reader.",
       "views": {
         "label": "Show responses as",
@@ -983,7 +989,7 @@
         "show_every": "Show every stage",
         "answer": "Response",
         "received": "Received",
-        "deleted": "Deleted on",
+        "deleted": "Deletion date",
         "open": "Open",
         "shown_at": "Responses at {stage}: {count}.",
         "shown_every": "Responses at every stage: {count}."
@@ -1004,7 +1010,7 @@
       "link_not_copied": "The link couldn't be copied. Copy it from the address bar instead.",
       "other_actions_help": "Each of these removes the response from here and can't be undone.",
       "confirm_move": "{move} with this reason",
-      "deleted_on": "Deleted on {day}",
+      "deleted_on": "Deletion date: {day}",
       "board": {
         "help": "Drag a card to a stage it can move to, or open it to move it on. Stages it can't move to fade while you drag.",
         "count": "Responses at this stage: {n}",
@@ -1142,6 +1148,20 @@
     },
     "sign_in_again": "Sign in again",
     "sign_in_again_new_tab": "Sign in again (opens in a new tab)",
+    "slug_field": {
+      "change": "Change"
+    },
+    "copy": {
+      "copied": "Copied",
+      "copied_said": "Copied.",
+      "failed": "Couldn't copy. Select it and copy it yourself."
+    },
+    "leave_confirm": {
+      "title": "Leave without saving?",
+      "body": "Your changes haven't been saved. If you leave this page, they won't be kept.",
+      "stay": "Stay on this page",
+      "leave": "Leave without saving"
+    },
     "safeguarding_link": "Safeguarding",
     "safeguarding_help": "Read concerns passed to safeguarding. Only the safeguarding lead and deputy can open them.",
     "safeguarding_waiting": "{n} not yet opened",
@@ -1190,7 +1210,11 @@
       "idle_warning": "This will close in a minute because it hasn't been used. Anything you haven't saved will be lost.",
       "keep_open": "Keep it open",
       "idle_closed": "Item {n} was closed after 5 minutes without use. Open it again to carry on.",
-      "status_done": "Marked as {status}.",
+      "status_done": {
+        "new": "Marked as new.",
+        "handling": "Marked as being handled.",
+        "closed": "Marked as closed."
+      },
       "note_done": "Note added.",
       "wrote": "What they wrote",
       "source": "Where it came from",
@@ -1211,7 +1235,7 @@
         "unavailable": "This can't be opened just now. Try again later, and if it keeps happening, tell the founder.",
         "not_found": "That item isn't there any more.",
         "invalid": "That couldn't be saved. Check it and try again.",
-        "failed": "Something went wrong. Try again."
+        "failed": "That didn't work. Check your connection and try again."
       },
       "form_path": "/f/{slug}",
       "unlabelled": "(No question)",
@@ -1337,12 +1361,11 @@
       },
       "link": {
         "heading": "Their passkey link",
+        "made": "A new passkey link is ready below.",
         "once": "This link is shown only once. Copy it now and give it to them in person, by phone or on Discord. Never send it by email.",
         "expires": "It works once, until {when}.",
         "label": "Passkey link",
-        "copy": "Copy the link",
-        "copied": "Copied.",
-        "copy_failed": "Couldn't copy. Select the link and copy it yourself."
+        "copy": "Copy the link"
       },
       "person": {
         "title": "Person",
@@ -1356,6 +1379,7 @@
         "no_passkey": "Not set up yet",
         "roles_lead": "Roles decide what someone can see and do. Giving or ending a role needs you to confirm it's you.",
         "end_role": "End this role",
+        "end_role_named": "End {role}",
         "ending": "Ending…",
         "role_ended": "The role has ended.",
         "grant_heading": "Give a role",
@@ -1417,6 +1441,7 @@
       "loading_one": "Loading the group…",
       "none": "There are no groups or teams yet.",
       "no_match": "Nothing matches. Try another name, or show all.",
+      "show_all": "Show every group and team",
       "search": "Search by name",
       "search_label": "Search groups and teams",
       "shown_count": "Nothing matches. | 1 group or team shown. | {count} groups and teams shown.",
@@ -1515,6 +1540,9 @@
       "kind_question": "What is it?",
       "name_help": "The name people see, such as Sample Group. Never a person's name.",
       "slug_help": "Filled in from the name. Lower-case letters, numbers and dashes. It can't be changed later.",
+      "slug_line": "Its short name will be {slug}",
+      "slug_line_empty": "Its short name is made from the name.",
+      "slug_change": "Change the short name",
       "parent_optional": "Put it inside a team (optional)",
       "parent_none": "Not inside a team",
       "create": "Create it",
@@ -1556,7 +1584,6 @@
       "secret_starts": "Starts {prefix}…",
       "secret_none": "None (PKCE only)",
       "copy": "Copy",
-      "copied": "Copied",
       "copy_label": "Copy {what}",
       "access_heading": "Access",
       "redirects_heading": "Redirect URIs",
@@ -1633,7 +1660,7 @@
         "client_not_found": "That app isn't there any more.",
         "client_is_public": "This app has no secret to replace.",
         "unavailable": "This can't be done just now. Try again later, and if it keeps happening, tell the founder.",
-        "failed": "Something went wrong. Try again."
+        "failed": "That didn't work. Check your connection and try again."
       }
     },
     "areas": {
@@ -1642,7 +1669,7 @@
         "applications": "Back to applications",
         "home": "Back to admin home"
       },
-      "state": "State",
+      "state": "Status",
       "hello": {
         "title": "Say hello messages",
         "lead": "Messages people send from the say hello page. We promise a reply within a week. Open a message to read it.",
@@ -1747,6 +1774,7 @@
         "title": "Applications",
         "lead": "Applications for volunteer roles. Each one is deleted automatically on its deletion date.",
         "heading": "Application forms",
+        "loading": "Loading the applications",
         "role": "Role",
         "state": "Form",
         "waiting": "Waiting for a decision",
@@ -1860,7 +1888,7 @@
         "signed_out": "Your sign-in has ended. Sign in again to see the directory.",
         "forbidden": "Your roles don't include the directory.",
         "unavailable": "The directory can't be shown just now. Try again later, and if it keeps happening, tell the founder.",
-        "failed": "Something went wrong. Try again."
+        "failed": "That didn't work. Check your connection and try again."
       }
     },
     "org_chart": {
@@ -1912,6 +1940,9 @@
       "new_title_help": "What the role is called on the site, such as Treasurer.",
       "new_slug": "Web address",
       "new_slug_help": "Lower-case letters, numbers and dashes, such as treasurer. Its page will be at /roles/ followed by this. It can't be changed later.",
+      "new_slug_line": "Its page will be at /roles/{slug}",
+      "new_slug_line_empty": "Its web address is made from the title.",
+      "new_slug_change": "Change the web address",
       "create": "Add as a draft",
       "creating": "Adding…",
       "created": "{role} has been added as a draft.",
@@ -1980,7 +2011,11 @@
       "save_first": "Save your changes before you change where the role shows.",
       "form_heading": "Application form",
       "form_none": "This role has no application form yet. Make one in applications, with the web address {slug}. It needs to be published before the role can open.",
-      "form_made": "The application form is {state}.",
+      "form_made": {
+        "draft": "The application form is not published yet.",
+        "open": "The application form is published and taking answers.",
+        "closed": "The application form is published and closed."
+      },
       "form_open_link": "Edit the application form",
       "applications_link": "Go to applications",
       "delete_heading": "Delete this role",

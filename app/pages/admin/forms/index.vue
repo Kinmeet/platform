@@ -10,7 +10,8 @@ interface FormRow {
   slug: string
   status: 'draft' | 'open' | 'closed'
   liveVersion: number | null
-  responseCount: number
+  /** Responses stored and not yet past their deletion date. */
+  kept: number
 }
 
 definePageMeta({ layout: 'admin' })
@@ -31,16 +32,29 @@ const canCreate = computed(() => data.value?.canCreate ?? false)
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 
 const purposeIds = Object.keys(purposes) as PurposeId[]
+// Starting a new form, in a slide-over opened from the header (E2), like registering an app.
+const starting = ref(false)
 </script>
 
 <template>
   <div class="admin-page">
-    <h1>{{ t('forms.builder.list.title') }}</h1>
-    <p>{{ t('forms.builder.list.lead') }}</p>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0 max-w-3xl">
+        <h1>{{ t('forms.builder.list.title') }}</h1>
+        <p class="mt-2 text-muted">{{ t('forms.builder.list.lead') }}</p>
+      </div>
+      <UButton
+        v-if="canCreate"
+        icon="i-lucide-plus"
+        class="shrink-0"
+        :label="t('forms.builder.list.new')"
+        @click="starting = true"
+      />
+    </div>
 
     <section aria-labelledby="forms-list">
       <h2 id="forms-list">{{ t('forms.builder.list.heading') }}</h2>
-      <p v-if="status === 'pending' && !data" role="status">{{ t('forms.fill.loading') }}</p>
+      <p v-if="isLoading(status, data)" role="status">{{ t('forms.builder.list.loading') }}</p>
       <UAlert
         v-else-if="error"
         color="error"
@@ -64,7 +78,7 @@ const purposeIds = Object.keys(purposes) as PurposeId[]
             <tr>
               <th scope="col">{{ t('forms.builder.list.address') }}</th>
               <th scope="col">{{ t('forms.builder.list.state') }}</th>
-              <th scope="col">{{ t('forms.builder.list.responses') }}</th>
+              <th scope="col" class="admin-number">{{ t('forms.builder.list.responses') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -78,17 +92,24 @@ const purposeIds = Object.keys(purposes) as PurposeId[]
                   ({{ t('forms.builder.version', { n: form.liveVersion }) }})
                 </template>
               </td>
-              <td>{{ form.responseCount }}</td>
+              <td class="admin-number">{{ form.kept }}</td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section v-if="canCreate" aria-labelledby="forms-new">
-      <h2 id="forms-new">{{ t('forms.builder.list.new') }}</h2>
-      <p>{{ t('forms.builder.list.new_lead') }}</p>
-      <FormsBuilderNew :purposes="purposeIds" />
-    </section>
+    <USlideover
+      v-if="canCreate"
+      v-model:open="starting"
+      side="right"
+      :title="t('forms.builder.list.new')"
+      :description="t('forms.builder.list.new_lead')"
+      :ui="{ content: 'sm:max-w-xl', title: 'text-2xl!' }"
+    >
+      <template #body>
+        <FormsBuilderNew :purposes="purposeIds" />
+      </template>
+    </USlideover>
   </div>
 </template>

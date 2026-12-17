@@ -209,7 +209,7 @@ describe('applications', () => {
     const trustee = rows[0]!.find('th').text()
     expect(trustee).toContain('Trustee')
     expect(trustee).toContain('/roles/trustee/apply')
-    expect(trustee).toContain('Newest 14 December 2026')
+    expect(trustee).toContain('Newest 14 Dec 2026')
     expect(rows[0]!.text()).toContain('Taking applications')
     expect(rows[0]!.find('.admin-applications__waiting').text()).toBe('3')
     expect(rows[0]!.findAll('td')[2]!.text()).toBe('7')

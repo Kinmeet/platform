@@ -116,7 +116,8 @@ describe('the admin home', () => {
       '/admin/applications',
       '/admin/forms/reviews',
       '/admin/hello',
-      '/admin/applications',
+      // The quick action opens the panel to open applications, not just the list (D16).
+      '/admin/applications?open=1',
       '/admin/passkey',
     ])
     // Each number says what it counts and, when something waits, how long the oldest has.
@@ -183,12 +184,13 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual([
       '/admin/people/new',
-      '/admin/groups',
+      // Straight to the form for a new group, not the list (D16).
+      '/admin/groups?new=1',
       '/admin/directory',
       '/admin/passkey',
     ])
     expect(linkTo(page, '/admin/people/new')).toBe('Add a person')
-    expect(linkTo(page, '/admin/groups')).toBe('Create a group')
+    expect(linkTo(page, '/admin/groups?new=1')).toBe('Create a group')
     expect(linkTo(page, '/admin/directory')).toBe('Find a volunteer')
     page.unmount()
   })
@@ -213,6 +215,8 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual(['/admin/passkey'])
     expect(page.text()).toContain("There's nothing here for your role yet.")
+    // Not beside the line it would contradict (D17).
+    expect(page.text()).not.toContain('Every other area is in the menu.')
     page.unmount()
   })
 

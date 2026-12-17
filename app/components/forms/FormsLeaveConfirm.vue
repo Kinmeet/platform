@@ -2,10 +2,13 @@
 // Asks before a public form's unsent answers are lost (APP-17, #216, #373): leaving the page or
 // switching the form's language. A dialog in the site's look and words, in place of the
 // browser's own confirm box. Closing it any other way (Escape, or a click outside it) means stay.
-const props = defineProps<{ kind: 'leave' | 'language' }>()
+// An admin editor's unsaved changes (D3) ask the same way, in the admin's words.
+const props = defineProps<{ kind: 'leave' | 'language' | 'unsaved' }>()
 const emit = defineEmits<{ close: [leave: boolean] }>()
 const { t } = useI18n()
-const base = computed(() => `forms.fill.${props.kind}_confirm`)
+const base = computed(() =>
+  props.kind === 'unsaved' ? 'admin.leave_confirm' : `forms.fill.${props.kind}_confirm`,
+)
 </script>
 
 <template>
@@ -28,7 +31,9 @@ const base = computed(() => `forms.fill.${props.kind}_confirm`)
            the first to take the focus. Escape stays too. -->
       <UButton
         class="w-full justify-center sm:w-auto"
-        :label="t('forms.fill.leave_confirm.stay')"
+        :label="
+          t(kind === 'unsaved' ? 'admin.leave_confirm.stay' : 'forms.fill.leave_confirm.stay')
+        "
         @click="emit('close', false)"
       />
       <UButton

@@ -15,7 +15,13 @@ import { FormsLeaveConfirm } from '#components'
  * Moving between two forms at /f/<slug> keeps the same route record, so it would be a route
  * update rather than a leave; no link does that today.
  */
-export function useLeaveWarning(shouldWarn: () => boolean) {
+export function useLeaveWarning(
+  shouldWarn: () => boolean,
+  {
+    /** `unsaved` asks in the admin's words, about changes not saved yet rather than not sent. */
+    leaveKind = 'leave',
+  }: { leaveKind?: 'leave' | 'unsaved' } = {},
+) {
   const allowed = useLeaveAllowed()
   const warns = () => shouldWarn() && !allowed.value
   const overlay = useOverlay()
@@ -25,7 +31,7 @@ export function useLeaveWarning(shouldWarn: () => boolean) {
   let open: Promise<boolean> | undefined
 
   /** Asks in the dialog. True to go on; a yes also stops the reload asking again. */
-  const ask = (kind: 'leave' | 'language'): Promise<boolean> => {
+  const ask = (kind: 'leave' | 'language' | 'unsaved'): Promise<boolean> => {
     if (!warns()) return Promise.resolve(true)
     open ??= (async () => {
       // A dialog for each question: one created with `destroyOnClose` can't be opened again.
@@ -50,7 +56,7 @@ export function useLeaveWarning(shouldWarn: () => boolean) {
 
   // A yes here matters too: a link off a form page loads a new document (#20), and that must not
   // ask a second time.
-  onBeforeRouteLeave(async () => ((await ask('leave')) ? undefined : false))
+  onBeforeRouteLeave(async () => ((await ask(leaveKind)) ? undefined : false))
 
   return {
     /**

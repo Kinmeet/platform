@@ -140,7 +140,7 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
       />
     </div>
 
-    <p v-if="status === 'pending' && !data" role="status">{{ t('admin.people.loading') }}</p>
+    <p v-if="isLoading(status, data)" role="status">{{ t('admin.people.loading') }}</p>
     <div v-else-if="refusal" role="alert">
       <AdminPeopleRefusal :code="refusal" />
       <UButton

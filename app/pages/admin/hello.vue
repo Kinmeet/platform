@@ -59,21 +59,16 @@ const { data, error, status, refresh } = useFetch<Loaded>('/api/admin/hello', {
   key: 'admin:hello',
   query: computed(() => ({ show: show.value, ...(asked.value ? { form: asked.value } : {}) })),
 })
-const loading = computed(() => status.value === 'pending' && !data.value)
+const loading = computed(() => isLoading(status.value, data.value))
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 const overview = computed(() => data.value?.overview ?? null)
 const form = computed(() => data.value?.forms.find((f) => f.id === data.value?.form) ?? null)
 const others = computed(() => data.value?.forms.filter((f) => f.id !== data.value?.form) ?? [])
 const address = (slug: string) => `/f/${slug}`
 
-const dateOnly = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
-const shortDate = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'Europe/London',
-})
-const date = (seconds: number) => dateOnly.format(new Date(seconds * 1000))
-const short = (seconds: number) => shortDate.format(new Date(seconds * 1000))
+// Days in the admin's one short form, year included, like every admin list (D10).
+const date = adminDay
+const short = adminDay
 // Whole days since, counted when the list was loaded.
 const now = ref(Math.floor(Date.now() / 1000))
 watch(data, () => (now.value = Math.floor(Date.now() / 1000)))

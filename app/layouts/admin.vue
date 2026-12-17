@@ -29,9 +29,29 @@ const footerLinks = liveLinks(footerNav).filter((link) =>
   ['data', 'accessibility'].includes(link.id),
 )
 
-/** One sidebar entry: a path, its words and its icon. */
-function entry(key: string, to: string, icon: string, extra: NavigationMenuItem = {}) {
-  return { label: t(`admin.shell.nav.${key}`), to, icon, ...extra } satisfies NavigationMenuItem
+/**
+ * Whether an entry is the current area, by one rule for both sidebars: the path is the entry's
+ * own or below it, so a role's own page marks Roles. An `exact` entry (the overview, and the
+ * directory, which the org chart sits below) marks only its own path.
+ */
+function isCurrentPath(to: string, exact = false) {
+  return route.path === to || (!exact && route.path.startsWith(`${to}/`))
+}
+
+/** One sidebar entry: a path, its words and its icon, marked when it is the current area. */
+function entry(
+  key: string,
+  to: string,
+  icon: string,
+  { exact, active, ...extra }: NavigationMenuItem = {},
+) {
+  return {
+    label: t(`admin.shell.nav.${key}`),
+    to,
+    icon,
+    active: active || isCurrentPath(to, exact === true),
+    ...extra,
+  } satisfies NavigationMenuItem
 }
 
 // The areas, grouped by purpose (the founder's ruling): say hello, applications and safeguarding
@@ -58,14 +78,14 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   if (can('submissions.read')) {
     inbox.push(
       entry('hello', '/admin/hello', 'i-lucide-message-circle-heart', {
-        active: area.value === 'hello' || undefined,
+        active: area.value === 'hello',
       }),
     )
   }
   if (can('forms.edit')) {
     inbox.push(
       entry('applications', '/admin/applications', 'i-lucide-clipboard-list', {
-        active: area.value === 'applications' || undefined,
+        active: area.value === 'applications',
       }),
     )
   }
@@ -94,7 +114,7 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   }
   if (can('directory.read')) {
     people.push(
-      entry('directory', '/admin/directory', 'i-lucide-book-user'),
+      entry('directory', '/admin/directory', 'i-lucide-book-user', { exact: true }),
       entry('org_chart', '/admin/directory/org-chart', 'i-lucide-network'),
     )
   }
@@ -313,10 +333,17 @@ function onMenuCloseAutoFocus(event: Event) {
             />
           </template>
           <template #title>
+            <!-- On a phone the bar has room for one place, not a trail cut to "Overv… > Peo…",
+                 so only the current one shows; the menu has the overview (D20). -->
             <UBreadcrumb
               :items="breadcrumb"
               :aria-label="t('admin.shell.breadcrumb_label')"
-              :ui="{ link: 'text-base font-semibold', separatorIcon: 'size-4' }"
+              :ui="{
+                link: 'text-base font-semibold',
+                separatorIcon: 'size-4',
+                item: 'max-sm:not-last:hidden',
+                separator: 'max-sm:hidden',
+              }"
             />
           </template>
           <template #right>

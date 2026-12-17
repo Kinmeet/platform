@@ -23,10 +23,8 @@ definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-useHead({
-  title: () => t('forms.responses.queue.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+// The admin layout sets noindex for every admin page.
+useHead({ title: () => t('forms.responses.queue.title') })
 
 const { data, status, error, refresh } = useFetch<{ ok: true; reviews: Waiting[] }>(
   '/api/admin/f/reviews',
@@ -34,9 +32,7 @@ const { data, status, error, refresh } = useFetch<{ ok: true; reviews: Waiting[]
 )
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 const all = computed(() => data.value?.reviews ?? [])
-const loading = computed(
-  () => (status.value === 'pending' || status.value === 'idle') && !data.value,
-)
+const loading = computed(() => isLoading(status.value, data.value))
 
 /** The tab and the form filter, read from and written to the address. */
 type Show = 'waiting' | 'done'
@@ -83,15 +79,7 @@ const rows = computed(() =>
 /** The server sends the oldest first, so the first waiting row is the one to start with. */
 const oldest = computed(() => waiting.value[0] ?? null)
 
-const when = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/London',
-})
-const at = (seconds: number) => when.format(new Date(seconds * 1000))
+const at = adminWhen
 // Read once when the page opens: ages that drift by a day in a tab left open overnight are fine
 // here, and a reload brings them up to date.
 const now = Math.floor(Date.now() / 1000)
@@ -150,7 +138,7 @@ const link = (r: Waiting) =>
     </div>
 
     <div v-if="loading" class="space-y-3">
-      <span class="sr-only" role="status">{{ t('forms.fill.loading') }}</span>
+      <span class="sr-only" role="status">{{ t('forms.responses.queue.loading') }}</span>
       <USkeleton class="h-10 w-80 max-w-full" />
       <USkeleton class="h-64 w-full rounded-(--radius-note)" />
     </div>
@@ -158,9 +146,17 @@ const link = (r: Waiting) =>
       v-else-if="error"
       color="error"
       variant="subtle"
-      :title="t(`forms.builder.refusals.${refusal === 'forbidden' ? 'forbidden' : 'failed'}`)"
+      :title="
+        t(
+          `forms.builder.refusals.${refusal === 'forbidden' || refusal === 'signed_out' ? refusal : 'failed'}`,
+        )
+      "
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else #actions>
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
