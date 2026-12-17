@@ -31,9 +31,7 @@ const base = computed(() =>
            the first to take the focus. Escape stays too. -->
       <UButton
         class="w-full justify-center sm:w-auto"
-        :label="
-          t(kind === 'unsaved' ? 'admin.leave_confirm.stay' : 'forms.fill.leave_confirm.stay')
-        "
+        :label="t(`${base}.stay`)"
         @click="emit('close', false)"
       />
       <UButton

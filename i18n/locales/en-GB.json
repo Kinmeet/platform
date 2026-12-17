@@ -67,8 +67,11 @@
     "turnstile": {
       "notice": "A Cloudflare spam check runs when you press Send. It's the only outside script on this site.",
       "interactive": "One more step: tick the spam check box below to send.",
-      "unavailable": "The spam check couldn't load, so this form can't be sent at the moment. Your answers are still here. Check your connection, then reload the page.",
-      "failed": "The spam check didn't work that time. Your answers are still here. Please try sending again."
+      "unavailable": "The spam check couldn't load, so this form can't be sent yet. Your answers are still here. Check your connection, then press Try the spam check again.",
+      "failed": "The spam check didn't work that time. Your answers are still here. Try sending again.",
+      "retry": "Try the spam check again",
+      "retrying": "Trying the spam check again.",
+      "ready": "The spam check is ready. You can send now."
     },
     "fill": {
       "step": "Step {n} of {count}",
@@ -85,7 +88,7 @@
       "fix_item": "{question}: {message}",
       "fix_item_entry": "Entry {n}, {question}: {message}",
       "choose": "Choose",
-      "other": "Please tell us what",
+      "other": "Tell us what",
       "other_option": "Something else",
       "yes": "Yes",
       "no": "No",
@@ -98,6 +101,7 @@
       "entry": "Entry {n}",
       "add_entry": "Add another",
       "remove_entry": "Remove entry {n}",
+      "entries_full": "You've added the most you can ({max}).",
       "untitled": "Untitled question",
       "page_n": "Page {n}",
       "email": "Your email address",
@@ -105,9 +109,9 @@
       "not_here": "This question can't be answered here yet.",
       "address": {
         "line1": "Address line 1",
-        "line2": "Address line 2",
+        "line2": "Address line 2 (optional)",
         "town": "Town or city",
-        "county": "County",
+        "county": "County (optional)",
         "postcode": "Postcode"
       },
       "language": "Language",
@@ -121,6 +125,7 @@
       "language_confirm": {
         "title": "Change the language?",
         "body": "Changing the language starts the form again. What you've filled in won't be kept.",
+        "stay": "Keep this language",
         "leave": "Change and start again"
       },
       "noscript": "This form needs JavaScript to work. Please turn it on, or come back in a browser that has it.",
@@ -132,11 +137,14 @@
       "unavailable_title": "We couldn't load this form",
       "unavailable": "Something went wrong on our side. Please try again in a few minutes.",
       "try_again": "Try again",
-      "version_changed": "This form changed while you were filling it in. Your answers are still here. Reload the page to see the new version, then check your answers and send again.",
+      "version_changed": "This form changed while you were filling it in. Your answers are still here. Press Reload the form to get the new version, then check your answers and send again.",
       "reload": "Reload the form",
+      "reloaded": "This is the new version of the form. Check your answers, then send them again.",
       "rate_limited": "That's a lot of sends in a short time. Please wait a minute, then try again. Your answers are still here.",
       "failed": "That didn't send. Your answers are still here. Check your connection, then try again.",
-      "full": "Sorry, this form filled up while you were answering it, so your answers weren't sent.",
+      "send_unavailable": "Something went wrong on our side, so your answers weren't sent. They're still here. Try again in a few minutes.",
+      "full": "This form filled up while you were answering it, so your answers weren't sent.",
+      "send_closed": "This form closed while you were answering it, so your answers weren't sent.",
       "link_new_tab": "{label} (opens in a new tab)",
       "review": {
         "title": "Check and send",
@@ -149,15 +157,18 @@
     },
     "issues": {
       "required": "Answer this question.",
+      "required_choice": "Choose an answer.",
+      "required_consent": "Tick the box to go on.",
       "type": "This answer isn't the kind this question takes.",
       "type_email": "Enter an email address, like name{'@'}example.com.",
-      "type_phone": "Enter a phone number.",
+      "type_phone": "Enter a phone number, like 01632 960 001.",
       "type_url": "Enter a web address, like https://example.com.",
       "type_number": "Enter a number.",
       "type_money": "Enter an amount of money.",
       "type_date": "Enter a date.",
       "type_time": "Enter a time.",
       "type_datetime": "Enter a date and a time.",
+      "type_address": "Enter the first line of the address, the town or city, and the postcode.",
       "type_consent": "Tick the box to go on.",
       "type_rating": "Choose a rating.",
       "type_scale": "Choose a number on the scale.",
@@ -167,6 +178,14 @@
       "maxEntries": "You can add up to {max}.",
       "minLength": "Write at least {min} characters.",
       "maxLength": "Keep it to {max} characters or fewer.",
+      "maxLength_part": {
+        "line1": "Keep address line 1 to {max} characters or fewer.",
+        "line2": "Keep address line 2 to {max} characters or fewer.",
+        "town": "Keep the town or city to {max} characters or fewer.",
+        "county": "Keep the county to {max} characters or fewer.",
+        "postcode": "Keep the postcode to {max} characters or fewer.",
+        "country": "Keep the country to {max} characters or fewer."
+      },
       "server": "Check this answer and try again.",
       "min": "This must be at least {min}.",
       "max": "This must be no more than {max}.",
@@ -2315,9 +2334,9 @@
       "address_not_allowed": "Sign in with your own Kinmeet mail address, the one with your name before the {'@'}.",
       "no_role": "Your account doesn't have a role here yet. Ask the secretary if you think it should.",
       "passkey_required": "To do this, confirm it's you with your passkey. A password isn't enough for this step.",
-      "expired": "Signing in took too long, or was started in another browser. Please try again.",
-      "refused": "Kinmeet mail didn't confirm who you are. Please try again.",
-      "unavailable": "Kinmeet mail can't be reached just now. Please try again in a few minutes."
+      "expired": "Signing in took too long, or was started in another browser. Try again.",
+      "refused": "Kinmeet mail didn't confirm who you are. Try again.",
+      "unavailable": "Kinmeet mail can't be reached just now. Try again in a few minutes."
     },
     "tryAgain": "Try again",
     "or": "or",
@@ -2326,7 +2345,8 @@
       "button": "Sign in with your passkey",
       "recovered": "Your passkeys were replaced using a recovery link. If you didn't do this, tell the secretary straight away.",
       "continue": "Continue",
-      "noPasskey": "No passkey yet? Ask the secretary for a passkey link."
+      "noPasskey": "No passkey yet? Ask the secretary for a passkey link.",
+      "noPasskeyHere": "We didn't get a passkey. If you cancelled, try again. If this device has no Kinmeet passkey, use the device you set it up on, or another way to sign in below."
     },
     "mail": {
       "heading": "Signing in through Kinmeet mail",
@@ -2339,24 +2359,25 @@
       "label": "Your email address",
       "hint": "Use the address you gave when you signed up to help.",
       "button": "Email me a link",
-      "sent": "If that address can sign in here, we have sent it a link. It works once, for 15 minutes. Check your inbox, and your spam folder too.",
+      "sent": "If that address can sign in here, we've sent it a link. It works once, for {minutes} minutes. Check your inbox, and your spam folder too.",
       "problem": {
-        "bad_request": "Enter your whole email address.",
-        "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-        "unavailable": "We can't send sign-in links just now. Please try again later.",
-        "failed": "Something went wrong. Please try again."
+        "bad_request": "Enter your whole email address, like name{'@'}example.com.",
+        "rate_limited": "There have been too many attempts. Wait a minute and try again.",
+        "unavailable": "We can't send sign-in links just now. Try again later.",
+        "failed": "Something went wrong. Try again."
       }
     }
   },
   "passkey": {
     "problem": {
-      "expired": "That took too long. Please try again.",
-      "cancelled": "That was cancelled. You can try again when you are ready.",
+      "expired": "That took too long. Try again.",
+      "cancelled": "That was cancelled. You can try again when you're ready.",
+      "no_passkey": "We didn't get a passkey. If you cancelled, try again. If this device has no Kinmeet passkey, use the device you set it up on.",
       "not_supported": "This browser can't use passkeys. Try an up-to-date browser, or another device.",
-      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-      "unavailable": "Passkeys aren't available here just now. Please try again in a few minutes.",
-      "failed": "Something went wrong. Please try again.",
-      "signed_out": "You have been signed out. Please sign in again.",
+      "rate_limited": "There have been too many attempts. Wait a minute and try again.",
+      "unavailable": "Passkeys aren't available here just now. Try again in a few minutes.",
+      "failed": "Something went wrong. Try again.",
+      "signed_out": "You've been signed out. Sign in again.",
       "cannot_sign_in": "This account can't sign in at the moment. If you think this is wrong, ask the secretary.",
       "passkey_refused": "That passkey doesn't work here. Try the passkey you set up for Kinmeet, or ask the secretary for a passkey link.",
       "no_role": "Your account doesn't have a role here yet. Ask the secretary if you think it should.",
@@ -2366,7 +2387,7 @@
       "already_enrolled": "You already have a passkey here. Use it to sign in.",
       "not_fresh": "To keep your account safe, confirm it's you with Kinmeet mail first, then come back to this page.",
       "not_matched": "There's no account here for your Kinmeet address yet. Once someone who looks after people adds one with your Kinmeet address, come back and set up your passkey.",
-      "not_a_mail_session": "You already sign in here with a passkey, so there is nothing to set up."
+      "not_a_mail_session": "You already sign in here with a passkey, so there's nothing to set up."
     },
     "enrol": {
       "title": "Set up your passkey",
@@ -2374,7 +2395,7 @@
       "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
       "button": "Set up a passkey",
       "done": "Your passkey is ready. Sign in with it now.",
-      "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you have been signed out everywhere. Sign in with the new passkey now.",
+      "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you've been signed out everywhere. Sign in with the new passkey now.",
       "signIn": "Go to sign in"
     },
     "confirm": {
@@ -2385,7 +2406,7 @@
     },
     "switchOver": {
       "title": "Set up a passkey",
-      "intro": "Soon you will sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you are ready. If your Kinmeet mail sign-in is more than 5 minutes old, we'll take you to Kinmeet mail to confirm it's you, then bring you back here.",
+      "intro": "Soon you'll sign in to the admin pages with a passkey on this site, instead of through Kinmeet mail. Set one up now, so you're ready. If your Kinmeet mail sign-in is more than 5 minutes old, we'll take you to Kinmeet mail to confirm it's you, then bring you back here.",
       "button": "Set up a passkey",
       "addYourself": "Add your own account on the People page.",
       "done": "Your passkey is ready. Next time, sign in with your passkey."
@@ -2403,6 +2424,7 @@
   "oauth": {
     "blocked": {
       "title": "You can't sign in to this app",
+      "titleUnavailable": "Signing in to apps isn't working just now",
       "reasons": {
         "client_not_allowed": "Your Kinmeet account isn't one of the accounts this app is for. If you think it should be, ask the secretary.",
         "account_disabled": "This account can't sign in at the moment. If you think this is wrong, ask the secretary.",
@@ -2410,7 +2432,7 @@
         "unknown_client": "The app that sent you here isn't registered with Kinmeet. Go back to the app and tell whoever runs it.",
         "bad_redirect": "The app that sent you here asked to send you back to an address it hasn't registered, so we stopped. Go back to the app and tell whoever runs it.",
         "invalid_request": "The app that sent you here made a request we can't accept. Go back to the app and tell whoever runs it.",
-        "unavailable": "Signing in to apps isn't available just now. Please try again in a few minutes."
+        "unavailable": "Something on our side isn't working. Try again in a few minutes."
       },
       "other_account": "Sign in with a different account",
       "home": "Go to the Kinmeet home page"
@@ -2423,25 +2445,27 @@
   },
   "signInLink": {
     "title": "Sign in with your link",
-    "intro": "Press the button to finish signing in. The link works once, for 15 minutes.",
+    "intro": "Press the button to finish signing in. The link works once, for {minutes} minutes.",
     "button": "Sign in",
     "problem": {
       "link_missing": "This page needs the whole link from your email. Open the link again, exactly as you received it.",
       "link_expired": "This link has expired or has already been used. Ask for a new one on the sign-in page.",
       "cannot_sign_in": "This account can't sign in at the moment. If you think this is wrong, ask your group's organiser.",
       "no_role": "Your account doesn't have a role here yet. Ask your group's organiser if you think it should.",
-      "rate_limited": "There have been too many attempts. Please wait a minute and try again.",
-      "unavailable": "Signing in isn't available here just now. Please try again in a few minutes.",
-      "failed": "Something went wrong. Please try again."
+      "rate_limited": "There have been too many attempts. Wait a minute and try again.",
+      "unavailable": "Signing in isn't available here just now. Try again in a few minutes.",
+      "failed": "Something went wrong. Try again."
     },
-    "again": "Ask for a new link"
+    "again": "Ask for a new link",
+    "noscript": "Signing in with this link needs JavaScript. Turn it on in your browser, then open the link from your email again.",
+    "noscriptLink": "Go to the sign-in page"
   },
   "email": {
     "signInLink": {
       "subject": "Your link to sign in to Kinmeet",
       "greeting": "Hello,",
       "intro": "Here is your link to sign in to Kinmeet:",
-      "expiry": "It works once, for 15 minutes.",
+      "expiry": "It works once, for {minutes} minutes.",
       "ignore": "If you didn't ask for this, you can ignore this email. Nobody can sign in without the link.",
       "noReply": "Replies to this address aren't read."
     },

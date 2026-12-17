@@ -3,7 +3,14 @@
 // checks and the server stores: an option's id for a choice, whole pence for money, a calendar
 // date for a date. The builder's preview and the live form draw the same component. Question
 // types no P3 purpose allows yet (files, records) say they can't be answered here.
-import { OTHER, textLimit, type Address, type Question, type Value } from '#shared/forms/engine'
+import {
+  OTHER,
+  OTHER_MAX,
+  textLimit,
+  type Address,
+  type Question,
+  type Value,
+} from '#shared/forms/engine'
 
 const props = defineProps<{
   question: Question
@@ -67,34 +74,47 @@ const text = computed({
 })
 // A long answer says its limit under the hint and counts what's left near it, as before the
 // engine (Robin, #158 and #159; #323). The engine says what the limit is, so the number people
-// are told is the one they're checked against.
-const limit = computed(() => (q.value.type === 'text.long' ? textLimit(q.value) : undefined))
+// are told is the one they're checked against. A short answer and an "Other" box count the same
+// way, without the line under the hint, so a limit is never news at Continue.
+const limit = computed(() => textLimit(q.value))
 const limitText = computed(() =>
-  limit.value === undefined ? undefined : t('forms.fill.count_limit', { max: limit.value }),
+  q.value.type === 'text.long' && limit.value !== undefined
+    ? t('forms.fill.count_limit', { max: limit.value })
+    : undefined,
 )
 // What the field's description says, so the control is described by it; the slot draws it.
 const description = computed(
   () => [q.value.help, limitText.value].filter(Boolean).join(' ') || undefined,
 )
-const left = computed(() => (limit.value ?? 0) - text.value.length)
-// Spoken and shown only in the last tenth, so typing isn't interrupted.
-const count = computed(() => {
-  if (limit.value === undefined || left.value > Math.ceil(limit.value / 10)) return ''
-  return left.value >= 0
-    ? t('forms.fill.count_left', { count: left.value }, left.value)
-    : t('forms.fill.count_over', { count: -left.value }, -left.value)
-})
 // The status changes once typing pauses, so a screen reader says one count per pause instead of
 // one per key. Leaving the last tenth clears it straight away.
 const COUNT_PAUSE_MS = 750
-const spoken = ref('')
-let pause: ReturnType<typeof setTimeout> | undefined
-watch(count, (value) => {
-  clearTimeout(pause)
-  if (value === '') spoken.value = ''
-  else pause = setTimeout(() => (spoken.value = value), COUNT_PAUSE_MS)
-})
-onBeforeUnmount(() => clearTimeout(pause))
+const pauses = new Set<ReturnType<typeof setTimeout>>()
+/** What's left of `max`, spoken and shown only in the last tenth, so typing isn't interrupted. */
+function counter(max: () => number | undefined, value: () => string) {
+  const count = computed(() => {
+    const most = max()
+    if (most === undefined) return ''
+    const left = most - value().length
+    if (left > Math.ceil(most / 10)) return ''
+    return left >= 0
+      ? t('forms.fill.count_left', { count: left }, left)
+      : t('forms.fill.count_over', { count: -left }, -left)
+  })
+  const spoken = ref('')
+  let pause: ReturnType<typeof setTimeout> | undefined
+  watch(count, (now) => {
+    if (pause) pauses.delete(pause)
+    clearTimeout(pause)
+    if (now === '') spoken.value = ''
+    else {
+      pause = setTimeout(() => (spoken.value = now), COUNT_PAUSE_MS)
+      pauses.add(pause)
+    }
+  })
+  return spoken
+}
+onBeforeUnmount(() => pauses.forEach(clearTimeout))
 const list = computed({
   get: () => (Array.isArray(model.value) ? (model.value as string[]) : []),
   set: (v: string[]) => {
@@ -102,6 +122,14 @@ const list = computed({
   },
 })
 const otherChosen = computed(() => model.value === OTHER || list.value.includes(OTHER))
+const spoken = counter(
+  () => limit.value,
+  () => text.value,
+)
+const otherSpoken = counter(
+  () => OTHER_MAX,
+  () => props.other ?? '',
+)
 const number = computed({
   get: () => (typeof model.value === 'number' ? model.value : undefined),
   set: (v: number | null | undefined) => {
@@ -178,6 +206,8 @@ function setAddress(key: keyof Address, value: string) {
   const next = { ...address.value, [key]: value || undefined }
   model.value = Object.values(next).some(Boolean) ? (next as Address) : undefined
 }
+// A community name may be written in lower case on purpose, so only names get capitals.
+const NAMES: readonly string[] = ['name', 'given-name', 'family-name']
 const ADDRESS: (keyof Address)[] = ['line1', 'line2', 'town', 'county', 'postcode']
 const AUTOCOMPLETE: Record<string, string> = {
   line1: 'address-line1',
@@ -187,11 +217,19 @@ const AUTOCOMPLETE: Record<string, string> = {
   postcode: 'postal-code',
 }
 
-// Dates and times are typed with the browser's own controls, which give ISO values.
-const datePart = computed(() => text.value.slice(0, 10))
-const timePart = computed(() => text.value.slice(11, 16))
+// Dates and times are typed with the browser's own controls, which give ISO values. Either part
+// may come first. Only both together make an answer; one on its own is kept as it is, so it is
+// never taken for midnight or lost when the other is typed, and the engine says a date and a
+// time are both needed ("2026-12-20" or "T18:30").
+const datePart = computed(() =>
+  /^\d{4}-\d{2}-\d{2}/.test(text.value) ? text.value.slice(0, 10) : '',
+)
+const timePart = computed(() => {
+  const at = text.value.indexOf('T')
+  return at === -1 ? '' : text.value.slice(at + 1, at + 6)
+})
 const setDateTime = (date: string, time: string) => {
-  text.value = date ? `${date}T${time || '00:00'}` : ''
+  text.value = date && time ? `${date}T${time}` : date || (time ? `T${time}` : '')
 }
 
 // A grouped question draws its own fieldset, so the hint and the error sit under the question and
@@ -295,12 +333,15 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
           :ui="invalidUi"
           :model-value="address[part] ?? ''"
           :autocomplete="AUTOCOMPLETE[part]"
+          :autocapitalize="part === 'postcode' ? 'characters' : undefined"
+          :spellcheck="part === 'postcode' ? 'false' : undefined"
           @update:model-value="setAddress(part, String($event))"
         />
       </div>
     </div>
     <URadioGroup
       v-else-if="q.type === 'choice.single'"
+      :required="required"
       :aria-labelledby="legendId"
       :aria-describedby="describedBy"
       :aria-invalid="error ? 'true' : undefined"
@@ -328,6 +369,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </UCheckboxGroup>
     <URadioGroup
       v-else-if="q.type === 'yesno'"
+      :required="required"
       :aria-labelledby="legendId"
       :aria-describedby="describedBy"
       :aria-invalid="error ? 'true' : undefined"
@@ -361,6 +403,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </UCheckbox>
     <URadioGroup
       v-else
+      :required="required"
       :aria-labelledby="legendId"
       :aria-describedby="describedBy"
       :aria-invalid="error ? 'true' : undefined"
@@ -388,6 +431,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
         :aria-labelledby="`${uid}-other-label ${uid}-other-name`"
         @update:model-value="emit('update:other', String($event))"
       />
+      <p class="forms-question__count" role="status">{{ otherSpoken }}</p>
     </div>
   </fieldset>
   <!-- One control: its label, then the hint (the field's description, above the control), then
@@ -408,7 +452,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <template v-if="q.type !== 'consent'" #label>
       <span :lang="nameLang">{{ name }}</span>
     </template>
-    <template v-if="q.type !== 'consent' && (q.help || limit)" #description>
+    <template v-if="q.type !== 'consent' && (q.help || limitText)" #description>
       <span v-if="q.help" class="block" :lang="textLang">{{ q.help }}</span>
       <span v-if="limitText" class="block">{{ limitText }}</span>
     </template>
@@ -427,13 +471,18 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
         </i18n-t>
       </a>
     </p>
-    <UInput
-      v-if="q.type === 'text.short'"
-      v-model="text"
-      :autocomplete="q.autocomplete"
-      class="w-full"
-      :ui="invalidUi"
-    />
+    <template v-if="q.type === 'text.short'">
+      <!-- A name is spelt as it is, so no red underline; a full name starts each word with a capital. -->
+      <UInput
+        v-model="text"
+        :autocomplete="q.autocomplete"
+        :spellcheck="q.autocomplete ? 'false' : undefined"
+        :autocapitalize="q.autocomplete && NAMES.includes(q.autocomplete) ? 'words' : undefined"
+        class="w-full"
+        :ui="invalidUi"
+      />
+      <p class="forms-question__count" role="status">{{ spoken }}</p>
+    </template>
     <template v-else-if="q.type === 'text.long'">
       <!-- Five lines and resizable, as before the engine (#323). -->
       <UTextarea
@@ -451,6 +500,8 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       type="email"
       inputmode="email"
       autocomplete="email"
+      spellcheck="false"
+      autocapitalize="none"
       :ui="invalidUi"
     />
     <UInput
@@ -475,6 +526,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       v-model="pounds"
       class="w-40"
       :step="0.01"
+      :increment="false"
+      :decrement="false"
+      inputmode="decimal"
       :format-options="{ style: 'currency', currency: 'GBP' }"
       :ui="invalidUi"
     />
@@ -576,6 +630,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
         :aria-labelledby="`${uid}-other-label ${uid}-other-name`"
         @update:model-value="emit('update:other', String($event))"
       />
+      <p class="forms-question__count" role="status">{{ otherSpoken }}</p>
     </div>
   </UFormField>
 </template>

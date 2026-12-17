@@ -12,8 +12,18 @@ import type {
 } from '@simplewebauthn/browser'
 import { refusalOf } from './useFormDraft'
 
-/** Codes for what went wrong in the browser rather than on the server. */
-export type BrowserPasskeyCode = 'not_supported' | 'cancelled' | 'already_on_device' | 'failed'
+/**
+ * Codes for what went wrong in the browser rather than on the server. When
+ * signing in or confirming, the browser gives the same `NotAllowedError`
+ * whether the person cancelled or the device has no passkey for Kinmeet, so
+ * that is `no_passkey`, worded to cover both. When setting one up, it can
+ * only be `cancelled` (or a timeout).
+ */
+export type BrowserPasskeyCode =
+  'not_supported' | 'cancelled' | 'no_passkey' | 'already_on_device' | 'failed'
+
+/** Codes that ask the person to try again, rather than say something is wrong. */
+export const TRY_AGAIN_CODES: ReadonlySet<string> = new Set(['cancelled', 'no_passkey'])
 
 export class PasskeyFailure extends Error {
   constructor(
@@ -26,7 +36,7 @@ export class PasskeyFailure extends Error {
   }
 }
 
-function failureOf(error: unknown): PasskeyFailure {
+function failureOf(error: unknown, ceremony: 'assertion' | 'enrolment'): PasskeyFailure {
   if (error instanceof PasskeyFailure) return error
   const server = refusalOf(error)
   if (server) {
@@ -41,6 +51,9 @@ function failureOf(error: unknown): PasskeyFailure {
   const code = (error as { code?: unknown })?.code
   if (code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED') {
     return new PasskeyFailure('already_on_device')
+  }
+  if (name === 'NotAllowedError' && ceremony === 'assertion') {
+    return new PasskeyFailure('no_passkey')
   }
   if (name === 'NotAllowedError' || name === 'AbortError' || code === 'ERROR_CEREMONY_ABORTED') {
     return new PasskeyFailure('cancelled')
@@ -80,7 +93,7 @@ export async function passkeyAssertion(
     const response = await startAuthentication({ optionsJSON: options })
     return await post(`${base}/finish`, { response, next })
   } catch (error) {
-    throw failureOf(error)
+    throw failureOf(error, 'assertion')
   }
 }
 
@@ -104,6 +117,6 @@ export async function passkeyEnrolment<T>(
     const response = await startRegistration({ optionsJSON: options })
     return await post<T>(`${base}/finish`, { ...extra, response })
   } catch (error) {
-    throw failureOf(error)
+    throw failureOf(error, 'enrolment')
   }
 }

@@ -45,7 +45,11 @@ const props = defineProps<{
   /** The page's own heading once the answers are sent, in place of the general one (#323). */
   sentTitle?: string
 }>()
-const emit = defineEmits<{ ended: [ending: Ending | 'sent' | null] }>()
+const emit = defineEmits<{
+  ended: [ending: Ending | 'sent' | null]
+  /** The server turned answers down, but none of them is on a page the form can show. */
+  unplaced: []
+}>()
 const answers = defineModel<Answers>({ default: () => ({}) })
 const { t, locale } = useI18n()
 
@@ -103,6 +107,17 @@ const stepAt = computed(() =>
   reviewing.value ? stepRoute.value.length : stepRoute.value.indexOf(pageId.value),
 )
 const stepCount = computed(() => stepRoute.value.length + (reviewStep.value ? 1 : 0))
+/** Pages the person has gone on from, so Back doesn't show them as not started again. */
+const passed = ref(new Set<string>())
+// A page that an earlier change has left with something to answer isn't done any more.
+const stepsDone = computed(() =>
+  stepRoute.value.flatMap((id, index) =>
+    passed.value.has(id) &&
+    !Object.keys(issuesOnPage(props.definition, evaluation.value, id)).length
+      ? [index]
+      : [],
+  ),
+)
 type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
 // after midnight, say). Shown against their questions in our own words until anything changes.
@@ -170,9 +185,17 @@ async function deliver(): Promise<boolean> {
   }
   if (typeof result === 'boolean') return result
   const found = Object.keys(result.issues).filter((path) => pageOf(path) !== undefined)
-  refused.value = Object.fromEntries(found.map((path) => [path, [{ rule: 'server' }]]))
+  // Our own words for the rule the server named, where we have them (#331).
+  refused.value = Object.fromEntries(
+    found.map((path) => [
+      path,
+      [serverIssue(result.issues[path]?.[0], askedAt(path).question, props.context.today)],
+    ]),
+  )
   const first = found[0] ? pageOf(found[0]) : undefined
-  if (first) {
+  // Nothing to show against a question, so the page says sending failed instead of nothing.
+  if (!first) emit('unplaced')
+  else {
     reviewing.value = false
     pageId.value = first
     checked.value = true
@@ -194,6 +217,7 @@ async function next() {
     return
   }
   const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
+  passed.value = new Set(passed.value).add(pageId.value)
   if ('page' in step) return go(() => (pageId.value = step.page))
   if ('review' in step)
     return go(() => {
@@ -283,12 +307,14 @@ function toAnswer(path: string) {
 }
 // Back from "check and send" is the last page, where the person was.
 const back = () =>
+  !sending.value &&
   go(() => {
     if (reviewing.value) reviewing.value = false
     else pageId.value = evaluation.value.route[at.value - 1]!
   })
 /** "Change" on the check step: back to that page. Continue then goes on through the route. */
 const change = (target: string) =>
+  !sending.value &&
   go(() => {
     reviewing.value = false
     pageId.value = target
@@ -297,6 +323,7 @@ const change = (target: string) =>
 function restart() {
   return go(() => {
     answers.value = {}
+    passed.value = new Set()
     ended.value = null
     reviewing.value = false
     const first = props.definition.pages[0]!.id
@@ -307,7 +334,9 @@ function restart() {
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
 const leaveEnding = () => go(() => (ended.value = null))
-defineExpose({ restart })
+/** Moves focus to the page's heading, as moving page does. */
+const focusHeading = () => heading.value?.focus()
+defineExpose({ restart, focusHeading })
 
 const set = (id: string, value: Value | Entry[]) => {
   answers.value = { ...answers.value, [id]: value }
@@ -413,11 +442,14 @@ const headingClass = computed(
         v-if="!ended && stepCount > 1"
         :titles="stepTitles"
         :at="stepAt"
+        :done="stepsDone"
         :text-lang="textLang"
         :ours="ourStep"
       />
     </div>
-    <div v-if="ended" key="ended" class="forms-fill__main forms-ended" role="status">
+    <!-- Its heading takes focus, which reads it, so it isn't a live region as well (it would be
+         read twice). -->
+    <div v-if="ended" key="ended" class="forms-fill__main forms-ended">
       <p v-if="stored && variant !== 'plain'" class="sticker">{{ t('forms.fill.sent_label') }}</p>
       <component
         :is="variant === 'steps' ? 'h1' : 'h2'"
@@ -517,7 +549,12 @@ const headingClass = computed(
             <h2 :id="`${headingId}-check-${index}`" :lang="part.title ? textLang : undefined">
               {{ titleOf(part.page) }}
             </h2>
-            <button type="button" class="forms-check__change" @click="change(part.page)">
+            <button
+              type="button"
+              class="forms-check__change"
+              :disabled="sending"
+              @click="change(part.page)"
+            >
               <span aria-hidden="true">{{ t('forms.fill.review.change') }}</span>
               <span class="sr-only">
                 <i18n-t keypath="forms.fill.review.change_label" scope="global">
@@ -649,8 +686,14 @@ const headingClass = computed(
               />
             </template>
           </fieldset>
+          <p
+            v-if="item.max !== undefined && entries(item).length >= item.max"
+            class="forms-question__hint"
+          >
+            {{ t('forms.fill.entries_full', { max: item.max }) }}
+          </p>
           <UButton
-            v-if="item.max === undefined || entries(item).length < item.max"
+            v-else
             :id="`add-${item.id}`"
             type="button"
             :label="t('forms.fill.add_entry')"
@@ -664,7 +707,6 @@ const headingClass = computed(
       <dl
         v-if="!reviewing && calculated.length"
         class="divide-y divide-default rounded-lg bg-elevated/50 px-3 text-sm"
-        aria-live="polite"
       >
         <div v-for="c in calculated" :key="c.id" class="flex justify-between gap-4 py-2">
           <dt class="text-muted" :lang="textLang">{{ c.name }}</dt>
@@ -678,11 +720,13 @@ const headingClass = computed(
       <div class="forms-fill__actions">
         <UButton
           :label="
-            last
-              ? (definition.presentation?.submitLabel ?? t('forms.fill.send'))
-              : t('forms.fill.continue')
+            sending
+              ? t('forms.fill.sending')
+              : last
+                ? (definition.presentation?.submitLabel ?? t('forms.fill.send'))
+                : t('forms.fill.continue')
           "
-          :lang="last && definition.presentation?.submitLabel ? textLang : undefined"
+          :lang="!sending && last && definition.presentation?.submitLabel ? textLang : undefined"
           size="lg"
           class="justify-center"
           type="submit"
@@ -694,6 +738,7 @@ const headingClass = computed(
           class="justify-center"
           :label="t('forms.fill.back')"
           variant="ghost"
+          :disabled="sending"
           @click="back"
         />
       </div>
