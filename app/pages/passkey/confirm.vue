@@ -5,12 +5,19 @@
 // `?next=`; the server checks that address again before going back to it.
 // If the session has ended, the button is swapped for a way to sign in
 // again, and focus moves to it.
-import { AFTER_CEREMONY, PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
+import {
+  AFTER_CEREMONY,
+  PasskeyFailure,
+  TRY_AGAIN_CODES,
+  passkeyAssertion,
+} from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 const route = useRoute()
 const next = computed(() => (typeof route.query.next === 'string' ? route.query.next : '/admin'))
 const back = computed(() => (/^\/admin(\/|$)/.test(next.value) ? next.value : '/admin'))
+// Signing in again comes back to the same place; the server checks `next` again.
+const signInAgain = computed(() => `/sign-in?${new URLSearchParams({ next: next.value })}`)
 
 const busy = ref(false)
 const failure = ref<string | null>(null)
@@ -38,18 +45,19 @@ useHead({ title: () => t('passkey.confirm.title') })
 <template>
   <SignInShell :title="t('passkey.confirm.title')" :intro="t('passkey.confirm.intro')">
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
+      <!-- No passkey given, or cancelled: a nudge to try again, not an error. -->
       <UAlert
         v-if="failure"
-        color="error"
+        :color="TRY_AGAIN_CODES.has(failure) ? 'warning' : 'error'"
         variant="subtle"
-        icon="i-lucide-circle-alert"
+        :icon="TRY_AGAIN_CODES.has(failure) ? 'i-lucide-info' : 'i-lucide-circle-alert'"
         :title="t(`passkey.problem.${failure}`)"
       />
     </div>
     <UButton
       v-if="failure === 'signed_out'"
       id="passkey-next"
-      to="/sign-in"
+      :to="signInAgain"
       block
       size="lg"
       :label="t('passkey.enrol.signIn')"

@@ -137,9 +137,28 @@ describe('the sign-in page', () => {
     await press(page)
     expect(alertText(page)).toContain("can't use passkeys")
     browser.supported = true
-    browser.refuse = { name: 'NotAllowedError' }
+    browser.refuse = { name: 'AbortError' }
     await press(page)
     expect(alertText(page)).toContain('cancelled')
+  })
+
+  // The browser says `NotAllowedError` both when the person cancels and when this device has no
+  // Kinmeet passkey, so the words cover both, point to the other ways in, and aren't an error.
+  it('says what to do when no passkey came back, as a nudge rather than an error', async () => {
+    browser.refuse = { name: 'NotAllowedError' }
+    const page = await mount(SignIn, '/sign-in')
+    await press(page)
+    expect(alertText(page)).toBe(
+      "We didn't get a passkey. If you cancelled, try again. If this device has no Kinmeet passkey, use the device you set it up on, or another way to sign in below.",
+    )
+    const alert = page.get('[role="alert"] [data-slot="root"]')
+    expect(alert.classes().join(' ')).toContain('warning')
+    expect(alert.classes().join(' ')).not.toContain('error')
+    // The other ways in are still there below.
+    expect(page.text()).toContain('Email me a link')
+    expect(page.find('a[href^="/api/auth/sign-in"]').exists()).toBe(true)
+    await expectFocusOn(page, '#passkey-button')
+    expect(await a11y(page.element as Element)).toEqual([])
   })
 
   it('tells the person once when a recovery link replaced their passkeys', async () => {
@@ -237,8 +256,21 @@ describe('the passkey confirm page', () => {
     finish = { status: 401, body: { ok: false, error: 'signed_out' } }
     const page = await mount(Confirm, '/passkey/confirm?next=/admin/forms')
     await press(page)
+    expect(alertText(page)).toBe("You've been signed out. Sign in again.")
     expect(page.find('#passkey-button').exists()).toBe(false)
-    await expectFocusOn(page, 'a[href="/sign-in"]')
+    // Signing in again comes back here (the router writes the query plainly); the server checks
+    // `next` again.
+    await expectFocusOn(page, 'a[href="/sign-in?next=/admin/forms"]')
+  })
+
+  it('points to the device with the passkey when none came back, with no other way to offer', async () => {
+    browser.refuse = { name: 'NotAllowedError' }
+    const page = await mount(Confirm, '/passkey/confirm?next=/admin/forms')
+    await press(page)
+    expect(alertText(page)).toBe(
+      "We didn't get a passkey. If you cancelled, try again. If this device has no Kinmeet passkey, use the device you set it up on.",
+    )
+    expect(page.get('[role="alert"] [data-slot="root"]').classes().join(' ')).toContain('warning')
   })
 
   it('never offers to go back anywhere but an admin page', async () => {

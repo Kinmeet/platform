@@ -3,7 +3,13 @@
 // The answer is the same whether or not the address has an account, so the
 // page says the same thing too. Every message is announced, and focus moves
 // to it once the request is done.
+//
+// An empty box, or one without an address's shape (one `@`, with text on
+// both sides), is caught here before anything is sent: the problem shows on
+// the field and focus goes back to it. That checks the format only, so it
+// says nothing about who has an account. The server refuses the same.
 import { refusalOf } from '~/composables/useFormDraft'
+import { EMAIL_LINK_MINUTES, looksLikeEmailAddress } from '#shared/identity/email-links'
 
 const { t, te } = useI18n()
 
@@ -11,24 +17,41 @@ const address = ref('')
 const busy = ref(false)
 const sent = ref(false)
 const failure = ref<string | null>(null)
+/** The problem with what was typed, shown on the field rather than under the button. */
+const fieldProblem = ref<string | null>(null)
+
+async function showOnField() {
+  fieldProblem.value = t('signIn.email.problem.bad_request')
+  await focusFirst('email-link-address')
+}
 
 async function request() {
-  busy.value = true
   failure.value = null
   sent.value = false
+  const typed = address.value.trim()
+  if (!looksLikeEmailAddress(typed)) {
+    await showOnField()
+    return
+  }
+  fieldProblem.value = null
+  busy.value = true
   try {
     await $fetch('/api/auth/email-link/request', {
       method: 'POST',
-      body: { address: address.value.trim() },
+      body: { address: typed },
     })
     sent.value = true
   } catch (error) {
     const code = refusalOf(error) ?? 'failed'
+    if (code === 'bad_request') {
+      await showOnField()
+      return
+    }
     failure.value = te(`signIn.email.problem.${code}`) ? code : 'failed'
   } finally {
     busy.value = false
-    await focusFirst('email-link-announcement')
   }
+  await focusFirst('email-link-announcement')
 }
 </script>
 
@@ -39,7 +62,8 @@ async function request() {
     <form novalidate @submit.prevent="request">
       <UFormField
         :label="t('signIn.email.label')"
-        :help="t('signIn.email.hint')"
+        :help="fieldProblem ? undefined : t('signIn.email.hint')"
+        :error="fieldProblem ?? undefined"
         name="address"
         required
       >
@@ -51,6 +75,7 @@ async function request() {
           spellcheck="false"
           required
           class="w-full"
+          @update:model-value="fieldProblem = null"
         />
       </UFormField>
       <UButton
@@ -69,7 +94,7 @@ async function request() {
         color="success"
         variant="subtle"
         icon="i-lucide-mail-check"
-        :title="t('signIn.email.sent')"
+        :title="t('signIn.email.sent', { minutes: EMAIL_LINK_MINUTES })"
       />
       <UAlert
         v-if="failure"

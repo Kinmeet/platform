@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { looksLikeEmailAddress } from '../../../../shared/identity/email-links'
 import { requestEmailLink } from '../../../identity/email-links'
 import { getPerson, readPerson } from '../../../identity/people'
 import { siteOriginOf } from '../../../utils/auth/flow'
@@ -24,11 +25,16 @@ export const EMAIL_LINK_MIN_RESPONSE_MS = 400
  * helps Kinmeet. The per-person limit gives that same answer too. Only the
  * per-network limit, which never depends on the address, answers 429.
  *
+ * Something that isn't shaped like an address (one `@`, with text on both
+ * sides) is refused as `bad_request`, as the page refuses it before sending.
+ * That is a check of the format only, so it says nothing about who has an
+ * account.
+ *
  * Without the mailer (no `SIGN_IN_EMAIL` binding or sender address) every
  * request answers 503 `unavailable`, for every address alike.
  */
 export default defineEmailLinkRoute(
-  z.object({ address: z.string().min(3).max(254) }).strict(),
+  z.object({ address: z.string().min(3).max(254).refine(looksLikeEmailAddress) }).strict(),
   async (ctx, body) => {
     const started = Date.now()
     const mailer = signInMailer(ctx.env)

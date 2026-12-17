@@ -133,3 +133,19 @@ test('the sign-in buttons show their whole label on a narrow phone', async ({ pa
     expect(drawn).toEqual({ overflow: 'clip', cut: false, underline: 'none', inside: true })
   }
 })
+
+// The email link's token is after `#`, so only the browser can read it. Until it has, the page
+// the server sent must not offer "Ask for a new link", or a quick tap leaves a working link
+// unused. Scripts are off here, so this is the page as it arrives.
+test('the email link page offers no new link before it has read the link', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto(`/sign-in-link#${'made-up-email-link-token-'.padEnd(43, 'x')}`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sign in with your link')
+  await expect(page.getByRole('link', { name: 'Ask for a new link' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  await context.close()
+})
