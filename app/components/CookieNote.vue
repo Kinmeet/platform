@@ -2,11 +2,12 @@
 // A light-hearted cookie note on public pages (#366). The site sets no
 // tracking cookies, so no consent banner is needed; the founder wanted one
 // anyway, to say so. It starts as a small "About cookies" button that rides in
-// the bottom corner while the page scrolls and comes to rest over the end of the
-// page, just above the footer (a sticky dock that takes no room,
-// cookie-note.css). Pressing it grows the button into the note; "Fair enough" puts it away for the visit. It never
-// takes focus on its own or blocks the page, and the footer never makes room
-// for it, so the footer stays the same size.
+// the bottom corner while the page scrolls and comes to rest over the end of
+// the page, just above the footer (a sticky dock that takes no room,
+// cookie-note.css). Pressing it grows the button into the note; "Fair enough"
+// puts it away for the visit. It never takes focus on its own or blocks the
+// page, and the footer never makes room for it, so the footer stays the same
+// size.
 //
 // Closing it is remembered in sessionStorage, never a cookie, so it lasts
 // until the tab is closed and leaves nothing behind on a shared device.
@@ -48,6 +49,7 @@ function measure() {
   const gap = parseFloat(getComputedStyle(element).bottom) || 0
   const space = `${Math.ceil(element.offsetHeight + gap)}px`
   document.documentElement.style.setProperty(SPACE_VAR, space)
+  // Once opened, the room stays (after hiding and "Fair enough" too), so the page never moves.
   if (open.value) document.documentElement.style.setProperty(ROOM_VAR, space)
 }
 
@@ -126,8 +128,6 @@ async function expand() {
 
 async function collapse() {
   await morph(false)
-  // Back to the button's room. "Fair enough" keeps the room instead, so the page stays still.
-  document.documentElement.style.removeProperty(ROOM_VAR)
   toggle.value?.focus({ preventScroll: true })
 }
 

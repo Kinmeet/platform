@@ -281,6 +281,18 @@ for (const viewport of [
       )
       expect(contentEnd).toBeLessThanOrEqual(cover.y)
       expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
+
+      // Hiding it again leaves the page where it was: the room stays.
+      const where = () =>
+        page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight])
+      await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight)
+        document.getElementById('cookie-note-panel')?.focus({ preventScroll: true })
+      })
+      const before = await where()
+      await page.keyboard.press('Escape')
+      await expect(toggle(page)).toBeFocused()
+      expect(await where()).toEqual(before)
     })
   })
 }
