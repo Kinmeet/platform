@@ -23,9 +23,18 @@
   outline: none;
 }
 
-/* Focus moves to the main region from the skip link; the page itself is not
-   a control. */
-.site__main:focus {
+/* Focus moves to the main region from the skip link, or from script after a page change when
+   the page has no heading; the page itself is not a control. #main covers every layout's main,
+   the sign-in layout's .sign-in-site__main and the admin's included. */
+.site__main:focus,
+#main:focus {
+  outline: none;
+}
+
+/* After a page change, focus moves from script to the new page's heading (focusPage in
+   utils/focus.ts). After a key press that focus counts as :focus-visible, but the heading is not
+   a control, so it draws no ring either. */
+#main h1[tabindex='-1']:focus {
   outline: none;
 }
 

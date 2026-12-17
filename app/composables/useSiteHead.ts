@@ -11,7 +11,8 @@ export function useSiteHead() {
       page ? t('site.title_pattern', { page, site: t('site.name') }) : t('site.name'),
     // A placeholder mark (public/favicon.svg), from our own origin, that the founder can swap.
     link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
-    // The page background, --colour-cream in tokens.css.
+    // The page background, --colour-cream in tokens.css. A literal, because the head is written
+    // before any CSS loads; tests/unit/app/theme-colour.test.ts keeps the two the same.
     meta: [{ name: 'theme-color', content: '#f7f3e8' }],
   })
   useSeoMeta({

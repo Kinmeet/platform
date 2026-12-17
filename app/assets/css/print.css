@@ -12,7 +12,9 @@
     --shadow-hero: none;
   }
 
-  /* Ways around the site, the cookie button and the wave above the footer. */
+  /* Ways around the site, the cookie button and the wave above the footer. The footer's actions
+     go on purpose, the source code link with them: like the volunteer sign-in, it's something to
+     press, not something to read on paper. */
   .skip-link,
   .site-nav,
   .cookie-note-dock,

@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { publicRoutes } from '../../shared/routes'
 import { SOURCE_CODE_URL } from '../../shared/site-nav'
 import { groupFormPath } from './group-form'
@@ -58,18 +58,25 @@ for (const route of publicRoutes) {
       )
       await expect(head.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website')
       await expect(head.locator('meta[property="og:locale"]')).toHaveAttribute('content', 'en_GB')
-      const title = (await page.title()).replace(/ – Kinmeet$/, '')
-      // Pages without their own Open Graph title (sign-in and passkey) have none at all.
       const ogTitle = head.locator('meta[property="og:title"]')
-      if (await ogTitle.count()) await expect(ogTitle).toHaveAttribute('content', title)
       const description = head.locator('meta[name="description"]')
       const ogDescription = head.locator('meta[property="og:description"]')
-      await expect(ogDescription).toHaveCount(await description.count())
-      if (await description.count()) {
-        const words = await description.getAttribute('content')
-        expect(words, 'no empty description').toBeTruthy()
-        await expect(ogDescription).toHaveAttribute('content', words!)
+      // The sign-in pages are for volunteers, not for sharing: they set a title only. Every
+      // other page sets its title and description with usePageHead, so one that forgets fails.
+      if (route.signIn) {
+        await expect(ogTitle).toHaveCount(0)
+        await expect(description).toHaveCount(0)
+        await expect(ogDescription).toHaveCount(0)
+        return
       }
+      const title = (await page.title()).replace(/ – Kinmeet$/, '')
+      await expect(ogTitle).toHaveCount(1)
+      await expect(ogTitle).toHaveAttribute('content', title)
+      await expect(description).toHaveCount(1)
+      const words = await description.getAttribute('content')
+      expect(words, 'no empty description').toBeTruthy()
+      await expect(ogDescription).toHaveCount(1)
+      await expect(ogDescription).toHaveAttribute('content', words!)
     })
 
     test('has no links in the header or footer to missing pages', async ({ page, request }) => {
@@ -220,20 +227,41 @@ test('a form with no introduction has no description at all', async ({ page }) =
   await expect(page.locator('head meta[property="og:title"]')).toHaveCount(1)
 })
 
-// After following a link to another public page, focus goes to the new page's main content, not
-// a link that has gone (A4), and the window stays at the top of the new page.
-test('moving to another page puts focus on its main content', async ({ page }) => {
+/** The focused element's outline, as the browser draws it. */
+const focusedOutline = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)
+
+// After following a link to another public page, focus goes to the new page's heading, so a
+// screen reader says where the person is, not a link that has gone (A4, as the admin does since
+// #372). It draws no ring round the heading, which isn't a control.
+test('moving to another page puts focus on its heading', async ({ page }) => {
   await page.goto('/')
   await waitForApp(page)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Roles' }).click()
   await expect(page).toHaveURL(/\/roles$/)
-  await expect(page.getByRole('main')).toBeFocused()
-  // From a link in the page itself, too.
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused()
+  expect(await focusedOutline(page)).toBe('none')
+  // From a link in the page itself, with the keyboard, too.
   await page
     .getByRole('main')
     .getByRole('link', { name: /trustee/i })
     .first()
-    .click()
+    .focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/roles\/trustee$/)
-  await expect(page.getByRole('main')).toBeFocused()
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused()
+  expect(await focusedOutline(page)).toBe('none')
+})
+
+// The sign-in layout's main isn't .site__main; with the keyboard, focus there must not draw a
+// ring round the whole region (Robin, #426).
+test('no main region shows a focus ring when focus moves to it', async ({ page }) => {
+  for (const path of ['/', '/sign-in']) {
+    await page.goto(path)
+    await waitForApp(page)
+    await page.keyboard.press('Tab')
+    await page.evaluate(() => document.getElementById('main')!.focus())
+    await expect(page.locator('#main')).toBeFocused()
+    expect(await focusedOutline(page), path).toBe('none')
+  }
 })
