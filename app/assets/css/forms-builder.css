@@ -1,0 +1,643 @@
+/* The forms list and builder in the admin area (ADR-0011, #173). */
+.admin-page {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+.admin-page section {
+  margin-top: 2rem;
+}
+
+.forms-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.forms-table th,
+.forms-table td {
+  text-align: left;
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--colour-rule);
+}
+
+.forms-new {
+  display: grid;
+  gap: 1rem;
+  max-width: 32rem;
+}
+.forms-problem {
+  color: var(--colour-error);
+}
+
+/* The builder (option A2, the founder's pick, 16 December 2026). The header: title and state on
+   the left, saving, undo, the Edit and Preview switch and Publish on the right. */
+.forms-builder__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.forms-builder__title {
+  min-width: 0;
+}
+.forms-builder__title h1 {
+  margin: 0;
+}
+.forms-builder__alerts:empty {
+  display: none;
+}
+.forms-builder__head > .forms-builder__alerts,
+.forms-builder__head > [role='alert'],
+.forms-builder__head > div:not([class]) {
+  flex-basis: 100%;
+}
+.forms-builder__address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.375rem 0 0;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-builder__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.forms-builder__saving {
+  margin: 0 0.25rem 0 0;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-builder__banner {
+  margin-bottom: 1rem;
+}
+
+.forms-builder__build {
+  display: grid;
+  /* minmax(0, …) lets the one-line names shorten instead of widening the page on a phone. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+@media (min-width: 56rem) {
+  .forms-builder__build {
+    grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+  /* With the details closed, the outline takes a readable width in the middle. */
+  .forms-builder__build--wide {
+    grid-template-columns: minmax(0, 46rem);
+    justify-content: center;
+  }
+  .forms-builder__details {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+/* The details panel: a patch beside the outline, with its own close button. */
+.forms-builder__details {
+  position: relative;
+  background: var(--colour-elevated);
+  border: var(--border);
+  border-radius: var(--radius-patch);
+  box-shadow: var(--shadow-patch);
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+.forms-builder__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+.forms-builder__details .forms-details h2 {
+  padding-right: 2.5rem;
+}
+
+.forms-outline {
+  display: grid;
+  gap: 0.875rem;
+}
+/* Single columns that may shrink, so a long name shortens rather than widening a phone's page. */
+.forms-outline,
+.forms-outline__pages,
+.forms-outline__items {
+  grid-template-columns: minmax(0, 1fr);
+}
+.forms-outline__page,
+.forms-outline__row {
+  min-width: 0;
+}
+.forms-outline ol,
+.forms-outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.forms-outline__eyebrow {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--colour-text-muted);
+}
+/* The form's own words, as a card at the top. */
+.forms-outline__form {
+  display: grid;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.875rem 1rem;
+  border: 0;
+  border-radius: var(--radius-note);
+  background: var(--colour-elevated);
+  box-shadow: inset 0 0 0 2px var(--colour-rule);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.forms-outline__form-title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 1.25rem;
+  color: var(--colour-heading);
+}
+.forms-outline__form-intro {
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.forms-outline__form[aria-current='true'] {
+  box-shadow: inset 0 0 0 3px var(--colour-wilder-green);
+  background: var(--colour-selected);
+}
+.forms-outline__pages {
+  display: grid;
+  gap: 0.875rem;
+}
+.forms-outline__page {
+  border: 2px solid var(--colour-rule);
+  border-radius: var(--radius-note);
+  padding: 0.375rem;
+  background: var(--colour-elevated);
+}
+.forms-outline__page--current {
+  border-color: var(--colour-wilder-green);
+}
+.forms-outline__page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.5rem;
+}
+.forms-outline__page-head .forms-outline__eyebrow {
+  white-space: nowrap;
+}
+.forms-outline__page-title {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.forms-outline__routes {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0 0.5rem 0.25rem;
+  font-size: var(--text-small);
+  font-weight: var(--weight-bold);
+  color: var(--colour-wilder-green-deep);
+}
+.forms-outline__items {
+  display: grid;
+  gap: 0.125rem;
+}
+.forms-outline__row {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  border-radius: 0.625rem;
+}
+/* The chosen row: the selected tint inside a green outline, which shows against white at more
+   than 3:1 (WCAG 1.4.11), so it never relies on the tint alone (Robin, #182). */
+.forms-outline__row:has(> .forms-outline__pick[aria-current='true']) {
+  background: var(--colour-selected);
+  box-shadow: inset 0 0 0 2px var(--colour-wilder-green);
+}
+.forms-outline__pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  text-align: left;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+.forms-outline__pick:hover {
+  background: var(--colour-sand);
+}
+.forms-outline__pick[aria-current='true'],
+.forms-outline__pick[aria-current='true']:hover {
+  background: transparent;
+}
+.forms-outline__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  border-radius: 0.5rem;
+  background: var(--colour-sand);
+  color: var(--colour-wilder-green);
+}
+.forms-outline__words {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.0625rem;
+}
+/* One line per name: long text blocks no longer stretch the outline. */
+.forms-outline__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forms-outline__meta {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  color: var(--colour-text-muted);
+  font-size: 0.875rem;
+}
+/* Logic in words, as a green pill. */
+.forms-outline__logic {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--colour-selected);
+  color: var(--colour-wilder-green-deep);
+  font-weight: var(--weight-bold);
+  min-width: 0;
+  max-width: 100%;
+}
+.forms-outline__logic > :first-child {
+  flex: none;
+}
+/* One line, like the names: the whole sentence is still in the button's name. */
+.forms-outline__logic-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forms-outline__tools {
+  display: flex;
+  flex: none;
+  gap: 0.125rem;
+  padding-right: 0.25rem;
+}
+.forms-outline__empty {
+  margin: 0.25rem 0.5rem;
+  color: var(--colour-text-muted);
+  font-size: var(--text-small);
+}
+.forms-outline__add-button {
+  margin: 0.125rem 0.25rem;
+}
+/* What can be added to a page, as a grid of labelled buttons with icons. */
+.forms-outline__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0.375rem;
+  padding: 0.375rem;
+}
+.forms-outline__extra {
+  display: grid;
+  gap: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--colour-rule);
+}
+.forms-outline__extra > .forms-outline__heading {
+  margin: 0 0.5rem;
+}
+.forms-outline__extra > .forms-settings__note {
+  margin: 0 0.5rem;
+}
+.forms-outline__add {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.forms-details,
+.forms-settings,
+.forms-translations,
+.forms-publish {
+  display: grid;
+  gap: 1rem;
+}
+.forms-details__fields {
+  display: grid;
+  gap: 1rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.forms-details__problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-details__options {
+  display: grid;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.forms-details__options ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-details__option {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.forms-details__key,
+.forms-settings__note {
+  color: var(--colour-text-muted);
+}
+
+.forms-translations__list {
+  display: grid;
+  gap: 1rem;
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+.forms-preview__bar,
+.forms-publish__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.forms-preview__page {
+  margin-top: 1rem;
+  padding: 1.5rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+  background: var(--colour-cream);
+}
+.forms-publish__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.forms-publish__facts dd {
+  margin: 0;
+}
+.forms-publish__problems {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.forms-outline__heading {
+  font-size: 1rem;
+  margin: 0.25rem 0.5rem;
+}
+
+.forms-condition {
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-condition__part {
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+.forms-condition__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.forms-condition__subject {
+  min-width: 10rem;
+  flex: 1;
+}
+.forms-condition__mode {
+  justify-self: start;
+}
+.forms-condition__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.forms-route {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.375rem;
+  padding: 0.5rem;
+}
+
+.forms-responses__layout {
+  display: grid;
+  gap: 2rem;
+  margin-top: 1rem;
+}
+@media (min-width: 56rem) {
+  .forms-responses__layout {
+    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    align-items: start;
+  }
+}
+.forms-responses__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.forms-responses__detail {
+  display: grid;
+  gap: 1rem;
+}
+.forms-responses__answers {
+  display: grid;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.forms-responses__answers dt {
+  color: var(--colour-text-muted);
+}
+.forms-responses__answers dd {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 40rem) {
+  .forms-responses__answers {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .forms-responses__answers dd {
+    margin-bottom: 0;
+  }
+}
+
+.forms-outline__inner {
+  margin-left: 1.25rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--colour-rule);
+}
+.forms-details__pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.forms-formula {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.forms-stages__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+.forms-stages__item {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+}
+/* Each stage and move is a fieldset; its legend names it, so the repeated fields are told apart. */
+.forms-stages__legend {
+  font-weight: 700;
+  padding: 0 0.25rem;
+}
+.forms-stages__end {
+  margin-top: 1rem;
+}
+
+/* The admin areas: say hello messages and applications (#321). */
+.admin-area__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 2rem;
+  margin: 1rem 0;
+}
+.admin-area__facts dt {
+  color: var(--colour-text-muted);
+}
+.admin-area__facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+.admin-area__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+.admin-area__address {
+  display: block;
+  font-weight: 400;
+  color: var(--colour-text-muted);
+}
+
+/* Volunteer roles in the admin (ADR-0020). */
+.admin-roles__order,
+.admin-roles__status,
+.admin-role-repeat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.admin-roles__form {
+  display: grid;
+  gap: 1rem;
+  max-width: 48rem;
+}
+.admin-roles__form section {
+  display: grid;
+  gap: 1rem;
+}
+.admin-role-repeat {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+.admin-role-repeat__item {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--colour-rule);
+  border-radius: 0.5rem;
+}
+.admin-role-repeat__item legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+.admin-roles__save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.admin-role-repeat__error {
+  color: var(--ui-error);
+  font-size: var(--text-sm);
+}
+
+.forms-publish__alone {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.forms-publish__alone legend {
+  margin-bottom: 0.5rem;
+}
+
+.forms-publish__error {
+  color: var(--ui-error);
+  margin-top: 0.5rem;
+}

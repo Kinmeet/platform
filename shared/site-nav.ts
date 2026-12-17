@@ -14,20 +14,39 @@ export interface NavLink {
   hash?: string
 }
 
+/**
+ * Where the platform's source code is published. The platform is AGPL-3.0 (D-49), and section 13
+ * asks that everyone using it over a network is offered its source, so the footer and the admin
+ * bar link here (#260).
+ */
+export const SOURCE_CODE_URL = 'https://github.com/Kinmeet/platform'
+
 /** Header links, in order. Say hello is shown as a button. */
 export const mainNav: readonly NavLink[] = [
-  { id: 'roles', path: '/', hash: 'roles' },
+  { id: 'roles', path: '/roles' },
   { id: 'say_hello', path: '/say-hello' },
 ]
 
-/** Footer links, in order. */
-export const footerNav: readonly NavLink[] = [
-  { id: 'roles', path: '/', hash: 'roles' },
+/**
+ * The footer's main links, in order (the founder's footer redesign, option C): what a visitor
+ * came to the site for. On a phone they are full-width rows.
+ */
+export const footerMainNav: readonly NavLink[] = [
+  { id: 'roles', path: '/roles' },
   { id: 'say_hello', path: '/say-hello' },
+  { id: 'about', path: '/about' },
   { id: 'promise', path: '/all-ages-promise' },
+]
+
+/** The footer's smaller links, in order: the notice and statements, under the main links. */
+export const footerPolicyNav: readonly NavLink[] = [
+  { id: 'privacy', path: '/privacy' },
   { id: 'data', path: '/how-we-handle-data' },
   { id: 'accessibility', path: '/accessibility' },
 ]
+
+/** Every footer link, main links first. */
+export const footerNav: readonly NavLink[] = [...footerMainNav, ...footerPolicyNav]
 
 /** True once a page for this path is listed in `shared/routes.ts`. */
 export function hasPage(path: string, routes: readonly PublicRoute[] = publicRoutes): boolean {

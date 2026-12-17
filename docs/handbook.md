@@ -6,6 +6,8 @@ This is the shared starting point for every member of the team. Sprint 0 turned 
 
 The planning documents linked below are private working documents held by the founder. They are listed so the team can find them; their adopted versions will be published under `docs/` in due course.
 
+**Update, 15 December 2026:** the approved platform plan is now in the repository at [docs/plan/](plan/00-index.md), and that copy is the source of truth for the platform's design. The P documents below remain the founder's working documents.
+
 ## 1. What we are building
 
 The Kinmeet platform: one Nuxt app on Cloudflare Workers with D1, R2 and KV, for a UK volunteer-run network of local groups for the alterhuman community. Read these before any work (all decisions are made; do not reopen them):
@@ -29,7 +31,7 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 
 ## 2. Fixed facts
 
-- Repository: https://github.com/Kinmeet/platform (public, "coding in the open", NOT open source; add a notice saying no reuse licence is granted).
+- Repository: https://github.com/Kinmeet/platform (public, "coding in the open"). **Update, 15 December 2026 (D-49):** the platform is open source under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](../LICENSE) and [NOTICE.md](../NOTICE.md). New dependencies and copied code must have a licence compatible with the AGPL-3.0.
 - Cloudflare account: **Kinmeet, id `0fa695ccf43f64b3eb9fae94520109b4`. This is the ONLY account the team may touch.** The team's Cloudflare connection can see other, unrelated accounts. Never read from or write to them. Always pass `account_id` explicitly.
 - Domain: live is served at `kinmeet.org.uk`, Previews at `<branch>.preview.kinmeet.org.uk` and staging at `preview.kinmeet.org.uk` ([ADR-0014](adr/0014-serve-on-kinmeet-org-uk.md)). The workers.dev subdomain `kinmeet` (`<worker-name>.kinmeet.workers.dev`) stays on until the custom domains are proven.
 - Package manager and script runner: **Bun** (the founder, 25 October 2026). No npm or package-lock.json.
@@ -44,12 +46,14 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 4. Terminology in all user-facing text: "all-ages" (never SFW/NSFW), "local group" or "group" (never chapter), "meet" (never moot), never name or compare other communities. British English everywhere, code comments included.
 5. Encrypted areas (safeguarding, password vault) are never readable by the server or the developer (P5). Nothing in M2c goes live with real data before the human outside security review.
 6. Live releases need the founder's approval. Staging deploys are automatic.
-7. Decisions in the F, SG, S and P documents are followed. A conflict found while building goes to the Head of Delivery as a question, not a silent change.
+7. Decisions in the F, SG, S and P documents are followed. A conflict found while building goes to the founder as a question, not a silent change.
 8. Never skip, disable or weaken a test to get green.
 
 **Update, 26 October 2026 (the founder's decisions on #36 and #95):** until the M2c sunset, handed-over disclosures are kept in the `safeguarding_items` table of the main D1, encrypted in the Worker with a key held as the `SAFEGUARDING_KEY` secret. This is a recorded exception to rule 5, because live code can decrypt them. Agents never query, change or export that table on a real database, and never see, set or rotate the live key, which only the founder holds. Before the first public form opens, the agents' Cloudflare access becomes read-only for Workers, Workers Builds, Access and D1 (go-live condition 6), so only reviewed code reaching the founder's `live` branch can run on live. A Time Travel restore of a live database is founder-only, because it also changes the safeguarding records. See [the safeguarding data rule](../.claude/rules/safeguarding-data.md).
 
 ## 4. Team structure
+
+**Update, 16 December 2026 (the founder):** while the founder is the only admin, the Engineering Manager and Head of Delivery steps below are paused. The thread that builds a pull request merges it, questions go straight to the founder, and reviews are risk-based ([git-and-prs](../.claude/rules/git-and-prs.md#reviews)). See "Early-stage settings" in `CLAUDE.md` for what brings them back.
 
 **Update, 25 October 2026 (the founder):** every team member is a named persona with their own working session. See [personas.md](personas.md) for names, handles, roles, reporting lines and attribution rules. Builders and reviewers are now personas that sit idle until assigned, rather than one-off subagents (personas may still use subagents for parallel chunks). Where this section says "hire", read "assign to the persona".
 
@@ -59,7 +63,7 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 - **Squads**, each led by an **Engineering Manager (EM)**. The EM plans the squad's sprint, breaks it into tickets, hires builder and reviewer agents for each ticket, reviews and merges, and reports to the Head of Delivery.
   - **Platform squad**: repository, tooling, CI/CD, environments, the team's own skills/rules/hooks, test harness, D1/R2/KV provisioning, deploys. Includes the tech lead (architecture decision records, conventions, final review).
   - **Web squad**: public pages and components, forms UI, content, translation-ready text, accessibility.
-  - **Services squad**: server routes, forms API, Turnstile verification, email sending (S3), admin page behind Cloudflare Access, retention and deletion jobs.
+  - **Services squad**: server routes, forms API, Turnstile verification, email sending (S3), admin pages (signed in through Kinmeet mail, ADR-0012), retention and deletion jobs.
   - Later squads (started when their milestone begins): **Identity** (M2a), **Safety** (M2b-c, includes the cryptography engineer), **Business** (M3).
 - **Quality guild** (cross-squad roles, hired per pull request by EMs using shared guild skills): test engineer, security reviewer, privacy and safeguarding reviewer, accessibility reviewer. A reviewer never reviews work it wrote.
 - **Research scout**: hired at the start of each sprint to check current versions and documentation for what the sprint uses; writes findings to `docs/research/`.
@@ -83,6 +87,8 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 
 ## 7. Sprint plan (first three sprints)
 
+_Historical: the plan from October 2026. The current plan is in [docs/plan/](plan/00-index.md), with the delivery plan in [19](plan/19-delivery-plan.md)._
+
 - **Sprint 0 (Platform squad only)**: repository and team scaffolding, Nuxt on Workers, staging and live Workers on kinmeet.workers.dev, CI/CD, no-third-party test, security headers, test harness, the team's skills/rules/hooks. Exit: an empty Kinmeet page on staging, CI green, handbook in the repo.
 - **Sprint 1 (Web and Services squads, Platform supporting)**: M1 pre-launch site per P1 Phase 1.
 - **Sprint 2**: M1 hardening, privacy notice and accessibility statement pages, the founder's M1 review.
@@ -90,6 +96,10 @@ Docs links are read with the Claude Docs tools (or the Artifact tool's read acti
 ## 8. Standing go-ahead from the founder (28 October 2026)
 
 The founder has given a standing go-ahead for **anything non-destructive**, and for destructive actions that **undo a temporary test** (for example deleting a probe branch, a throwaway Preview or made-up test data). When a session's permission check asks, quote this go-ahead.
+
+**Update, 16 December 2026:** the go-ahead also covers updating a pull request's branch, enabling auto-merge, squash-merging a pull request into `main` once its reviews are approved, its review threads are resolved and CI is green, and resolving review threads (a reviewer their own, a builder one they have fixed).
+
+It also covers a thread recording the persona reviewers' verdicts through the Review verdict workflow on a pull request it built, and resolving that pull request's review threads, once the persona review subagents have reviewed and approved. A verdict only ever records what that review concluded.
 
 These still need the founder each time:
 

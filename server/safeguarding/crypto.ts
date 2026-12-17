@@ -22,6 +22,11 @@
 export interface SafeguardingKey {
   version: number
   key: CryptoKey
+  /**
+   * HMAC-SHA-256 key for item ids (#117, SRV-04), derived from the same secret with HKDF and its
+   * own label, so it never touches the encryption key's use and needs no second secret.
+   */
+  idKey: CryptoKey
 }
 
 /** The key new records use, and optionally the one before it, during a rotation. */
@@ -51,7 +56,35 @@ export async function importSafeguardingKey(
     'encrypt',
     'decrypt',
   ])
-  return { version: Number(match[1]), key }
+  // The id key comes out of HKDF with its own label. The AES key still uses the raw bytes, so the
+  // records written so far stay readable; deriving both through HKDF would mean re-encrypting
+  // them, which is left for the M2c move (Nadia, #264).
+  const material = await crypto.subtle.importKey('raw', raw, 'HKDF', false, ['deriveKey'])
+  const idKey = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(32),
+      info: new TextEncoder().encode('kinmeet:safeguarding_items:id'),
+    },
+    material,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['sign'],
+  )
+  return { version: Number(match[1]), key, idKey }
+}
+
+/**
+ * The store's id for an item handed over from `source`, the table and id of the row it came from
+ * such as `forms_responses:<id>` (#117, SRV-04, plan 09.4): an HMAC of it, so the audit log's
+ * entries for the item can't be matched to that row's entries without the key. The same source always gives the same id under one key, so a retried
+ * hand-over finds the copy it already made. `hi_` plus 43 base64url characters.
+ */
+export async function itemIdFor(key: SafeguardingKey, source: string): Promise<string> {
+  const mac = await crypto.subtle.sign('HMAC', key.idKey, new TextEncoder().encode(source))
+  const text = btoa(String.fromCharCode(...new Uint8Array(mac)))
+  return `hi_${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`
 }
 
 /**
@@ -71,19 +104,30 @@ export async function keyringFrom(
   return { current: currentKey, previous: previousKey }
 }
 
-function additionalData(id: string, keyVersion: number): Uint8Array<ArrayBuffer> {
-  return new TextEncoder().encode(`kinmeet:safeguarding_items:${id}:v${keyVersion}`)
+/**
+ * Which table a sealed record belongs to. Bound into the additional data, so a note's ciphertext
+ * can never be passed off as an item's, or the other way round.
+ */
+export type SealedTable = 'safeguarding_items' | 'safeguarding_notes'
+
+function additionalData(
+  id: string,
+  keyVersion: number,
+  table: SealedTable,
+): Uint8Array<ArrayBuffer> {
+  return new TextEncoder().encode(`kinmeet:${table}:${id}:v${keyVersion}`)
 }
 
 export async function encryptRecord(
   keyring: SafeguardingKeyring,
   id: string,
   plaintext: string,
+  table: SealedTable = 'safeguarding_items',
 ): Promise<EncryptedRecord> {
   const { version, key } = keyring.current
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
   const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: additionalData(id, version), tagLength: 128 },
+    { name: 'AES-GCM', iv, additionalData: additionalData(id, version, table), tagLength: 128 },
     key,
     new TextEncoder().encode(plaintext),
   )
@@ -99,6 +143,7 @@ export async function decryptRecord(
   keyring: SafeguardingKeyring,
   id: string,
   record: EncryptedRecord,
+  table: SealedTable = 'safeguarding_items',
 ): Promise<string> {
   const key = [keyring.current, keyring.previous].find((k) => k?.version === record.keyVersion)
   if (!key) throw new Error('safeguarding_key_unknown')
@@ -108,7 +153,7 @@ export async function decryptRecord(
       {
         name: 'AES-GCM',
         iv: record.iv,
-        additionalData: additionalData(id, record.keyVersion),
+        additionalData: additionalData(id, record.keyVersion, table),
         tagLength: 128,
       },
       key.key,

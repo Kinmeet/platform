@@ -25,6 +25,7 @@ interface Level {
   r2_buckets?: { binding: string; bucket_name: string; jurisdiction?: string }[]
   ratelimits?: { name: string; namespace_id: string }[]
   routes?: unknown[]
+  send_email?: { name: string; allowed_sender_addresses?: string[] }[]
   previews?: Level
 }
 
@@ -76,6 +77,15 @@ describe('Previews of the platform Worker', () => {
     expect(previews.observability).toEqual(live.observability)
     expect(previews.logpush).toBe(false)
     expect(live.logpush).toBe(false)
+  })
+
+  it('never send email: only live has the send bindings (#232, #396, ADR-0006 capture)', () => {
+    expect(previews.send_email).toBeUndefined()
+    expect(config.send_email).toBeUndefined()
+    expect(live.send_email).toEqual([
+      { name: 'SIGN_IN_EMAIL', allowed_sender_addresses: [live.vars?.SIGN_IN_EMAIL_FROM] },
+      { name: 'MAIL', allowed_sender_addresses: [live.vars?.HELLO_EMAIL_FROM] },
+    ])
   })
 
   it('say they are a Preview', () => {

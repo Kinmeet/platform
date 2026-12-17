@@ -1,16 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { publicRoutes } from '../../shared/routes'
+import { SOURCE_CODE_URL } from '../../shared/site-nav'
 
 // The shell every page uses (#11). Runs on every public route so a new page
 // can't drop the skip link, landmarks or title pattern.
 for (const route of publicRoutes) {
   test.describe(`${route.path} shell`, () => {
-    // The apply flow's focused layout has no footer, to keep the form clear (W6).
-    test(`has one header and main landmark, and ${route.focused ? 'no' : 'one'} footer`, async ({
+    // The apply flow's focused layout has no footer, to keep the form clear (W6). The sign-in
+    // layout has no site header: its panel carries the wordmark as the way home (#364).
+    test(`has ${route.signIn ? 'no' : 'one'} header, one main landmark, and ${route.focused ? 'no' : 'one'} footer`, async ({
       page,
     }) => {
       await page.goto(route.path)
-      await expect(page.getByRole('banner')).toHaveCount(1)
+      await expect(page.getByRole('banner')).toHaveCount(route.signIn ? 0 : 1)
       await expect(page.getByRole('main')).toHaveCount(1)
       await expect(page.getByRole('contentinfo')).toHaveCount(route.focused ? 0 : 1)
     })
@@ -48,7 +50,13 @@ for (const route of publicRoutes) {
         .locator('header a[href], footer a[href]')
         .evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href))
       expect(hrefs.length).toBeGreaterThan(0)
-      for (const href of new Set(hrefs)) {
+      // The only link off the site is the source code (#260); it isn't fetched, so the tests make
+      // no request to another site. Every other link must be ours, and must be there.
+      const origin = new URL(page.url()).origin
+      expect(hrefs.filter((href) => new URL(href).origin !== origin)).toEqual(
+        route.focused ? [] : [SOURCE_CODE_URL],
+      )
+      for (const href of new Set(hrefs.filter((href) => new URL(href).origin === origin))) {
         const response = await request.get(href)
         expect(response.status(), href).toBe(200)
         // A link to a section must land on it (Robin, #68).
@@ -62,17 +70,108 @@ for (const route of publicRoutes) {
   })
 }
 
-test('the footer links to both font licences', async ({ page, request }) => {
+// The redesigned footer (option C): the main links in their own nav, with the chevron left out of
+// each link's name.
+test('the footer keeps its main links in a named nav', async ({ page }) => {
   await page.goto('/')
-  const footer = page.getByRole('contentinfo')
-  for (const [name, path] of [
-    ['Fredoka', '/fonts/Fredoka-OFL.txt'],
-    ['Atkinson Hyperlegible Next', '/fonts/AtkinsonHyperlegibleNext-OFL.txt'],
-  ] as const) {
-    const link = footer.getByRole('link', { name, exact: true })
-    await expect(link).toHaveAttribute('href', path)
+  const nav = page.getByRole('contentinfo').getByRole('navigation', { name: 'Footer' })
+  await expect(nav.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute(
+    'href',
+    '/roles',
+  )
+  await expect(nav.getByRole('link', { name: 'Say hello', exact: true })).toHaveAttribute(
+    'href',
+    '/say-hello',
+  )
+})
+
+test('the footer has a way in for volunteers (#398)', async ({ page }) => {
+  await page.goto('/')
+  await expect(
+    page.getByRole('contentinfo').getByRole('link', { name: 'Volunteer sign-in', exact: true }),
+  ).toHaveAttribute('href', '/sign-in')
+})
+
+test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
+  await page.goto('/')
+  const link = page.getByRole('contentinfo').getByRole('link', { name: 'Source code', exact: true })
+  await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
+})
+
+// OFL condition 2 is met by serving each font's licence next to it (ADR-0007). The footer no longer
+// links to them (the founder's footer redesign), so this checks the Worker still serves them;
+// tests/unit/public/fonts/licences.test.ts checks the files match the packages.
+test('the font licences are served next to the fonts (ADR-0007)', async ({ request }) => {
+  for (const path of ['/fonts/Fredoka-OFL.txt', '/fonts/AtkinsonHyperlegibleNext-OFL.txt']) {
     const response = await request.get(path)
-    expect(response.status()).toBe(200)
-    expect(await response.text()).toContain('SIL OPEN FONT LICENSE')
+    expect(response.status(), path).toBe(200)
+    expect(await response.text(), path).toContain('SIL OPEN FONT LICENSE')
   }
 })
+
+/** The link's underline, as the browser draws it. */
+async function underline(link: Locator) {
+  return link.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      line: style.textDecorationLine,
+      thickness: parseFloat(style.textDecorationThickness) || 0,
+    }
+  })
+}
+
+test('the header shows which section the page is in', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const roles = nav.getByRole('link', { name: 'Roles' })
+  const sayHello = nav.getByRole('link', { name: 'Say hello' })
+  // On the list itself, Roles is the current page, for screen readers and by a thick underline,
+  // not colour alone (WCAG 1.4.1).
+  await page.goto('/roles')
+  await expect(roles).toHaveAttribute('aria-current', 'page')
+  expect(await underline(roles)).toEqual({ line: 'underline', thickness: 3 })
+  // A role's page sits under Roles, so the header still marks it, as the current section.
+  await page.goto('/roles/trustee')
+  await expect(roles).toHaveAttribute('aria-current', 'true')
+  expect(await underline(roles)).toEqual({ line: 'underline', thickness: 3 })
+  await expect(sayHello).not.toHaveAttribute('aria-current')
+  // The Say hello button gets the same underline on its own page.
+  await page.goto('/say-hello')
+  await expect(sayHello).toHaveAttribute('aria-current', 'page')
+  expect(await underline(sayHello)).toEqual({ line: 'underline', thickness: 3 })
+  await expect(roles).not.toHaveAttribute('aria-current')
+  expect((await underline(roles)).line).toBe('none')
+  await page.goto('/')
+  await expect(nav.locator('[aria-current]')).toHaveCount(0)
+})
+
+// On a wide screen the content stays centred and no wider than --page-max (80rem), while the
+// header and footer bands still run edge to edge. Worked out from the page's own width, so a
+// visible scrollbar doesn't change the answer. Sign-in and passkey pages have a layout of their
+// own and are left out.
+const sitePages = publicRoutes.filter((route) => !/^\/(sign-in|passkey|oauth)/.test(route.path))
+
+for (const width of [1920, 2560]) {
+  test(`keeps the content within the page width on a ${width}px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    for (const route of sitePages) {
+      await page.goto(route.path)
+      const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+        clientWidth: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      }))
+      expect(scrollWidth, route.path).toBeLessThanOrEqual(clientWidth)
+      const edge = (clientWidth - 1280) / 2
+      const header = await page.getByRole('banner').boundingBox()
+      expect(header?.width, route.path).toBe(clientWidth)
+      const wordmark = await page.getByRole('banner').locator('.wordmark').first().boundingBox()
+      expect(Math.abs(wordmark!.x - edge), route.path).toBeLessThan(1)
+      const heading = await page.getByRole('heading', { level: 1 }).first().boundingBox()
+      expect(heading!.x, route.path).toBeGreaterThanOrEqual(edge - 1)
+      expect(heading!.x + heading!.width, route.path).toBeLessThanOrEqual(clientWidth - edge + 1)
+      if (!route.focused) {
+        const footer = await page.getByRole('contentinfo').boundingBox()
+        expect(footer?.width, route.path).toBe(clientWidth)
+      }
+    }
+  })
+}

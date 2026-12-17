@@ -1,318 +1,288 @@
 <script setup lang="ts">
-// The founder's admin page (#32). Behind Cloudflare Access on the deployed
-// Workers, and checked again on the server. Data is fetched in the browser,
-// so the request carries the visitor's own Access session.
-import type { AdminApplication, AdminHelloMessage } from '../../../shared/admin'
+// The admin home (#32), as the dashboard's overview: what needs this person now. Safeguarding, for
+// the lead and deputy only (#93), is a band of its own above a few numbers that each open their
+// area: applications waiting for a decision (#322), the reviews waiting for this person (#196) and
+// say hello messages kept. Then a few quick actions. The sidebar is the way into every other area,
+// so the page doesn't list them again. What shows follows the person's permissions, and the
+// server checks each one again. The numbers are counts and arrival times only, never an answer or
+// a name, and none of the lists they come from is audited. The admin layout sets noindex.
+definePageMeta({ layout: 'admin' })
+const { t } = useI18n()
 
-const { t, te } = useI18n()
+useHead({ title: () => t('admin.title') })
 
-useHead({
-  title: () => t('admin.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+const { data: me } = useFetch<{
+  ok: true
+  permissions: string[]
+  safeguardingUnopened: number | 'unknown' | null
+}>('/api/admin/me', { server: false, key: 'admin:me' })
+const can = (permission: string) => me.value?.permissions.includes(permission) ?? false
+// Each area follows its permission, so a failed count never hides it (Ezra, #244). People, groups
+// and apps have no number here (the people list is audited); they count only towards `nothing`.
+const peopleReader = computed(() => can('people.read'))
+const lead = computed(() => can('safeguarding.read'))
+const directory = computed(() => can('directory.read'))
+const managesApps = computed(() => can('apps.manage'))
+// The volunteer roles the site lists (ADR-0020), in the menu under "Website".
+const volunteerRoles = computed(() => can('volunteer_roles.edit'))
+// Say hello and applications read the forms list, which needs `forms.edit`, so their links follow
+// it too, rather than ending at a refusal (Theo, #322). The central team's read-only say hello
+// view is its own ticket (#325).
+const forms = computed(() => can('forms.edit'))
+// The reviews waiting for this person follow `submissions.read`, as their route does (#196).
+const reviews = computed(() => can('submissions.read'))
+const nothing = computed(
+  () =>
+    me.value !== undefined &&
+    me.value !== null &&
+    !forms.value &&
+    !lead.value &&
+    !reviews.value &&
+    !peopleReader.value &&
+    !managesApps.value &&
+    !volunteerRoles.value &&
+    !directory.value,
+)
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'long',
-  timeZone: 'Europe/London',
-})
-const formatDate = (seconds: number | null) =>
-  seconds === null ? '' : dateFormat.format(new Date(seconds * 1000))
+// The counts, read only once the permission is known, so nobody is sent a refusal.
+const hello = useAreaForms('hello', { immediate: false })
+const applications = useAreaForms('applications', { immediate: false })
+const queue = useFetch<{ ok: true; reviews: { done: boolean; receivedAt: number }[] }>(
+  '/api/admin/f/reviews',
+  {
+    server: false,
+    key: 'admin:reviews',
+    immediate: false,
+  },
+)
+watch(
+  me,
+  (loaded) => {
+    if (!loaded) return
+    if (forms.value) hello.refresh()
+    if (reviews.value) queue.execute()
+  },
+  { immediate: true },
+)
 
-const {
-  data: helloData,
-  status: helloStatus,
-  error: helloError,
-  refresh: refreshHello,
-} = useFetch<{ messages: AdminHelloMessage[] }>('/api/admin/messages', { server: false })
-const {
-  data: applyData,
-  status: applyStatus,
-  error: applyError,
-  refresh: refreshApply,
-} = useFetch<{ applications: AdminApplication[] }>('/api/admin/applications', { server: false })
+type Count = number | 'loading' | 'unknown'
+const sum = (rows: { kept: number; waiting: number }[], field: 'kept' | 'waiting') =>
+  rows.reduce((total, row) => total + row[field], 0)
+/** The earliest of some arrival times (Unix seconds), or `null` when there are none. */
+const earliest = (times: (number | null)[]) =>
+  times.reduce<number | null>(
+    (min, at) => (at !== null && (min === null || at < min) ? at : min),
+    null,
+  )
 
-// The last list that loaded. A failed refresh clears useFetch's data, and the
-// list must stay on the page so focus is not lost; the status message says
-// the refresh failed instead.
-const hello = ref<{ messages: AdminHelloMessage[] } | null>(null)
-const apply = ref<{ applications: AdminApplication[] } | null>(null)
-watch(helloData, (value) => {
-  if (value) hello.value = value
-})
-watch(applyData, (value) => {
-  if (value) apply.value = value
-})
+/**
+ * "Oldest waiting 4 days": whole days since the oldest arrived, as one whole sentence per key.
+ * The counts are read in the browser, so the clock is the browser's too. It is read once, when
+ * the counts arrive: a page left open overnight keeps the earlier wording until it is reloaded.
+ */
+function oldestLine(at: number | null): string | null {
+  if (at === null) return null
+  const days = Math.floor((Date.now() / 1000 - at) / 86_400)
+  return days < 1
+    ? t('admin.overview.oldest_today')
+    : t('admin.overview.oldest_days', { count: days }, days)
+}
 
-// Role wording comes from the role config's translations (#19); a role not
-// yet translated is shown as its slug, so nothing is hidden. Each question is
-// labelled by the version its answer was sent on (Theo, #159).
-const roleLabel = (role: string) => (te(`roles.${role}.title`) ? t(`roles.${role}.title`) : role)
-
-const announcement = ref('')
-const busy = ref<string | null>(null)
-
-// Lists stay mounted while they refresh, and buttons use aria-disabled
-// rather than disabled, so keyboard focus is never dropped to the body.
-async function act(
-  url: string,
-  done: string,
-  refresh: () => Promise<void>,
-  refreshFailed: () => boolean,
-): Promise<boolean> {
-  if (busy.value !== null) return false
-  busy.value = url
-  announcement.value = ''
-  try {
-    await $fetch(url, { method: 'POST' })
-  } catch {
-    announcement.value = t('admin.actionFailed')
-    busy.value = null
-    return false
+interface Tile {
+  key: 'applications' | 'reviews' | 'hello'
+  to: string
+  icon: string
+  count: Count
+  /** A number above nothing is something to do, so it stands out from the quiet ones. */
+  urgent: boolean
+  /** The line at the foot: how long the oldest has waited, or that nothing does. */
+  foot: string | null
+  /** Its icon: a clock while something waits, a tick when nothing does. */
+  footIcon: string
+}
+const tiles = computed<Tile[]>(() => {
+  const list: Tile[] = []
+  const formsCount = (area: typeof hello, field: 'kept' | 'waiting'): Count =>
+    area.status.value === 'idle' || area.loading.value
+      ? 'loading'
+      : area.error.value
+        ? 'unknown'
+        : sum(area.forms.value, field)
+  if (forms.value) {
+    const waiting = formsCount(applications, 'waiting')
+    const urgent = typeof waiting === 'number' && waiting > 0
+    list.push({
+      key: 'applications',
+      to: '/admin/applications',
+      icon: 'i-lucide-clipboard-list',
+      count: waiting,
+      urgent,
+      foot: urgent
+        ? oldestLine(earliest(applications.forms.value.map((form) => form.oldestWaitingAt)))
+        : waiting === 0
+          ? t('admin.overview.caught_up')
+          : null,
+      footIcon: urgent ? 'i-lucide-clock' : 'i-lucide-circle-check',
+    })
   }
-  await refresh()
-  announcement.value = refreshFailed() ? t('admin.refreshFailed') : done
-  busy.value = null
-  return true
-}
+  if (reviews.value) {
+    const open = (queue.data.value?.reviews ?? []).filter((r) => !r.done)
+    const count: Count =
+      queue.status.value === 'pending' || queue.status.value === 'idle'
+        ? 'loading'
+        : queue.error.value
+          ? 'unknown'
+          : open.length
+    const urgent = typeof count === 'number' && count > 0
+    list.push({
+      key: 'reviews',
+      to: '/admin/forms/reviews',
+      icon: 'i-lucide-list-checks',
+      count,
+      urgent,
+      foot: urgent
+        ? oldestLine(earliest(open.map((r) => r.receivedAt)))
+        : count === 0
+          ? t('admin.overview.caught_up')
+          : null,
+      footIcon: urgent ? 'i-lucide-clock' : 'i-lucide-circle-check',
+    })
+  }
+  if (forms.value) {
+    // Messages kept are for reference, not a to-do, so this tile never stands out.
+    const kept = formsCount(hello, 'kept')
+    list.push({
+      key: 'hello',
+      to: '/admin/hello',
+      icon: 'i-lucide-message-circle-heart',
+      count: kept,
+      urgent: false,
+      foot: typeof kept === 'number' ? t('admin.overview.hello_deleted') : null,
+      footIcon: 'i-lucide-calendar-clock',
+    })
+  }
+  return list
+})
 
-const markReplied = (message: AdminHelloMessage) =>
-  act(
-    `/api/admin/hello/${message.id}/replied`,
-    t('admin.hello.repliedDone', { name: message.callName }),
-    refreshHello,
-    () => Boolean(helloError.value),
-  )
+/** Safeguarding, for the lead and deputy only: a band above the numbers, never one tile among them. */
+const safeguarding = computed(() => {
+  if (!lead.value) return null
+  const unopened = me.value?.safeguardingUnopened
+  const count = typeof unopened === 'number' ? unopened : null
+  return {
+    waiting: count !== null && count > 0,
+    title:
+      count === null
+        ? t('admin.overview.safeguarding_unknown')
+        : count > 0
+          ? t('admin.overview.safeguarding_waiting', { count }, count)
+          : t('admin.overview.safeguarding_none'),
+  }
+})
 
-// The button removes itself once the outcome is told, so focus moves to the
-// application's heading rather than being lost.
-async function markOutcomeTold(application: AdminApplication) {
-  const done = await act(
-    `/api/admin/applications/${application.id}/outcome-told`,
-    t('admin.applications.outcomeToldDone', { name: application.callName }),
-    refreshApply,
-    () => Boolean(applyError.value),
-  )
-  if (!done) return
-  await nextTick()
-  document.getElementById(`application-${application.id}`)?.focus()
-}
-
-// Passing to safeguarding removes the item from the list, so focus moves to
-// the list's heading. The announcement reminds the reader to tell the lead.
-async function passToSafeguarding(
-  kind: 'hello' | 'applications',
-  id: string,
-  refresh: () => Promise<void>,
-  refreshFailed: () => boolean,
-) {
-  const done = await act(
-    `/api/admin/${kind}/${id}/safeguarding`,
-    t('admin.safeguarding.done'),
-    refresh,
-    refreshFailed,
-  )
-  if (!done) return
-  await nextTick()
-  document.getElementById(kind === 'hello' ? 'hello-heading' : 'applications-heading')?.focus()
-}
+/** Quick actions in place of a second menu: the things people start most, each only if allowed. */
+const actions = computed(() =>
+  [
+    can('people.invite') && { to: '/admin/people/new', icon: 'i-lucide-plus', key: 'add_person' },
+    can('groups.manage') && {
+      to: '/admin/groups',
+      icon: 'i-lucide-plus',
+      key: 'create_group',
+    },
+    forms.value && {
+      to: '/admin/applications',
+      icon: 'i-lucide-clipboard-list',
+      key: 'open_role',
+    },
+    directory.value && {
+      to: '/admin/directory',
+      icon: 'i-lucide-book-user',
+      key: 'find_volunteer',
+    },
+    { to: '/admin/passkey', icon: 'i-lucide-key-round', key: 'passkey' },
+  ].filter((item): item is { to: string; icon: string; key: string } => Boolean(item)),
+)
 </script>
 
 <template>
-  <main class="admin">
-    <h1>{{ t('admin.title') }}</h1>
-    <p>{{ t('admin.lead') }}</p>
-    <p class="admin__status" role="status">{{ announcement }}</p>
+  <div class="admin-page space-y-8">
+    <div>
+      <h1>{{ t('admin.overview.title') }}</h1>
+      <p class="mt-2 text-muted">{{ t('admin.overview.lead') }}</p>
+    </div>
 
-    <section aria-labelledby="hello-heading">
-      <h2 id="hello-heading" tabindex="-1">{{ t('admin.hello.heading') }}</h2>
-      <p v-if="helloStatus === 'pending' && !hello">{{ t('admin.loading') }}</p>
-      <p v-else-if="helloStatus === 'error' && !hello">{{ t('admin.loadFailed') }}</p>
-      <p v-else-if="!hello?.messages.length">{{ t('admin.hello.empty') }}</p>
-      <ul v-else class="admin__list">
-        <li v-for="message in hello.messages" :key="message.id" class="admin__item">
-          <h3>{{ message.callName }}</h3>
-          <dl>
-            <dt>{{ t('admin.email') }}</dt>
-            <dd>{{ message.email }}</dd>
-            <dt>{{ t('admin.received') }}</dt>
-            <dd>{{ formatDate(message.receivedAt) }}</dd>
-            <dt>{{ t('admin.hello.replied') }}</dt>
-            <dd>
-              {{
-                message.repliedAt === null
-                  ? t('admin.hello.notReplied')
-                  : formatDate(message.repliedAt)
-              }}
-            </dd>
-            <dt>{{ t('admin.deleteAfter') }}</dt>
-            <dd>{{ formatDate(message.deleteAfter) }}</dd>
-          </dl>
-          <p class="admin__message">{{ message.message }}</p>
-          <button
-            type="button"
-            :aria-disabled="busy !== null ? 'true' : undefined"
-            @click="markReplied(message)"
-          >
-            {{ t('admin.hello.markReplied') }}
-            <span class="visually-hidden">{{
-              t('admin.forName', { name: message.callName })
-            }}</span>
-          </button>
-          <AdminPassToSafeguarding
-            :name="message.callName"
-            :busy="busy !== null"
-            @confirm="
-              passToSafeguarding('hello', message.id, refreshHello, () => Boolean(helloError))
-            "
-          />
+    <section
+      v-if="safeguarding"
+      class="admin-band"
+      :class="{ 'admin-band--waiting': safeguarding.waiting }"
+      aria-labelledby="overview-safeguarding"
+    >
+      <span class="admin-band__icon" aria-hidden="true">
+        <UIcon
+          :name="safeguarding.waiting ? 'i-lucide-shield-alert' : 'i-lucide-shield-check'"
+          class="size-6"
+        />
+      </span>
+      <div class="admin-band__text">
+        <h2 id="overview-safeguarding" class="admin-band__title">{{ safeguarding.title }}</h2>
+        <p class="text-sm">{{ t('admin.overview.safeguarding_who') }}</p>
+      </div>
+      <NuxtLink
+        to="/admin/safeguarding"
+        class="button button--small"
+        :class="safeguarding.waiting ? 'button--primary' : 'button--secondary'"
+      >
+        {{ t('admin.overview.open_safeguarding') }}
+      </NuxtLink>
+    </section>
+
+    <section v-if="tiles.length" aria-labelledby="overview-needs-you">
+      <h2 id="overview-needs-you" class="sr-only">{{ t('admin.overview.needs_you') }}</h2>
+      <ul class="admin-tiles grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <li v-for="tile in tiles" :key="tile.key">
+          <NuxtLink :to="tile.to" class="admin-tile" :class="{ 'admin-tile--urgent': tile.urgent }">
+            <span class="flex items-center gap-2">
+              <UIcon :name="tile.icon" class="size-5 shrink-0" aria-hidden="true" />
+              <span class="admin-tile__name">{{ t(`admin.overview.names.${tile.key}`) }}</span>
+            </span>
+            <span class="mt-3 block">
+              <template v-if="tile.count === 'loading'">
+                <span class="admin-tile__skeleton" aria-hidden="true" />
+                <span class="sr-only">{{ t('admin.overview.loading') }}</span>
+              </template>
+              <span v-else-if="tile.count === 'unknown'" class="block text-sm text-muted">
+                {{ t('admin.overview.unknown') }}
+              </span>
+              <template v-else>
+                <span class="admin-tile__count" :class="{ 'admin-tile__count--none': !tile.count }">
+                  {{ tile.count }}
+                </span>
+                <span class="block text-sm text-muted">
+                  {{ t(`admin.overview.tiles.${tile.key}`) }}
+                </span>
+              </template>
+            </span>
+            <span v-if="tile.foot" class="admin-tile__foot">
+              <UIcon :name="tile.footIcon" class="size-4 shrink-0" aria-hidden="true" />
+              {{ tile.foot }}
+            </span>
+          </NuxtLink>
         </li>
       </ul>
     </section>
 
-    <section aria-labelledby="applications-heading">
-      <h2 id="applications-heading" tabindex="-1">{{ t('admin.applications.heading') }}</h2>
-      <p v-if="applyStatus === 'pending' && !apply">{{ t('admin.loading') }}</p>
-      <p v-else-if="applyStatus === 'error' && !apply">{{ t('admin.loadFailed') }}</p>
-      <p v-else-if="!apply?.applications.length">{{ t('admin.applications.empty') }}</p>
-      <ul v-else class="admin__list">
-        <li v-for="application in apply.applications" :key="application.id" class="admin__item">
-          <h3 :id="`application-${application.id}`" tabindex="-1">{{ application.callName }}</h3>
-          <p v-if="application.conflictToDeclare" class="admin__note">
-            {{ t('admin.applications.conflict') }}
-          </p>
-          <dl>
-            <dt>{{ t('admin.applications.role') }}</dt>
-            <dd>{{ roleLabel(application.role) }}</dd>
-            <dt>{{ t('admin.email') }}</dt>
-            <dd>{{ application.email }}</dd>
-            <dt>{{ t('admin.applications.connection') }}</dt>
-            <dd>
-              {{ t(`admin.applications.connectionAnswers.${application.connectionToFounders}`) }}
-            </dd>
-            <dt>{{ t('admin.received') }}</dt>
-            <dd>{{ formatDate(application.receivedAt) }}</dd>
-            <dt>{{ t('admin.applications.outcomeTold') }}</dt>
-            <dd>
-              {{
-                application.outcomeToldAt === null
-                  ? t('admin.applications.outcomeNotTold')
-                  : formatDate(application.outcomeToldAt)
-              }}
-            </dd>
-            <dt>{{ t('admin.deleteAfter') }}</dt>
-            <dd>{{ formatDate(application.deleteAfter) }}</dd>
-          </dl>
-          <dl class="admin__answers">
-            <template v-for="(answer, question) in application.answers" :key="question">
-              <dt>{{ application.labels[question] ?? question }}</dt>
-              <dd class="admin__message">{{ answer }}</dd>
-            </template>
-          </dl>
-          <button
-            v-if="application.outcomeToldAt === null"
-            type="button"
-            :aria-disabled="busy !== null ? 'true' : undefined"
-            @click="markOutcomeTold(application)"
-          >
-            {{ t('admin.applications.markOutcomeTold') }}
-            <span class="visually-hidden">{{
-              t('admin.forName', { name: application.callName })
-            }}</span>
-          </button>
-          <AdminPassToSafeguarding
-            :name="application.callName"
-            :busy="busy !== null"
-            @confirm="
-              passToSafeguarding('applications', application.id, refreshApply, () =>
-                Boolean(applyError),
-              )
-            "
-          />
+    <section aria-labelledby="overview-quick">
+      <h2 id="overview-quick">{{ t('admin.overview.quick_actions') }}</h2>
+      <ul class="admin-actions mt-4">
+        <li v-for="action in actions" :key="action.key">
+          <NuxtLink :to="action.to" class="button button--small button--secondary">
+            <UIcon :name="action.icon" class="size-5 shrink-0" aria-hidden="true" />
+            {{ t(`admin.overview.actions.${action.key}`) }}
+          </NuxtLink>
         </li>
       </ul>
+      <p class="mt-4 text-sm text-muted">{{ t('admin.overview.rest_in_menu') }}</p>
     </section>
-  </main>
+    <p v-if="nothing">{{ t('admin.nothing_yet') }}</p>
+  </div>
 </template>
-
-<style scoped>
-.admin {
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: 2rem 1rem 4rem;
-}
-
-.admin__list {
-  list-style: none;
-  padding: 0;
-}
-
-.admin__item {
-  border-top: 1px solid var(--colour-ink-soft);
-  padding: 1rem 0;
-}
-
-.admin__item dl {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) 1fr;
-  gap: 0.25rem 1rem;
-}
-
-.admin__item dt {
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 30rem) {
-  .admin__item dl {
-    grid-template-columns: 1fr;
-  }
-
-  .admin__item dt {
-    font-weight: 700;
-  }
-}
-
-.admin__item dd {
-  margin: 0;
-}
-
-.admin__message {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.admin__note {
-  font-weight: 700;
-}
-
-.admin :deep(button) {
-  font: inherit;
-  padding: 0.5rem 1rem;
-  border: 2px solid var(--colour-moss);
-  border-radius: 0.5rem;
-  background: var(--colour-moss);
-  color: var(--colour-ground);
-  cursor: pointer;
-}
-
-.admin :deep(button[aria-disabled='true']) {
-  opacity: 0.6;
-  cursor: wait;
-}
-
-.admin :deep(button:focus-visible),
-.admin h2:focus-visible,
-.admin h3:focus-visible {
-  outline: 3px solid var(--colour-ink);
-  outline-offset: 2px;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-</style>

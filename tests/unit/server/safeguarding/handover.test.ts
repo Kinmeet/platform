@@ -1,95 +1,78 @@
 import { env } from 'cloudflare:test'
 import type { H3Event } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { handOver, handOverFromEvent } from '../../../../server/safeguarding/handover'
+import {
+  handoverContent,
+  moveResponse,
+  readResponse,
+  recordEvent,
+  storeResponse,
+} from '../../../../server/forms/responses'
+import { findForm, liveVersion, type StoredVersion } from '../../../../server/forms/store'
+import { decryptRecord, encryptRecord, keyringFrom } from '../../../../server/safeguarding/crypto'
+import {
+  finishInterruptedHandovers,
+  handOverResponse,
+  handOverResponseFromEvent,
+} from '../../../../server/safeguarding/handover'
 import {
   encryptedStore,
   storeFromEnv,
   type HandedOverItem,
+  type SafeguardingStore,
 } from '../../../../server/safeguarding/store'
-import { keyringFrom } from '../../../../server/safeguarding/crypto'
-import {
-  listApplications,
-  listHelloMessages,
-  markOutcomeTold,
-  markReplied,
-} from '../../../../server/utils/db/admin'
+import { safeguardingAuditDeleteAfter } from '../../../../server/utils/retention'
+import { EDITOR, openForm, trusteeAnswers } from '../../helpers/forms-v2'
 import { makeTestKey } from './test-key'
+import { sealedDb } from '../../helpers/sealed-db'
 
-// Made-up test data only.
-const RECEIVED = 1_793_000_000
-const NOW = RECEIVED + 3 * 24 * 60 * 60
-const ACTOR = '00000000-0000-4000-8000-00000000f00d'
-// The store refuses every delete, so it cannot be emptied between tests.
-// Each test uses fresh ids instead and looks only at its own items.
-let HELLO_ID: string
-let OTHER_HELLO_ID: string
-let APPLICATION_ID: string
-const UNKNOWN_ID = '00000000-0000-4000-8000-00000000dead'
-const SECRET_WORDS = [
-  'Test Fox',
-  'test.fox@example.com',
-  'Made-up disclosure.',
-  'Sample Applicant',
-  'sample@example.org',
-  'Made-up answer.',
-]
+// The safety of "Pass to safeguarding" (#36, SG6, Nadia's condition 5 on #95): insert, verify,
+// then delete, so a failure part-way leaves the response where it was and a retry finishes it.
+// Ported from the ADR-0010 hand-over's tests when that went (ADR-0011 phase 4). The store
+// refuses every delete, so each test uses a fresh response. Made-up test data only.
+const NOW = Math.floor(Date.now() / 1000)
+const SECRET_WORDS = ['Sample Fox', 'sample.fox@example.org', 'A made-up reason for a test.']
 
 let key: string
+let version: StoredVersion
+let item: { id: string; content: string; receivedAt: number }
 
 beforeEach(async () => {
   key = makeTestKey()
-  HELLO_ID = crypto.randomUUID()
-  OTHER_HELLO_ID = crypto.randomUUID()
-  APPLICATION_ID = crypto.randomUUID()
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM hello_messages'),
-    env.DB.prepare('DELETE FROM form_submissions'),
-    env.DB.prepare('DELETE FROM applications'),
-    env.DB.prepare(
-      `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-       VALUES (?, ?, 'Test Fox', 'test.fox@example.com', 'Made-up disclosure.', ?, ?),
-              (?, ?, 'Test Owl', 'test.owl@example.com', 'Made-up hello.', ?, ?)`,
-    ).bind(
-      HELLO_ID,
-      crypto.randomUUID(),
-      RECEIVED,
-      RECEIVED + 1000,
-      OTHER_HELLO_ID,
-      crypto.randomUUID(),
-      RECEIVED,
-      RECEIVED + 1000,
-    ),
-    env.DB.prepare(
-      `INSERT INTO applications (id, submission_id, role, connection_to_founders, call_name, email,
-                                 answers, received_at, delete_after)
-       VALUES (?, ?, 'trustee', 'no', 'Sample Applicant', 'sample@example.org',
-               '{"why_trustee":"Made-up answer."}', ?, ?)`,
-    ).bind(APPLICATION_ID, crypto.randomUUID(), RECEIVED, RECEIVED + 99999),
-  ])
+  const { id } = await openForm(env.DB)
+  const form = (await findForm(env.DB, id))!
+  version = (await liveVersion(env.DB, form))!
+  await storeResponse(
+    await sealedDb(env.DB),
+    form,
+    version,
+    { submissionId: crypto.randomUUID(), locale: 'en-GB', answers: trusteeAnswers() as never },
+    NOW,
+  )
+  const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
+    .bind(id)
+    .first<{ id: string }>()
+  const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
+  item = { id: detail.id, content: handoverContent(form, version, detail), receivedAt: NOW }
 })
 
 afterEach(() => vi.restoreAllMocks())
 
 const store = async () => (await storeFromEnv({ DB: env.DB, SAFEGUARDING_KEY: key }))!
+/** Who passes it on: a made-up person. */
+const HANDER = { id: EDITOR, name: 'Test Editor' }
+/** The store's id for the response: an HMAC of it under the test key (#117). */
+const itemId = async () => (await (await store()).idsFor(`forms_responses:${item.id}`))[0]!
 
-/** This test's items, decrypted, in id order. */
-async function items(): Promise<HandedOverItem[]> {
-  const { results } = await env.DB.prepare(
-    `SELECT id FROM safeguarding_items WHERE id IN (?, ?, ?) ORDER BY id`,
-  )
-    .bind(HELLO_ID, OTHER_HELLO_ID, APPLICATION_ID)
-    .all<{ id: string }>()
-  const s = await store()
-  return Promise.all(results.map(async ({ id }) => (await s.open(id, 'test-reader', NOW + 1000))!))
-}
+const stillThere = async () =>
+  (await env.DB.prepare('SELECT 1 FROM forms_responses WHERE id = ?').bind(item.id).first()) !==
+  null
 
 async function handOverAudit() {
   const { results } = await env.DB.prepare(
-    `SELECT * FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id IN (?, ?, ?)
-     ORDER BY rowid`,
+    `SELECT * FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id = ?`,
   )
-    .bind(HELLO_ID, OTHER_HELLO_ID, APPLICATION_ID)
+    .bind(await itemId())
     .all()
   return results
 }
@@ -104,204 +87,145 @@ const broken = {
   },
 } as unknown as D1Database
 
-/** The main database, but its batch (delete plus audit entry) fails. */
+/** The main database, but its batch (the delete and the audit entry) fails. */
 const mainWithFailingBatch = new Proxy(env.DB, {
-  get(target, key) {
-    if (key === 'batch') return () => Promise.reject(new Error('made_up_outage'))
-    const value = Reflect.get(target, key) as unknown
+  get(target, name) {
+    if (name === 'batch') return () => Promise.reject(new Error('made_up_outage'))
+    const value = Reflect.get(target, name) as unknown
     return typeof value === 'function' ? value.bind(target) : value
   },
 })
 
 describe('pass to safeguarding', () => {
-  it('moves a message into the store, out of the main database, with one audit entry', async () => {
-    expect(await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)).toBe('handed_over')
-    expect(await items()).toEqual([
-      {
-        id: HELLO_ID,
-        sourceForm: 'hello',
-        content: JSON.stringify({
-          callName: 'Test Fox',
-          email: 'test.fox@example.com',
-          message: 'Made-up disclosure.',
-        }),
-        receivedAt: RECEIVED,
-        handedOverAt: NOW,
-      },
-    ])
-    const left = await env.DB.prepare('SELECT id FROM hello_messages').all<{ id: string }>()
-    expect(left.results.map((row) => row.id)).toEqual([OTHER_HELLO_ID])
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toEqual([OTHER_HELLO_ID])
-    const audit = await handOverAudit()
-    expect(audit).toHaveLength(1)
-    expect(audit[0]).toMatchObject({
-      at: NOW,
-      actor: ACTOR,
-      action: 'pass_to_safeguarding',
-      target_table: 'safeguarding_items',
-      target_id: HELLO_ID,
-    })
-  })
-
-  it('moves an application with its answers', async () => {
-    expect(await handOver(env.DB, await store(), 'apply', APPLICATION_ID, ACTOR, NOW)).toBe(
-      'handed_over',
-    )
-    const [item] = await items()
-    expect(item!.sourceForm).toBe('apply')
-    expect(JSON.parse(item!.content)).toEqual({
-      role: 'trustee',
-      callName: 'Sample Applicant',
-      email: 'sample@example.org',
-      answers: { why_trustee: 'Made-up answer.' },
-    })
-    expect(await listApplications(env.DB)).toEqual([])
-    // The audit entry names the item, not the form it came from (Ezra, #95).
-    expect((await handOverAudit())[0]).toMatchObject({
-      target_table: 'safeguarding_items',
-      target_id: APPLICATION_ID,
-    })
-  })
-
-  // Sol and Ezra, #156: until phase C a row can sit in both `form_submissions`
-  // and its old table, so a hand-over must leave no plain copy in either.
-  it('leaves no plain copy of a message or an application in any table', async () => {
-    await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)
-    await handOver(env.DB, await store(), 'apply', APPLICATION_ID, ACTOR, NOW)
-    const copies = await env.DB.batch(
-      ['form_submissions', 'hello_messages', 'applications'].map((table) =>
-        env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE id IN (?, ?)`).bind(
-          HELLO_ID,
-          APPLICATION_ID,
-        ),
-      ),
-    )
-    expect(copies.map((result) => (result.results[0] as { n: number }).n)).toEqual([0, 0, 0])
-    // Nor anything they wrote, under any id: only the other message is left.
-    const { results } = await env.DB.prepare(
-      `SELECT call_name, email, answers FROM form_submissions
-       UNION ALL SELECT call_name, email, message FROM hello_messages
-       UNION ALL SELECT call_name, email, answers FROM applications`,
-    ).all()
-    const text = JSON.stringify(results)
-    for (const word of SECRET_WORDS) expect(text).not.toContain(word)
-    expect(text).toContain('Made-up hello.')
-  })
-
-  it('also hands over a submission that has no copy in the old table', async () => {
-    const id = crypto.randomUUID()
-    APPLICATION_ID = id
-    await env.DB.prepare(
-      `INSERT INTO form_submissions (id, submission_id, form_id, version, call_name, email,
-                                     answers, received_at, delete_after)
-       SELECT ?, ?, id, current_version, 'Sample Applicant', 'sample@example.org',
-              '{"connection_to_founders":"no","why_trustee":"Made-up answer."}', ?, ?
-       FROM forms WHERE slug = 'trustee'`,
-    )
-      .bind(id, crypto.randomUUID(), RECEIVED, RECEIVED + 99999)
-      .run()
-    expect(await handOver(env.DB, await store(), 'apply', id, ACTOR, NOW)).toBe('handed_over')
-    const [item] = await items()
-    // The same shape as before (#91), so the lead's view opens every item alike.
-    expect(JSON.parse(item!.content)).toEqual({
-      role: 'trustee',
-      callName: 'Sample Applicant',
-      email: 'sample@example.org',
-      answers: { why_trustee: 'Made-up answer.' },
-    })
-    const left = await env.DB.prepare('SELECT count(*) AS n FROM form_submissions WHERE id = ?')
-      .bind(id)
-      .first<{ n: number }>()
-    expect(left!.n).toBe(0)
-  })
-
-  it('writes nothing from the row into the audit log', async () => {
-    await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)
-    await handOver(env.DB, await store(), 'apply', APPLICATION_ID, ACTOR, NOW)
+  it('writes nothing from the response into the audit log', async () => {
+    await handOverResponse(env.DB, await store(), item, HANDER, NOW)
     const text = JSON.stringify(await handOverAudit())
     for (const word of [...SECRET_WORDS, 'trustee']) expect(text).not.toContain(word)
   })
 
   it('counts only once', async () => {
-    await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)
-    expect(await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW + 100)).toBe(
-      'not_found',
-    )
-    expect(await items()).toHaveLength(1)
+    await handOverResponse(env.DB, await store(), item, HANDER, NOW)
+    expect(await handOverResponse(env.DB, await store(), item, HANDER, NOW + 100)).toBe('not_found')
     expect(await handOverAudit()).toHaveLength(1)
   })
 
-  it('changes nothing for an unknown row, or an id from the other form', async () => {
-    expect(await handOver(env.DB, await store(), 'hello', UNKNOWN_ID, ACTOR, NOW)).toBe('not_found')
-    expect(await handOver(env.DB, await store(), 'apply', HELLO_ID, ACTOR, NOW)).toBe('not_found')
-    expect(await items()).toEqual([])
-    expect(await handOverAudit()).toEqual([])
-    expect(
-      await env.DB.prepare('SELECT 1 FROM safeguarding_items WHERE id = ?')
-        .bind(UNKNOWN_ID)
-        .first(),
-    ).toBeNull()
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+  it('keeps its audit entry 6 years, not the usual 2, pending area 2 (#117)', async () => {
+    await handOverResponse(env.DB, await store(), item, HANDER, NOW)
+    const [entry] = (await handOverAudit()) as { delete_after: number }[]
+    expect(entry!.delete_after).toBe(safeguardingAuditDeleteAfter(NOW))
+    const years = (entry!.delete_after - NOW) / (365.25 * 24 * 60 * 60)
+    expect(years).toBeGreaterThan(5.99)
+    expect(years).toBeLessThan(6.01)
+    const opened = await (await store()).open(await itemId(), 'test-reader', NOW + 10)
+    expect(opened).not.toBeNull()
+    const open = await env.DB.prepare(
+      `SELECT delete_after FROM audit_log WHERE action = 'open_safeguarding_item' AND target_id = ?`,
+    )
+      .bind(await itemId())
+      .first<{ delete_after: number }>()
+    expect(open!.delete_after).toBe(safeguardingAuditDeleteAfter(NOW + 10))
   })
 
-  it('leaves no other action able to reach a passed row', async () => {
-    await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)
-    await handOver(env.DB, await store(), 'apply', APPLICATION_ID, ACTOR, NOW)
-    expect(await markReplied(env.DB, HELLO_ID, ACTOR, NOW + 100)).toBe(false)
-    expect(await markOutcomeTold(env.DB, APPLICATION_ID, ACTOR, NOW + 100)).toBe(false)
-    const { results } = await env.DB.prepare(
-      `SELECT action FROM audit_log WHERE action != 'pass_to_safeguarding' AND target_id IN (?, ?)`,
+  it('stores one copy when the same response is passed on twice at once (#126)', async () => {
+    // Both hand-overs look for a copy before either stores one, so the race really happens.
+    const inner = await store()
+    let waiting = 0
+    let release!: () => void
+    const bothLooked = new Promise<void>((resolve) => (release = resolve))
+    let first = 0
+    const racing: typeof inner = {
+      ...inner,
+      async readBack(id) {
+        const found = await inner.readBack(id)
+        if (first++ < 2) {
+          if (++waiting === 2) release()
+          await bothLooked
+        }
+        return found
+      },
+    }
+    const outcomes = await Promise.all([
+      handOverResponse(env.DB, racing, item, HANDER, NOW),
+      handOverResponse(env.DB, racing, item, HANDER, NOW),
+    ])
+    // One moves it; the other meets the same copy, then finds the response gone.
+    expect(outcomes.sort()).toEqual(['handed_over', 'not_found'])
+    const rows = await env.DB.prepare(`SELECT count(*) AS n FROM safeguarding_items WHERE id = ?`)
+      .bind(await itemId())
+      .first<{ n: number }>()
+    expect(rows!.n).toBe(1)
+    expect(await handOverAudit()).toHaveLength(1)
+    expect(await stillThere()).toBe(false)
+  })
+
+  it('leaves no other action able to reach a passed response', async () => {
+    await handOverResponse(env.DB, await store(), item, HANDER, NOW)
+    expect(await recordEvent(env.DB, version, item.id, 'outcome_told', EDITOR, NOW + 100)).toBe(
+      'not_found',
     )
-      .bind(HELLO_ID, APPLICATION_ID)
+    expect(
+      await moveResponse(
+        await sealedDb(env.DB),
+        version,
+        item.id,
+        { transition: 'chat', reason: null },
+        { id: EDITOR, canMove: true, canDecide: true },
+        NOW + 100,
+      ),
+    ).toBe('not_found')
+    const { results } = await env.DB.prepare(
+      `SELECT action FROM audit_log WHERE action != 'pass_to_safeguarding' AND target_id = ?
+         AND action != 'view_form_response'`,
+    )
+      .bind(item.id)
       .all()
     expect(results).toEqual([])
   })
 })
 
 describe('a failure part-way', () => {
-  it('leaves the row where it was if the store cannot be written', async () => {
+  it('leaves the response where it was if the store cannot be written', async () => {
     const ring = await keyringFrom(key, undefined)
     await expect(
-      handOver(env.DB, encryptedStore(broken, ring!), 'hello', HELLO_ID, ACTOR, NOW),
+      handOverResponse(env.DB, encryptedStore(broken, ring!), item, HANDER, NOW),
     ).rejects.toThrow()
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+    expect(await stillThere()).toBe(true)
     expect(await handOverAudit()).toEqual([])
   })
 
-  it('keeps the row, and a retry finishes the move without a second copy', async () => {
+  it('keeps the response, and a retry finishes the move without a second copy', async () => {
     await expect(
-      handOver(mainWithFailingBatch, await store(), 'hello', HELLO_ID, ACTOR, NOW),
+      handOverResponse(mainWithFailingBatch, await store(), item, HANDER, NOW),
     ).rejects.toThrow()
     // Copied, but still in the main database: visible and retryable.
-    expect(await items()).toHaveLength(1)
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+    expect(await (await store()).readBack(await itemId())).not.toBeNull()
+    expect(await stillThere()).toBe(true)
     expect(await handOverAudit()).toEqual([])
 
-    expect(await handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW + 60)).toBe(
+    expect(await handOverResponse(env.DB, await store(), item, HANDER, NOW + 60)).toBe(
       'handed_over',
     )
-    const stored = await items()
-    expect(stored).toHaveLength(1)
     // The first copy stands, with its own hand-over time.
-    expect(stored[0]!.handedOverAt).toBe(NOW)
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).not.toContain(HELLO_ID)
+    const opened = await (await store()).open(await itemId(), 'test-reader', NOW + 1000)
+    expect(opened?.handedOverAt).toBe(NOW)
+    expect(await stillThere()).toBe(false)
     expect(await handOverAudit()).toHaveLength(1)
   })
 
-  it('refuses to delete the row if the copy in the store does not match', async () => {
+  it('refuses to delete the response if the copy in the store does not match', async () => {
     await (
       await store()
     ).insert({
-      id: HELLO_ID,
-      sourceForm: 'hello',
-      content: '{"message":"Something else."}',
-      receivedAt: RECEIVED,
+      id: await itemId(),
+      sourceForm: 'form',
+      content: '{"answers":"Something else."}',
+      receivedAt: NOW,
       handedOverAt: NOW,
     })
-    await expect(handOver(env.DB, await store(), 'hello', HELLO_ID, ACTOR, NOW)).rejects.toThrow(
+    await expect(handOverResponse(env.DB, await store(), item, HANDER, NOW)).rejects.toThrow(
       /handover_copy_mismatch/,
     )
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+    expect(await stillThere()).toBe(true)
     expect(await handOverAudit()).toEqual([])
   })
 })
@@ -312,41 +236,58 @@ describe('errors', () => {
 
   it('refuses without the key, moving nothing', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await handOverFromEvent(event({ DB: env.DB }), 'hello', HELLO_ID, ACTOR)).toBe(
-      'unavailable',
-    )
+    expect(await handOverResponseFromEvent(event({ DB: env.DB }), item, HANDER)).toBe('unavailable')
     expect(errors.mock.calls).toEqual([
       [JSON.stringify({ code: 'safeguarding_store_unavailable' })],
     ])
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+    expect(await stillThere()).toBe(true)
   })
 
-  it('never log or throw anything from the row', async () => {
+  it('never logs or throws anything from the response', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    // A copy that does not match, then a copy under a key the Worker does not hold.
-    await (
-      await store()
-    ).insert({
-      id: HELLO_ID,
-      sourceForm: 'hello',
-      content: '{"message":"Made-up disclosure."}',
-      receivedAt: RECEIVED,
-      handedOverAt: NOW,
-    })
     const thrown: unknown[] = []
-    for (const secret of [key, makeTestKey()]) {
-      const s = await storeFromEnv({ DB: env.DB, SAFEGUARDING_KEY: secret })
-      await handOver(env.DB, s!, 'hello', HELLO_ID, ACTOR, NOW).catch((error: unknown) =>
+    const copy = {
+      sourceForm: 'form' as const,
+      receivedAt: NOW,
+      handedOverAt: NOW,
+    }
+    // A copy that does not match, then a copy under the item's id that this key can't decrypt.
+    const other = (await storeFromEnv({ DB: env.DB, SAFEGUARDING_KEY: makeTestKey() }))!
+    for (const [n, writer] of [await store(), other].entries()) {
+      // A fresh response for each case, so each starts from its own item id.
+      if (n === 1) {
+        const { id } = await openForm(env.DB)
+        const form = (await findForm(env.DB, id))!
+        const live = (await liveVersion(env.DB, form))!
+        await storeResponse(
+          await sealedDb(env.DB),
+          form,
+          live,
+          {
+            submissionId: crypto.randomUUID(),
+            locale: 'en-GB',
+            answers: trusteeAnswers() as never,
+          },
+          NOW,
+        )
+        const row = await env.DB.prepare(`SELECT id FROM forms_responses WHERE form_id = ?`)
+          .bind(id)
+          .first<{ id: string }>()
+        const detail = (await readResponse(await sealedDb(env.DB), id, row!.id, EDITOR, NOW))!
+        item = { id: detail.id, content: handoverContent(form, live, detail), receivedAt: NOW }
+      }
+      await writer.insert({
+        ...copy,
+        id: await itemId(),
+        content: JSON.stringify({ answers: 'A made-up reason for a test.' }),
+      })
+      await handOverResponse(env.DB, await store(), item, HANDER, NOW).catch((error: unknown) =>
         thrown.push(error),
       )
       expect(
-        await handOverFromEvent(
-          event({ DB: env.DB, SAFEGUARDING_KEY: secret }),
-          'hello',
-          HELLO_ID,
-          ACTOR,
-        ),
+        await handOverResponseFromEvent(event({ DB: env.DB, SAFEGUARDING_KEY: key }), item, HANDER),
       ).toBe('unavailable')
+      expect(await stillThere()).toBe(true)
     }
     expect(thrown.map((error) => (error as Error).message)).toEqual([
       'handover_copy_mismatch',
@@ -354,6 +295,134 @@ describe('errors', () => {
     ])
     const text = JSON.stringify([errors.mock.calls, thrown.map((e) => String(e))])
     for (const word of SECRET_WORDS) expect(text).not.toContain(word)
-    expect((await listHelloMessages(env.DB)).map((m) => m.id)).toContain(HELLO_ID)
+  })
+
+  it('keeps one copy through a whole rotation, finishing a hand-over left part-way (#264)', async () => {
+    // Runbook: a hand-over fails part-way under v1, v1 becomes the previous key, the records are
+    // re-encrypted under v2 keeping their ids (step 6), and only then is v1 removed (step 7).
+    const old = key
+    await expect(
+      handOverResponse(mainWithFailingBatch, await store(), item, HANDER, NOW),
+    ).rejects.toThrow()
+    const first = await itemId()
+    const next = makeTestKey(2)
+    const both = (await keyringFrom(next, old))!
+    const row = await env.DB.prepare(
+      'SELECT key_version, iv, ciphertext FROM safeguarding_items WHERE id = ?',
+    )
+      .bind(first)
+      .first<{ key_version: number; iv: number[]; ciphertext: number[] }>()
+    const plaintext = await decryptRecord(both, first, {
+      keyVersion: row!.key_version,
+      iv: new Uint8Array(row!.iv),
+      ciphertext: new Uint8Array(row!.ciphertext),
+    })
+    const again = await encryptRecord(both, first, plaintext)
+    await env.DB.prepare(
+      'UPDATE safeguarding_items SET key_version = ?, iv = ?, ciphertext = ? WHERE id = ?',
+    )
+      .bind(again.keyVersion, again.iv, again.ciphertext, first)
+      .run()
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: next,
+      SAFEGUARDING_KEY_PREVIOUS: old,
+    }))!
+
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW + 30),
+    ).toBe(1)
+    expect(await stillThere()).toBe(false)
+
+    // Step 7: v1 is gone. A late retry finds nothing to move and stores nothing.
+    key = next
+    expect(await handOverResponse(env.DB, await store(), item, HANDER, NOW + 60)).toBe('not_found')
+    const items = await env.DB.prepare('SELECT id FROM safeguarding_items WHERE id IN (?, ?)')
+      .bind(first, await itemId())
+      .all()
+    expect(items.results).toEqual([{ id: first }])
+    const { results } = await env.DB.prepare(
+      `SELECT actor, target_id FROM audit_log WHERE action = 'pass_to_safeguarding'
+         AND target_id IN (?, ?)`,
+    )
+      .bind(first, await itemId())
+      .all()
+    // In the name of whoever started the hand-over.
+    expect(results).toEqual([{ actor: HANDER.id, target_id: first }])
+    // The copy still opens with the new key alone.
+    expect(await (await store()).readBack(first)).toMatchObject({ receivedAt: NOW })
+  })
+
+  it('finishes nothing, and moves nothing, for a response that was never copied', async () => {
+    const rotating = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: key,
+    }))!
+    expect(
+      await finishInterruptedHandovers(env.DB, rotating, (await sealedDb(env.DB)).keys, NOW),
+    ).toBe(0)
+    expect(await stillThere()).toBe(true)
+  })
+
+  it('finds the copy made under the previous key after a rotation, and makes no second', async () => {
+    const old = key
+    await handOverResponse(mainWithFailingBatch, await store(), item, HANDER, NOW).catch(
+      () => undefined,
+    )
+    const first = await itemId()
+    const rotated = (await storeFromEnv({
+      DB: env.DB,
+      SAFEGUARDING_KEY: makeTestKey(2),
+      SAFEGUARDING_KEY_PREVIOUS: old,
+    }))!
+    const [current, previous] = await rotated.idsFor(`forms_responses:${item.id}`)
+    expect(previous).toBe(first)
+    expect(await handOverResponse(env.DB, rotated, item, HANDER, NOW + 60)).toBe('handed_over')
+    expect(await rotated.readBack(current!)).toBeNull()
+    expect(await rotated.readBack(first)).toMatchObject({ receivedAt: NOW })
+    const { results } = await env.DB.prepare(
+      `SELECT target_id FROM audit_log WHERE action = 'pass_to_safeguarding' AND target_id IN (?, ?)`,
+    )
+      .bind(current, first)
+      .all()
+    expect(results).toEqual([{ target_id: first }])
+  })
+})
+
+describe('the hand-over through the interface alone', () => {
+  it('works with any store that keeps the interface', async () => {
+    const kept = new Map<string, HandedOverItem>()
+    const elsewhere: SafeguardingStore = {
+      async idsFor(source) {
+        return [`test:${source}`]
+      },
+      async insert(next) {
+        if (!kept.has(next.id)) kept.set(next.id, next)
+      },
+      async readBack(id) {
+        const found = kept.get(id)
+        return found
+          ? {
+              sourceForm: found.sourceForm,
+              content: found.content,
+              receivedAt: found.receivedAt,
+              handedOverBy: found.handedOverBy,
+            }
+          : null
+      },
+      async list() {
+        throw new Error('not used by the hand-over')
+      },
+      async open() {
+        throw new Error('not used by the hand-over')
+      },
+    }
+    expect(await handOverResponse(env.DB, elsewhere, item, HANDER, NOW + 5)).toBe('handed_over')
+    expect(kept.get(`test:forms_responses:${item.id}`)).toMatchObject({
+      handedOverAt: NOW + 5,
+      handedOverBy: HANDER,
+    })
+    expect(await stillThere()).toBe(false)
   })
 })

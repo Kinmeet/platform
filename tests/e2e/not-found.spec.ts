@@ -1,15 +1,15 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
-import { publicRoutes } from '../../shared/routes'
+import { accessRoutes, publicRoutes } from '../../shared/routes'
 import { hasPage } from '../../shared/site-nav'
 import { waitForApp, watchPage } from './helpers'
 
 // The missing page (#18, W10) and a crawl of every internal link on the
 // pre-launch pages, so no page links somewhere that isn't built yet.
-// The crawl reads each route as it first loads. Links that appear only on a
-// later apply step or end state (the stop pages, the sent page's way back to
-// the roles) aren't crawled; the apply specs assert those (Kit, #132).
+// The crawl reads each route as it first loads. A form's later pages and
+// endings aren't crawled; a stored form's words are shown as plain text, so
+// they hold no links (ADR-0011).
 const notFound = en.error_page.not_found
 const MISSING = '/a-page-that-does-not-exist'
 
@@ -93,9 +93,14 @@ test('every internal link on the pre-launch pages goes somewhere that exists', a
   for (const [target, from] of links) {
     const [path, hash] = target.split('#') as [string, string | undefined]
     const where = `${target} (linked from ${[...from].join(', ')})`
-    // No redirects: every link must point straight at a real page.
+    // No redirects: every link must point straight at a real page. A page
+    // behind sign-in (accessRoutes) is real too; locally it refuses with 503,
+    // as access-routes.spec.ts checks, so that is its answer here.
+    // The Kinmeet mail sign-in link on /sign-in starts a sign-in: where it is
+    // set up it redirects to Kinmeet mail, and locally it refuses with 503.
     const response = await request.get(path, { maxRedirects: 0 })
-    expect.soft(response.status(), where).toBe(200)
+    const refusedLocally = accessRoutes.includes(path) || path === '/api/auth/sign-in'
+    expect.soft(response.status(), where).toBe(refusedLocally ? 503 : 200)
     if (hash) {
       await page.goto(path)
       await expect.soft(page.locator(`[id="${hash}"]`), where).toHaveCount(1)

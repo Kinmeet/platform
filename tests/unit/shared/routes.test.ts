@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { publishedRoles } from '../../../shared/forms/roles'
 import { privacyPage } from '../../../shared/pages/privacy'
 import { accessibilityPage } from '../../../shared/pages/accessibility'
 import { promisePage } from '../../../shared/pages/promise'
+import { dataPage } from '../../../shared/pages/data'
+import { aboutPage } from '../../../shared/pages/about'
 import {
   accessRoutes,
   buildPublicRoutes,
   crossesFormBoundary,
+  isFormRoute,
   draftablePages,
   draftRoutes,
+  exampleOpenRoles,
   publicRoutes,
+  ROLE_APPLY_PAGE,
+  ROLE_PAGE,
+  storedFormExample,
 } from '../../../shared/routes'
 import { footerNav, hasPage } from '../../../shared/site-nav'
 
@@ -18,29 +24,40 @@ import { footerNav, hasPage } from '../../../shared/site-nav'
 // to refuse without an Access token) or a draft route (checked to be a 404). The glob is resolved when the test is
 // built, so this works inside workerd without file system access.
 const pageFiles = Object.keys(import.meta.glob('../../../app/pages/**/*.vue'))
-const listedPaths = [...publicRoutes.map((route) => route.path), ...accessRoutes, ...draftRoutes]
+const listedPaths = [
+  ...publicRoutes.map((route) => route.path),
+  ...accessRoutes,
+  ...draftRoutes,
+  storedFormExample,
+]
 
-/** Turns a page file name into its route pattern, e.g. groups/[slug].vue → /groups/:slug */
+/**
+ * Turns a page file name into its route pattern, e.g. groups/[slug].vue → /groups/:slug, and an
+ * optional parameter, groups/[[id]].vue, into /groups/:id? (it matches /groups too).
+ */
 function routePattern(file: string): string {
   const path = file
     .replace(/^.*\/app\/pages/, '')
     .replace(/\.vue$/, '')
     .replace(/\/index$/, '')
     .replace(/\[\.\.\.[^\]]+\]/g, '*')
-    .replace(/\[\[?([^\]]+)\]?\]/g, ':$1')
+    .replace(/\[\[([^\]]+)\]\]/g, ':$1?')
+    .replace(/\[([^\]]+)\]/g, ':$1')
   return path || '/'
 }
 
 function matches(pattern: string, path: string): boolean {
   const source = pattern
     .split('/')
+    .slice(1)
     .map((part) => {
-      if (part === '*') return '.+'
-      if (part.startsWith(':')) return '[^/]+'
-      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (part === '*') return '/.+'
+      if (part.startsWith(':') && part.endsWith('?')) return '(?:/[^/]+)?'
+      if (part.startsWith(':')) return '/[^/]+'
+      return `/${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
     })
-    .join('/')
-  return new RegExp(`^${source}$`).test(path)
+    .join('')
+  return new RegExp(`^${source || '/'}$`).test(path)
 }
 
 describe('route list', () => {
@@ -54,6 +71,10 @@ describe('route list', () => {
     expect(routePattern('../../../app/pages/groups/index.vue')).toBe('/groups')
     expect(routePattern('../../../app/pages/groups/[slug].vue')).toBe('/groups/:slug')
     expect(routePattern('../../../app/pages/[...path].vue')).toBe('/*')
+    expect(routePattern('../../../app/pages/groups/[[id]].vue')).toBe('/groups/:id?')
+    expect(matches('/groups/:id?', '/groups')).toBe(true)
+    expect(matches('/groups/:id?', '/groups/sample')).toBe(true)
+    expect(matches('/groups/:id?', '/groups/sample/more')).toBe(false)
   })
 
   it('lists every page in shared/routes.ts', () => {
@@ -81,7 +102,7 @@ describe('route list', () => {
     const later = publicRoutes
       .filter((route) => route.spamCheckOnLoad === false)
       .map((route) => route.path)
-    expect(later).toEqual(publishedRoles().map((role) => `/roles/${role.slug}/apply`))
+    expect(later).toEqual(exampleOpenRoles.map((role) => `/roles/${role.slug}/apply`))
   })
 
   it('waits to load the spam check only on form routes', () => {
@@ -93,7 +114,7 @@ describe('route list', () => {
 /** The routes with only the draftable page at `path` published, if any (#149). */
 function build(path?: string) {
   return buildPublicRoutes({
-    roles: publishedRoles(),
+    roles: exampleOpenRoles,
     pages: draftablePages.map((page) => ({ path: page.path, published: page.path === path })),
   })
 }
@@ -191,8 +212,60 @@ describe('accessibility statement page', () => {
   })
 
   it('is the page the footer links to', () => {
-    expect(footerNav.find((link) => link.id === 'data')?.path).toBe(privacyPage.path)
     expect(footerNav.find((link) => link.id === 'accessibility')?.path).toBe(accessibilityPage.path)
+  })
+})
+
+// How we handle data (#302) is generated from the purposes registry and waits for the founder's
+// M1 review with the privacy notice. The notice has its own page, /privacy (plan 6.2).
+describe('how we handle data page', () => {
+  it('is a draft while unpublished, so its footer link stays hidden', () => {
+    expect(dataPage.published).toBe(false)
+    expect(draftRoutes).toContain(dataPage.path)
+    expect(hasPage(dataPage.path)).toBe(false)
+  })
+
+  it('becomes a public route once published, so the end-to-end checks load it', () => {
+    const routes = build(dataPage.path)
+    expect(routes).toContainEqual({ path: dataPage.path, form: false })
+    expect(hasPage(dataPage.path, routes)).toBe(true)
+  })
+
+  it('keeps every other route the same either way', () => {
+    const published = build(dataPage.path)
+    expect(published.filter((route) => route.path !== dataPage.path)).toEqual(build())
+  })
+
+  it('is a different page from the privacy notice, and each has its own footer link', () => {
+    expect(privacyPage.path).toBe('/privacy')
+    expect(dataPage.path).toBe('/how-we-handle-data')
+    expect(footerNav.find((link) => link.id === 'privacy')?.path).toBe(privacyPage.path)
+    expect(footerNav.find((link) => link.id === 'data')?.path).toBe(dataPage.path)
+  })
+})
+
+// The About page (#304) waits for the founder's M1 review to agree its words.
+// Publishing it is one flag, which also shows its footer link.
+describe('about page', () => {
+  it('is a draft while unpublished, so its footer link stays hidden', () => {
+    expect(aboutPage.published).toBe(false)
+    expect(draftRoutes).toContain(aboutPage.path)
+    expect(hasPage(aboutPage.path)).toBe(false)
+  })
+
+  it('becomes a public route once published, so the end-to-end checks load it', () => {
+    const routes = build(aboutPage.path)
+    expect(routes).toContainEqual({ path: aboutPage.path, form: false })
+    expect(hasPage(aboutPage.path, routes)).toBe(true)
+  })
+
+  it('keeps every other route the same either way', () => {
+    const published = build(aboutPage.path)
+    expect(published.filter((route) => route.path !== aboutPage.path)).toEqual(build())
+  })
+
+  it('is the page the footer links to', () => {
+    expect(footerNav.find((link) => link.id === 'about')?.path).toBe(aboutPage.path)
   })
 })
 
@@ -215,5 +288,41 @@ describe('form page boundary', () => {
     expect(crossesFormBoundary('/about', '/', routes)).toBe(false)
     expect(crossesFormBoundary('/apply-here', '/write-to-us', routes)).toBe(false)
     expect(crossesFormBoundary('/write-to-us?step=2', '/write-to-us', routes)).toBe(false)
+  })
+})
+
+describe('stored forms (ADR-0011, #173)', () => {
+  it('treats /f/<slug> as a form page, and nothing that only looks like one', () => {
+    expect(isFormRoute(storedFormExample)).toBe(true)
+    expect(isFormRoute(`${storedFormExample}/`)).toBe(true)
+    expect(isFormRoute(`${storedFormExample}?lang=cy`)).toBe(true)
+    for (const path of ['/f', '/f/', '/f/Sample', '/f/-sample', '/f/a/b', '/admin/f/sample-form'])
+      expect(isFormRoute(path), path).toBe(false)
+  })
+
+  it('loads a new document going onto or off a stored form', () => {
+    expect(crossesFormBoundary(storedFormExample, '/')).toBe(true)
+    expect(crossesFormBoundary('/', storedFormExample)).toBe(true)
+    expect(crossesFormBoundary(storedFormExample, '/say-hello')).toBe(false)
+  })
+})
+
+describe('volunteer role pages (ADR-0020)', () => {
+  it("treats any role's application as a form page, and its page as not one", () => {
+    // Roles are opened in the admin, so a role the route list has never heard of still gets the
+    // spam check's policy on its application, and the normal policy on its page.
+    for (const slug of ['trustee', 'treasurer', 'a-new-role']) {
+      expect(isFormRoute(`/roles/${slug}/apply`), slug).toBe(true)
+      expect(isFormRoute(`/roles/${slug}`), slug).toBe(false)
+      expect(ROLE_PAGE.test(`/roles/${slug}`), slug).toBe(true)
+      expect(ROLE_APPLY_PAGE.test(`/roles/${slug}/apply`), slug).toBe(true)
+    }
+    for (const path of ['/roles/apply', '/roles/-x/apply', '/roles/A/apply', '/roles/a/b/apply'])
+      expect(isFormRoute(path), path).toBe(false)
+  })
+
+  it('loads a new document going onto or off an application', () => {
+    expect(crossesFormBoundary('/roles/a-new-role/apply', '/roles/a-new-role')).toBe(true)
+    expect(crossesFormBoundary('/roles/a-new-role', '/roles/a-new-role/apply')).toBe(true)
   })
 })

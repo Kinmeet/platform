@@ -15,22 +15,51 @@ const RECEIVED = NOW - 400 * DAY
 let next = 0
 const uuid = () => `00000000-0000-4000-8000-${String(++next).padStart(12, '0')}`
 
-async function addHello(deleteAfter: number) {
-  await env.DB.prepare(
-    `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-     VALUES (?, ?, 'Test Fox', 'test.fox@example.com', 'Made-up message.', ?, ?)`,
-  )
-    .bind(uuid(), uuid(), RECEIVED, deleteAfter)
-    .run()
+// A made-up published form for the responses to belong to. Its definition is never read here.
+const FORM = '00000000-0000-4000-8000-00000000d001'
+const VERSION = '00000000-0000-4000-8000-00000000d002'
+
+async function addForm() {
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO forms_forms (id, slug, status, live_version, created_at, created_by)
+       VALUES (?, 'deletion-test', 'open', 1, ?, 'test-actor')`,
+    ).bind(FORM, RECEIVED),
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO forms_versions
+         (id, form_id, state, number, definition, settings, edited_at, edited_by, published_at, published_by)
+       VALUES (?, ?, 'published', 1, '{}', '{}', ?, 'test-actor', ?, 'test-actor')`,
+    ).bind(VERSION, FORM, RECEIVED, RECEIVED),
+  ])
 }
 
-async function addApplication(deleteAfter: number) {
-  await env.DB.prepare(
-    `INSERT INTO applications (id, submission_id, role, connection_to_founders, call_name, email, answers, received_at, delete_after)
-     VALUES (?, ?, 'trustee', 'no', 'Sample Applicant', 'sample@example.org', '{}', ?, ?)`,
-  )
-    .bind(uuid(), uuid(), RECEIVED, deleteAfter)
-    .run()
+/** A made-up sealed address and its index, the shape the CHECKs need; nothing here opens. */
+const SEALED_ADDRESS = `e1.v1.${'A'.repeat(54)}.${'A'.repeat(16)}.${'A'.repeat(22)}`
+
+async function addResponse(deleteAfter: number, { sealed = false } = {}) {
+  const id = uuid()
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO forms_responses (id, submission_id, form_id, version_id, locale, address, address_ciphertext, address_index, stage, received_at, delete_after)
+       VALUES (?, ?, ?, ?, 'en-GB', ?, ?, ?, 'received', ?, ?)`,
+    ).bind(
+      id,
+      uuid(),
+      FORM,
+      VERSION,
+      // As migration 0016 leaves an older row, or as a response is stored now (#224).
+      sealed ? null : 'test.fox@example.com',
+      sealed ? SEALED_ADDRESS : null,
+      sealed ? 'f'.repeat(64) : null,
+      RECEIVED,
+      deleteAfter,
+    ),
+    env.DB.prepare(
+      `INSERT INTO forms_answers (response_id, field_id, data_class, value)
+       VALUES (?, 'message', 'free-text', 'p0."Made-up message."')`,
+    ).bind(id),
+  ])
+  return id
 }
 
 async function addEmailLog(deleteAfter: number) {
@@ -44,82 +73,125 @@ async function addEmailLog(deleteAfter: number) {
 
 async function remaining(table: string): Promise<number[]> {
   const { results } = await env.DB.prepare(
-    `SELECT delete_after FROM ${table} ORDER BY delete_after`,
+    `SELECT delete_after FROM ${table} WHERE ${table === 'forms_responses' ? `form_id = '${FORM}'` : '1'} ORDER BY delete_after`,
   ).all<{
     delete_after: number
   }>()
   return results.map((row) => row.delete_after)
 }
 
+async function answersLeft(): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM forms_answers WHERE response_id NOT IN (SELECT id FROM forms_responses)`,
+  ).first<{ n: number }>()
+  return row?.n ?? 0
+}
+
 beforeEach(async () => {
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM hello_messages'),
-    env.DB.prepare('DELETE FROM form_submissions'),
-    env.DB.prepare('DELETE FROM applications'),
+    env.DB.prepare('DELETE FROM forms_answers'),
+    env.DB.prepare('DELETE FROM forms_moves'),
+    env.DB.prepare('DELETE FROM forms_reviews'),
+    env.DB.prepare('DELETE FROM forms_review_rounds'),
+    env.DB.prepare('DELETE FROM forms_responses'),
     env.DB.prepare('DELETE FROM email_log'),
   ])
+  await addForm()
 })
 
 describe('deleteExpiredRows (retention)', () => {
   it('deletes rows past their date and leaves the others untouched, in every table', async () => {
-    for (const add of [addHello, addApplication, addEmailLog]) {
+    for (const add of [addResponse, addEmailLog]) {
       await add(NOW - DAY)
       await add(NOW)
       await add(NOW + 1)
       await add(NOW + 30 * DAY)
     }
 
-    // Until phase C, a row written to an old table is also copied into
-    // `form_submissions` with the same date (ADR-0010, #156), so both go.
     expect(await deleteExpiredRows(env.DB, NOW)).toEqual({
-      form_submissions: 4,
-      hello_messages: 2,
-      applications: 2,
       email_log: 2,
       audit_log: 0,
       sessions: 0,
+      forms_responses: 2,
+      mail_messages: 0,
+      people: 0,
+      oidc_authorization_codes: 0,
+      oidc_refresh_tokens: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
+      email_sign_in_links: 0,
     })
 
-    for (const table of ['hello_messages', 'applications', 'email_log']) {
+    for (const table of ['forms_responses', 'email_log']) {
       expect(await remaining(table)).toEqual([NOW + 1, NOW + 30 * DAY])
     }
-    expect(await remaining('form_submissions')).toEqual([
-      NOW + 1,
-      NOW + 1,
-      NOW + 30 * DAY,
-      NOW + 30 * DAY,
-    ])
+    // A response's answers go with it, never left behind.
+    expect(await answersLeft()).toBe(0)
   })
 
-  it('deletes a say hello message whose date a reply moved on only when the new date passes', async () => {
-    await addHello(NOW - DAY)
-    await env.DB.prepare('UPDATE hello_messages SET replied_at = ?, delete_after = ?')
-      .bind(NOW - 2 * DAY, NOW + 365 * DAY)
+  it('deletes a response whose date a reply or a told outcome moved on only when the new date passes', async () => {
+    const id = await addResponse(NOW - DAY)
+    await env.DB.prepare('UPDATE forms_responses SET replied_at = ?, delete_after = ? WHERE id = ?')
+      .bind(NOW - 2 * DAY, NOW + DAY, id)
       .run()
-    expect((await deleteExpiredRows(env.DB, NOW)).hello_messages).toBe(0)
-    expect((await deleteExpiredRows(env.DB, NOW + 365 * DAY)).hello_messages).toBe(1)
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(0)
+    expect(await remaining('forms_responses')).toEqual([NOW + DAY])
+    expect((await deleteExpiredRows(env.DB, NOW + DAY)).forms_responses).toBe(1)
+    expect(await remaining('forms_responses')).toEqual([])
   })
 
-  it('deletes an application whose date the told outcome moved on only when the new date passes', async () => {
-    await addApplication(NOW - DAY)
-    // Recording the outcome replaces the backstop with a later date.
-    await env.DB.prepare('UPDATE applications SET outcome_told_at = ?, delete_after = ?')
-      .bind(NOW - 10 * DAY, NOW + DAY)
-      .run()
-    await deleteExpiredRows(env.DB, NOW)
-    expect(await remaining('applications')).toEqual([NOW + DAY])
-    await deleteExpiredRows(env.DB, NOW + DAY)
-    expect(await remaining('applications')).toEqual([])
+  it('deletes a sealed address and its index with the response (Ezra, #269)', async () => {
+    await addResponse(NOW - DAY, { sealed: true })
+    const kept = await addResponse(NOW + DAY, { sealed: true })
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(1)
+    const left = await env.DB.prepare(
+      `SELECT group_concat(id) AS ids FROM forms_responses
+       WHERE address_ciphertext = ? OR address_index = ?`,
+    )
+      .bind(SEALED_ADDRESS, 'f'.repeat(64))
+      .first<{ ids: string }>()
+    expect(left?.ids).toBe(kept)
+  })
+
+  it("deletes a response's review rounds and reviews with it, and keeps those of one still kept", async () => {
+    // Reviews are reviewers' words about the response, so they never outlive it (#173).
+    const review = async (responseId: string) => {
+      const round = uuid()
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO forms_review_rounds (id, response_id, stage, opened_at) VALUES (?, ?, 'vote', ?)`,
+        ).bind(round, responseId, RECEIVED),
+        env.DB.prepare(
+          `INSERT INTO forms_reviews (id, round_id, response_id, reviewer, reviewer_name, status, vote, comment, at)
+           VALUES (?, ?, ?, 'mail:usr_testreviewer', 'p0.Test Organiser', 'submitted', 'for', 'p0.A made-up note.', ?)`,
+        ).bind(uuid(), round, responseId, RECEIVED),
+      ])
+    }
+    const gone = await addResponse(NOW - DAY)
+    const kept = await addResponse(NOW + DAY)
+    await review(gone)
+    await review(kept)
+    expect((await deleteExpiredRows(env.DB, NOW)).forms_responses).toBe(1)
+    const left = await env.DB.prepare(
+      `SELECT (SELECT group_concat(response_id) FROM forms_reviews) AS reviews,
+              (SELECT group_concat(response_id) FROM forms_review_rounds) AS rounds`,
+    ).first()
+    expect(left).toEqual({ reviews: kept, rounds: kept })
   })
 
   it('does nothing on an empty database', async () => {
     expect(await deleteExpiredRows(env.DB, NOW)).toEqual({
-      form_submissions: 0,
-      hello_messages: 0,
-      applications: 0,
       email_log: 0,
       audit_log: 0,
       sessions: 0,
+      forms_responses: 0,
+      mail_messages: 0,
+      people: 0,
+      oidc_authorization_codes: 0,
+      oidc_refresh_tokens: 0,
+      webauthn_ceremonies: 0,
+      enrolment_links: 0,
+      email_sign_in_links: 0,
     })
   })
 })
@@ -147,7 +219,7 @@ describe('deleteExpiredRows (audit log retention)', () => {
     const id = crypto.randomUUID()
     await env.DB.prepare(
       `INSERT INTO audit_log (id, at, actor, action, target_table, target_id, delete_after)
-       VALUES (?, ?, 'test-actor', 'mark_replied', 'hello_messages', ?, ?)`,
+       VALUES (?, ?, 'test-actor', 'view_form_response', 'forms_responses', ?, ?)`,
     )
       .bind(id, deleteAfter - 731 * DAY, uuid(), deleteAfter)
       .run()
@@ -175,11 +247,11 @@ describe('deleteExpiredRows (audit log retention)', () => {
   it('never aborts the run when its time is ahead of the database clock', async () => {
     const now = realNow()
     const future = await addAudit(now + DAY)
-    await addHello(now + DAY)
+    await addResponse(now + DAY)
     // A `now` past the entry's date, but the database clock is not there yet:
     // the entry stays, and the rest of the batch still runs.
     const deleted = await deleteExpiredRows(env.DB, now + 2 * DAY)
-    expect(deleted.hello_messages).toBe(1)
+    expect(deleted.forms_responses).toBe(1)
     expect(deleted.audit_log).toBe(0)
     expect(await auditLeft([future])).toEqual([future])
   })
@@ -191,7 +263,10 @@ interface WranglerLevel {
 }
 
 describe('deletion schedule', () => {
-  const cron = /'([^']+)': \['retention:delete-expired'\]/.exec(nuxtConfig)?.[1]
+  // The deletion job runs first; the re-sealing job (ADR-0015) shares its cron and runs after it.
+  const cron = /'([^']+)': \['retention:delete-expired'(?:, 'crypto:reseal-forms')?\]/.exec(
+    nuxtConfig,
+  )?.[1]
   const config = parseJsonc(wranglerConfig) as WranglerLevel & {
     env: Record<string, WranglerLevel>
   }
@@ -200,17 +275,21 @@ describe('deletion schedule', () => {
     expect(cron).toBe('17 3 * * *')
   })
 
-  it('has the same cron at the top level (local) and in staging and live, by name', () => {
+  it('seals form data left in clear on the same cron as the deletion job', () => {
+    expect(nuxtConfig).toContain(
+      `'17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms']`,
+    )
+  })
+
+  it('has the same cron at the top level (local) and in live, by name', () => {
     expect(config.triggers?.crons).toEqual([cron])
-    expect(config.env.staging?.triggers?.crons).toEqual([cron])
     expect(config.env.live?.triggers?.crons).toEqual([cron])
   })
 
   it('has no cron in Previews or any other environment', () => {
     // Cloudflare runs Cron Triggers on production only, so one here would be
     // misleading: the deletion job never runs on Previews (ADR-0001).
-    expect(config.env.staging?.previews?.triggers).toBeUndefined()
     expect(config.env.live?.previews?.triggers).toBeUndefined()
-    expect(Object.keys(config.env).sort()).toEqual(['live', 'staging'])
+    expect(Object.keys(config.env)).toEqual(['live'])
   })
 })

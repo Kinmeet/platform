@@ -1,6 +1,6 @@
 # ADR-0014: Serve the platform on kinmeet.org.uk, with Previews under preview.kinmeet.org.uk
 
-- **Status:** Proposed
+- **Status:** Accepted (released to live by the founder in #189, 15 December 2026)
 - **Date:** 15 December 2026
 - **Author:** Claude, for the founder
 - **Reviewers:** Theo Marsh (Tech Lead), Nadia Haddad (Security Reviewer)

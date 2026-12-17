@@ -1,4 +1,3 @@
-import type { FieldType } from '../forms/definition'
 import type { P4Role } from './roles'
 
 /**
@@ -12,6 +11,20 @@ import type { P4Role } from './roles'
  *
  * Every change here needs the Privacy and Safeguarding Reviewer.
  */
+
+/**
+ * The kinds of answer a purpose may collect. The forms policy (shared/forms/policy.ts) maps each
+ * to the question types that collect it; a new kind is a reviewed change with its own P3 row.
+ */
+export const fieldTypes = [
+  'short_text',
+  'long_text',
+  'email',
+  'call_name',
+  'single_choice',
+  'confirm',
+] as const
+export type FieldType = (typeof fieldTypes)[number]
 
 /** What starts a row's retention period. */
 export type RetentionBase =
@@ -55,11 +68,25 @@ export const purposes = {
     readers: ['central_team', 'secretary'],
   },
   // P3 "Trustee applications, stage 1": legitimate interests, 6 months after
-  // the decision. The round-close backstop (#80) is a proposed P3 change that
-  // still awaits the founder's decision. P4 "Trustee
+  // the decision, with the round-close backstop (#80) decided as D-12 on
+  // 15 December 2026 (plan 07.4). P4 "Trustee
   // applications": the secretary, the safeguarding lead and deputy, and the chair.
   trustee_application: {
     p3Row: 'Trustee applications, stage 1',
+    lawfulBasis: 'legitimate_interests',
+    kind: 'application',
+    retention: { base: 'outcome_told', months: 6, backstop: 'round_close' },
+    fieldTypes: ['short_text', 'long_text', 'single_choice', 'confirm'],
+    freeText: true,
+    readers: ['secretary', 'safeguarding_lead', 'chair'],
+  },
+  // P3 "Volunteer applications, stage 1": an application for any other volunteer role (an
+  // artist, a pilot group lead). The founder asked on 16 December 2026 for every purpose the
+  // roles need, with the same rules as a trustee application: legitimate interests, 6 months
+  // after the outcome is told with the round-close backstop, read by the same three roles.
+  // Someone taken on moves to the volunteer record, kept under its own P3 row.
+  volunteer_application: {
+    p3Row: 'Volunteer applications, stage 1',
     lawfulBasis: 'legitimate_interests',
     kind: 'application',
     retention: { base: 'outcome_told', months: 6, backstop: 'round_close' },

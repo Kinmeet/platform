@@ -1,51 +1,44 @@
 <script setup lang="ts">
-import { findRole, roleKey, type PublishedRole } from '#shared/forms/roles'
 import { hasPage } from '#shared/site-nav'
 
-// One page per published role (W4, #13). Draft and unknown roles are a 404,
-// so a role only gets a page once its content is agreed (Q3).
+// One page per open role (W4, #13). Draft, listed and unknown roles are a 404, so a role only gets
+// a page once it is opened in the admin (Q3, ADR-0020). Its words are an admin's, shown as text.
 const { t } = useI18n()
 const route = useRoute()
 
-const found = findRole(String(route.params.role))
-if (!found?.published) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found' })
-}
-const role: PublishedRole = found
-const key = roleKey(role.slug)
+const role = await useOpenRole(route.params.role)
 
-// Hidden until their pages exist, so nothing here is a dead link (W10).
+// An open role always has its application form (the server checks when it opens).
 const applyPath = `/roles/${role.slug}/apply`
-const canApply = hasPage(applyPath)
 const sayHello = hasPage('/say-hello')
 
 useHead({
-  title: () => t(`${key}.title`),
-  meta: [{ name: 'description', content: () => t(`${key}.summary`) }],
+  title: () => role.title,
+  meta: [{ name: 'description', content: () => role.summary }],
 })
 </script>
 
 <template>
   <div class="role-page">
     <section class="role-intro" aria-labelledby="role-title">
-      <NuxtLink to="/#roles" class="role-intro__back">
+      <NuxtLink to="/roles" class="role-intro__back">
         <span aria-hidden="true">←</span> {{ t('role_page.all_roles') }}
       </NuxtLink>
-      <h1 id="role-title">{{ t(`${key}.title`) }}</h1>
-      <p class="lede">{{ t(`${key}.summary`) }}</p>
+      <h1 id="role-title">{{ role.title }}</h1>
+      <p class="lede">{{ role.summary }}</p>
     </section>
 
     <div class="role-body">
       <aside class="patch role-glance" aria-labelledby="glance-title">
         <h2 id="glance-title">{{ t('role_page.glance') }}</h2>
         <dl class="role-glance__list">
-          <div v-for="id in role.page.glance" :key="id">
-            <dt>{{ t(`${key}.page.glance.${id}.label`) }}</dt>
-            <dd>{{ t(`${key}.page.glance.${id}.value`) }}</dd>
+          <div v-for="(row, index) in role.page.glance" :key="index">
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
           </div>
         </dl>
-        <NuxtLink v-if="canApply" :to="applyPath" class="button button--primary button--block">
-          {{ t(`${key}.page.apply`) }}
+        <NuxtLink :to="applyPath" class="button button--primary button--block">
+          {{ role.page.apply }}
         </NuxtLink>
         <i18n-t
           v-if="sayHello"
@@ -61,9 +54,9 @@ useHead({
       </aside>
 
       <div class="role-sections">
-        <section v-for="id in role.page.sections" :key="id">
-          <h2 :id="`section-${id}`">{{ t(`${key}.page.sections.${id}.heading`) }}</h2>
-          <p>{{ t(`${key}.page.sections.${id}.body`) }}</p>
+        <section v-for="(section, index) in role.page.sections" :key="index">
+          <h2 :id="`section-${index + 1}`">{{ section.heading }}</h2>
+          <p>{{ section.body }}</p>
         </section>
       </div>
     </div>
@@ -72,12 +65,8 @@ useHead({
     <section class="role-next ends-on-sand" aria-labelledby="next-title">
       <h2 id="next-title">{{ t('role_page.next') }}</h2>
       <RoleNextSteps :role="role" />
-      <NuxtLink
-        v-if="canApply"
-        :to="applyPath"
-        class="button button--primary button--block role-next__apply"
-      >
-        {{ t(`${key}.page.apply`) }}
+      <NuxtLink :to="applyPath" class="button button--primary button--block role-next__apply">
+        {{ role.page.apply }}
       </NuxtLink>
     </section>
   </div>

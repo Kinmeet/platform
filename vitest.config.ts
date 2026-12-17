@@ -13,6 +13,23 @@ const dbMigrations = await readD1Migrations('migrations/db')
 
 export default defineConfig({
   test: {
+    // `bun run test:coverage`, which CI runs. Istanbul, because the Workers
+    // pool can't collect V8 coverage. Plan 17.4 sets 90% of lines as a gate
+    // on these modules; elsewhere coverage is a guide only.
+    coverage: {
+      provider: 'istanbul',
+      include: ['app/**', 'server/**', 'shared/**', 'worker/**'],
+      reporter: ['text-summary', 'json-summary'],
+      thresholds: {
+        'server/safeguarding/**': { lines: 90 },
+        'shared/forms/**': { lines: 90 },
+        'server/tasks/retention/**': { lines: 90 },
+        'shared/auth/**': { lines: 90 },
+        // The deletion job's helpers live outside server/tasks/retention.
+        'server/utils/db/deletion.ts': { lines: 90 },
+        'server/utils/retention.ts': { lines: 90 },
+      },
+    },
     projects: [
       {
         plugins: [
@@ -20,7 +37,8 @@ export default defineConfig({
             miniflare: {
               compatibilityDate: '2026-10-20',
               compatibilityFlags: ['nodejs_compat', 'no_nodejs_compat_v2'],
-              d1Databases: ['DB'],
+              // STEP_DB starts empty, for tests that apply the migrations one at a time.
+              d1Databases: ['DB', 'STEP_DB'],
               bindings: { TEST_DB_MIGRATIONS: dbMigrations },
             },
           }),
@@ -31,8 +49,9 @@ export default defineConfig({
           name: 'unit',
           include: ['tests/unit/**/*.test.ts'],
           setupFiles: ['tests/unit/setup/apply-migrations.ts'],
-          // Vitest blanks CSS imports by default; the contrast test reads these two.
-          css: { include: [/(tokens|components)\.css/] },
+          // Vitest blanks CSS imports by default; the contrast and page-width tests read our own
+          // stylesheets.
+          css: { include: [/app\/assets\/css\/[a-z-]+\.css/] },
         },
       },
       await defineVitestProject({

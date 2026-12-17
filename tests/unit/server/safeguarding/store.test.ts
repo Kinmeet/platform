@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { handOver } from '../../../../server/safeguarding/handover'
 import {
   storeFromEnv,
   type HandedOverItem,
@@ -70,11 +69,15 @@ describe('the encrypted store', () => {
       content: item(ids[0]!, 0).content,
       receivedAt: RECEIVED,
     })
-    expect(await s.open(ids[0]!, ACTOR, RECEIVED + 30)).toEqual(item(ids[0]!, RECEIVED + 10))
+    expect(await s.open(ids[0]!, ACTOR, RECEIVED + 30)).toEqual({
+      ...item(ids[0]!, RECEIVED + 10),
+      status: 'new',
+      notes: [],
+    })
     const listed = (await s.list()).filter((summary) => ids.includes(summary.id))
     expect(listed).toEqual([
-      { id: ids[1], handedOverAt: RECEIVED + 20 },
-      { id: ids[0], handedOverAt: RECEIVED + 10 },
+      { id: ids[1], handedOverAt: RECEIVED + 20, opened: false, status: 'new', lastNoteAt: null },
+      { id: ids[0], handedOverAt: RECEIVED + 10, opened: true, status: 'new', lastNoteAt: null },
     ])
   })
 
@@ -107,13 +110,38 @@ describe('the encrypted store', () => {
     expect(await openAudit(ids[1]!)).toEqual([])
   })
 
-  it('records the opening even when the item cannot be decrypted', async () => {
+  // Changed in #244 (Ezra): an opening used to be recorded before decrypting, so an item that
+  // couldn't be decrypted was marked opened though nobody had read it, and dropped off the lead's
+  // count. Now nothing is recorded until the text is ready to return; the failed attempt is
+  // logged by code and item id instead (server/api/admin/safeguarding/[id].get.ts).
+  it('records no opening when the item cannot be decrypted, so it stays unopened', async () => {
     await (await store()).insert(item(ids[0]!, RECEIVED + 10))
     const other = await store(makeTestKey())
     await expect(other.open(ids[0]!, ACTOR, RECEIVED + 30)).rejects.toThrow(
       /^safeguarding_decrypt_failed$/,
     )
-    expect(await openAudit(ids[0]!)).toHaveLength(1)
+    expect(await openAudit(ids[0]!)).toEqual([])
+    expect((await other.list()).find((summary) => summary.id === ids[0])?.opened).toBe(false)
+  })
+
+  it('returns nothing when the audit entry cannot be written', async () => {
+    const s = await store()
+    await s.insert(item(ids[0]!, RECEIVED + 10))
+    const failingAudit = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('INSERT INTO audit_log')) throw new Error('made_up_outage')
+            return target.prepare(sql)
+          }
+        const value = Reflect.get(target, name) as unknown
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const guarded = (await storeFromEnv({ DB: failingAudit, SAFEGUARDING_KEY: key }))!
+    await expect(guarded.open(ids[0]!, ACTOR, RECEIVED + 30)).rejects.toThrow(
+      /^safeguarding_audit_failed$/,
+    )
   })
 
   it('answers null for an unknown id', async () => {
@@ -172,43 +200,5 @@ describe('setting the store up', () => {
       SAFEGUARDING_KEY_PREVIOUS: key,
     })
     expect((await rotated!.readBack(ids[0]!))?.content).toBe(item(ids[0]!, 0).content)
-  })
-})
-
-describe('the hand-over through the interface alone', () => {
-  it('works with any store that keeps the interface', async () => {
-    const kept = new Map<string, HandedOverItem>()
-    const elsewhere: SafeguardingStore = {
-      async insert(next) {
-        if (!kept.has(next.id)) kept.set(next.id, next)
-      },
-      async readBack(id) {
-        const found = kept.get(id)
-        return found
-          ? { sourceForm: found.sourceForm, content: found.content, receivedAt: found.receivedAt }
-          : null
-      },
-      async list() {
-        throw new Error('not used by the hand-over')
-      },
-      async open() {
-        throw new Error('not used by the hand-over')
-      },
-    }
-    const id = ids[0]!
-    await env.DB.prepare(
-      `INSERT INTO hello_messages (id, submission_id, call_name, email, message, received_at, delete_after)
-       VALUES (?, ?, 'Test Fox', 'test.fox@example.com', 'Made-up disclosure.', ?, ?)`,
-    )
-      .bind(id, crypto.randomUUID(), RECEIVED, RECEIVED + 1000)
-      .run()
-
-    expect(await handOver(env.DB, elsewhere, 'hello', id, 'test-actor', RECEIVED + 5)).toBe(
-      'handed_over',
-    )
-    expect(kept.get(id)?.handedOverAt).toBe(RECEIVED + 5)
-    expect(
-      await env.DB.prepare('SELECT 1 FROM hello_messages WHERE id = ?').bind(id).first(),
-    ).toBeNull()
   })
 })

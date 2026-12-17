@@ -2,6 +2,8 @@ import { readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deployEnvironmentProblem } from './shared/deploy-env'
+import { LIVE_SITE_URL, NEVER_INDEXED } from './shared/indexing'
+import { siteLocales } from './shared/site-locales'
 import { buildSecurityHeaders } from './server/utils/security-headers'
 
 // Static files are served by Workers static assets without running the
@@ -21,7 +23,7 @@ export default defineNuxtConfig({
 
   modules: ['@nuxt/ui', '@nuxtjs/i18n', '@nuxt/eslint', '@nuxthub/core', '@nuxtjs/robots'],
 
-  // Nuxt UI (ADR-0011). Our fonts are already bundled (ADR-0007), so its
+  // Nuxt UI (ADR-0013). Our fonts are already bundled (ADR-0007), so its
   // fonts module stays off. Colour mode stays off: it adds an inline script
   // and the site has one theme.
   ui: {
@@ -29,13 +31,17 @@ export default defineNuxtConfig({
     colorMode: false,
   },
 
-  // Icons never come from another origin (firm rule 1, ADR-0011). Every icon
+  // Icons never come from another origin (firm rule 1, ADR-0013). Every icon
   // is bundled at build time from collections installed in node_modules
   // (@iconify-json/lucide). With provider 'none' there is no runtime fetch
   // at all, from the Iconify API, a CDN or our own icon endpoint. An icon
   // name built at runtime won't render: list it in clientBundle.icons.
+  // Icons render as inline SVG: the CSS mode adds a <style> element from
+  // script for an icon first drawn in the browser, which our policy refuses
+  // without a nonce (P5, #173).
   icon: {
     provider: 'none',
+    mode: 'svg',
     fallbackToApi: false,
     serverBundle: false,
     clientBundle: {
@@ -57,12 +63,14 @@ export default defineNuxtConfig({
     },
   },
 
-  // No environment is indexed yet (#106). Staging and Previews never will be;
-  // whether live is indexed before launch goes to the founder's M1 review,
-  // and turning it on is this one setting. With it off, every page sends
-  // `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and
-  // /robots.txt disallows everything.
+  // D-14: search engines index live's public pages only. Live and every
+  // Preview come from the same build (ADR-0009), so nothing here turns
+  // indexing on: server/plugins/site-indexing.ts does, per request, when
+  // KINMEET_ENV is `live`. Everywhere else every page sends
+  // `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and /robots.txt
+  // disallows everything. Absolute and canonical URLs always name live.
   site: {
+    url: LIVE_SITE_URL,
     indexable: false,
   },
 
@@ -72,6 +80,15 @@ export default defineNuxtConfig({
     botDetection: false,
     // Keep /robots.txt to the rules alone.
     credits: false,
+    // Never indexed, even on live: robots.txt disallows them, and their pages
+    // send `X-Robots-Tag: noindex, nofollow`.
+    disallow: [...NEVER_INDEXED],
+  },
+
+  routeRules: {
+    // @nuxtjs/robots leaves /api out of its per-path header on an indexable
+    // site, so the API says it here, on every environment.
+    '/api/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
   },
 
   css: ['~/assets/css/main.css'],
@@ -99,17 +116,24 @@ export default defineNuxtConfig({
     strategy: 'no_prefix',
     // Never set a language cookie or redirect on the browser's language.
     detectBrowserLanguage: false,
-    locales: [{ code: 'en-GB', language: 'en-GB', name: 'English', file: 'en-GB.json' }],
+    locales: [...siteLocales],
   },
 
   nitro: {
     preset: 'cloudflare_module',
+    // Nitro treats every package as free of side effects unless it is listed here, so the
+    // `Reflect` metadata polyfill the passkey library needs was dropped from the build and every
+    // passkey route failed (server/plugins/reflect-metadata.ts). Added to Nitro's own defaults.
+    moduleSideEffects: ['reflect-metadata/'],
     // Scheduled jobs (ADR-0002: server/tasks/). Each cron here must also be
     // listed under `triggers.crons` in wrangler.jsonc, which is kept by hand.
     experimental: { tasks: true },
     scheduledTasks: {
-      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31).
-      '17 3 * * *': ['retention:delete-expired'],
+      // Daily at 03:17 UTC: delete personal data past its deletion date (P3, #31), and seal form
+      // data left in clear or under an older key (ADR-0015, #224). Nitro starts a cron's tasks
+      // together, not one after the other; each row write in the sealing job is compare-and-set,
+      // so a row the deletion job removes meanwhile is simply missed.
+      '17 3 * * *': ['retention:delete-expired', 'crypto:reseal-forms'],
     },
     cloudflare: {
       // NuxtHub turns deployConfig on: the build writes .output/server/wrangler.json

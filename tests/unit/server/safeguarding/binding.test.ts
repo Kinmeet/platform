@@ -30,6 +30,16 @@ describe('the safeguarding store', () => {
     ])
   })
 
+  // The casework tables beside it (design D) are named by the store alone, and the notes' table
+  // by the encryption too, which binds it into each note's sealed record.
+  it('is the only code that names the casework tables', () => {
+    expect(naming(['safeguarding', 'notes'].join('_'))).toEqual([
+      'server/safeguarding/crypto.ts',
+      'server/safeguarding/store.ts',
+    ])
+    expect(naming(['safeguarding', 'status'].join('_'))).toEqual(['server/safeguarding/store.ts'])
+  })
+
   // Nadia, #91: `open` has no role check of its own, so only the acting
   // lead's reader route (#93) may import the store from outside this folder.
   // That route adds itself here, and nothing else may.

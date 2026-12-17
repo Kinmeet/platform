@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import components from '../../../../../app/assets/css/components.css?raw'
 import tokens from '../../../../../app/assets/css/tokens.css?raw'
+import nuxtUiTheme from '../../../../../app/assets/css/nuxt-ui-theme.css?raw'
+import appConfig from '../../../../../app/app.config.ts?raw'
 
 // WCAG 2.2 AA minimums: 4.5 for body text (1.4.3), 3 for outlines such as the
 // focus ring and invalid-field borders (1.4.11).
@@ -64,12 +66,9 @@ const surfaces = [
     scope: declarations(ruleBody(components, '.on-dark')),
   },
   {
-    name: 'patch, note, field or choice',
+    name: 'patch or note',
     background: 'elevated',
-    scope: new Map([
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary)')),
-    ]),
+    scope: declarations(ruleBody(components, ':is(.patch, .note)')),
   },
 ]
 
@@ -85,34 +84,68 @@ const roles = [
 
 const roleChecks = surfaces.flatMap((surface) => roles.map((role) => ({ ...surface, ...role })))
 
-// Fields and choices draw their focus ring outside themselves, on the surface
-// around them, so it must take that surface's ring colour.
-const fieldRings = surfaces
-  .filter((surface) => surface.background !== 'elevated')
-  .map((surface) => ({
-    ...surface,
-    scope: new Map([
-      ...surface.scope,
-      ...declarations(ruleBody(components, ':is(.patch, .note, .error-summary, .input, .choice)')),
-    ]),
-  }))
-
 // Components that set their own colours, whatever surface they sit on.
 const fixedPairings: { what: string; text: string; background: string; minimum: number }[] = [
   { what: 'primary button text', text: 'bark', background: 'sunwarm', minimum: TEXT },
+  {
+    what: 'admin safeguarding band text (#388)',
+    text: 'bark',
+    background: 'sunwarm-light',
+    minimum: TEXT,
+  },
   { what: 'secondary button text', text: 'bark', background: 'elevated', minimum: TEXT },
-  { what: 'green button text', text: 'cream', background: 'wilder-green', minimum: TEXT },
+  {
+    what: 'cream text on wilder-green (footer)',
+    text: 'cream',
+    background: 'wilder-green',
+    minimum: TEXT,
+  },
   { what: 'disabled button text', text: 'disabled-text', background: 'disabled', minimum: TEXT },
-  { what: 'selected choice text', text: 'bark', background: 'selected', minimum: TEXT },
+  {
+    what: 'selected item in the form builder outline',
+    text: 'bark',
+    background: 'selected',
+    minimum: TEXT,
+  },
   { what: 'paid tag', text: 'cream', background: 'wilder-green', minimum: TEXT },
-  { what: 'step-free tag', text: 'bark', background: 'meadow', minimum: TEXT },
-  { what: 'warning tag and sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
-  { what: 'cancelled tag', text: 'bark-muted', background: 'sand', minimum: TEXT },
-  { what: 'group tag', text: 'wilder-green', background: 'elevated', minimum: TEXT },
+  { what: 'bark text on a meadow band (.band)', text: 'bark', background: 'meadow', minimum: TEXT },
+  { what: 'sticker', text: 'bark', background: 'sunwarm', minimum: TEXT },
+  { what: 'muted text on a sand note', text: 'bark-muted', background: 'sand', minimum: TEXT },
+  {
+    what: 'wilder-green text on white (patch headings and links)',
+    text: 'wilder-green',
+    background: 'elevated',
+    minimum: TEXT,
+  },
   { what: 'skip link', text: 'cream', background: 'wilder-green', minimum: TEXT },
   { what: 'focus ring on primary buttons', text: 'bark', background: 'sunwarm', minimum: OUTLINE },
-  { what: 'invalid field border', text: 'error-base', background: 'elevated', minimum: OUTLINE },
-  { what: 'error summary links', text: 'error-base', background: 'elevated', minimum: TEXT },
+  {
+    what: 'Nuxt UI error ring on white (invalid field)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: OUTLINE,
+  },
+  {
+    what: 'Nuxt UI error text on white (field errors)',
+    text: 'error-base',
+    background: 'elevated',
+    minimum: TEXT,
+  },
+  { what: 'success alert text', text: 'wilder-green', background: 'cream', minimum: TEXT },
+  // Nuxt UI's warning words outside a notice, such as a field's warning (#368). The notices
+  // themselves are read from app.config.ts below.
+  {
+    what: 'Nuxt UI warning text on cream',
+    text: 'warning-base',
+    background: 'cream',
+    minimum: TEXT,
+  },
+  {
+    what: 'Nuxt UI warning text on white',
+    text: 'warning-base',
+    background: 'elevated',
+    minimum: TEXT,
+  },
 ]
 
 // Pairings the design rules out. If one starts passing, the rule can be
@@ -130,6 +163,81 @@ const ruledOut: { what: string; text: string; background: string; below: number 
   },
 ]
 
+// Notices (Nuxt UI alerts, #368), read from the `alert` override in app.config.ts rather than
+// copied here, so a changed tint, outline or icon colour is checked as soon as it is written.
+// Each compound variant names its background, outline and icon tokens; the words are always
+// bark (`--colour-text`), and a link inside a notice is `--colour-link`.
+const alertBlock = appConfig.slice(appConfig.indexOf('alert: {'), appConfig.indexOf('separator: {'))
+const notices = [
+  ...alertBlock.matchAll(
+    /color: (\[[^\]]*\]|'[a-z]+'),\s*variant: (\[[^\]]*\]),\s*class: \{\s*root: '([^']*)',\s*icon: '([^']*)'/g,
+  ),
+].map(([, colours, variants, root, icon]) => {
+  const token = (classes: string, utility: string) => {
+    const found = classes.match(new RegExp(`(?:^| )${utility}-\\(--colour-([a-z-]+)\\)`))
+    if (!found) throw new Error(`No ${utility}-(--colour-…) in "${classes}"`)
+    return found[1]!
+  }
+  return {
+    colours: [...colours!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!),
+    variants: [...variants!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!),
+    background: token(root!, 'bg'),
+    outline: token(root!, 'border'),
+    icon: token(icon!, 'text'),
+    words: token(root!, 'text'),
+  }
+})
+const NOTICE_COLOURS = ['error', 'warning', 'success', 'primary', 'info', 'neutral', 'secondary']
+const NOTICE_VARIANTS = ['solid', 'subtle', 'soft', 'outline']
+const noticePairings = notices.flatMap((notice) => {
+  const name = notice.colours.join(', ')
+  return [
+    {
+      what: `${name} notice words`,
+      text: notice.words,
+      background: notice.background,
+      minimum: TEXT,
+    },
+    { what: `${name} notice link`, text: 'link', background: notice.background, minimum: TEXT },
+    {
+      what: `${name} notice outline`,
+      text: notice.outline,
+      background: notice.background,
+      minimum: OUTLINE,
+    },
+    {
+      what: `${name} notice icon`,
+      text: notice.icon,
+      background: notice.background,
+      minimum: OUTLINE,
+    },
+  ]
+})
+
+describe('notice contrast', () => {
+  it('reads every colour and variant of notice from app.config.ts, each once', () => {
+    const covered = notices.flatMap((notice) =>
+      notice.colours.flatMap((colour) => notice.variants.map((variant) => `${colour} ${variant}`)),
+    )
+    const expected = NOTICE_COLOURS.flatMap((colour) =>
+      NOTICE_VARIANTS.map((variant) => `${colour} ${variant}`),
+    )
+    expect([...covered].sort()).toEqual([...expected].sort())
+  })
+
+  it('keeps notice words in bark', () => {
+    for (const notice of notices) expect(notice.words).toBe('text')
+  })
+
+  it.each(noticePairings)('$what meets $minimum:1', ({ text, background, minimum }) => {
+    expect(contrast(resolve(text), resolve(background))).toBeGreaterThanOrEqual(minimum)
+  })
+
+  it("points Nuxt UI's warning colour at the deep amber the pairings above check", () => {
+    expect(nuxtUiTheme).toMatch(/--ui-warning: var\(--colour-warning-base\);/)
+  })
+})
+
 describe('design token contrast', () => {
   it('reads the palette from tokens.css', () => {
     expect(root.size).toBeGreaterThanOrEqual(10)
@@ -139,13 +247,6 @@ describe('design token contrast', () => {
     '$role on the $name meets $minimum:1',
     ({ role, minimum, background, scope }) => {
       expect(contrast(resolve(role, scope), resolve(background))).toBeGreaterThanOrEqual(minimum)
-    },
-  )
-
-  it.each(fieldRings)(
-    'a field or choice focus ring on the $name meets 3:1',
-    ({ background, scope }) => {
-      expect(contrast(resolve('focus', scope), resolve(background))).toBeGreaterThanOrEqual(OUTLINE)
     },
   )
 

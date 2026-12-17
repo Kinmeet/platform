@@ -1,0 +1,104 @@
+# Posts a reviewer's verdict on a pull request as the reviewer bot account.
+#
+# Review agents reach GitHub through the founder's account, and GitHub never
+# lets a pull request's author approve it. So agents post their findings as
+# comments, then run this workflow to record the verdict (approve or request
+# changes) under the bot account, whose token is the Actions secret
+# REVIEWER_TOKEN. See docs/runbooks/pr-reviews.md.
+name: Review verdict
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+      verdict:
+        description: The reviewer's verdict
+        required: true
+        type: choice
+        options: [APPROVE, REQUEST_CHANGES, COMMENT]
+      # A fixed list of the reviewer personas in docs/personas.md (M0 audit
+      # INF-09), so a verdict can't be recorded under a builder's name.
+      reviewer:
+        description: The reviewer persona
+        required: true
+        type: choice
+        options:
+          - Nadia Haddad, Security Reviewer
+          - Ezra Quinn, Privacy and Safeguarding Reviewer
+          - Robin Achterberg, Accessibility Reviewer
+          - Kit Morgan, Test Engineer
+          - Theo Marsh, Tech Lead
+      body:
+        description: Short summary of the review (findings stay in the reviewer's comments)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: review-verdict-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post the verdict as the reviewer bot
+        env:
+          GH_TOKEN: ${{ secrets.REVIEWER_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          VERDICT: ${{ inputs.verdict }}
+          REVIEWER: ${{ inputs.reviewer }}
+          BODY: ${{ inputs.body }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          # A secret pasted with a trailing newline makes an invalid
+          # Authorization header, so drop any whitespace.
+          GH_TOKEN="$(printf '%s' "$GH_TOKEN" | tr -d '[:space:]')"
+          export GH_TOKEN
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::The REVIEWER_TOKEN secret is not set."
+            exit 1
+          fi
+          if ! [[ "$PR" =~ ^[0-9]+$ ]]; then
+            echo "::error::Not a pull request number: $PR"
+            exit 1
+          fi
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          state=$(jq -r .state pr.json)
+          if [[ "$state" != "open" ]]; then
+            echo "::error::Pull request #$PR is $state, not open."
+            exit 1
+          fi
+          # A reviewer never reviews work they built. The description's
+          # "Built by" line names the builder; the PR text is untrusted, so it
+          # stays in files and variables and is only compared, never run.
+          # Dependabot's pull requests have no "Built by" line, because no
+          # persona built them, so any reviewer persona may record a verdict.
+          author=$(jq -r .user.login pr.json)
+          if [[ "$author" != "dependabot[bot]" ]]; then
+            built_by=$(jq -r '.body // ""' pr.json | tr -d '\r' | grep -m1 -i '^Built by ' || true)
+            if [[ -z "$built_by" ]]; then
+              echo "::error::Pull request #$PR has no \"Built by\" line, so the reviewer can't be checked against the builder."
+              exit 1
+            fi
+            persona="${REVIEWER%%,*}"
+            if grep -qiF -- "$persona" <<< "$built_by"; then
+              echo "::error::$persona built pull request #$PR, so they can't record its review verdict."
+              exit 1
+            fi
+          fi
+          # Review the commit the reviewer saw, so a later push shows as
+          # unreviewed rather than inheriting the approval.
+          head=$(jq -r .head.sha pr.json)
+          printf '%s\n\n— %s\n\n_Verdict recorded by the reviewer bot at %s, dispatched by %s._\n' \
+            "$BODY" "$REVIEWER" "${head:0:8}" "$ACTOR" > body.md
+          jq -n --arg event "$VERDICT" --arg commit "$head" --rawfile body body.md \
+            '{event: $event, commit_id: $commit, body: $body}' \
+            | gh api -X POST "repos/$REPO/pulls/$PR/reviews" --input - --jq '.html_url'
