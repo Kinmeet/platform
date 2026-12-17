@@ -110,10 +110,17 @@ const today = ukToday()
 const answers = ref<Answers>({})
 const submissionId = ref(import.meta.client ? crypto.randomUUID() : '')
 const problem = ref<string | null>(null)
-const turnstile = ref<{ getToken: () => Promise<string>; reset: () => void } | null>(null)
+const turnstile = ref<{
+  getToken: () => Promise<string>
+  reset: () => void
+  retry: () => Promise<boolean>
+} | null>(null)
 const problemBox = ref<HTMLElement | null>(null)
+/** What the page says politely once something has changed in place (4.1.3). */
+const notice = ref('')
 
 async function showProblem(key: string) {
+  notice.value = ''
   problem.value = key
   await nextTick()
   problemBox.value?.focus()
@@ -161,7 +168,9 @@ async function send(kept: Answers): Promise<boolean | { issues: Record<string, u
         version_changed: 'forms.fill.version_changed',
         rate_limited: 'forms.fill.rate_limited',
         full: 'forms.fill.full',
-        closed: 'forms.fill.closed',
+        closed: 'forms.fill.send_closed',
+        // Our side, not the person's connection.
+        unavailable: 'forms.fill.send_unavailable',
       }[reply?.error ?? ''] ?? 'forms.fill.failed'
     await showProblem(key)
     return false
@@ -178,7 +187,7 @@ const languageNames: Record<Locale, string> = { 'en-GB': 'English', cy: 'Cymraeg
 
 // Once the answers are kept, an application's header stops offering to leave it (#17, #308).
 const sent = useFormSent()
-const fill = useTemplateRef<{ restart: () => Promise<void> }>('fill')
+const fill = useTemplateRef<{ restart: () => Promise<void>; focusHeading: () => void }>('fill')
 const ended = ref(false)
 function onEnded(ending: { submits: boolean } | 'sent' | null) {
   sent.value = ending === 'sent' || ending?.submits === true
@@ -195,6 +204,38 @@ async function again() {
 }
 onBeforeUnmount(() => (sent.value = false))
 const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || title.value)
+
+const reloading = ref(false)
+/**
+ * Gets the new version of a form that changed, in place, so the answers stay. Focus goes to the
+ * page's heading before the box and its button go, and the page says the new version is there.
+ */
+async function reload() {
+  if (reloading.value) return
+  reloading.value = true
+  notice.value = ''
+  try {
+    await refresh()
+  } finally {
+    reloading.value = false
+  }
+  if (error.value) return showProblem('forms.fill.version_changed')
+  fill.value?.focusHeading()
+  problem.value = null
+  await nextTick()
+  notice.value = t('forms.fill.reloaded')
+}
+const retryingSpamCheck = ref(false)
+/** Tries the spam check again from the problem box, which stays if it still can't load. */
+async function retrySpamCheck() {
+  if (retryingSpamCheck.value) return
+  retryingSpamCheck.value = true
+  const ready = await turnstile.value?.retry()
+  retryingSpamCheck.value = false
+  if (ready) problem.value = null
+  // Read out again, so a screen reader hears that it still couldn't load.
+  else await showProblem('forms.turnstile.unavailable')
+}
 </script>
 
 <template>
@@ -256,6 +297,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
           </i18n-t>
           <p v-else>{{ t('forms.fill.noscript') }}</p>
         </noscript>
+        <p class="sr-only" role="status" data-testid="form-notice">{{ notice }}</p>
         <ClientOnly>
           <template #fallback>
             <!-- Holds the form's place while it is drawn, so the page doesn't jump. Hidden where
@@ -280,6 +322,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
             :eyebrow="eyebrow"
             :sent-title="sentTitle"
             @ended="onEnded"
+            @unplaced="showProblem('forms.fill.send_unavailable')"
           >
             <template #before-send>
               <!-- Always focused when it appears (showProblem), so not also role="alert": many
@@ -296,9 +339,19 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
                   v-if="problem === 'forms.fill.version_changed'"
                   class="mt-3"
                   :label="t('forms.fill.reload')"
+                  :loading="reloading"
                   color="neutral"
                   variant="outline"
-                  @click="refresh()"
+                  @click="reload"
+                />
+                <UButton
+                  v-if="problem === 'forms.turnstile.unavailable'"
+                  class="mt-3"
+                  :label="t('forms.turnstile.retry')"
+                  :loading="retryingSpamCheck"
+                  color="neutral"
+                  variant="outline"
+                  @click="retrySpamCheck"
                 />
               </div>
             </template>
@@ -307,6 +360,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
                 v-if="form.spamCheck && (spamCheckOnLoad || last)"
                 ref="turnstile"
                 :action="form.slug"
+                :quiet="problem === 'forms.turnstile.unavailable'"
               />
             </template>
             <template v-if="$slots['review-note']" #review-note>
