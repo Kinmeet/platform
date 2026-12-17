@@ -111,8 +111,14 @@ describe('an answer the server turned down (#331)', () => {
     ).toBe('Keep it to 60 characters or fewer.')
   })
 
+  it("gives a text answer's own ceiling where the question sets no limit", () => {
+    expect(words({ rule: 'maxLength' }, q('text.short'))).toBe(
+      'Keep it to 200 characters or fewer.',
+    )
+  })
+
   it('falls back to "check this answer" for a rule it has no words or numbers for', () => {
-    expect(words({ rule: 'maxLength' }, q('text.short'))).toBe('Check this answer and try again.')
+    expect(words({ rule: 'min' }, q('number'))).toBe('Check this answer and try again.')
     expect(words({ rule: 'made-up' }, q('text.short'))).toBe('Check this answer and try again.')
     expect(words(null)).toBe('Check this answer and try again.')
   })

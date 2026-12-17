@@ -36,9 +36,13 @@ let loaded: Promise<void> = Promise.resolve()
 // readers announce each change (4.1.3). "Couldn't load" is polite here
 // because it can arrive while someone is typing; the form repeats it in its
 // error summary when Send is pressed.
+// `quiet` hides only "couldn't load", which the form's problem box says then; trying again and
+// being ready are said here either way, so a retry from the box is heard too (4.1.3).
 const statusText = computed(() => {
   if (interactive.value) return t('forms.turnstile.interactive')
-  if (status.value === 'unavailable') return t('forms.turnstile.unavailable')
+  if (retrying.value) return t('forms.turnstile.retrying')
+  if (status.value === 'unavailable') return props.quiet ? '' : t('forms.turnstile.unavailable')
+  if (retried.value && status.value === 'ready') return t('forms.turnstile.ready')
   return ''
 })
 
@@ -74,8 +78,10 @@ async function load(): Promise<boolean> {
   }
 }
 
-// The button stays while it tries, so focus stays on it if it fails again.
+// The button stays, busy, while it tries, and takes focus back if it fails again.
 const retrying = ref(false)
+const retried = ref(false)
+const retryButtonId = useId()
 /**
  * Tries to load the spam check again, in place, so nobody has to reload the page and lose their
  * answers. Once it is ready, focus goes to the form's Send button, where it is needed next.
@@ -88,8 +94,13 @@ async function retry(): Promise<boolean> {
   loaded = ready.then(() => undefined)
   const done = await ready
   retrying.value = false
+  retried.value = done
   if (done)
     root.value?.closest('form')?.querySelector<HTMLElement>('button[type="submit"]')?.focus()
+  else if (!props.quiet) {
+    await nextTick()
+    document.getElementById(retryButtonId)?.focus()
+  }
   return done
 }
 
@@ -121,12 +132,14 @@ defineExpose({
       ]"
       role="status"
     >
-      {{ quiet ? '' : statusText }}
+      {{ statusText }}
     </p>
     <UButton
       v-if="(status === 'unavailable' || retrying) && !quiet"
+      :id="retryButtonId"
       type="button"
       class="mb-3"
+      :loading="retrying"
       :label="t('forms.turnstile.retry')"
       color="neutral"
       variant="outline"

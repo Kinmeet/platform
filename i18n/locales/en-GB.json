@@ -69,7 +69,9 @@
       "interactive": "One more step: tick the spam check box below to send.",
       "unavailable": "The spam check couldn't load, so this form can't be sent yet. Your answers are still here. Check your connection, then press Try the spam check again.",
       "failed": "The spam check didn't work that time. Your answers are still here. Try sending again.",
-      "retry": "Try the spam check again"
+      "retry": "Try the spam check again",
+      "retrying": "Trying the spam check again.",
+      "ready": "The spam check is ready. You can send now."
     },
     "fill": {
       "step": "Step {n} of {count}",
@@ -137,6 +139,7 @@
       "try_again": "Try again",
       "version_changed": "This form changed while you were filling it in. Your answers are still here. Press Reload the form to get the new version, then check your answers and send again.",
       "reload": "Reload the form",
+      "reloaded": "This is the new version of the form. Check your answers, then send them again.",
       "rate_limited": "That's a lot of sends in a short time. Please wait a minute, then try again. Your answers are still here.",
       "failed": "That didn't send. Your answers are still here. Check your connection, then try again.",
       "send_unavailable": "Something went wrong on our side, so your answers weren't sent. They're still here. Try again in a few minutes.",
@@ -175,14 +178,13 @@
       "maxEntries": "You can add up to {max}.",
       "minLength": "Write at least {min} characters.",
       "maxLength": "Keep it to {max} characters or fewer.",
-      "maxLength_part": "Keep {part} to {max} characters or fewer.",
-      "address_part": {
-        "line1": "address line 1",
-        "line2": "address line 2",
-        "town": "the town or city",
-        "county": "the county",
-        "postcode": "the postcode",
-        "country": "the country"
+      "maxLength_part": {
+        "line1": "Keep address line 1 to {max} characters or fewer.",
+        "line2": "Keep address line 2 to {max} characters or fewer.",
+        "town": "Keep the town or city to {max} characters or fewer.",
+        "county": "Keep the county to {max} characters or fewer.",
+        "postcode": "Keep the postcode to {max} characters or fewer.",
+        "country": "Keep the country to {max} characters or fewer."
       },
       "server": "Check this answer and try again.",
       "min": "This must be at least {min}.",

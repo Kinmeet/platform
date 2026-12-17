@@ -7,6 +7,7 @@ import {
   type Question,
   type QuestionType,
   type Rule,
+  textLimit,
 } from '#shared/forms/engine'
 import { ukDate } from './forms-answer'
 
@@ -54,12 +55,9 @@ export function issueMessage(t: Translate, issue: ShownIssue, type?: QuestionTyp
     )
   }
   const params: Record<string, unknown> = { ...issue.params }
-  // An address part over its ceiling says which part (#293).
+  // An address part over its ceiling says which part (#293), in one whole sentence per part.
   if (issue.rule === 'maxLength' && typeof params.part === 'string')
-    return t('forms.issues.maxLength_part', {
-      max: params.max,
-      part: t(`forms.issues.address_part.${params.part}`),
-    })
+    return t(`forms.issues.maxLength_part.${params.part}`, { max: params.max })
   // Dates the UK way, as everywhere else on the site: 25 October 2026, not 2026-10-25.
   if (typeof params.date === 'string') params.date = ukDate(params.date)
   return t(`forms.issues.${issue.rule}`, params)
@@ -116,7 +114,9 @@ export function serverIssue(
   const own = question.validation?.find((r) => r.rule === rule)
   const message = own?.message ? { message: own.message } : {}
   if (PLAIN.includes(rule)) return { rule: rule as Issue['rule'], ...message }
-  const params = own ? paramsOf(own, today) : null
+  // A text answer over the engine's ceiling has no rule of its own, but its limit is known.
+  const ceiling = rule === 'maxLength' && !own ? textLimit(question) : undefined
+  const params = own ? paramsOf(own, today) : ceiling !== undefined ? { max: ceiling } : null
   if (!params) return { rule: 'server' }
   return { rule: rule as Issue['rule'], params, ...message }
 }

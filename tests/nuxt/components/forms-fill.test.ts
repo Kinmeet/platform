@@ -1403,11 +1403,17 @@ describe('what a question tells the browser and screen readers', () => {
   })
 
   it('gives a name capitals and no spellcheck, and leaves other short answers alone', async () => {
-    const name = (
-      await question({ question: ask('text.short', { autocomplete: 'nickname' }) })
-    ).find('input')
+    const name = (await question({ question: ask('text.short', { autocomplete: 'name' }) })).find(
+      'input',
+    )
     expect(name.attributes('spellcheck')).toBe('false')
     expect(name.attributes('autocapitalize')).toBe('words')
+    // A community name may be lower case on purpose: no spellcheck, but no capitals forced.
+    const nickname = (
+      await question({ question: ask('text.short', { autocomplete: 'nickname' }) })
+    ).find('input')
+    expect(nickname.attributes('spellcheck')).toBe('false')
+    expect(nickname.attributes('autocapitalize')).toBeUndefined()
     const plain = (await question({ question: ask('text.short') })).find('input')
     expect(plain.attributes('spellcheck')).toBeUndefined()
     expect(plain.attributes('autocapitalize')).toBeUndefined()
@@ -1480,7 +1486,6 @@ describe('sending', () => {
     const back = wrapper.findAll('button').find((b) => b.text() === 'Back')!
     expect(back.attributes('disabled')).toBeDefined()
     expect(wrapper.find('button[type="submit"]').text()).toBe('Sending')
-    await back.trigger('click')
     done(false)
     await flushPromises()
     expect(wrapper.find('h2').text()).toBe('Last page')

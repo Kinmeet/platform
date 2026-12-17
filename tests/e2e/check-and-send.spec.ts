@@ -120,10 +120,76 @@ test('offers to try the spam check again when it could not load, saying so once'
   await expect(page.getByRole('button', { name: turnstile.retry })).toHaveCount(1)
   await expectNoAxeViolations(page)
 
+  // The retry is slow this time: the button is busy and the wait is said.
   blocked = false
-  await sendProblem(page).getByRole('button', { name: turnstile.retry }).click()
+  let release: () => void = () => {}
+  const slow = new Promise<void>((resolve) => (release = resolve))
+  await page.route(`${TURNSTILE_ORIGIN}/turnstile/v0/api.js*`, async (r) => {
+    await slow
+    await r.fallback()
+  })
+  const retry = sendProblem(page).getByRole('button', { name: turnstile.retry })
+  await retry.click()
+  await expect(retry).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: turnstile.retrying })).toHaveCount(1)
+  release()
   await expect(sendProblem(page)).toBeHidden()
   await expect(page.getByRole('button', { name: submit })).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: turnstile.ready })).toHaveCount(1)
   await page.getByRole('button', { name: submit }).click()
   await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
 })
+
+test('reloads a form that changed in place, keeping the answers and saying so', async ({
+  page,
+}) => {
+  let posts = 0
+  await page.route('**/api/f/**', (r) => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    posts += 1
+    return posts === 1
+      ? r.fulfill({ status: 409, json: { ok: false, error: 'version_changed' } })
+      : r.fulfill({ status: 201, json: { ok: true, result: 'received' } })
+  })
+  await open(page)
+  await toCheck(page)
+  await page.getByRole('button', { name: submit }).click()
+  await expect(sendProblem(page)).toContainText(fill.version_changed)
+  await sendProblem(page).getByRole('button', { name: fill.reload }).click()
+  // The box goes, focus moves to the step's heading, and the new version is announced.
+  await expect(sendProblem(page)).toBeHidden()
+  await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeFocused()
+  await expect(page.getByTestId('form-notice')).toHaveText(fill.reloaded)
+  const first = page.getByRole('region', { name: choices!.title })
+  await expect(first.getByRole('definition')).toHaveText(['Sample Group', fill.review.confirmed])
+  await page.getByRole('button', { name: submit }).click()
+  await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
+})
+
+for (const [what, status, json, words] of [
+  ['a problem on our side', 503, { ok: false, error: 'unavailable' }, fill.send_unavailable],
+  [
+    'answers turned down that no page asks for',
+    422,
+    { ok: false, error: 'invalid', issues: { nowhere: [{ rule: 'required' }] } },
+    fill.send_unavailable,
+  ],
+  [
+    'the form closing while it was filled in',
+    409,
+    { ok: false, error: 'closed' },
+    fill.send_closed,
+  ],
+] as const) {
+  test(`says the answers weren't sent after ${what}`, async ({ page }) => {
+    await page.route('**/api/f/**', (r) =>
+      r.request().method() === 'POST' ? r.fulfill({ status, json }) : r.fallback(),
+    )
+    await open(page)
+    await toCheck(page)
+    await page.getByRole('button', { name: submit }).click()
+    await expect(sendProblem(page)).toHaveText(words)
+    await expect(sendProblem(page)).toBeFocused()
+    await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
+  })
+}

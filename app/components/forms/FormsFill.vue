@@ -109,8 +109,14 @@ const stepAt = computed(() =>
 const stepCount = computed(() => stepRoute.value.length + (reviewStep.value ? 1 : 0))
 /** Pages the person has gone on from, so Back doesn't show them as not started again. */
 const passed = ref(new Set<string>())
+// A page that an earlier change has left with something to answer isn't done any more.
 const stepsDone = computed(() =>
-  stepRoute.value.flatMap((id, index) => (passed.value.has(id) ? [index] : [])),
+  stepRoute.value.flatMap((id, index) =>
+    passed.value.has(id) &&
+    !Object.keys(issuesOnPage(props.definition, evaluation.value, id)).length
+      ? [index]
+      : [],
+  ),
 )
 type Shown = ShownIssue
 // Answers the server turned down, though the page passed them (a date checked against today just
@@ -328,7 +334,9 @@ function restart() {
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
 const leaveEnding = () => go(() => (ended.value = null))
-defineExpose({ restart })
+/** Moves focus to the page's heading, as moving page does. */
+const focusHeading = () => heading.value?.focus()
+defineExpose({ restart, focusHeading })
 
 const set = (id: string, value: Value | Entry[]) => {
   answers.value = { ...answers.value, [id]: value }

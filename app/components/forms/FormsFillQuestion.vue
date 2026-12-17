@@ -206,6 +206,8 @@ function setAddress(key: keyof Address, value: string) {
   const next = { ...address.value, [key]: value || undefined }
   model.value = Object.values(next).some(Boolean) ? (next as Address) : undefined
 }
+// A community name may be written in lower case on purpose, so only names get capitals.
+const NAMES: readonly string[] = ['name', 'given-name', 'family-name']
 const ADDRESS: (keyof Address)[] = ['line1', 'line2', 'town', 'county', 'postcode']
 const AUTOCOMPLETE: Record<string, string> = {
   line1: 'address-line1',
@@ -470,12 +472,12 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       </a>
     </p>
     <template v-if="q.type === 'text.short'">
-      <!-- A name is spelt as it is, so no red underline, and starts each word with a capital. -->
+      <!-- A name is spelt as it is, so no red underline; a full name starts each word with a capital. -->
       <UInput
         v-model="text"
         :autocomplete="q.autocomplete"
         :spellcheck="q.autocomplete ? 'false' : undefined"
-        :autocapitalize="q.autocomplete ? 'words' : undefined"
+        :autocapitalize="q.autocomplete && NAMES.includes(q.autocomplete) ? 'words' : undefined"
         class="w-full"
         :ui="invalidUi"
       />
