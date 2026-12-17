@@ -13,6 +13,7 @@ const closeButton = (page: Page) =>
   note(page).getByRole('button', { name: en.site.cookie_note.close })
 const hideButton = (page: Page) =>
   note(page).getByRole('button', { name: en.site.cookie_note.hide })
+const dock = (page: Page) => page.locator('.cookie-note-dock')
 const FLAG = 'kinmeet-cookie-note-closed'
 
 /** Waits until the grow or shrink animation has finished. */
@@ -91,7 +92,7 @@ test.describe('cookie note', () => {
     await expect(toggle(page)).toBeFocused()
   })
 
-  test('"Fair enough" moves focus to the page and lasts for the visit, without a cookie', async ({
+  test('"Fair enough" keeps focus in its place and lasts for the visit, without a cookie', async ({
     page,
     context,
   }) => {
@@ -99,7 +100,7 @@ test.describe('cookie note', () => {
     await closeButton(page).click()
     await expect(note(page)).toHaveCount(0)
     await expect(toggle(page)).toHaveCount(0)
-    await expect(page.getByRole('main')).toBeFocused()
+    await expect(dock(page)).toBeFocused()
     expect(await page.evaluate((key) => sessionStorage.getItem(key), FLAG)).toBe('yes')
     expect(await page.evaluate(() => localStorage.length)).toBe(0)
 
@@ -107,6 +108,28 @@ test.describe('cookie note', () => {
     await waitForApp(page)
     await expect(toggle(page)).toHaveCount(0)
     expect(await context.cookies()).toEqual([])
+  })
+
+  test('"Fair enough" leaves the page where it was', async ({ page }) => {
+    await page.goto('/')
+    await waitForApp(page)
+    // At the end of the page, where the button rests and the content is only partly in view.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    // Plain clicks: Playwright's click() would first scroll the button to where it rests.
+    await toggle(page).dispatchEvent('click')
+    await settled(page)
+    const before = await page.evaluate(() => window.scrollY)
+    await closeButton(page).dispatchEvent('click')
+    await expect(note(page)).toHaveCount(0)
+    expect(await page.evaluate(() => window.scrollY)).toBe(before)
+    await expect(dock(page)).toBeFocused()
+    // Tab carries on from the note's place in the page, to the footer, not back to the top.
+    await page.keyboard.press('Tab')
+    expect(
+      await page.evaluate(() =>
+        Boolean(document.activeElement?.closest('[role="contentinfo"], footer')),
+      ),
+    ).toBe(true)
   })
 
   test('comes back in a new tab, because closing is kept for that tab only', async ({
@@ -131,6 +154,10 @@ test.describe('cookie note', () => {
       if (step === 'open') await toggle(page).click()
       // Wait for the grow animation, so colours are checked at their final values.
       await settled(page)
+      // Where it rests the page keeps room for the open note, so nothing is behind it.
+      if (step === 'open') {
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      }
       const results = await new AxeBuilder({ page })
         .include('.cookie-note')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -170,15 +197,19 @@ for (const viewport of [
       const resting = (await toggle(page).boundingBox())!
       expect(resting.y + resting.height).toBeLessThanOrEqual((await footer.boundingBox())!.y)
 
-      // The footer keeps its own size, with the button, with the note open, and without either.
+      // The footer keeps its own size, with the button, with the note open, and without either,
+      // and closing keeps the page's height: the room the note rests in stays, so nothing moves.
+      const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight)
       const withButton = await footerHeight()
       await toggle(page).click()
       await settled(page)
       const withNote = await footerHeight()
+      const pageWithNote = await pageHeight()
       await closeButton(page).click()
       await expect(toggle(page)).toHaveCount(0)
       const without = await footerHeight()
       expect({ withButton, withNote }).toEqual({ withButton: without, withNote: without })
+      expect(await pageHeight()).toBe(pageWithNote)
     })
 
     test('never hides the control that has keyboard focus (WCAG 2.4.11)', async ({ page }) => {
@@ -226,6 +257,43 @@ for (const viewport of [
         .toBe(true)
       expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
     })
+
+    test('opened where it rests, never covers the end of the page or hides focus', async ({
+      page,
+    }) => {
+      // A role page ends on its Apply link, just above where the button rests.
+      await page.goto('/roles/trustee')
+      await waitForApp(page)
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await toggle(page).click()
+      await expect(note(page)).toBeFocused()
+      await settled(page)
+      // The page keeps room for the open note, so at the very end nothing is under it.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      const cover = (await page.locator('.cookie-note').boundingBox())!
+      // The last content shown in the section (on wide screens the Apply link is beside the page).
+      const contentEnd = await page.evaluate(() =>
+        Math.max(
+          ...[...document.querySelectorAll('.ends-on-sand > *')].map(
+            (child) => child.getBoundingClientRect().bottom,
+          ),
+        ),
+      )
+      expect(contentEnd).toBeLessThanOrEqual(cover.y)
+      expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
+
+      // Hiding it again leaves the page where it was: the room stays.
+      const where = () =>
+        page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight])
+      await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight)
+        document.getElementById('cookie-note-panel')?.focus({ preventScroll: true })
+      })
+      const before = await where()
+      await page.keyboard.press('Escape')
+      await expect(toggle(page)).toBeFocused()
+      expect(await where()).toEqual(before)
+    })
   })
 }
 
@@ -251,5 +319,28 @@ test.describe('cookie note in a short window', () => {
     await settled(page)
     await expect(hideButton(page)).toBeInViewport()
     expect(await focusHiddenUnderNote(page, 'Shift+Tab')).toEqual([])
+  })
+
+  test('takes the last section\'s colour and keeps its room after "Fair enough"', async ({
+    page,
+  }) => {
+    await page.goto('/roles/trustee')
+    await waitForApp(page)
+    const colours = () =>
+      page.evaluate(() => ({
+        dock: getComputedStyle(document.querySelector('.cookie-note-dock')!).backgroundColor,
+        section: getComputedStyle(document.querySelector('.ends-on-sand')!).backgroundColor,
+      }))
+    const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight)
+    const { dock, section } = await colours()
+    expect(dock).toBe(section)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await toggle(page).click()
+    await settled(page)
+    const before = await pageHeight()
+    await closeButton(page).click()
+    await expect(page.locator('.cookie-note-dock')).toHaveCount(1)
+    expect(await pageHeight()).toBe(before)
+    expect((await colours()).dock).toBe(section)
   })
 })

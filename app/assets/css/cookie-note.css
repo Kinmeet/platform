@@ -1,20 +1,45 @@
 /* The light-hearted cookie note (#366), as a small button that grows into the
-   note. It sits in the page between the content and the footer and sticks to
-   the bottom of the window while the page scrolls, so it rides in the bottom
-   corner and then comes to rest just above the footer at the end. The footer
-   never makes room for it, so the footer stays its own size. Its measured
+   note. A dock with no height sits between the content and the footer and
+   sticks to the bottom of the window while the page scrolls, so the button
+   rides in the bottom corner and then comes to rest in room kept at the end of
+   the page's last section, just above the footer. That room takes the
+   section's own colour, so the button never gets a band of its own, and it
+   stays after closing, so closing moves nothing. Its measured
    height (--cookie-note-space, set by CookieNote.vue) keeps focused controls
    scrolled clear of it (WCAG 2.4.11). Only the icon is tilted: the text stays
    level so it's easy to read. The grow and shrink animation runs from
    CookieNote.vue, and not at all when motion is reduced. */
-.cookie-note {
+.cookie-note-dock {
   position: sticky;
   z-index: 40;
+  bottom: 0;
+  height: 0;
+}
+
+/* Room for the button to rest in at the end of the page, inside the page's own last section,
+   so it takes that section's colour (a page ending on sand marks it, as for the footer's wave)
+   and the button never sits over the last of the content. */
+.site:has(.cookie-note-dock):not(:has(.ends-on-sand)) .site__main::after,
+.site:has(.cookie-note-dock) .ends-on-sand::after {
+  content: '';
+  display: block;
+  /* The open note's own room while it is open (set by CookieNote.vue), so it never covers the
+     last of the content where it rests (WCAG 2.4.11). */
+  height: max(4.5rem, var(--cookie-note-room, 0px));
+}
+
+/* It only takes focus after "Fair enough", to keep the reading position; there is nothing to see. */
+.cookie-note-dock:focus {
+  outline: none;
+}
+
+/* Anchored to the dock's bottom right, so it grows up and to the left. */
+.cookie-note {
+  position: absolute;
+  right: var(--gutter);
   bottom: var(--space-4);
-  align-self: flex-end;
   box-sizing: border-box;
   max-width: calc(100% - 2 * var(--gutter));
-  margin: var(--space-6) var(--gutter);
   border: var(--border);
   border-radius: 999px;
   background: var(--colour-cream);
@@ -118,8 +143,31 @@ html:has(.cookie-note) {
    the window, so there it stays in the page above the footer instead of sticking (WCAG 1.4.10,
    2.4.11). */
 @media (max-height: 30rem) {
+  .cookie-note-dock {
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    height: auto;
+    /* Its height when "Fair enough" was pressed (set by CookieNote.vue), so the page stays still. */
+    min-height: var(--cookie-note-dock, auto);
+    padding: var(--space-6) var(--gutter);
+  }
+
   .cookie-note {
     position: static;
+  }
+
+  /* Here the dock itself is the room, so no extra room in the last section. It takes the last
+     section's colour, and keeps its height after closing, so there is never a band of its own
+     and closing moves nothing. */
+  .site:has(.cookie-note-dock):not(:has(.ends-on-sand)) .site__main::after,
+  .site:has(.cookie-note-dock) .ends-on-sand::after {
+    content: none;
+  }
+
+  .site:has(.ends-on-sand) .cookie-note-dock {
+    background: var(--colour-sand);
   }
 
   /* In the page it covers nothing, so no room needs keeping clear of it. */

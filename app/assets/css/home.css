@@ -72,6 +72,20 @@
   margin: 0;
 }
 
+/* Cards on the home page and /roles share one inset, so the role cards' text and the
+   "Here as a parent?" band's text start at the same distance from their outlines. Phones use the
+   patch and band default; wide screens a little more. */
+.home,
+.roles-page {
+  --card-inset: var(--space-5);
+}
+
+/* Body text in those cards keeps one readable line length. */
+.role-list__about p,
+.home-parents__text p {
+  max-width: 64ch;
+}
+
 /* The open roles list (#301) uses the home page's roles section on its own. */
 .roles-page {
   padding-top: 28px;
@@ -93,8 +107,8 @@
 .role-list__item {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px 18px;
+  gap: var(--space-3);
+  padding: var(--card-inset, var(--space-5));
 }
 
 .role-list__item + .role-list__item {
@@ -112,7 +126,7 @@
 }
 
 .role-list .tag-list {
-  margin: 0;
+  margin: 6px 0 0;
 }
 
 .role-list__link {
@@ -121,6 +135,7 @@
 
 .home-parents {
   margin: 0 var(--gutter-wide);
+  padding: var(--card-inset, var(--space-5));
 }
 
 .home-parents__text :is(h2, p) {
@@ -131,10 +146,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.home-parents__text p {
-  max-width: 56ch;
 }
 
 @media (min-width: 40rem) {
@@ -163,16 +174,21 @@
     gap: var(--space-5);
   }
 
+  .home,
+  .roles-page {
+    --card-inset: var(--space-5) var(--space-6);
+  }
+
   .role-list__item {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 22.5rem) auto;
+    /* The words and tags in one column, the button beside them, centred on the card. */
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-5);
-    padding: 22px 28px;
+    gap: var(--space-6);
   }
 
   .role-list__link {
-    justify-self: end;
+    align-self: center;
   }
 
   .home-parents {
@@ -180,7 +196,6 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-6);
-    padding: 28px 36px;
   }
 
   .home-parents .button {
