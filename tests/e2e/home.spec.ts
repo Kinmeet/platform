@@ -63,4 +63,23 @@ test.describe('home page', () => {
       }
     }
   })
+
+  // The role cards and the "Here as a parent?" band share one inset, and a role's button sits
+  // centred beside its words and tags, not pinned to the top of the card.
+  test('lines up the text in the role cards and the parents band', async ({ page }) => {
+    await page.goto('/')
+    const roleTitle = await page.locator('#roles h3').first().boundingBox()
+    const bandTitle = await page.locator('#parents-title').boundingBox()
+    expect(roleTitle && bandTitle).toBeTruthy()
+    expect(Math.abs(roleTitle!.x - bandTitle!.x)).toBeLessThanOrEqual(1)
+
+    const item = await page.locator('.role-list__item').first().boundingBox()
+    const button = await page.locator('.role-list__link').first().boundingBox()
+    const viewport = page.viewportSize()
+    if (item && button && viewport && viewport.width >= 56 * 16) {
+      const itemMiddle = item.y + item.height / 2
+      const buttonMiddle = button.y + button.height / 2
+      expect(Math.abs(itemMiddle - buttonMiddle)).toBeLessThanOrEqual(2)
+    }
+  })
 })
