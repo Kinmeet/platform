@@ -109,6 +109,19 @@ test.describe('cookie note', () => {
     expect(await context.cookies()).toEqual([])
   })
 
+  test('"Fair enough" leaves the page where it was', async ({ page }) => {
+    await page.goto('/')
+    await waitForApp(page)
+    await page.evaluate(() => window.scrollTo(0, 400))
+    // Plain clicks: Playwright's click() would first scroll the button to where it rests.
+    await toggle(page).dispatchEvent('click')
+    await settled(page)
+    const before = await page.evaluate(() => window.scrollY)
+    await closeButton(page).dispatchEvent('click')
+    await expect(page.getByRole('main')).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  })
+
   test('comes back in a new tab, because closing is kept for that tab only', async ({
     page,
     context,
@@ -131,6 +144,19 @@ test.describe('cookie note', () => {
       if (step === 'open') await toggle(page).click()
       // Wait for the grow animation, so colours are checked at their final values.
       await settled(page)
+      if (step === 'open') {
+        // At rest the open note grows up over the end of the page, and axe leaves the contrast
+        // of text over other content as "incomplete". The note's own background is opaque, so
+        // what is behind it can't change its contrast: prove that, then hide the page behind it.
+        const background = await page
+          .locator('.cookie-note')
+          .evaluate((el) => getComputedStyle(el).backgroundColor)
+        expect(background).toMatch(/^rgb\(/)
+        await page.evaluate(() => {
+          const main = document.getElementById('main')
+          if (main) main.style.visibility = 'hidden'
+        })
+      }
       const results = await new AxeBuilder({ page })
         .include('.cookie-note')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -170,7 +196,10 @@ for (const viewport of [
       const resting = (await toggle(page).boundingBox())!
       expect(resting.y + resting.height).toBeLessThanOrEqual((await footer.boundingBox())!.y)
 
-      // The footer keeps its own size, with the button, with the note open, and without either.
+      // The footer keeps its own size, with the button, with the note open, and without either,
+      // and the page is no longer for it: it rests over the end of the page, not in a band.
+      const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight)
+      const pageWithButton = await pageHeight()
       const withButton = await footerHeight()
       await toggle(page).click()
       await settled(page)
@@ -179,6 +208,7 @@ for (const viewport of [
       await expect(toggle(page)).toHaveCount(0)
       const without = await footerHeight()
       expect({ withButton, withNote }).toEqual({ withButton: without, withNote: without })
+      expect(await pageHeight()).toBe(pageWithButton)
     })
 
     test('never hides the control that has keyboard focus (WCAG 2.4.11)', async ({ page }) => {

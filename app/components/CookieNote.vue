@@ -2,8 +2,8 @@
 // A light-hearted cookie note on public pages (#366). The site sets no
 // tracking cookies, so no consent banner is needed; the founder wanted one
 // anyway, to say so. It starts as a small "About cookies" button that rides in
-// the bottom corner while the page scrolls and comes to rest just above the
-// footer at the end (position: sticky, cookie-note.css). Pressing it grows the
+// the bottom corner while the page scrolls and comes to rest over the end of the
+// page, just above the footer (a sticky dock that takes no room, cookie-note.css). Pressing it grows the
 // button into the note; "Fair enough" puts it away for the visit. It never
 // takes focus on its own or blocks the page, and the footer never makes room
 // for it, so the footer stays the same size.
@@ -28,6 +28,9 @@ const { t } = useI18n()
 const privacyLink = hasPage(privacyPage.path)
 // Shown only once the app has loaded and checked sessionStorage.
 const shown = ref(false)
+// Room kept at the end of the page for the button to rest in (cookie-note.css). It stays for
+// as long as this layout does, even after "Fair enough", so closing never moves the page.
+const reserved = ref(false)
 const open = ref(false)
 const shell = useTemplateRef<HTMLElement>('shell')
 const toggle = useTemplateRef<HTMLButtonElement>('toggle')
@@ -64,6 +67,7 @@ onMounted(() => {
     // Storage can be switched off. Show it; closing then lasts for this page only.
     shown.value = true
   }
+  reserved.value = shown.value
 })
 
 onBeforeUnmount(stopMeasuring)
@@ -125,60 +129,65 @@ function close() {
   } catch {
     // Nothing to do: the note stays closed until the next page load.
   }
-  // The button that had focus has gone, so give focus to the page's content.
-  document.getElementById('main')?.focus()
+  // The button that had focus has gone, so give focus to the page's content. Without
+  // preventScroll the window would jump to the top of the content.
+  document.getElementById('main')?.focus({ preventScroll: true })
 }
 </script>
 
 <template>
-  <div v-if="shown" ref="shell" class="cookie-note" :class="{ 'is-open': open }">
-    <section
-      v-if="open"
-      id="cookie-note-panel"
-      ref="panel"
-      class="cookie-note__content cookie-note__panel"
-      aria-labelledby="cookie-note-title"
-      tabindex="-1"
-      @keydown.esc.stop="collapse"
-    >
-      <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
-      <div class="cookie-note__text">
-        <p id="cookie-note-title" class="cookie-note__title">{{ t('site.cookie_note.title') }}</p>
-        <p>{{ t('site.cookie_note.body') }}</p>
-        <i18n-t
-          v-if="privacyLink"
-          keypath="site.cookie_note.privacy"
-          tag="p"
-          class="small"
-          scope="global"
-        >
-          <template #link>
-            <NuxtLink :to="privacyPage.path">{{ t('site.cookie_note.privacy_link') }}</NuxtLink>
-          </template>
-        </i18n-t>
-      </div>
-      <button
-        type="button"
-        class="cookie-note__hide"
-        :aria-label="t('site.cookie_note.hide')"
-        @click="collapse"
+  <!-- The dock takes no room itself: the button rests in room kept inside the page's own
+       last section, so it never gets a band of its own. -->
+  <div v-if="reserved" class="cookie-note-dock">
+    <div v-if="shown" ref="shell" class="cookie-note" :class="{ 'is-open': open }">
+      <section
+        v-if="open"
+        id="cookie-note-panel"
+        ref="panel"
+        class="cookie-note__content cookie-note__panel"
+        aria-labelledby="cookie-note-title"
+        tabindex="-1"
+        @keydown.esc.stop="collapse"
       >
-        <UIcon name="i-lucide-x" aria-hidden="true" />
+        <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
+        <div class="cookie-note__text">
+          <p id="cookie-note-title" class="cookie-note__title">{{ t('site.cookie_note.title') }}</p>
+          <p>{{ t('site.cookie_note.body') }}</p>
+          <i18n-t
+            v-if="privacyLink"
+            keypath="site.cookie_note.privacy"
+            tag="p"
+            class="small"
+            scope="global"
+          >
+            <template #link>
+              <NuxtLink :to="privacyPage.path">{{ t('site.cookie_note.privacy_link') }}</NuxtLink>
+            </template>
+          </i18n-t>
+        </div>
+        <button
+          type="button"
+          class="cookie-note__hide"
+          :aria-label="t('site.cookie_note.hide')"
+          @click="collapse"
+        >
+          <UIcon name="i-lucide-x" aria-hidden="true" />
+        </button>
+        <button type="button" class="button button--small button--primary" @click="close">
+          {{ t('site.cookie_note.close') }}
+        </button>
+      </section>
+      <button
+        v-else
+        ref="toggle"
+        type="button"
+        class="cookie-note__content cookie-note__toggle"
+        aria-expanded="false"
+        @click="expand"
+      >
+        <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
+        <span>{{ t('site.cookie_note.open') }}</span>
       </button>
-      <button type="button" class="button button--small button--primary" @click="close">
-        {{ t('site.cookie_note.close') }}
-      </button>
-    </section>
-    <button
-      v-else
-      ref="toggle"
-      type="button"
-      class="cookie-note__content cookie-note__toggle"
-      aria-expanded="false"
-      @click="expand"
-    >
-      <UIcon name="i-lucide-cookie" class="cookie-note__icon" aria-hidden="true" />
-      <span>{{ t('site.cookie_note.open') }}</span>
-    </button>
+    </div>
   </div>
 </template>
