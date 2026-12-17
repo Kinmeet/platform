@@ -25,6 +25,8 @@ import {
   subjectId,
 } from '../../utils/auth/sessions'
 import { unseal } from '../../utils/auth/crypto'
+import { syncMailPerson } from '../../utils/auth/mail-person'
+import { identityStoreFromEnv } from '../../identity/store'
 
 /** How recent a passkey sign-in must be to count as the re-check. */
 const CONFIRM_WITHIN_SECONDS = 2 * 60
@@ -96,6 +98,18 @@ export default defineEventHandler(async (event) => {
       if (oldRefresh) await revokeToken(config, oldRefresh)
       return sendRedirect(event, flow.next, 302)
     }
+  }
+
+  // Keep a People record in step with the mail account (the founder, 17 December 2026).
+  // Never stops the sign-in: a failure is logged and the session starts anyway.
+  const store = await identityStoreFromEnv(env).catch(() => null)
+  if (store) {
+    await syncMailPerson(store, {
+      claims,
+      roles: verdict.roles,
+      domain: config.addressDomain,
+      now,
+    })
   }
 
   // A new sign-in replaces whatever session this browser had.
