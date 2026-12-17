@@ -289,6 +289,29 @@ describe('the passkey re-check', () => {
     })
     expect(response.headers.get('Location')).toBe('/sign-in?problem=passkey_required')
   })
+
+  // With no max_age sent to Kinmeet mail (it loops on it), the callback's two-minute window is
+  // the only freshness check, so both sides of it are pinned here.
+  it('accepts a passkey sign-in from 90 seconds ago and refuses one from 3 minutes ago', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const recent = await signedIn(env.DB, { fresh: false })
+    const accepted = await finish(await start('?confirm=1&next=/admin/people'), {
+      cookies: [cookie(recent)],
+      claims: { auth_time: now - 90 },
+    })
+    expect(accepted.headers.get('Location')).toBe('/admin/people')
+    const row = await env.DB.prepare('SELECT reasserted_at FROM sessions WHERE id_hash = ?')
+      .bind(await sha256Hex(recent))
+      .first<{ reasserted_at: number | null }>()
+    expect(row!.reasserted_at).toBe(now - 90)
+
+    const stale = await signedIn(env.DB, { fresh: false })
+    const refused = await finish(await start('?confirm=1'), {
+      cookies: [cookie(stale)],
+      claims: { auth_time: now - 3 * 60 },
+    })
+    expect(refused.headers.get('Location')).toBe('/sign-in?problem=passkey_required')
+  })
 })
 
 describe('the 15-minute re-check', () => {
