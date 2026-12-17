@@ -8,7 +8,12 @@
 // warning that a recovery replaces old passkeys shows only once the server
 // says the link is a recovery link. When the button pressed is swapped out,
 // focus moves to the next step, or to the message, never to the page.
-import { AFTER_CEREMONY, PasskeyFailure, passkeyEnrolment } from '~/composables/usePasskey'
+import {
+  AFTER_CEREMONY,
+  PasskeyFailure,
+  TRY_AGAIN_CODES,
+  passkeyEnrolment,
+} from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 
@@ -70,11 +75,12 @@ useHead({ title: () => t('passkey.enrol.title') })
     </template>
 
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
+      <!-- No passkey given, or cancelled: a nudge to try again, not an error. -->
       <UAlert
         v-if="failure"
-        color="error"
+        :color="TRY_AGAIN_CODES.has(failure) ? 'warning' : 'error'"
         variant="subtle"
-        icon="i-lucide-circle-alert"
+        :icon="TRY_AGAIN_CODES.has(failure) ? 'i-lucide-info' : 'i-lucide-circle-alert'"
         :title="t(`passkey.problem.${failure}`)"
       />
       <UAlert

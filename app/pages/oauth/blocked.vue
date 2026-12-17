@@ -20,13 +20,18 @@ const otherAccount = computed(() => {
   return `/sign-in?${new URLSearchParams({ next: retry })}`
 })
 
+// A passing outage is not the person's account or the app: it gets its own heading.
+const title = computed(() =>
+  reason.value === 'unavailable' ? t('oauth.blocked.titleUnavailable') : t('oauth.blocked.title'),
+)
+
 definePageMeta({ layout: 'sign-in' })
 
-useHead({ title: () => t('oauth.blocked.title') })
+useHead({ title })
 </script>
 
 <template>
-  <SignInShell :title="t('oauth.blocked.title')">
+  <SignInShell :title="title">
     <UAlert
       color="error"
       variant="subtle"
