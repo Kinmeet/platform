@@ -15,11 +15,13 @@
  *
  * The sign-in counts as the person's sign-in (`recordSignIn`), so the account
  * is active and its deletion date moves on. While the person has no platform
- * passkey, mail is where their roles are set, so each mail role the platform
- * may copy is granted to them if they don't hold it yet. Roles that need a
- * second person (`twoPersonRoles`), a board approval (F4) or a local group are
- * never copied: those are granted on the platform. Nothing is ever ended here.
- * Once the person has a passkey, the platform is where their roles are kept.
+ * passkey, mail is where their roles are set: each mail role the platform may
+ * copy is granted to them if they don't hold it yet, and a role this mail
+ * account granted that mail no longer gives is ended. Grants made on the
+ * platform are never touched. Roles that need a second person
+ * (`twoPersonRoles`), a board approval (F4) or a local group are never copied:
+ * those are granted on the platform. Once the person has a passkey, the
+ * platform is where their roles are kept.
  *
  * Each change is audited as the mail account (`mail:<sub>`), the way the
  * switch-over is. A failure here is logged and never stops the sign-in.
@@ -29,14 +31,18 @@ import type { P4Role } from '../../../shared/privacy/roles'
 import { listPasskeys } from '../../identity/passkeys/passkeys'
 import {
   canSignIn,
+  cleanCallName,
   findPersonByAddress,
   findPersonByOidcSub,
   invitePerson,
   linkMailAccountStatement,
   recordSignIn,
 } from '../../identity/people'
+import { and, eq, gt, isNull, or } from 'drizzle-orm'
+import { roleAssignments } from '../../db/schema/identity'
 import {
   activeGrants,
+  endRole,
   grantRoleToPerson,
   groupScopedRoles,
   twoPersonRoles,
@@ -66,7 +72,7 @@ export async function syncMailPerson(
     if (!person || person.kind !== 'managed' || !canSignIn(person)) return
     await recordSignIn(store, person.id, input.now)
     if ((await listPasskeys(store, person.id)).length > 0) return
-    await copyRoles(store, person.id, input)
+    await syncRoles(store, person.id, input)
   } catch (error) {
     const code = error instanceof IdentityError ? error.code : 'unexpected'
     console.error(JSON.stringify({ code: 'mail_person_sync_failed', reason: code }))
@@ -93,9 +99,16 @@ async function personFor(
     return done.length === 1 ? { ...existing, oidcSub: claims.sub } : null
   }
   const mailbox = claims.email.slice(0, claims.email.lastIndexOf('@'))
+  // A name the People page would refuse (too long, say) falls back to the mailbox.
+  let callName = mailbox
+  try {
+    callName = cleanCallName(claims.name)
+  } catch {
+    // keep the mailbox
+  }
   const id = await invitePerson(
     store,
-    { kind: 'managed', callName: claims.name || mailbox, mailbox, domain, oidcSub: claims.sub },
+    { kind: 'managed', callName, mailbox, domain, oidcSub: claims.sub },
     actor.id,
     now,
     (personId) => [auditEntry(store, actor, 'invite_person', personId, now)],
@@ -103,22 +116,43 @@ async function personFor(
   return findPersonByOidcSub(store, claims.sub).then((row) => (row?.id === id ? row : null))
 }
 
-async function copyRoles(
+/**
+ * Keeps the person's copied roles in step with mail: grants each copyable mail role they don't
+ * hold yet, and ends each role this mail account granted that mail no longer gives. A grant made
+ * on the platform (any other `granted_by`) is never ended here.
+ */
+async function syncRoles(
   store: IdentityStore,
   personId: string,
   { claims, roles, now }: { claims: IdClaims; roles: readonly P4Role[]; now: number },
 ): Promise<void> {
   const actor = { id: subjectId(claims.sub) }
+  const fromMail = new Set(roles.filter(copiedFromMail))
+  const copied = await store.db
+    .select({ id: roleAssignments.id, role: roleAssignments.role })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.personId, personId),
+        eq(roleAssignments.grantedBy, actor.id),
+        or(isNull(roleAssignments.endsAt), gt(roleAssignments.endsAt, now)),
+      ),
+    )
+  for (const grant of copied) {
+    if (fromMail.has(grant.role as P4Role)) continue
+    await endRole(store, grant.id, actor.id, now, {}, [
+      auditEntry(store, actor, 'end_role', grant.id, now),
+    ])
+  }
   const held = new Set(
     (await activeGrants(store, personId, now))
       .filter((grant) => grant.groupId === null)
       .map((grant) => grant.role),
   )
-  for (const role of roles) {
-    if (!copiedFromMail(role) || held.has(role)) continue
+  for (const role of fromMail) {
+    if (held.has(role)) continue
     await grantRoleToPerson(store, personId, { role }, actor.id, now, (assignmentId) => [
       auditEntry(store, actor, 'grant_role', assignmentId, now),
     ])
-    held.add(role)
   }
 }

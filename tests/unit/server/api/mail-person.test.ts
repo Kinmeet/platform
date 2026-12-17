@@ -7,10 +7,18 @@ import { clearOidcCaches } from '../../../../server/utils/auth/oidc'
 import { FLOW_COOKIE } from '../../../../server/utils/auth/flow'
 import { copiedFromMail } from '../../../../server/utils/auth/mail-person'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
-import { findPersonByOidcSub, invitePerson, readPerson } from '../../../../server/identity/people'
+import {
+  closePerson,
+  findPersonByOidcSub,
+  invitePerson,
+  readPerson,
+  suspendPerson,
+} from '../../../../server/identity/people'
+import { activeDeleteAfter } from '../../../../server/identity/retention'
 import { p4Roles } from '../../../../shared/privacy/roles'
 import { baseClaims, fakeProvider, type FakeProvider } from '../utils/auth/fake-provider'
-import { AUTH_ENV } from '../utils/auth/signed-in'
+import { AUTH_ENV, cookie, signedIn } from '../utils/auth/signed-in'
+import { grantRoleToPerson } from '../../../../server/identity/roles'
 
 // A Kinmeet mail sign-in keeps a People record in step (the founder, 17 December 2026): it makes
 // or links the person, and copies the mail roles the platform may copy. Made-up data only.
@@ -74,24 +82,25 @@ function request(path: string, cookies: string[], extraEnv: Record<string, unkno
 async function signIn(
   claims: Record<string, unknown> = {},
   extraEnv: Record<string, unknown> = {},
+  { query = '?next=/admin', cookies = [] as string[] } = {},
 ) {
-  const started = await request('/api/auth/sign-in?next=/admin', [], extraEnv)
+  const started = await request(`/api/auth/sign-in${query}`, cookies, extraEnv)
   const location = new URL(started.headers.get('Location')!)
   const flow = started.headers
     .getSetCookie()
     .map((line) => line.split(';')[0]!)
     .find((pair) => pair.startsWith(`${FLOW_COOKIE}=`))!
   provider.claims = baseClaims({ nonce: location.searchParams.get('nonce'), ...claims })
-  const query = new URLSearchParams({
+  const params = new URLSearchParams({
     code: 'test-code',
     state: location.searchParams.get('state')!,
   })
-  return request(`/api/auth/callback?${query}`, [flow], extraEnv)
+  return request(`/api/auth/callback?${params}`, [flow, ...cookies], extraEnv)
 }
 
 async function rolesOf(personId: string): Promise<string[]> {
   const { results } = await env.DB.prepare(
-    'SELECT role FROM role_assignments WHERE person_id = ? ORDER BY role',
+    'SELECT role FROM role_assignments WHERE person_id = ? AND ends_at IS NULL ORDER BY role',
   )
     .bind(personId)
     .all<{ role: string }>()
@@ -205,6 +214,109 @@ describe('a Kinmeet mail sign-in keeps a People record', () => {
       .run()
     await signIn({ roles: ['central_team', 'developer'] })
     expect(await rolesOf(person.id)).toEqual(['central_team'])
+  })
+
+  it('marks the account active and moves its deletion date on at each sign-in', async () => {
+    const before = Math.floor(Date.now() / 1000)
+    await signIn({ roles: ['central_team'] })
+    const first = (await findPersonByOidcSub(store, SUB))!
+    expect(first.status).toBe('active')
+    expect(first.deleteAfter).toBeGreaterThanOrEqual(activeDeleteAfter(before))
+    expect(first.deleteAfter).toBeLessThanOrEqual(activeDeleteAfter(Math.floor(Date.now() / 1000)))
+
+    await env.DB.prepare(
+      'UPDATE people SET delete_after = created_at + 1, last_sign_in_at = NULL WHERE id = ?',
+    )
+      .bind(first.id)
+      .run()
+    await signIn({ roles: ['central_team'] })
+    const later = (await findPersonByOidcSub(store, SUB))!
+    expect(later.deleteAfter).toBeGreaterThanOrEqual(activeDeleteAfter(before))
+  })
+
+  for (const ending of ['closed', 'suspended'] as const) {
+    it(`never reopens a ${ending} account, gives it roles or makes another`, async () => {
+      await signIn({ roles: ['central_team'] })
+      const person = (await findPersonByOidcSub(store, SUB))!
+      await env.DB.prepare('DELETE FROM role_assignments').run()
+      if (ending === 'closed') await closePerson(store, person.id)
+      else await suspendPerson(store, person.id)
+      const ended = (await findPersonByOidcSub(store, SUB))!
+
+      const response = await signIn({ roles: ['central_team', 'developer'] })
+      expect(response.headers.get('Location')).toBe('/admin')
+      const after = (await findPersonByOidcSub(store, SUB))!
+      expect(after.status).toBe(ending)
+      expect(after.deleteAfter).toBe(ended.deleteAfter)
+      expect(after.lastSignInAt).toBe(ended.lastSignInAt)
+      expect(await rolesOf(person.id)).toEqual([])
+      expect(await peopleCount()).toBe(1)
+    })
+  }
+
+  it('falls back to the mailbox for a name the People page would refuse', async () => {
+    await signIn({ roles: ['central_team'], name: 'A'.repeat(80) })
+    const person = (await findPersonByOidcSub(store, SUB))!
+    expect((await readPerson(store, person)).callName).toBe('test.organiser')
+  })
+
+  it('ends a role it copied once mail stops giving it, and audits that', async () => {
+    await signIn({ roles: ['central_team', 'developer'] })
+    const person = (await findPersonByOidcSub(store, SUB))!
+    const { id: developer } = (await env.DB.prepare(
+      "SELECT id FROM role_assignments WHERE person_id = ? AND role = 'developer'",
+    )
+      .bind(person.id)
+      .first<{ id: string }>())!
+
+    await signIn({ roles: ['central_team'] })
+    expect(await rolesOf(person.id)).toEqual(['central_team'])
+    expect(await auditFor([developer])).toEqual([
+      { action: 'end_role', actor: `mail:${SUB}` },
+      { action: 'grant_role', actor: `mail:${SUB}` },
+    ])
+  })
+
+  it('never ends a role granted on the platform', async () => {
+    await signIn({ roles: ['central_team'] })
+    const person = (await findPersonByOidcSub(store, SUB))!
+    await grantRoleToPerson(store, person.id, { role: 'developer' }, 'person:test-secretary')
+    await signIn({ roles: ['central_team'] })
+    expect(await rolesOf(person.id)).toEqual(['central_team', 'developer'])
+  })
+
+  it('never links or reopens a closed account with the same address', async () => {
+    const id = await invitePerson(
+      store,
+      {
+        kind: 'managed',
+        callName: 'Test Organiser',
+        mailbox: 'test.organiser',
+        domain: 'example.org',
+      },
+      'person:test-secretary',
+    )
+    await closePerson(store, id)
+    const response = await signIn({ roles: ['central_team'] })
+    expect(response.headers.get('Location')).toBe('/admin')
+    expect(await findPersonByOidcSub(store, SUB)).toBeNull()
+    expect(await peopleCount()).toBe(1)
+    expect(await rolesOf(id)).toEqual([])
+    const row = await env.DB.prepare('SELECT status FROM people WHERE id = ?')
+      .bind(id)
+      .first<{ status: string }>()
+    expect(row!.status).toBe('closed')
+  })
+
+  it('changes nothing on the passkey re-check', async () => {
+    const token = await signedIn(env.DB, { fresh: false, subject: SUB, roles: ['central_team'] })
+    const response = await signIn(
+      { roles: ['central_team'] },
+      {},
+      { query: '?confirm=1&next=/admin/people', cookies: [cookie(token)] },
+    )
+    expect(response.headers.get('Location')).toBe('/admin/people')
+    expect(await peopleCount()).toBe(0)
   })
 
   it('still signs in when the identity keys are missing', async () => {

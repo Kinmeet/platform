@@ -103,7 +103,8 @@ export default defineEventHandler(async (event) => {
   // Keep a People record in step with the mail account (the founder, 17 December 2026).
   // Never stops the sign-in: a failure is logged and the session starts anyway.
   const store = await identityStoreFromEnv(env).catch(() => null)
-  if (store) {
+  if (!store) console.error(JSON.stringify({ code: 'mail_person_sync_unavailable' }))
+  else {
     await syncMailPerson(store, {
       claims,
       roles: verdict.roles,

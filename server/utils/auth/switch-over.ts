@@ -11,12 +11,12 @@
  * - mail signed them in with two steps (`amr`), within the last 5 minutes;
  * - the person has no platform passkey yet.
  *
- * A mail sign-in now links or makes the person itself (`mail-person.ts`), so
- * this is the fallback for a session that started before that: the first
- * time such a session comes here it is linked: to the managed account whose sign-in address is the one
- * Kinmeet mail vouched for, if that account isn't linked yet and has no
- * passkey. The link and its audit entry are written together, and the entry
- * only if the link was made. With no such
+ * A mail sign-in now links or makes the person itself (`mail-person.ts`).
+ * This is the fallback for a mail session that started before that. The
+ * first time such a session comes here, it is linked to the managed account
+ * whose sign-in address is the one Kinmeet mail vouched for, if that account
+ * isn't linked yet and has no passkey. The link and its audit entry are
+ * written together, and the entry only if the link was made. With no such
  * account the refusal says so, and tells someone who can add people that
  * they can add themselves (the first admin has nobody else to ask).
  *
