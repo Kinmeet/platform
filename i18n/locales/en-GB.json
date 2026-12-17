@@ -23,7 +23,8 @@
       "privacy_link": "privacy notice",
       "close": "Fair enough",
       "open": "About cookies",
-      "hide": "Hide the cookie notice"
+      "hide": "Hide the cookie notice",
+      "label": "Cookies"
     },
     "footer": {
       "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
@@ -1027,7 +1028,7 @@
       "body": "Call 999 straight away. Messages here aren't read around the clock."
     },
     "sent": {
-      "title": "Your message is with us.",
+      "title": "Your message is with us",
       "again": "Send another message"
     }
   },
@@ -1041,7 +1042,7 @@
     },
     "progress": "Step {step} of {count}: {title}",
     "sent": {
-      "title": "Your application is with us.",
+      "title": "Your application is with us",
       "keep_a_note": "We don't send your answers back to you, so keep a note of anything you'd like to remember.",
       "next": "What happens next",
       "back_to_roles": "Back to the roles",
@@ -1050,9 +1051,11 @@
     },
     "where_it_goes": {
       "heading": "Where this goes",
-      "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record. The privacy notice has the details.",
-      "body_volunteer": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not taken on, we delete it {months} months after we tell you. If you are, it becomes part of your volunteer record. The privacy notice has the details.",
-      "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police."
+      "body": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not appointed, we delete it {months} months after we tell you. If you are, it becomes part of your trustee record.",
+      "body_volunteer": "Your application is stored securely by Kinmeet. Only the secretary, the chair, and the safeguarding lead and their deputy read it. If you're not taken on, we delete it {months} months after we tell you. If you are, it becomes part of your volunteer record.",
+      "safety": "If your answers tell us someone may be at risk, we pass them to our safeguarding lead, who keeps them securely and separately. If someone needs protecting, they may share them with services that can help, such as the police.",
+      "privacy": "The {link} has the details.",
+      "privacy_link": "privacy notice"
     }
   },
   "admin": {
@@ -2075,18 +2078,18 @@
   "about": {
     "page_title": "About Kinmeet",
     "title": "About Kinmeet",
-    "lede": "What Kinmeet is, and how it is run.",
+    "lede": "What Kinmeet is, and how it's run.",
     "sections": {
       "what": {
         "heading": "What Kinmeet is",
         "network": "Kinmeet will be a network of local groups for the alterhuman community, run by volunteers.",
         "meets": "Each group will hold small, free, all-ages meets in parks and other public places: walks, games, picnics and crafts.",
         "never": "Meets will never be paid events. They'll never be held in someone's home, never run overnight and never involve alcohol. Kinmeet doesn't campaign.",
-        "where": "We are starting in England and Wales."
+        "where": "We're starting in England and Wales."
       },
       "when": {
         "heading": "When meets start",
-        "charity": "We are registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
+        "charity": "We're registering Kinmeet as a charity, a type called a charitable incorporated organisation (CIO), as soon as we can.",
         "no_meets": "There will be no public meets until Kinmeet is a registered charity and has insurance."
       },
       "run": {
@@ -2099,7 +2102,7 @@
       },
       "open": {
         "heading": "What we publish",
-        "publish": "We work in the open, so we'll publish summaries of the board's decisions, our policies, a summary of our money every three months, and our yearly accounts.",
+        "publish": "We work in the open, so we'll publish summaries of the board's decisions, our policies, a summary of our money every 3 months, and our yearly accounts.",
         "never": "We never publish safeguarding cases, anything that could identify someone, security details or bank statements.",
         "names": "Our website names organisers and trustees by their role and community name only, never by their legal name."
       }

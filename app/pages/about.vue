@@ -9,9 +9,9 @@ const { t } = useI18n()
 // A 404 until published, except to a signed-in admin, who sees it marked as a draft.
 const draftPreview = useDraftPreview(aboutPage.published, aboutPage.path)
 
-useHead({
+usePageHead({
   title: () => t('about.page_title'),
-  meta: [{ name: 'description', content: () => t('about.lede') }],
+  description: () => t('about.lede'),
 })
 </script>
 

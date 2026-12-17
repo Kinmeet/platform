@@ -90,13 +90,9 @@ const title = computed(() => {
     t(`forms.fill.${failure.value ?? 'unavailable'}_title`)
   )
 })
-useHead({
-  title,
-  meta: [
-    { name: 'description', content: () => form.value?.definition.presentation?.introduction ?? '' },
-    ...(props.indexed ? [] : [{ name: 'robots', content: 'noindex' }]),
-  ],
-})
+// A form with no introduction has no description, rather than an empty one.
+usePageHead({ title, description: () => form.value?.definition.presentation?.introduction })
+if (!props.indexed) useHead({ meta: [{ name: 'robots', content: 'noindex' }] })
 
 // The author's words are marked with their language where the form is shown in another one than
 // the site's, so screen readers read each in the right voice; our own words stay in the site's.

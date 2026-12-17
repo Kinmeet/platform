@@ -1,6 +1,8 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { publicRoutes } from '../../shared/routes'
 import { SOURCE_CODE_URL } from '../../shared/site-nav'
+import { groupFormPath } from './group-form'
+import { waitForApp } from './helpers'
 
 // The shell every page uses (#11). Runs on every public route so a new page
 // can't drop the skip link, landmarks or title pattern.
@@ -42,6 +44,32 @@ for (const route of publicRoutes) {
     test('puts the site name after the page title', async ({ page }) => {
       await page.goto(route.path)
       await expect(page).toHaveTitle(/^.+ – Kinmeet$/)
+    })
+
+    // A link shared in chat shows the page's title and description (A2), and the tab its icon (A1).
+    test('has the icon, theme colour and Open Graph tags', async ({ page }) => {
+      await page.goto(route.path)
+      const head = page.locator('head')
+      await expect(head.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
+      await expect(head.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f7f3e8')
+      await expect(head.locator('meta[property="og:site_name"]')).toHaveAttribute(
+        'content',
+        'Kinmeet',
+      )
+      await expect(head.locator('meta[property="og:type"]')).toHaveAttribute('content', 'website')
+      await expect(head.locator('meta[property="og:locale"]')).toHaveAttribute('content', 'en_GB')
+      const title = (await page.title()).replace(/ – Kinmeet$/, '')
+      // Pages without their own Open Graph title (sign-in and passkey) have none at all.
+      const ogTitle = head.locator('meta[property="og:title"]')
+      if (await ogTitle.count()) await expect(ogTitle).toHaveAttribute('content', title)
+      const description = head.locator('meta[name="description"]')
+      const ogDescription = head.locator('meta[property="og:description"]')
+      await expect(ogDescription).toHaveCount(await description.count())
+      if (await description.count()) {
+        const words = await description.getAttribute('content')
+        expect(words, 'no empty description').toBeTruthy()
+        await expect(ogDescription).toHaveAttribute('content', words!)
+      }
     })
 
     test('has no links in the header or footer to missing pages', async ({ page, request }) => {
@@ -175,3 +203,37 @@ for (const width of [1920, 2560]) {
     }
   })
 }
+
+// The site's icon is our own placeholder mark, served from our own origin as an SVG (A1).
+test('serves the icon as an SVG', async ({ request }) => {
+  const response = await request.get('/favicon.svg')
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-type']).toContain('image/svg+xml')
+  expect(await response.text()).toContain('<svg')
+})
+
+// A form with no introduction once sent an empty description (A7).
+test('a form with no introduction has no description at all', async ({ page }) => {
+  await page.goto(groupFormPath)
+  await expect(page.locator('head meta[name="description"]')).toHaveCount(0)
+  await expect(page.locator('head meta[property="og:description"]')).toHaveCount(0)
+  await expect(page.locator('head meta[property="og:title"]')).toHaveCount(1)
+})
+
+// After following a link to another public page, focus goes to the new page's main content, not
+// a link that has gone (A4), and the window stays at the top of the new page.
+test('moving to another page puts focus on its main content', async ({ page }) => {
+  await page.goto('/')
+  await waitForApp(page)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Roles' }).click()
+  await expect(page).toHaveURL(/\/roles$/)
+  await expect(page.getByRole('main')).toBeFocused()
+  // From a link in the page itself, too.
+  await page
+    .getByRole('main')
+    .getByRole('link', { name: /trustee/i })
+    .first()
+    .click()
+  await expect(page).toHaveURL(/\/roles\/trustee$/)
+  await expect(page.getByRole('main')).toBeFocused()
+})

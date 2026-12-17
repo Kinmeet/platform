@@ -4,9 +4,9 @@
 // page's, so the two say the same thing.
 const { t } = useI18n()
 
-useHead({
+usePageHead({
   title: () => t('home.roles.title'),
-  meta: [{ name: 'description', content: () => t('home.roles.lede') }],
+  description: () => t('home.roles.lede'),
 })
 </script>
 
