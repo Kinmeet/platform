@@ -18,6 +18,35 @@ withExtra.pages[0]!.items.push({
   label: 'A made-up extra question',
   dataClass: 'personal',
 })
+// A choice with "Other", an address and a file, for how extra answers are shown (D5).
+withExtra.pages[0]!.items.push(
+  {
+    kind: 'question',
+    id: 'group',
+    key: 'group',
+    type: 'choice.single',
+    label: 'A made-up group question',
+    dataClass: 'personal',
+    options: [{ id: 'opt-park', label: 'Sample Park Group' }],
+    allowOther: true,
+  },
+  {
+    kind: 'question',
+    id: 'where',
+    key: 'where',
+    type: 'address',
+    label: 'A made-up address question',
+    dataClass: 'personal',
+  },
+  {
+    kind: 'question',
+    id: 'photo',
+    key: 'photo',
+    type: 'file',
+    label: 'A made-up file question',
+    dataClass: 'personal',
+  },
+)
 
 // The say hello page (the founder's choice of 16 December 2026): the tiles, the list and the
 // conversation, against made-up routes. Made-up names and messages only.
@@ -369,6 +398,38 @@ describe('say hello messages', () => {
       ),
     )
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Other answers')
+  })
+
+  it('shows other answers in words: option labels, Other words, address lines, file names (D5)', async () => {
+    answers = {
+      ...answers,
+      group: 'other',
+      'group:other': 'Sample Group',
+      where: { line1: '1 Sample Street', town: 'Sampletown', postcode: 'ZZ1 1ZZ' },
+      photo: [
+        { id: 'made-up-file-key-0001', name: 'sample-photo.jpg', size: 1024, type: 'image/jpeg' },
+      ],
+    }
+    await mount(`/admin/hello?message=${OTTER}`)
+    const panel = () => document.querySelector('[role="dialog"]')!
+    await vi.waitFor(() => expect(panel().textContent).toContain('A made-up group question'))
+    const rows = [...panel().querySelectorAll('.hello-conv__others dt')].map((dt) => ({
+      label: dt.textContent!.trim(),
+      text: dt.nextElementSibling!.textContent!.trim(),
+    }))
+    expect(rows).toEqual([
+      { label: 'A made-up group question', text: 'Sample Group' },
+      { label: 'A made-up address question', text: '1 Sample Street\nSampletown\nZZ1 1ZZ' },
+      { label: 'A made-up file question', text: 'sample-photo.jpg' },
+    ])
+    const text = panel().textContent!
+    // The file's stored reference, raw ids and JSON never show, nor the Other words on a row
+    // of their own.
+    expect(text).not.toContain('made-up-file-key-0001')
+    expect(text).not.toContain('image/jpeg')
+    expect(text).not.toMatch(/[{}"]/)
+    expect(text).not.toContain('group:other')
+    expect(rows.filter((row) => row.text === 'Sample Group')).toHaveLength(1)
   })
 
   it('asks for the passkey again when closing the form needs it', async () => {

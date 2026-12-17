@@ -58,6 +58,9 @@ watch(
 const title = computed(() => (role.value ? visibleText(roleTextFor(role.value.content).title) : ''))
 useHead({ title: () => title.value || t('admin.roles.title') })
 const dirty = computed(() => words.value !== null && JSON.stringify(words.value) !== saved.value)
+// Leaving with unsaved changes asks first (D3). Once the role is deleted there is nothing to keep.
+const removed = ref(false)
+useLeaveWarning(() => dirty.value && !removed.value, { leaveKind: 'unsaved' })
 
 function refusalText(code: string) {
   if (code === 'step_up_required') return t('admin.roles.step_up')
@@ -242,6 +245,7 @@ async function remove() {
       method: 'POST',
       retry: 0,
     })
+    removed.value = true
     await navigateTo({ path: '/admin/roles', query: { deleted: name } })
   } catch (failure) {
     deleting.value = false
@@ -251,11 +255,10 @@ async function remove() {
   }
 }
 
+// One whole sentence per state, never a state's label lower-cased into another sentence (D12).
 function formText(form: FormState) {
-  const state = !form.published
-    ? t('admin.roles.form_state.draft')
-    : t(`admin.roles.form_state.${form.status === 'open' ? 'open' : 'closed'}`)
-  return t('admin.roles.form_made', { state: state.toLowerCase() })
+  const state = !form.published ? 'draft' : form.status === 'open' ? 'open' : 'closed'
+  return t(`admin.roles.form_made.${state}`)
 }
 </script>
 
@@ -264,10 +267,13 @@ function formText(form: FormState) {
     <p>
       <NuxtLink to="/admin/roles">{{ t('admin.roles.back') }}</NuxtLink>
     </p>
-    <p v-if="status === 'pending' && !data" role="status">{{ t('admin.roles.loading') }}</p>
+    <p v-if="isLoading(status, data)" role="status">{{ t('admin.roles.loading') }}</p>
     <UAlert v-else-if="refusal" color="error" variant="subtle" :title="refusalText(refusal)">
       <template v-if="isSignedOut(refusal)" #description>
         <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else-if="canTryAgain(refusal)" #actions>
+        <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
     <template v-else-if="role && words">

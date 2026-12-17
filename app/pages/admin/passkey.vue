@@ -45,10 +45,8 @@ async function enrol() {
   }
 }
 
-useHead({
-  title: () => t('passkey.switchOver.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+// The admin layout sets noindex for every admin page.
+useHead({ title: () => t('passkey.switchOver.title') })
 </script>
 
 <template>

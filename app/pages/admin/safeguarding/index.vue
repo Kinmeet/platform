@@ -293,9 +293,7 @@ async function setStatus(next: CaseStatus) {
     item.status = next
     updateRow(item.id, { status: next })
     panelSaid.value = {
-      text: t('admin.safeguarding.status_done', {
-        status: t(`admin.safeguarding.statuses.${next}`),
-      }),
+      text: t(`admin.safeguarding.status_done.${next}`),
       stepUp: false,
       ok: true,
     }
@@ -410,7 +408,11 @@ const statusColour = (value: CaseStatus) =>
       variant="subtle"
       :title="refusalText(refusal)"
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else-if="canTryAgain(refusal)" #actions>
         <UButton :label="t('admin.safeguarding.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
@@ -422,7 +424,7 @@ const statusColour = (value: CaseStatus) =>
         </span>
         <div class="admin-band__text">
           <h2 id="safeguarding-summary" class="admin-band__title">
-            <USkeleton v-if="status === 'pending' && !list" class="h-7 w-56" />
+            <USkeleton v-if="isLoading(status, list)" class="h-7 w-56" />
             <template v-else>{{ summary }}</template>
           </h2>
           <p class="text-sm">{{ t('admin.safeguarding.recorded') }}</p>
@@ -445,10 +447,10 @@ const statusColour = (value: CaseStatus) =>
         <p v-if="boardLine" class="text-sm text-muted">{{ boardLine }}</p>
       </div>
 
-      <div v-if="status === 'pending' && !list" class="space-y-3" aria-hidden="true">
+      <div v-if="isLoading(status, list)" class="space-y-3" aria-hidden="true">
         <USkeleton v-for="n in 3" :key="n" class="h-14 w-full" />
       </div>
-      <p v-if="status === 'pending' && !list" class="sr-only" role="status">
+      <p v-if="isLoading(status, list)" class="sr-only" role="status">
         {{ t('admin.safeguarding.loading') }}
       </p>
 

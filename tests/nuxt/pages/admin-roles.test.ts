@@ -131,6 +131,46 @@ describe('the volunteer roles list', () => {
   })
 })
 
+describe('adding a role', () => {
+  // A POST to add a role, which the server refuses for its address, so the field shows (E4).
+  registerEndpoint('/api/admin/roles', {
+    method: 'POST',
+    handler: defineEventHandler((event) => {
+      event.node.res.statusCode = 409
+      return { ok: false, error: 'slug_taken' }
+    }),
+  })
+
+  it('opens from the header in a slide-over, with the web address as a line (E1, E4)', async () => {
+    const page = await mountSuspended(RolesList, { route: '/admin/roles', attachTo: document.body })
+    await flushPromises()
+    // The table scrolls on its own on a phone (D11), and no form sits under it.
+    expect(page.find('.admin-table-scroll [data-testid="roles-table"]').exists()).toBe(true)
+    expect(page.find('form').exists()).toBe(false)
+    await page
+      .findAll('button')
+      .find((b) => b.text() === 'Add a role')!
+      .trigger('click')
+    await flushPromises()
+    const panel = document.body.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(panel.textContent).toContain('Add a role')
+    const title = panel.querySelector<HTMLInputElement>('#new-role-title')!
+    title.value = 'Sample Treasurer'
+    title.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(panel.textContent).toContain('Its page will be at /roles/sample-treasurer')
+    expect(panel.querySelector('#new-role-slug')).toBeNull()
+
+    // The server says the address is taken: the field appears with the problem, and takes focus.
+    panel.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await vi.waitFor(() => expect(panel.querySelector('#new-role-slug')).not.toBeNull())
+    expect(panel.textContent).toContain('That web address is already taken by a role or a form.')
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('new-role-slug'))
+    expect(panel.querySelector<HTMLInputElement>('#new-role-slug')!.value).toBe('sample-treasurer')
+    page.unmount()
+  })
+})
+
 describe('the role editor', () => {
   it("fills in the role's words, and offers the other places it can show", async () => {
     const page = await mountSuspended(RoleEditor, {

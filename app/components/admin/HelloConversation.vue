@@ -5,7 +5,7 @@
 // over the list from the side, so the list stays where it was. The answers come from the
 // response's own route, which checks and audits the read; each action's route checks again.
 import { helloFields } from '#shared/forms/hello'
-import { questionsOf, type Definition } from '#shared/forms/engine'
+import { otherKey, questionsOf, type Definition, type Value } from '#shared/forms/engine'
 
 interface Detail {
   id: string
@@ -51,7 +51,8 @@ const loading = ref(false)
 // What is under way, so only its own button shows a spinner while every button waits.
 const busyWith = ref<'send' | 'mark' | 'confirm' | null>(null)
 const busy = computed(() => busyWith.value !== null)
-const problem = ref<{ text: string; stepUp?: boolean } | null>(null)
+/** `code` is kept for a message that didn't load, so the alert can offer a way on (D6). */
+const problem = ref<{ text: string; stepUp?: boolean; code?: string | null } | null>(null)
 // What was just done, said inside the panel: the page behind it is hidden while it is open.
 const done = ref<string | null>(null)
 const confirm = ref<'delete' | 'hand_over' | null>(null)
@@ -96,6 +97,7 @@ async function load({ keep = false } = {}) {
     const code = refusalOf(failure)
     problem.value = {
       text: code === 'not_found' ? t('admin.areas.hello.conversation.gone') : refusalText(code),
+      code,
     }
   } finally {
     loading.value = false
@@ -126,14 +128,14 @@ const others = computed(() => {
     .map(({ question }) => question)
     .filter((q) => !shown.has(q.id))
     .flatMap((q) => {
-      const value = detail.value!.response.answers[q.id]
+      const answers = detail.value!.response.answers
+      const value = answers[q.id] as Value
       if (value === undefined || value === null || value === '') return []
-      const text = Array.isArray(value)
-        ? value.join(', ')
-        : typeof value === 'object'
-          ? JSON.stringify(value)
-          : String(value)
-      return [{ id: q.id, label: q.label, text }]
+      // In words, as the form showed them: an option's label rather than its id, an address as
+      // lines, never raw JSON (D5).
+      const other = answers[otherKey(q.id)]
+      const shown = answerWords(t, q, value, typeof other === 'string' ? other : undefined)
+      return shown.empty ? [] : [{ id: q.id, label: q.label, text: shown.text }]
     })
 })
 const replies = computed(
@@ -154,14 +156,8 @@ const timeline = computed(() => {
 })
 const canSend = computed(() => props.can.reply && !!props.sending)
 
-const longDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
-const dateTime = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'long',
-  timeStyle: 'short',
-  timeZone: 'Europe/London',
-})
-const date = (seconds: number) => longDate.format(new Date(seconds * 1000))
-const when = (seconds: number) => dateTime.format(new Date(seconds * 1000))
+const date = adminLongDay
+const when = adminWhen
 const iso = (seconds: number) => new Date(seconds * 1000).toISOString()
 
 const state = computed(() =>
@@ -381,6 +377,15 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
         >
           <template v-if="problem.stepUp" #description>
             <a :href="confirmLink">{{ t('forms.builder.publish.confirm') }}</a>
+          </template>
+          <template
+            v-else-if="problem.code !== undefined && isSignedOut(problem.code)"
+            #description
+          >
+            <a :href="signInAgainLink(route.fullPath)">{{ t('admin.sign_in_again') }}</a>
+          </template>
+          <template v-if="problem.code !== undefined && canTryAgain(problem.code)" #actions>
+            <UButton :label="t('forms.fill.try_again')" variant="outline" @click="load()" />
           </template>
         </UAlert>
 

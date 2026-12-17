@@ -171,7 +171,7 @@ const isManager = (person: DirectoryPerson) => managers.value.includes(person)
     <h1>{{ t('admin.directory.title') }}</h1>
     <p>{{ t('admin.directory.lead') }}</p>
 
-    <div v-if="status === 'pending' && !data" class="directory" role="status">
+    <div v-if="isLoading(status, data)" class="directory" role="status">
       <span class="sr-only">{{ t('admin.directory.loading') }}</span>
       <USkeleton class="directory__nav h-80" />
       <div class="directory__main">

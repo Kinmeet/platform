@@ -9,7 +9,7 @@
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 
-useHead({ title: () => t('admin.title') })
+useHead({ title: () => t('admin.overview.title') })
 
 const { data: me } = useFetch<{
   ok: true
@@ -127,12 +127,11 @@ const tiles = computed<Tile[]>(() => {
   }
   if (reviews.value) {
     const open = (queue.data.value?.reviews ?? []).filter((r) => !r.done)
-    const count: Count =
-      queue.status.value === 'pending' || queue.status.value === 'idle'
-        ? 'loading'
-        : queue.error.value
-          ? 'unknown'
-          : open.length
+    const count: Count = isLoading(queue.status.value, queue.data.value)
+      ? 'loading'
+      : queue.error.value
+        ? 'unknown'
+        : open.length
     const urgent = typeof count === 'number' && count > 0
     list.push({
       key: 'reviews',
@@ -185,12 +184,13 @@ const actions = computed(() =>
   [
     can('people.invite') && { to: '/admin/people/new', icon: 'i-lucide-plus', key: 'add_person' },
     can('groups.manage') && {
-      to: '/admin/groups',
+      // Straight to the form, not the list it is started from (D16).
+      to: '/admin/groups?new=1',
       icon: 'i-lucide-plus',
       key: 'create_group',
     },
     forms.value && {
-      to: '/admin/applications',
+      to: '/admin/applications?open=1',
       icon: 'i-lucide-clipboard-list',
       key: 'open_role',
     },
@@ -281,7 +281,8 @@ const actions = computed(() =>
           </NuxtLink>
         </li>
       </ul>
-      <p class="mt-4 text-sm text-muted">{{ t('admin.overview.rest_in_menu') }}</p>
+      <!-- Not beside "nothing here for your role yet", which it would contradict (D17). -->
+      <p v-if="!nothing" class="mt-4 text-sm text-muted">{{ t('admin.overview.rest_in_menu') }}</p>
     </section>
     <p v-if="nothing">{{ t('admin.nothing_yet') }}</p>
   </div>

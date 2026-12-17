@@ -328,7 +328,7 @@ describe('a form’s responses', () => {
     const [row] = rows(wrapper)
     expect(row).toMatch(/^1\b/)
     expect(row).toContain('New')
-    expect(row).toContain('28 December 2027')
+    expect(row).toContain('28 Dec 2027')
     await expectNoAxeViolations(wrapper.element)
   })
 

@@ -233,11 +233,11 @@ function afterDialog() {
     </template>
 
     <template #body>
-      <p v-if="status === 'pending' && !data" role="status">
+      <p v-if="isLoading(status, data)" role="status">
         {{ t('admin.people.person.loading') }}
       </p>
       <div v-else-if="refusal" role="alert">
-        <AdminPeopleRefusal :code="refusal" />
+        <AdminPeopleRefusal :code="refusal" :retry="refresh" />
       </div>
       <template v-else-if="person">
         <div
@@ -258,7 +258,7 @@ function afterDialog() {
             :label="
               busy === 'link' ? t('admin.people.person.making') : t('admin.people.person.make_link')
             "
-            @click="act('link', '/enrolment-link', {}, t('admin.people.link.heading'))"
+            @click="act('link', '/enrolment-link', {}, t('admin.people.link.made'))"
           />
           <UButton
             v-if="can('roles.grant') && roleItems.length > 0 && !granting"
@@ -338,7 +338,7 @@ function afterDialog() {
                 variant="outline"
                 color="error"
                 :loading="busy === `end:${held.id}`"
-                :aria-label="`${t('admin.people.person.end_role')}: ${roleText(held)}`"
+                :aria-label="t('admin.people.person.end_role_named', { role: roleText(held) })"
                 :label="t('admin.people.person.end_role')"
                 @click="
                   act(

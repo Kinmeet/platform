@@ -4,16 +4,6 @@
 // can be made on the person's page.
 const props = defineProps<{ url: string; expiresAt: number }>()
 const { t } = useI18n()
-const copied = ref<'yes' | 'failed' | null>(null)
-
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(props.url)
-    copied.value = 'yes'
-  } catch {
-    copied.value = 'failed'
-  }
-}
 </script>
 
 <template>
@@ -24,10 +14,6 @@ async function copy() {
     <UFormField :label="t('admin.people.link.label')" name="enrolment-link">
       <UInput :model-value="props.url" readonly class="w-full" spellcheck="false" />
     </UFormField>
-    <UButton :label="t('admin.people.link.copy')" variant="outline" @click="copy" />
-    <p role="status" aria-live="polite">
-      <template v-if="copied === 'yes'">{{ t('admin.people.link.copied') }}</template>
-      <template v-else-if="copied === 'failed'">{{ t('admin.people.link.copy_failed') }}</template>
-    </p>
+    <AdminCopyButton :value="props.url" :label="t('admin.people.link.copy')" />
   </section>
 </template>

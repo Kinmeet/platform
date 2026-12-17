@@ -1244,8 +1244,21 @@ test('the box for a new group or team passes the scan, and fills in the short na
   await page.getByRole('button', { name: 'New group or team' }).click()
   const dialog = page.getByRole('dialog', { name: 'New group or team' })
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Sample Riverside')
-  await expect(dialog.getByRole('textbox', { name: 'Short name' })).toHaveValue('sample-riverside')
+  // The short name shows as a line, with a way to change it (E4).
+  await expect(dialog.getByText('Its short name will be sample-riverside')).toBeVisible()
   await expectNoAxeFailures(page)
+  await dialog.getByRole('button', { name: 'Change the short name' }).click()
+  const short = dialog.getByRole('textbox', { name: 'Short name' })
+  await expect(short).toBeFocused()
+  await expect(short).toHaveValue('sample-riverside')
+  await expectNoAxeFailures(page)
+})
+
+test("the overview's Create a group opens the box for a new group (D16)", async ({ page }) => {
+  await open(page, '/admin')
+  await page.getByRole('main').getByRole('link', { name: 'Create a group' }).click()
+  await expect(page.getByRole('dialog', { name: 'New group or team' })).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/groups' && !url.search)
 })
 
 test('on the groups page, focus follows the keyboard to the group, the rename and the check before removing (#409)', async ({
@@ -1289,4 +1302,66 @@ test('on the groups page, focus follows the keyboard to the group, the rename an
   await expect(
     list.getByRole('link', { name: /Sample Group.*In All group volunteers/ }),
   ).toBeFocused()
+})
+
+// The admin data is read in the browser, so the server render must show the loading state, not
+// the empty one: a list that says "There are no roles yet" before the real one arrives misleads,
+// and Vue warns that the page it hydrated didn't match (D1).
+const hydratedPages = [
+  '/admin/applications',
+  '/admin/directory',
+  '/admin/directory/org-chart',
+  '/admin/forms',
+  '/admin/forms/reviews',
+  FORM,
+  `${FORM}/responses`,
+  '/admin/groups',
+  '/admin/groups/00000000-0000-4000-8000-0000000f0301',
+  '/admin/hello',
+  '/admin/people',
+  '/admin/people/new',
+  '/admin/roles',
+  '/admin/roles/00000000-0000-4000-8000-0000000a0001',
+  '/admin/safeguarding',
+]
+for (const path of hydratedPages) {
+  test(`${path} hydrates without a mismatch (D1)`, async ({ page }) => {
+    const mismatches: string[] = []
+    page.on('console', (message) => {
+      if (/hydration/i.test(message.text())) mismatches.push(message.text())
+    })
+    await open(page, path)
+    expect(mismatches).toEqual([])
+  })
+}
+
+test('the role editor asks before leaving with unsaved changes (D3)', async ({ page }) => {
+  await open(page, '/admin/roles/00000000-0000-4000-8000-0000000a0001')
+  const summary = page.getByRole('main').getByRole('textbox').first()
+  await summary.fill(`${await summary.inputValue()} Made-up extra words.`)
+  await page.getByRole('main').getByRole('link', { name: 'Back to volunteer roles' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Leave without saving?' })
+  await expect(dialog).toBeVisible()
+  await expectNoAxeFailures(page)
+  await dialog.getByRole('button', { name: 'Stay on this page' }).click()
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/admin/roles/0'))
+  await page.getByRole('main').getByRole('link', { name: 'Back to volunteer roles' }).click()
+  await page
+    .getByRole('dialog', { name: 'Leave without saving?' })
+    .getByRole('button', { name: 'Leave without saving' })
+    .click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/roles')
+})
+
+test('a groups search that matches nothing has a way back to the whole list (D8)', async ({
+  page,
+}) => {
+  await open(page, '/admin/groups')
+  const search = page.getByRole('searchbox', { name: 'Search groups and teams' })
+  await search.fill('nothing-matches-this')
+  await page.getByRole('button', { name: 'Show every group and team' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  const list = page.getByRole('navigation', { name: 'Groups and teams' })
+  await expect(list.getByRole('link', { name: /Sample Group/ }).first()).toBeVisible()
 })

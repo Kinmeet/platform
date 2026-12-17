@@ -38,6 +38,15 @@ export function isSignedOut(code: string | null | undefined): boolean {
   return code === 'signed_out'
 }
 
+/**
+ * Whether trying the same request again could help. Not when the sign-in has ended (sign in
+ * again), the person may not (asking again changes nothing), it is gone, or it needs a passkey
+ * check first: each of those has its own way on.
+ */
+export function canTryAgain(code: string | null | undefined): boolean {
+  return !['signed_out', 'forbidden', 'not_found', 'step_up_required'].includes(code ?? '')
+}
+
 /** The way to sign in again and come back to `next` (a path on this site, such as the page's). */
 export function signInAgainLink(next: string): string {
   return `/api/auth/sign-in?next=${encodeURIComponent(next)}`

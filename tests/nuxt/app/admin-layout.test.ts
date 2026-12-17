@@ -240,6 +240,35 @@ describe('the admin layout', () => {
     ])
   })
 
+  it('marks one area by one rule in both sidebars: its own path or one below it (D2)', async () => {
+    permissions = ['directory.read', 'volunteer_roles.edit']
+    const current = (wrapper: Awaited<ReturnType<typeof mountLayout>>) =>
+      wrapper
+        .get('nav[aria-label="Admin areas"]')
+        .findAll('[aria-current="page"]')
+        .map((a) => a.attributes('href'))
+    const narrow = async (wrapper: Awaited<ReturnType<typeof mountLayout>>) => {
+      await wrapper.get('button[aria-label="Show the menu as icons only"]').trigger('click')
+      await flushPromises()
+    }
+    for (const [route, marked] of [
+      // A role's own page marks Volunteer roles, which marked nothing before.
+      ['/admin/roles/00000000-0000-4000-8000-0000000a0001', '/admin/roles'],
+      // The org chart sits below the directory's path, but marks only itself.
+      ['/admin/directory/org-chart', '/admin/directory/org-chart'],
+      // The overview only on its own path.
+      ['/admin', '/admin'],
+    ] as const) {
+      const wrapper = await mountLayout(route)
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Org chart'))
+      expect(current(wrapper), `${route}, wide`).toEqual([marked])
+      await narrow(wrapper)
+      expect(current(wrapper), `${route}, narrowed`).toEqual([marked])
+      unmount?.()
+      unmount = null
+    }
+  })
+
   it('shows the trail back to the area of the page', async () => {
     const wrapper = await mountLayout('/admin/people/new')
     const trail = wrapper.get('header nav')

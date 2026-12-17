@@ -495,15 +495,16 @@
   .people-filters {
     gap: var(--space-2);
   }
+  /* Inline text rather than a flex row, so the count and its label share one baseline (a
+     flex row inside a button lined the count up higher than its label). */
   .people-filter {
-    flex-direction: row;
-    align-items: baseline;
-    gap: var(--space-2);
+    display: block;
     min-width: 0;
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-pill);
   }
   .people-filter__count {
+    margin-inline-end: var(--space-2);
     font-size: 1.125rem;
   }
   .admin-shell .people-table thead {
