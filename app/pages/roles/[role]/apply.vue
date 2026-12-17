@@ -5,6 +5,7 @@
 // answers 404. The route is a form page, so the spam check may load, but it loads only on the last page,
 // once it's needed (#81). The frame around the form is the application's own, as before the
 // engine (#308): the step list beside it, and once it is sent, what happens next.
+import { privacyPage } from '#shared/pages/privacy'
 import { purposes } from '#shared/privacy/purposes'
 import { hasPage } from '#shared/site-nav'
 
@@ -14,6 +15,8 @@ const { t } = useI18n()
 const route = useRoute()
 const role = await useOpenRole(route.params.role)
 const sayHello = hasPage('/say-hello')
+// The privacy notice link waits for its page, as on Say hello: a draft page has no public link.
+const privacyLink = hasPage(privacyPage.path)
 // "Where this goes" is written per application purpose, so a trustee's check step says "trustee
 // record" and any other volunteer's says "volunteer record". It follows the form's P3 purpose, not
 // the role's address, so any role whose form collects for a purpose says that purpose's words. Its
@@ -44,9 +47,15 @@ const keptMonths = goesTo ? purposes[goesTo].retention.months : 0
          disclosure goes (SG6). Shown on "check and send", once the form has that step. -->
     <template v-if="whereItGoes" #review-note>
       <div class="note" data-testid="where-it-goes">
-        <p class="forms-note__title">{{ t('apply.where_it_goes.heading') }}</p>
+        <!-- A heading like the check step's own sections, set like the text under it. -->
+        <h2 class="forms-note__title">{{ t('apply.where_it_goes.heading') }}</h2>
         <p>{{ t(whereKey, { months: keptMonths }) }}</p>
         <p>{{ t('apply.where_it_goes.safety') }}</p>
+        <i18n-t v-if="privacyLink" keypath="apply.where_it_goes.privacy" tag="p" scope="global">
+          <template #link>
+            <NuxtLink :to="privacyPage.path">{{ t('apply.where_it_goes.privacy_link') }}</NuxtLink>
+          </template>
+        </i18n-t>
       </div>
     </template>
     <template #sent>

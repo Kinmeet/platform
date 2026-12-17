@@ -69,3 +69,8 @@
  * they beat the utilities that draw them as rings. See forced-colours.css.
  */
 @import './forced-colours.css';
+
+/*
+ * Print styles, also unlayered, so they can turn off the shadow tokens. See print.css.
+ */
+@import './print.css';

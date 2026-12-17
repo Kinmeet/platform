@@ -6,9 +6,9 @@ import { hasPage } from '#shared/site-nav'
 // listed, so the page never shows a dead link (W10).
 const { t } = useI18n()
 
-useHead({
+usePageHead({
   title: () => t('home.title'),
-  meta: [{ name: 'description', content: () => t('home.hero.lede') }],
+  description: () => t('home.hero.lede'),
 })
 
 // The art button points at an artist role, so it waits until one is open.

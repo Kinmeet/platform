@@ -2,6 +2,7 @@
 // The listed and open roles as cards (#12, #301), on the home page and on /roles, so the two
 // lists can't drift. They come from the admin (ADR-0020): drafts aren't listed, and a card links
 // to its role page only once the role is open (W10). The words are an admin's, shown as text.
+// Both lists carry role="list": Safari drops the list meaning of a list styled without bullets.
 const props = withDefaults(defineProps<{ headingLevel?: 2 | 3 }>(), { headingLevel: 3 })
 
 const { t } = useI18n()
@@ -17,12 +18,12 @@ const heading = `h${props.headingLevel}`
 </script>
 
 <template>
-  <ul v-if="roles.length > 0" class="patch role-list">
+  <ul v-if="roles.length > 0" class="patch role-list" role="list">
     <li v-for="role in roles" :key="role.slug" class="role-list__item">
       <div class="role-list__about">
         <component :is="heading">{{ role.title }}</component>
         <p>{{ role.summary }}</p>
-        <ul class="tag-list">
+        <ul class="tag-list" role="list">
           <li
             v-for="(tag, index) in role.tags"
             :key="index"

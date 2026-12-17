@@ -29,9 +29,9 @@ const known = tm('accessibility.known.items') as unknown as (
 
 const aims = ['keyboard', 'zoom', 'screen_reader', 'motion', 'plain_english'] as const
 
-useHead({
+usePageHead({
   title: () => t('accessibility.page_title'),
-  meta: [{ name: 'description', content: () => t('accessibility.intro') }],
+  description: () => t('accessibility.intro'),
 })
 </script>
 

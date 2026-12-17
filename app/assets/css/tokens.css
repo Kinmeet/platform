@@ -90,6 +90,8 @@
    * tests/unit/app/assets/css/page-width.test.ts checks that.
    */
   --gutter-wide: max(var(--gutter), calc((100% - var(--page-max)) / 2));
+  /* The space above a public page's first heading, under the header rule. */
+  --page-top: 28px;
   --measure: 44ch;
   --page-max: 80rem;
 

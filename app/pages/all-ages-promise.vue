@@ -22,9 +22,9 @@ const draftPreview = useDraftPreview(promisePage.published, promisePage.path, {
   written: Boolean(t('promise.title')),
 })
 
-useHead({
+usePageHead({
   title: () => t('promise.page_title'),
-  meta: [{ name: 'description', content: () => t('promise.lede') }],
+  description: () => t('promise.lede'),
 })
 </script>
 

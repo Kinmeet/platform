@@ -199,15 +199,8 @@ const collapsed = ref(false)
 
 // After moving to another admin page in the browser, focus goes to the new page's heading, so a
 // screen reader reads where the person now is and the next Tab starts in the page (Robin, #372).
-// A page that has already put focus inside itself keeps it; the first load is left alone.
-/** Puts focus on the page's heading, unless the page already put it somewhere inside itself. */
-function focusPage() {
-  const main = document.getElementById('main')
-  if (!main || main.contains(document.activeElement)) return
-  const heading = main.querySelector<HTMLElement>('h1')
-  if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
-  ;(heading ?? main).focus({ preventScroll: true })
-}
+// A page that has already put focus inside itself keeps it; the first load is left alone. The
+// public pages do the same (route-focus.client.ts), with the same helper (utils/focus.ts).
 if (import.meta.client) {
   let loaded = false
   // A page with child pages that open over it (people and a person) counts as one page: opening or

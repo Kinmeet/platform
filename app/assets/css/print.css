@@ -1,0 +1,50 @@
+/*
+ * Printing a page, such as the privacy notice or the data table: the words only, without the
+ * parts that only work on screen, and in dark ink on white. Unlayered, like focus.css, so the
+ * shadow tokens it re-points beat tokens.css and its rules beat the page styles.
+ */
+@media print {
+  :root {
+    --shadow-button: none;
+    --shadow-button-small: none;
+    --shadow-button-pressed: none;
+    --shadow-patch: none;
+    --shadow-hero: none;
+  }
+
+  /* Ways around the site, the cookie button and the wave above the footer. The footer's actions
+     go on purpose, the source code link with them: like the volunteer sign-in, it's something to
+     press, not something to read on paper. */
+  .skip-link,
+  .site-nav,
+  .cookie-note-dock,
+  .wave,
+  .site-footer__actions {
+    display: none;
+  }
+
+  /* No room kept at the end of the page for the cookie button. */
+  .site__main::after,
+  .ends-on-sand::after {
+    content: none;
+  }
+
+  /* The dark footer prints as plain text, in the page's own colours. */
+  .on-dark {
+    --colour-text: var(--colour-bark);
+    --colour-text-muted: var(--colour-bark-muted);
+    --colour-heading: var(--colour-wilder-green);
+    --colour-link: var(--colour-wilder-green);
+    --colour-link-hover: var(--colour-wilder-green-deep);
+
+    background: none;
+  }
+
+  .site-footer-wrap {
+    border-top: var(--border-thin);
+  }
+
+  body {
+    background: none;
+  }
+}

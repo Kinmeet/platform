@@ -18,6 +18,15 @@ body {
   font-family: var(--font-body);
   font-size: var(--text-body);
   line-height: var(--leading-body);
+  /* A long word (an admin's role title, an address) breaks rather than overflowing at 320px. */
+  overflow-wrap: break-word;
+}
+
+/* No lone last word on a line in running text. */
+p,
+li,
+dd {
+  text-wrap: pretty;
 }
 
 h1,

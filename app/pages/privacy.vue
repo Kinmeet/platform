@@ -60,9 +60,9 @@ const neverCollected = (['analytics', 'cookies', 'ip', 'other_sites'] as const).
   ...pick(`privacy.never.${item}`, `never_${item}`),
 }))
 
-useHead({
+usePageHead({
   title: () => t('privacy.page_title'),
-  meta: [{ name: 'description', content: () => t('privacy.intro') }],
+  description: () => t('privacy.intro'),
 })
 </script>
 
