@@ -110,7 +110,11 @@ const today = ukToday()
 const answers = ref<Answers>({})
 const submissionId = ref(import.meta.client ? crypto.randomUUID() : '')
 const problem = ref<string | null>(null)
-const turnstile = ref<{ getToken: () => Promise<string>; reset: () => void } | null>(null)
+const turnstile = ref<{
+  getToken: () => Promise<string>
+  reset: () => void
+  retry: () => Promise<boolean>
+} | null>(null)
 const problemBox = ref<HTMLElement | null>(null)
 
 async function showProblem(key: string) {
@@ -161,7 +165,9 @@ async function send(kept: Answers): Promise<boolean | { issues: Record<string, u
         version_changed: 'forms.fill.version_changed',
         rate_limited: 'forms.fill.rate_limited',
         full: 'forms.fill.full',
-        closed: 'forms.fill.closed',
+        closed: 'forms.fill.send_closed',
+        // Our side, not the person's connection.
+        unavailable: 'forms.fill.send_unavailable',
       }[reply?.error ?? ''] ?? 'forms.fill.failed'
     await showProblem(key)
     return false
@@ -195,6 +201,18 @@ async function again() {
 }
 onBeforeUnmount(() => (sent.value = false))
 const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || title.value)
+
+/** Gets the new version of a form that changed, in place, so the answers stay. */
+async function reload() {
+  await refresh()
+  if (!error.value) problem.value = null
+}
+/** Tries the spam check again from the problem box, which stays if it still can't load. */
+async function retrySpamCheck() {
+  if (await turnstile.value?.retry()) problem.value = null
+  // Read out again, so a screen reader hears that it still couldn't load.
+  else await showProblem('forms.turnstile.unavailable')
+}
 </script>
 
 <template>
@@ -280,6 +298,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
             :eyebrow="eyebrow"
             :sent-title="sentTitle"
             @ended="onEnded"
+            @unplaced="showProblem('forms.fill.send_unavailable')"
           >
             <template #before-send>
               <!-- Always focused when it appears (showProblem), so not also role="alert": many
@@ -298,7 +317,15 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
                   :label="t('forms.fill.reload')"
                   color="neutral"
                   variant="outline"
-                  @click="refresh()"
+                  @click="reload"
+                />
+                <UButton
+                  v-if="problem === 'forms.turnstile.unavailable'"
+                  class="mt-3"
+                  :label="t('forms.turnstile.retry')"
+                  color="neutral"
+                  variant="outline"
+                  @click="retrySpamCheck"
                 />
               </div>
             </template>
@@ -307,6 +334,7 @@ const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || 
                 v-if="form.spamCheck && (spamCheckOnLoad || last)"
                 ref="turnstile"
                 :action="form.slug"
+                :quiet="problem === 'forms.turnstile.unavailable'"
               />
             </template>
             <template v-if="$slots['review-note']" #review-note>

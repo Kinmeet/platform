@@ -28,7 +28,7 @@ const base = computed(() => `forms.fill.${props.kind}_confirm`)
            the first to take the focus. Escape stays too. -->
       <UButton
         class="w-full justify-center sm:w-auto"
-        :label="t('forms.fill.leave_confirm.stay')"
+        :label="t(`${base}.stay`)"
         @click="emit('close', false)"
       />
       <UButton

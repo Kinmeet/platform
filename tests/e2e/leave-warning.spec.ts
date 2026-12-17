@@ -267,7 +267,7 @@ test.describe('a form in two languages', () => {
     await cymraeg(page).click()
     const dialog = languageDialog(page)
     await expect(dialog).toContainText(fill.language_confirm.body)
-    await dialog.getByRole('button', { name: fill.leave_confirm.stay, exact: true }).click()
+    await dialog.getByRole('button', { name: fill.language_confirm.stay, exact: true }).click()
     await expect(dialog).toBeHidden()
     await expect(cymraeg(page)).toBeFocused()
     await expect(page).toHaveURL(new RegExp(`${welshFormPath}$`))

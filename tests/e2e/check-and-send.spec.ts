@@ -1,8 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
-import { errorSummary, waitForApp } from './helpers'
+import { errorSummary, sendProblem, waitForApp } from './helpers'
 import { reviewForm, reviewFormPath } from './review-form'
+import { TURNSTILE_ORIGIN } from '../../shared/turnstile'
 import { FAKE_TOKEN, useTurnstileStandIn } from './turnstile'
 
 // A stored form with a "check and send" step (#310), seeded by seed-forms.ts: the person reads
@@ -91,4 +92,38 @@ test('goes Back from the check to the last page', async ({ page }) => {
   await toCheck(page)
   await page.getByRole('button', { name: fill.back }).click()
   await expect(page.getByRole('heading', { level: 2, name: words!.title })).toBeFocused()
+})
+
+test('offers to try the spam check again when it could not load, saying so once', async ({
+  page,
+}) => {
+  const turnstile = en.forms.turnstile
+  await page.route('**/api/f/**', (r) =>
+    r.request().method() === 'POST'
+      ? r.fulfill({ status: 201, json: { ok: true, result: 'received' } })
+      : r.fallback(),
+  )
+  // The script fails to load at first, as on a patchy connection, then loads on the retry.
+  await useTurnstileStandIn(page)
+  let blocked = true
+  await page.route(`${TURNSTILE_ORIGIN}/turnstile/v0/api.js*`, (r) =>
+    blocked ? r.abort() : r.fallback(),
+  )
+  await page.goto(reviewFormPath)
+  await waitForApp(page)
+  await toCheck(page)
+  await page.getByRole('button', { name: submit }).click()
+  await expect(sendProblem(page)).toContainText(turnstile.unavailable)
+  await expect(sendProblem(page)).toBeFocused()
+  // Said once, in the box that has focus, with one way to try again and no page reload.
+  await expect(page.getByText(turnstile.unavailable)).toHaveCount(1)
+  await expect(page.getByRole('button', { name: turnstile.retry })).toHaveCount(1)
+  await expectNoAxeViolations(page)
+
+  blocked = false
+  await sendProblem(page).getByRole('button', { name: turnstile.retry }).click()
+  await expect(sendProblem(page)).toBeHidden()
+  await expect(page.getByRole('button', { name: submit })).toBeFocused()
+  await page.getByRole('button', { name: submit }).click()
+  await expect(page.getByRole('heading', { level: 2, name: fill.sent })).toBeVisible()
 })
