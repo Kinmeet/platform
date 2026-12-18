@@ -1,6 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { clearNuxtData } from '#imports'
+import { clearNuxtData, useRouter, useState } from '#imports'
 import axe from 'axe-core'
 import { defineEventHandler, getQuery, readBody, setResponseStatus } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -52,6 +52,7 @@ withExtra.pages[0]!.items.push(
 // conversation, against made-up routes. Made-up names and messages only.
 const FORM = '00000000-0000-4000-8000-00000000b001'
 const OTTER = '00000000-0000-4000-8000-00000000b101'
+const HERON = '00000000-0000-4000-8000-00000000b102'
 const DAY = 24 * 60 * 60
 const now = () => Math.floor(Date.now() / 1000)
 
@@ -78,6 +79,8 @@ const message = (id: string, callName: string, days: number, replied: number | n
 
 beforeEach(() => {
   clearNuxtData('admin:hello')
+  // Unsent replies are kept for the whole visit, so each test starts with none.
+  useState<Record<string, string>>('admin:hello-drafts').value = {}
   answers = { call_name: 'Sample Otter', message: 'Is there a meet\nnear the coast?' }
   refusal = null
   sending = null
@@ -153,6 +156,21 @@ registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}/reply`, {
     return { ok: true, id: 'm', captured: sending === 'capture' }
   }),
 })
+registerEndpoint(`/api/admin/f/${FORM}/responses/${HERON}`, {
+  method: 'GET',
+  handler: defineEventHandler(() => ({
+    ok: true,
+    response: {
+      id: HERON,
+      receivedAt: now() - 2 * DAY,
+      address: 'sample.heron@example.org',
+      answers: { call_name: 'Sample Heron', message: 'A made-up question about meets.' },
+      moves: [],
+    },
+    version: { number: 2, definition: withExtra },
+    mail: [],
+  })),
+})
 for (const path of ['event', 'safeguarding', 'delete'])
   registerEndpoint(`/api/admin/f/${FORM}/responses/${OTTER}/${path}`, {
     method: 'POST',
@@ -203,8 +221,19 @@ describe('say hello messages', () => {
   it('names the list it shows in the address, and marks the tab as current', async () => {
     const wrapper = await mount('/admin/hello?show=replied')
     expect(asked.at(-1)).toMatchObject({ show: 'replied' })
-    const current = wrapper.findAll('nav a').find((a) => a.attributes('aria-current') === 'page')
-    expect(current?.text()).toContain('Replied')
+    // One "show only…" style across the admin lists (D30), as links here, so each choice can
+    // open in a new tab (Robin, #434): the chosen one is the current page.
+    const choices = wrapper.findAll('[role="group"] a')
+    expect(choices.map((a) => a.text().replace(/\s+/g, ' '))).toEqual([
+      '1 Waiting',
+      '1 Replied',
+      '2 All',
+    ])
+    const current = choices.filter((a) => a.attributes('aria-current') === 'page')
+    expect(current.map((a) => a.text())).toEqual([expect.stringContaining('Replied')])
+    expect(choices.find((a) => a.text().includes('All'))?.attributes('href')).toBe(
+      '/admin/hello?show=all',
+    )
   })
 
   it('says when everyone has had a reply', async () => {
@@ -362,6 +391,77 @@ describe('say hello messages', () => {
     send()
     await vi.waitFor(() => expect(dialog.textContent).toContain('Write your reply first.'))
     expect(dialog.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('keeps an unsent reply for each message, so switching back finds it (D24)', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const box = () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!
+    box().value = 'A made-up reply, half written.'
+    box().dispatchEvent(new Event('input'))
+    await flushPromises()
+    await useRouter().push({ query: { message: HERON } })
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Sample Heron'),
+    )
+    await vi.waitFor(() => expect(box()).not.toBeNull())
+    expect(box().value).toBe('')
+    await useRouter().push({ query: { message: OTTER } })
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        'sample.otter@example.org',
+      ),
+    )
+    await vi.waitFor(() => expect(box()?.value).toBe('A made-up reply, half written.'))
+  })
+
+  it('asks before closing with an unsent reply, with keeping it focused (D24)', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    const box = dialog.querySelector('textarea')!
+    box.value = 'A made-up reply, half written.'
+    box.dispatchEvent(new Event('input'))
+    await flushPromises()
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await vi.waitFor(() => expect(dialog.textContent).toContain("Your reply hasn't been sent."))
+    // Still open, and the safe choice has focus.
+    expect(useRouter().currentRoute.value.query.message).toBe(OTTER)
+    expect(document.activeElement?.textContent?.trim()).toBe('Keep writing')
+    await expectNoAxeViolations(dialog)
+    ;(document.activeElement as HTMLElement).click()
+    await vi.waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'))
+    expect((document.activeElement as HTMLTextAreaElement).value).toBe(
+      'A made-up reply, half written.',
+    )
+    // The close button asks too, and Close for now closes, keeping the draft for later.
+    dialog.querySelector<HTMLElement>('[data-slot="close"]')!.click()
+    await vi.waitFor(() => expect(dialog.textContent).toContain("Your reply hasn't been sent."))
+    Array.from(dialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Close for now')!
+      .click()
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.query.message).toBeUndefined())
+    expect(useState<Record<string, string>>('admin:hello-drafts').value[OTTER]).toBe(
+      'A made-up reply, half written.',
+    )
+  })
+
+  it('closes straight away when nothing is written', async () => {
+    sending = 'live'
+    await mount(`/admin/hello?message=${OTTER}`)
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull(),
+    )
+    document
+      .querySelector('[role="dialog"] textarea')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.query.message).toBeUndefined())
   })
 
   it('says how much room is left near the limit', async () => {

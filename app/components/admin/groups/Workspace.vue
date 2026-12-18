@@ -63,7 +63,7 @@ async function showAll() {
 }
 
 const creating = ref(false)
-// The overview's "Create a group" opens the form straight away (`?new=1`, D16). On a group's own
+// The overview's "Add a group" opens the form straight away (`?new=1`, D16). On a group's own
 // address `new=1` means it was just made, so only the list's address reads it here.
 const route = useRoute()
 onMounted(() => {

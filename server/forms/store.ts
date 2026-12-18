@@ -179,6 +179,13 @@ export interface ListedForm extends StoredForm {
    * time, whose it is or what it says (Ezra, #388).
    */
   oldestWaitingAt: number | null
+  /**
+   * Of those kept, the ones nobody has replied to yet (`replied_at` is set by a reply), for the
+   * overview's say hello tile (D31). Counted for every form; only say hello shows it.
+   */
+  unreplied: number
+  /** The UTC day the oldest of the unreplied ones arrived, as for `oldestWaitingAt`. */
+  oldestUnrepliedAt: number | null
 }
 
 /**
@@ -206,7 +213,13 @@ export async function listForms(
             AND r.decided_at IS NULL) AS waiting,
          (SELECT MIN(r.received_at) FROM forms_responses r
           WHERE r.form_id = forms_forms.id AND r.delete_after > ?
-            AND r.decided_at IS NULL) AS oldest_waiting_at
+            AND r.decided_at IS NULL) AS oldest_waiting_at,
+         (SELECT COUNT(*) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.replied_at IS NULL) AS unreplied,
+         (SELECT MIN(r.received_at) FROM forms_responses r
+          WHERE r.form_id = forms_forms.id AND r.delete_after > ?
+            AND r.replied_at IS NULL) AS oldest_unreplied_at
        FROM forms_forms
        ${
          pendingOnly
@@ -216,13 +229,15 @@ export async function listForms(
        }
        ORDER BY slug`,
     )
-    .bind(now, now, now)
+    .bind(now, now, now, now, now)
     .all<
       FormRow & {
         purpose: unknown
         kept: number
         waiting: number
         oldest_waiting_at: number | null
+        unreplied: number
+        oldest_unreplied_at: number | null
       }
     >()
   return results.map((row) => ({
@@ -232,6 +247,11 @@ export async function listForms(
     waiting: row.waiting,
     oldestWaitingAt:
       row.oldest_waiting_at === null ? null : row.oldest_waiting_at - (row.oldest_waiting_at % DAY),
+    unreplied: row.unreplied,
+    oldestUnrepliedAt:
+      row.oldest_unreplied_at === null
+        ? null
+        : row.oldest_unreplied_at - (row.oldest_unreplied_at % DAY),
   }))
 }
 

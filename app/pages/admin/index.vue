@@ -2,9 +2,9 @@
 // The admin home (#32), as the dashboard's overview: what needs this person now. Safeguarding, for
 // the lead and deputy only (#93), is a band of its own above a few numbers that each open their
 // area: applications waiting for a decision (#322), the reviews waiting for this person (#196) and
-// say hello messages kept. Then a few quick actions. The sidebar is the way into every other area,
-// so the page doesn't list them again. What shows follows the person's permissions, and the
-// server checks each one again. The numbers are counts and arrival times only, never an answer or
+// say hello messages waiting for a reply (D31). Then a few quick actions. The sidebar is the way
+// into every other area, so the page doesn't list them again. What shows follows the person's
+// permissions, and the server checks each one again. The numbers are counts and arrival times only, never an answer or
 // a name, and none of the lists they come from is audited. The admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
@@ -15,6 +15,7 @@ const { data: me } = useFetch<{
   ok: true
   permissions: string[]
   safeguardingUnopened: number | 'unknown' | null
+  setUpPasskey?: boolean
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 const can = (permission: string) => me.value?.permissions.includes(permission) ?? false
 // Each area follows its permission, so a failed count never hides it (Ezra, #244). People, groups
@@ -66,7 +67,8 @@ watch(
 )
 
 type Count = number | 'loading' | 'unknown'
-const sum = (rows: { kept: number; waiting: number }[], field: 'kept' | 'waiting') =>
+type Counted = 'kept' | 'waiting' | 'unreplied'
+const sum = (rows: Record<Counted, number>[], field: Counted) =>
   rows.reduce((total, row) => total + row[field], 0)
 /** The earliest of some arrival times (Unix seconds), or `null` when there are none. */
 const earliest = (times: (number | null)[]) =>
@@ -102,7 +104,7 @@ interface Tile {
 }
 const tiles = computed<Tile[]>(() => {
   const list: Tile[] = []
-  const formsCount = (area: typeof hello, field: 'kept' | 'waiting'): Count =>
+  const formsCount = (area: typeof hello, field: Counted): Count =>
     area.status.value === 'idle' || area.loading.value
       ? 'loading'
       : area.error.value
@@ -148,16 +150,21 @@ const tiles = computed<Tile[]>(() => {
     })
   }
   if (forms.value) {
-    // Messages kept are for reference, not a to-do, so this tile never stands out.
-    const kept = formsCount(hello, 'kept')
+    // Messages waiting for a reply are a to-do, like the others (D31).
+    const unreplied = formsCount(hello, 'unreplied')
+    const urgent = typeof unreplied === 'number' && unreplied > 0
     list.push({
       key: 'hello',
       to: '/admin/hello',
       icon: 'i-lucide-message-circle-heart',
-      count: kept,
-      urgent: false,
-      foot: typeof kept === 'number' ? t('admin.overview.hello_deleted') : null,
-      footIcon: 'i-lucide-calendar-clock',
+      count: unreplied,
+      urgent,
+      foot: urgent
+        ? oldestLine(earliest(hello.forms.value.map((form) => form.oldestUnrepliedAt ?? null)))
+        : unreplied === 0
+          ? t('admin.overview.caught_up')
+          : null,
+      footIcon: urgent ? 'i-lucide-clock' : 'i-lucide-circle-check',
     })
   }
   return list
@@ -199,7 +206,8 @@ const actions = computed(() =>
       icon: 'i-lucide-book-user',
       key: 'find_volunteer',
     },
-    { to: '/admin/passkey', icon: 'i-lucide-key-round', key: 'passkey' },
+    // Never offered to someone who already has a passkey (D33).
+    me.value?.setUpPasskey && { to: '/admin/passkey', icon: 'i-lucide-key-round', key: 'passkey' },
   ].filter((item): item is { to: string; icon: string; key: string } => Boolean(item)),
 )
 </script>
