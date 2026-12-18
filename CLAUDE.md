@@ -90,9 +90,21 @@ Every team member is an AI agent with a fictional persona ([docs/personas.md](do
 
 ## Skills
 
-- `kinmeet-pr-review`: the review checklist; every reviewer uses it.
-- `kinmeet-privacy-check`: data, retention and access checks against P3 and P4.
-- `kinmeet-new-migration`: how to add a D1 migration safely.
-- `kinmeet-copy-check`: terminology, British English and plain-English checks on user-facing text.
+Skills are how this team works: load them with the Skill tool **before** you plan or write, not after. A skill that loads on its own for a path still has to be read for work you plan before touching that path, and a subagent only uses a skill its brief names, so name the skills in every brief you write.
 
-Shared skills for interface quality, Nuxt, testing, debugging, review and design also live in `.claude/skills/`; see [.claude/skills/README.md](.claude/skills/README.md). The `kinmeet-*` skills and the rules above win wherever they differ.
+| The work                                                       | Load first                                                                                      |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Any page, component or layout                                  | `nuxt-ui`, `nuxt-app`, `scannable-ui`, `design-judgment`, `better-accessibility`                |
+| User-facing text, including `i18n/locales/`                    | `kinmeet-copy-check`, `better-writing`                                                          |
+| Layout on phones, CSS, hover or tap behaviour                  | `mobile-native`; then `viewport-audit` before opening the PR                                    |
+| Server routes, `server/` or `shared/`                          | `nuxt-server`                                                                                   |
+| Personal data: collecting, storing, showing, logging, deleting | `kinmeet-privacy-check`                                                                         |
+| A D1 schema change                                             | `kinmeet-new-migration`                                                                         |
+| A new feature or a bug fix                                     | `tdd` (a fix starts red); `diagnosing-bugs` for anything not obvious                            |
+| Reviewing a pull request                                       | `kinmeet-pr-review`, plus `ui-review` for screens and `kinmeet-privacy-check` for personal data |
+| A skill, a rule or this file                                   | `writing-for-agents`                                                                            |
+
+- **Nuxt UI first.** Build controls from Nuxt UI components styled through `app/app.config.ts`, never the browser's own widgets: dates and times use `UInputDate` / `UInputTime` (with `UCalendar` where a calendar helps), not `<input type="date">` or `type="time"` (founder, 18 December 2026). Check the component's docs through the Nuxt UI MCP tools rather than memory.
+- **Say which skills you used** in the PR description, one line under "How it was tested".
+
+The `kinmeet-*` skills, the rules above and `.claude/rules/` win wherever a shared skill differs. What each shared skill covers, and which load on their own: [.claude/skills/README.md](.claude/skills/README.md).
