@@ -1,4 +1,4 @@
-import { createError, useNuxtApp } from '#app'
+import { createError, useNuxtApp, useRoute } from '#app'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it } from 'vitest'
 import ErrorPage from '../../../app/error.vue'
@@ -44,7 +44,10 @@ describe('error page', () => {
     expect(wrapper.find('h1').text()).toBe(copy('error_page.failed.title'))
     expect(wrapper.text()).toContain(copy('error_page.failed.body'))
     expect(wrapper.text()).not.toContain(copy('error_page.not_found.title'))
-    expect(wrapper.find('.error-page a[href="/"]').text()).toBe(copy('error_page.home'))
+    // The test's own address is "/", so Try again links there as well as the way home.
+    expect(wrapper.findAll('.error-page a[href="/"]').map((a) => a.text())).toContain(
+      copy('error_page.home'),
+    )
   })
 
   it('never shows the error message or stack', async () => {
@@ -59,5 +62,21 @@ describe('error page', () => {
     const wrapper = await mountWith(404)
     expect(wrapper.find('h1').text()).toBe(copy('error_page.not_found.title'))
     expect(wrapper.html()).not.toContain(MESSAGE)
+  })
+
+  // "Try again in a minute" comes with a way to try again (A27): a link that loads the same page
+  // afresh, so it works without JavaScript too, and leads, ahead of the way home.
+  it('offers to try again when a page failed to load, first', async () => {
+    const wrapper = await mountWith(500)
+    const links = wrapper.findAll('.error-page__links a')
+    expect(links[0]!.text()).toBe(copy('error_page.try_again'))
+    expect(links[0]!.attributes('href')).toBe(useRoute().fullPath.replace(/#.*$/, ''))
+    expect(links[0]!.classes()).toContain('button--primary')
+    expect(links[1]!.classes()).toContain('button--secondary')
+  })
+
+  it('has no try again on a missing page, where it would not help', async () => {
+    const wrapper = await mountWith(404)
+    expect(wrapper.text()).not.toContain(copy('error_page.try_again'))
   })
 })

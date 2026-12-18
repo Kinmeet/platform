@@ -181,7 +181,7 @@ const refused = ref(route.query.sign_out === 'refused')
 useHead({
   titleTemplate: (page) => {
     const site = t('site.name')
-    const titled = page ? t('site.title_pattern', { page, site }) : site
+    const titled = siteTitle(page, site, (title) => t('site.title_pattern', { page: title, site }))
     if (!refused.value) return titled
     return t('site.title_pattern', { page: t('admin.bar.sign_out_failed_title'), site: titled })
   },

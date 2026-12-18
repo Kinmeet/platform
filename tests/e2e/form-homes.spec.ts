@@ -258,15 +258,19 @@ test.describe('the trustee application', () => {
     await expect(page.getByText(en.apply.sent.keep_a_note)).toBeVisible()
     await expect(page.getByRole('heading', { level: 2, name: en.apply.sent.next })).toBeVisible()
     await expect(page.getByRole('link', { name: en.site.leave })).toHaveCount(0)
+    // One way back to the roles list (#303, Theo on #313), in the page: the header has none, so
+    // it isn't said twice (A25).
     const back = page.getByRole('link', { name: en.apply.sent.back_to_roles })
-    await expect(back).toHaveCount(2)
-    // Both go to the roles list (#303, Theo on #313).
-    for (const link of await back.all()) await expect(link).toHaveAttribute('href', '/roles')
+    await expect(back).toHaveCount(1)
+    await expect(back).toHaveAttribute('href', '/roles')
+    await expect(
+      page.getByRole('banner').getByRole('link', { name: en.apply.sent.back_to_roles }),
+    ).toHaveCount(0)
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
 
     // A new application, reached by links, offers to leave again (Kit, #313).
-    await back.first().click()
+    await back.click()
     await expect(page).toHaveURL(/\/roles$/)
     await page.locator('a[href="/roles/trustee"]').filter({ visible: true }).first().click()
     await page.locator('a[href="/roles/trustee/apply"]').filter({ visible: true }).first().click()

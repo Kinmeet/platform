@@ -41,9 +41,12 @@ for (const route of publicRoutes) {
       expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
     })
 
-    test('puts the site name after the page title', async ({ page }) => {
+    // The site's name goes after the page's title, and never twice: "About Kinmeet" isn't
+    // followed by "– Kinmeet" (A19).
+    test('names the site once, at the end of the title', async ({ page }) => {
       await page.goto(route.path)
-      await expect(page).toHaveTitle(/^.+ – Kinmeet$/)
+      await expect(page).toHaveTitle(/^.+Kinmeet$/)
+      expect((await page.title()).match(/Kinmeet/g)).toHaveLength(1)
     })
 
     // A link shared in chat shows the page's title and description (A2), and the tab its icon (A1).
@@ -109,7 +112,10 @@ for (const route of publicRoutes) {
 // each link's name.
 test('the footer keeps its main links in a named nav', async ({ page }) => {
   await page.goto('/')
-  const nav = page.getByRole('contentinfo').getByRole('navigation', { name: 'Footer' })
+  // Named for what it holds (A23), not "Footer", which a screen reader already says.
+  const nav = page
+    .getByRole('contentinfo')
+    .getByRole('navigation', { name: 'More from Kinmeet', exact: true })
   await expect(nav.getByRole('link', { name: 'Roles', exact: true })).toHaveAttribute(
     'href',
     '/roles',
@@ -127,10 +133,20 @@ test('the footer has a way in for volunteers (#398)', async ({ page }) => {
   ).toHaveAttribute('href', '/sign-in')
 })
 
-test('the footer links to the source code (AGPL section 13)', async ({ page }) => {
-  await page.goto('/')
-  const link = page.getByRole('contentinfo').getByRole('link', { name: 'Source code', exact: true })
-  await expect(link).toHaveAttribute('href', SOURCE_CODE_URL)
+// The link leaves the site, so it says so: an icon to see, and words a screen reader reads (A26).
+// The sign-in layout's footer links there too, the same way.
+test('the footer links to the source code (AGPL section 13), and says it leaves the site', async ({
+  page,
+}) => {
+  for (const [path, name] of [
+    ['/', 'Source code (opens another website)'],
+    ['/sign-in', "the website's source code (opens another website)"],
+  ] as const) {
+    await page.goto(path)
+    const link = page.getByRole('contentinfo').getByRole('link', { name, exact: true })
+    await expect(link, path).toHaveAttribute('href', SOURCE_CODE_URL)
+    await expect(link.locator('svg.external-link-cue[aria-hidden="true"]'), path).toBeVisible()
+  }
 })
 
 // OFL condition 2 is met by serving each font's licence next to it (ADR-0007). The footer no longer

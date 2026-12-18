@@ -6,7 +6,8 @@ const { t } = useI18n()
 
 usePageHead({
   title: () => t('home.roles.title'),
-  description: () => t('home.roles.lede'),
+  // Its own words, which make sense alone in a link preview (A24).
+  description: () => t('roles_page.description'),
 })
 </script>
 

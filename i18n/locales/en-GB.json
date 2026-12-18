@@ -5,7 +5,7 @@
     "skip_link": "Skip to main content",
     "nav": {
       "main_label": "Main",
-      "footer_label": "Footer",
+      "footer_label": "More from Kinmeet",
       "policies_label": "Notices and statements",
       "about": "About Kinmeet",
       "roles": "Roles",
@@ -27,19 +27,21 @@
       "label": "Cookies"
     },
     "footer": {
-      "tagline": "Free, all-ages park meets for the alterhuman family. We're setting Kinmeet up in the open.",
+      "tagline": "Free, all-ages park meets for the alterhuman community. We're setting Kinmeet up in the open.",
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
       "source_link": "the website's source code",
       "source_code": "Source code",
+      "external": "(opens another website)",
       "volunteer_sign_in": "Volunteer sign-in"
     }
   },
   "home": {
     "title": "Help us start Kinmeet",
+    "description": "Kinmeet will be free, all-ages meets in parks for the alterhuman community, run by local volunteers. Help us set it up.",
     "hero": {
       "sticker": "Founding now",
       "title": "We're starting Kinmeet. Want to help?",
-      "lede": "Kinmeet will be free, all-ages meets in parks for the alterhuman family: games, crafts and good company, run by local volunteers. Before the first one, we need a few more people.",
+      "lede": "Kinmeet will be free, all-ages meets in parks for the alterhuman community: games, crafts and good company, run by local volunteers. Before the first one, we need a few more people.",
       "see_roles": "See the roles",
       "art_button": "Make art for us: it's a paid role",
       "art_label": "A picnic in a park: blankets in an open ring, everyone welcome"
@@ -50,13 +52,18 @@
       "read_more": "Read more and apply",
       "read_more_label": "Read more and apply: {role}",
       "unavailable": "We can't show the roles right now. Try again in a few minutes.",
-      "none": "There are no roles to show right now. Check back soon."
+      "none": "There are no roles to show right now. Check back soon.",
+      "none_say_hello": "There are no roles open right now. Check back soon, or {link} if you'd like to help.",
+      "none_say_hello_link": "say hello"
     },
     "parents": {
       "title": "Here as a parent?",
-      "body": "Our all-ages promise and safeguarding policy are being written now. Our trustees will adopt them before anyone volunteers at a meet, and they'll be public before the first meet.",
+      "body": "Our all-ages promise and safeguarding policy are being written now. Once Kinmeet's trustees are appointed, they'll adopt both before anyone volunteers at a meet. Both will be public before the first one.",
       "read_promise": "Read the promise"
     }
+  },
+  "roles_page": {
+    "description": "Volunteer roles at Kinmeet, free all-ages park meets for the alterhuman community. None need experience, and each has a written description."
   },
   "role_page": {
     "all_roles": "All roles",
@@ -2104,6 +2111,7 @@
       "title": "Something went wrong",
       "body": "This page didn't load properly. Please try again in a minute."
     },
+    "try_again": "Try again",
     "home": "Go to the home page"
   },
   "draft_preview": {
@@ -2300,7 +2308,7 @@
     "page_title": "Accessibility statement",
     "title": "Accessibility statement",
     "last_reviewed": "Last reviewed {date}.",
-    "intro": "We want everyone in our community to be able to use this website, including people who use a screen reader, keyboard only, voice control, magnification or other tools.",
+    "intro": "We want everyone in our community to be able to use this website. That includes people who use a screen reader, a keyboard only, voice control, magnification or other tools.",
     "aim": {
       "heading": "What we aim for",
       "body": "We build the site to meet the Web Content Accessibility Guidelines (WCAG) 2.2 at level AA. That means, for example, you can:",
@@ -2311,21 +2319,21 @@
       "plain_english": "read the content in plain English."
     },
     "known": {
-      "heading": "What we know is not right yet",
+      "heading": "What we know isn't right yet",
       "items": []
     },
     "report": {
       "heading": "Telling us about a problem",
-      "email": "If something on the site does not work for you, or you need information in another format, email {address}.",
-      "then": "Tell us the page and what went wrong. We will reply within 5 working days and try to fix the problem or find another way to help."
+      "email": "If something on the site doesn't work for you, or you need information in another format, email {address}.",
+      "then": "Tell us the page and what went wrong. We'll reply within 5 working days, and try to fix the problem or find another way to help."
     },
     "meets": {
       "heading": "Meets",
-      "body": "If you need adjustments to take part in a meet, contact your local group or {address}. We will work with you to make it possible."
+      "body": "If you need adjustments to take part in a meet, contact your local group or {address}. We'll work with you to make it possible."
     },
     "test": {
       "heading": "How we test",
-      "body": "We check the site with automated tools and by hand with a keyboard and screen readers before each major change. We review this statement every year."
+      "body": "Before each major change, we check the site with automated tools, and by hand with a keyboard and screen readers. We review this statement every year."
     }
   },
   "signIn": {
