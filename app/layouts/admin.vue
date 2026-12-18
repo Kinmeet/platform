@@ -181,7 +181,7 @@ const refused = ref(route.query.sign_out === 'refused')
 useHead({
   titleTemplate: (page) => {
     const site = t('site.name')
-    const titled = page ? t('site.title_pattern', { page, site }) : site
+    const titled = siteTitle(page, site, (title) => t('site.title_pattern', { page: title, site }))
     if (!refused.value) return titled
     return t('site.title_pattern', { page: t('admin.bar.sign_out_failed_title'), site: titled })
   },
@@ -374,7 +374,7 @@ function onMenuCloseAutoFocus(event: Event) {
           </nav>
           <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
             <template #link>
-              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}<ExternalLinkCue /></a>
             </template>
           </i18n-t>
         </footer>

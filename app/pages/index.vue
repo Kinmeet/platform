@@ -8,7 +8,8 @@ const { t } = useI18n()
 
 usePageHead({
   title: () => t('home.title'),
-  description: () => t('home.hero.lede'),
+  // Its own words, short enough for a link preview (A24).
+  description: () => t('home.description'),
 })
 
 // The art button points at an artist role, so it waits until one is open.

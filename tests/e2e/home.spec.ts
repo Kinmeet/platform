@@ -33,13 +33,24 @@ test.describe('home page', () => {
   }) => {
     await page.goto('/')
     const band = page.getByRole('region', { name: en.home.parents.title })
-    await expect(band).toContainText('adopt them before anyone volunteers at a meet')
-    await expect(band).toContainText('be public before the first meet')
+    await expect(band).toContainText('adopt both before anyone volunteers at a meet')
+    await expect(band).toContainText('be public before the first one')
+    // Trustees aren't appointed yet, and "meet" is said once (A21).
+    expect((await band.locator('p').first().textContent())?.match(/\bmeet/g)).toHaveLength(1)
   })
 
   test('has a title that says what the page is for', async ({ page }) => {
     await page.goto('/')
-    await expect(page).toHaveTitle('Help us start Kinmeet – Kinmeet')
+    // The title already names the site, so the name isn't added again (A19).
+    await expect(page).toHaveTitle('Help us start Kinmeet')
+  })
+
+  // A link preview shows the description whole, so it stands on its own and is short (A24).
+  test('has a description that fits a link preview', async ({ page }) => {
+    await page.goto('/')
+    const description = page.locator('head meta[name="description"]')
+    await expect(description).toHaveAttribute('content', en.home.description)
+    expect(en.home.description.length).toBeLessThanOrEqual(155)
   })
 
   test('every link on the page goes somewhere that exists', async ({ page, request }) => {
