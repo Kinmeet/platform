@@ -16,6 +16,7 @@
       "accessibility": "Accessibility statement"
     },
     "leave": "Cancel",
+    "external_link": "(opens another website)",
     "cookie_note": {
       "title": "A cookie notice, just because",
       "body": "We only use a few cookies to make the site work. We don't use any tracking cookies, so we don't need this notice. We just thought we'd let you know anyway.",
@@ -31,7 +32,6 @@
       "source": "This website is open source. You can read and reuse {link} under the GNU Affero General Public Licence.",
       "source_link": "the website's source code",
       "source_code": "Source code",
-      "external": "(opens another website)",
       "volunteer_sign_in": "Volunteer sign-in"
     }
   },
@@ -63,7 +63,7 @@
     }
   },
   "roles_page": {
-    "description": "Volunteer roles at Kinmeet, free all-ages park meets for the alterhuman community. None need experience, and each has a written description."
+    "description": "Roles at Kinmeet, free all-ages park meets for the alterhuman community. None need experience, and each has a written description."
   },
   "role_page": {
     "all_roles": "All roles",

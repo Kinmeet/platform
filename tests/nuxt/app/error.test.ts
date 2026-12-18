@@ -1,4 +1,4 @@
-import { createError, useNuxtApp, useRoute } from '#app'
+import { createError, useNuxtApp } from '#app'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterEach, describe, expect, it } from 'vitest'
 import ErrorPage from '../../../app/error.vue'
@@ -25,8 +25,9 @@ function copy(key: string): string {
   return text
 }
 
-async function mountWith(statusCode: number) {
+async function mountWith(statusCode: number, route = '/') {
   const wrapper = await mountSuspended(ErrorPage, {
+    route,
     props: {
       error: Object.assign(
         createError({ statusCode, statusMessage: 'Made-up status', message: MESSAGE }),
@@ -67,12 +68,21 @@ describe('error page', () => {
   // "Try again in a minute" comes with a way to try again (A27): a link that loads the same page
   // afresh, so it works without JavaScript too, and leads, ahead of the way home.
   it('offers to try again when a page failed to load, first', async () => {
-    const wrapper = await mountWith(500)
+    const wrapper = await mountWith(500, '/roles?sample=1#made-up-part')
     const links = wrapper.findAll('.error-page__links a')
     expect(links[0]!.text()).toBe(copy('error_page.try_again'))
-    expect(links[0]!.attributes('href')).toBe(useRoute().fullPath.replace(/#.*$/, ''))
+    // The same page and query, without the fragment, which on its own wouldn't reload.
+    expect(links[0]!.attributes('href')).toBe('/roles?sample=1')
     expect(links[0]!.classes()).toContain('button--primary')
+    expect(links[1]!.attributes('href')).toBe('/')
     expect(links[1]!.classes()).toContain('button--secondary')
+  })
+
+  it('never makes try again a link to another site', async () => {
+    const wrapper = await mountWith(500, '//made-up.example.org/sample')
+    const link = wrapper.findAll('.error-page__links a')[0]!
+    expect(link.text()).toBe(copy('error_page.try_again'))
+    expect(link.attributes('href')).toMatch(/^\/[^/]/)
   })
 
   it('has no try again on a missing page, where it would not help', async () => {

@@ -374,7 +374,7 @@ function onMenuCloseAutoFocus(event: Event) {
           </nav>
           <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
             <template #link>
-              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}<ExternalLinkCue /></a>
             </template>
           </i18n-t>
         </footer>

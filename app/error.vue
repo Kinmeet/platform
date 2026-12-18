@@ -19,8 +19,9 @@ const uiLocale = useUiLocale()
 const kind = computed(() => (props.error.statusCode === 404 ? 'not_found' : 'failed'))
 const sayHello = hasPage('/say-hello')
 const route = useRoute()
-// The address without its fragment: a link to the same page with only a fragment wouldn't reload.
-const retryHref = computed(() => route.fullPath.replace(/#.*$/, ''))
+// The address without its fragment, since a link that only changes the fragment doesn't reload, and
+// with one leading slash, so an address like "//elsewhere" can never become a link to another site.
+const retryHref = computed(() => `/${route.fullPath.replace(/#.*$/, '').replace(/^\/+/, '')}`)
 
 useHead({ title: () => t(`error_page.${kind.value}.page_title`) })
 </script>

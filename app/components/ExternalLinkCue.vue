@@ -6,5 +6,6 @@ const { t } = useI18n()
 
 <template>
   <UIcon name="i-lucide-external-link" class="external-link-cue" aria-hidden="true" />
-  <span class="sr-only">{{ t('site.footer.external') }}</span>
+  <!-- A leading space, so no screen reader runs the link's words into these. -->
+  <span class="sr-only">{{ ` ${t('site.external_link')}` }}</span>
 </template>

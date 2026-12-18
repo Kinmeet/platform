@@ -1,8 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import en from '../../i18n/locales/en-GB.json' with { type: 'json' }
 import { publicRoutes } from '../../shared/routes'
 import { SOURCE_CODE_URL } from '../../shared/site-nav'
 import { groupFormPath } from './group-form'
 import { waitForApp } from './helpers'
+
+/** Page titles that already name the site, so they are shown without " – Kinmeet" (A19). */
+const selfNamedTitles = [en.home.title, en.about.page_title]
 
 // The shell every page uses (#11). Runs on every public route so a new page
 // can't drop the skip link, landmarks or title pattern.
@@ -41,12 +45,15 @@ for (const route of publicRoutes) {
       expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
     })
 
-    // The site's name goes after the page's title, and never twice: "About Kinmeet" isn't
-    // followed by "– Kinmeet" (A19).
+    // The site's name goes after the page's title, and never twice: a page whose own title names
+    // the site, like the home page's, keeps it as it is (A19). Every other title keeps the pattern
+    // exactly.
     test('names the site once, at the end of the title', async ({ page }) => {
       await page.goto(route.path)
-      await expect(page).toHaveTitle(/^.+Kinmeet$/)
-      expect((await page.title()).match(/Kinmeet/g)).toHaveLength(1)
+      const title = await page.title()
+      if (selfNamedTitles.includes(title)) return
+      expect(title).toMatch(/^.+ – Kinmeet$/)
+      expect(title.match(/Kinmeet/g)).toHaveLength(1)
     })
 
     // A link shared in chat shows the page's title and description (A2), and the tab its icon (A1).
