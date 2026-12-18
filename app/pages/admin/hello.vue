@@ -93,13 +93,16 @@ const tabCount = (s: Show) => {
   if (!o) return 0
   return s === 'waiting' ? o.waiting : s === 'replied' ? o.kept - o.waiting : o.kept
 }
-// The one "show only…" style of the admin lists (D30). Each choice is its own address, so Back
-// returns to the list shown before.
+// The one "show only…" style of the admin lists (D30), as links: each choice is its own address,
+// so Back returns to the list shown before and a choice can open in a new tab.
 const showOptions = computed(() =>
-  SHOWS.map((s) => ({ value: s, label: t(`admin.areas.hello.tabs.${s}`), count: tabCount(s) })),
+  SHOWS.map((s) => ({
+    value: s,
+    label: t(`admin.areas.hello.tabs.${s}`),
+    count: tabCount(s),
+    to: { query: { ...route.query, show: s, message: undefined } },
+  })),
 )
-const pickShow = (s: Show) =>
-  router.push({ query: { ...route.query, show: s, message: undefined } })
 const nameOf = (m: HelloMessage) => m.callName ?? t('admin.areas.hello.unnamed')
 
 // The conversation open beside the list, named in the address so a reload keeps it open.
@@ -268,7 +271,6 @@ async function toggle() {
           :label="t('admin.areas.hello.show')"
           :options="showOptions"
           :model-value="show"
-          @update:model-value="pickShow"
         />
 
         <div id="hello-messages" tabindex="-1" class="hello-list">

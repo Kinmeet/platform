@@ -895,6 +895,9 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
           setUpPasskey: boolean
         }
       ).setUpPasskey
+    // A mail session not yet matched to anyone: offered, as the page links them on the way
+    // (Nadia, #434).
+    expect(await setUp(await mailSession())).toBe(true)
     const id = await managed('sample.twentyeight', ['secretary'], MAIL_SUB)
     // A mail session for a person with no passkey yet: offered.
     expect(await setUp(await mailSession())).toBe(true)

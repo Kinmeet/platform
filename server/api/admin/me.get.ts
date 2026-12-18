@@ -38,7 +38,8 @@ async function mayStillSetUpPasskey(event: H3Event, actor: Actor): Promise<boole
   if (!actor.id.startsWith('mail:')) return false
   if (actor.personId === null) return true
   const store = await identityStoreFromEnv(authEnv(event))
-  // Without the identity store the page itself says what is wrong, so the way to it stays.
+  // Without the identity store the page itself says what is wrong, so the way to it stays. This
+  // only decides whether a link is shown: the switch-over route checks everything again.
   if (!store) return true
   return !(await hasPasskey(store, actor.personId))
 }

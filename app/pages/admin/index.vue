@@ -2,9 +2,9 @@
 // The admin home (#32), as the dashboard's overview: what needs this person now. Safeguarding, for
 // the lead and deputy only (#93), is a band of its own above a few numbers that each open their
 // area: applications waiting for a decision (#322), the reviews waiting for this person (#196) and
-// say hello messages waiting for a reply (D31). Then a few quick actions. The sidebar is the way into every other area,
-// so the page doesn't list them again. What shows follows the person's permissions, and the
-// server checks each one again. The numbers are counts and arrival times only, never an answer or
+// say hello messages waiting for a reply (D31). Then a few quick actions. The sidebar is the way
+// into every other area, so the page doesn't list them again. What shows follows the person's
+// permissions, and the server checks each one again. The numbers are counts and arrival times only, never an answer or
 // a name, and none of the lists they come from is audited. The admin layout sets noindex.
 definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
@@ -69,7 +69,7 @@ watch(
 type Count = number | 'loading' | 'unknown'
 type Counted = 'kept' | 'waiting' | 'unreplied'
 const sum = (rows: Record<Counted, number>[], field: Counted) =>
-  rows.reduce((total, row) => total + (row[field] ?? 0), 0)
+  rows.reduce((total, row) => total + row[field], 0)
 /** The earliest of some arrival times (Unix seconds), or `null` when there are none. */
 const earliest = (times: (number | null)[]) =>
   times.reduce<number | null>(

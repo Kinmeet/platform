@@ -127,8 +127,15 @@ describe("a person's panel", () => {
     )
     expect(posted).toEqual([])
     await expectNoAxeViolations(ask)
+    // While it fades out it still asks about the role, never about suspending (Theo, #434).
+    const words: string[] = []
+    const watcher = new MutationObserver(() => words.push(ask.textContent ?? ''))
+    watcher.observe(ask, { subtree: true, childList: true, characterData: true })
     button(ask, 'End the role')!.click()
+    words.push(ask.textContent ?? '')
     await vi.waitFor(() => expect(posted.map((p) => p.path)).toEqual([`roles/${ROLE}/end`]))
+    watcher.disconnect()
+    expect(words.filter((text) => text.includes('Suspend'))).toEqual([])
   })
 
   it('keeps the role when the check is closed', async () => {
@@ -136,10 +143,16 @@ describe("a person's panel", () => {
     await vi.waitFor(() => expect(button(panel()!, 'End this role')).toBeTruthy())
     button(panel()!, 'End this role')!.click()
     await vi.waitFor(() => expect(dialogs()).toHaveLength(2))
-    button(dialogs().at(-1)!, 'Keep the role')!.click()
+    const ask = dialogs().at(-1)!
+    button(ask, 'Keep the role')!.click()
+    expect(ask.textContent).not.toContain('Suspend')
     await vi.waitFor(() => expect(dialogs()).toHaveLength(1))
     await flushPromises()
     expect(posted).toEqual([])
+    // Focus goes back to the button that asked (Robin, #434).
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('End this role: Secretary'),
+    )
   })
 
   it('asks before suspending, saying what happens (D26)', async () => {
@@ -165,7 +178,9 @@ describe("a person's panel", () => {
     const make = button(panel()!, 'Make a new passkey link')!
     const help = document.getElementById(make.getAttribute('aria-describedby')!)
     expect(help?.textContent).toContain('Making a new link stops any earlier link working.')
-    expect(help?.textContent).toContain('their old passkeys stop working too')
+    expect(help?.textContent).toContain(
+      "their old passkeys stop working and they're signed out everywhere",
+    )
   })
 
   it('keeps a new passkey link on screen until Done (D25)', async () => {
@@ -184,6 +199,12 @@ describe("a person's panel", () => {
     button(panel()!, 'Done')!.click()
     await vi.waitFor(() => expect(panel()!.querySelector('input[readonly]')).toBeNull())
     expect(panel()!.querySelector('[data-slot="close"]')).not.toBeNull()
+    // Focus goes back to the button that made the link, and nothing still says the link is
+    // below (Robin, #434).
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent?.trim()).toBe('Make a new passkey link'),
+    )
+    expect(panel()!.textContent).not.toContain('ready below')
   })
 })
 

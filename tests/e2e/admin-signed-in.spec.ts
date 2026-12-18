@@ -945,12 +945,12 @@ test.describe('the admin areas', () => {
     await expect(rows.first()).toContainText('Waiting 9 days')
     await expect(page.locator('main table')).not.toContainText('example.org')
 
-    await page.getByRole('button', { name: /^\d+ Replied$/ }).click()
+    await page.getByRole('link', { name: /^\d+ Replied$/ }).click()
     await expect(page).toHaveURL(/show=replied/)
     await expect(rows.first()).toContainText('Sample Wren')
-    await expect(page.getByRole('button', { name: /^\d+ Replied$/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await expect(page.getByRole('link', { name: /^\d+ Replied$/ })).toHaveAttribute(
+      'aria-current',
+      'page',
     )
 
     await page.getByRole('link', { name: 'Change the form' }).click()
@@ -1022,7 +1022,7 @@ test.describe('the admin areas', () => {
   test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
     // Sample Wren was already replied to, so the waiting counts other tests check don't change.
     await open(page, '/admin/hello')
-    await page.getByRole('button', { name: /^\d+ Replied$/ }).click()
+    await page.getByRole('link', { name: /^\d+ Replied$/ }).click()
     await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
     const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
     const box = dialog.getByRole('textbox', { name: 'Your reply' })

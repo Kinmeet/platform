@@ -221,16 +221,19 @@ describe('say hello messages', () => {
   it('names the list it shows in the address, and marks the tab as current', async () => {
     const wrapper = await mount('/admin/hello?show=replied')
     expect(asked.at(-1)).toMatchObject({ show: 'replied' })
-    // One "show only…" style across the admin lists (D30): the chosen one is pressed.
-    const current = wrapper
-      .findAll('[role="group"] button')
-      .find((b) => b.attributes('aria-pressed') === 'true')
-    expect(current?.text()).toContain('Replied')
-    await wrapper
-      .findAll('[role="group"] button')
-      .find((b) => b.text().includes('All'))!
-      .trigger('click')
-    await vi.waitFor(() => expect(asked.at(-1)).toMatchObject({ show: 'all' }))
+    // One "show only…" style across the admin lists (D30), as links here, so each choice can
+    // open in a new tab (Robin, #434): the chosen one is the current page.
+    const choices = wrapper.findAll('[role="group"] a')
+    expect(choices.map((a) => a.text().replace(/\s+/g, ' '))).toEqual([
+      '1 Waiting',
+      '1 Replied',
+      '2 All',
+    ])
+    const current = choices.filter((a) => a.attributes('aria-current') === 'page')
+    expect(current.map((a) => a.text())).toEqual([expect.stringContaining('Replied')])
+    expect(choices.find((a) => a.text().includes('All'))?.attributes('href')).toBe(
+      '/admin/hello?show=all',
+    )
   })
 
   it('says when everyone has had a reply', async () => {

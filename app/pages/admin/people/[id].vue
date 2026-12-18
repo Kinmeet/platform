@@ -208,14 +208,17 @@ function afterDialog() {
 
 // Ending a role and suspending act at once for everyone affected, so each asks first in a small
 // dialog that says what happens, with the safe choice focused (D26). As with closing, the dialog
-// closes first and only then does the action run, so focus can go to what was said.
-const asking = ref<{ kind: 'end'; held: RoleHeld } | { kind: 'suspend' } | null>(null)
-const askOpen = computed({
-  get: () => asking.value !== null,
-  set: (value: boolean) => {
-    if (!value) asking.value = null
-  },
-})
+// closes first and only then does the action run, so focus can go to what was said. What was
+// asked stays until the dialog has gone, so its words don't change while it fades (Theo, #434).
+type Asked = { kind: 'end'; held: RoleHeld } | { kind: 'suspend' }
+const asking = ref<Asked | null>(null)
+const askOpen = ref(false)
+const askTrigger = (asked: Asked) =>
+  asked.kind === 'end' ? `person-end-${asked.held.id}` : 'person-suspend'
+function ask(asked: Asked) {
+  asking.value = asked
+  askOpen.value = true
+}
 const askName = computed(() => (person.value ? visibleText(person.value.callName) : ''))
 let askAfterDialog: (() => void) | null = null
 function confirmAsked() {
@@ -231,13 +234,20 @@ function confirmAsked() {
             t('admin.people.person.role_ended'),
           )
       : () => act('suspend', '/suspend', {}, t('admin.people.person.suspended'))
-  asking.value = null
+  askOpen.value = false
 }
+// Once the dialog has gone: the action runs and its notice takes focus, or, kept as it was, focus
+// goes back to the button that asked.
 function afterAsk() {
   const then = askAfterDialog
+  const asked = asking.value
   askAfterDialog = null
-  then?.()
+  asking.value = null
+  if (then) then()
+  else if (asked) document.getElementById(askTrigger(asked))?.focus()
 }
+// The page decides where focus goes once the dialog has gone, in `afterAsk`.
+const keepFocus = (event: Event) => event.preventDefault()
 // The safe choice takes focus when the dialog opens, so a stray Enter changes nothing.
 function focusKeep(event: Event) {
   event.preventDefault()
@@ -247,10 +257,13 @@ function focusKeep(event: Event) {
 // While a new passkey link is on screen the panel stays open: Escape, a click outside or the
 // close button would lose the link for good, so only Done puts it away (D25).
 const showingLink = computed(() => link.value !== null)
+// Done puts the link away, so the notice that it is ready goes too, and focus goes back to the
+// button that made it rather than to a notice about a link no longer there (Robin, #434).
 async function linkDone() {
   link.value = null
+  said.value = null
   await nextTick()
-  notice.value?.focus()
+  document.getElementById('person-make-link')?.focus()
 }
 </script>
 
@@ -300,6 +313,7 @@ async function linkDone() {
             v-if="
               person.kind === 'managed' && can('passkeys.reset') && person.status !== 'suspended'
             "
+            id="person-make-link"
             size="sm"
             variant="outline"
             icon="i-lucide-key-round"
@@ -407,13 +421,14 @@ async function linkDone() {
               </div>
               <UButton
                 v-if="can('roles.grant')"
+                :id="`person-end-${held.id}`"
                 size="sm"
                 variant="outline"
                 color="error"
                 :loading="busy === `end:${held.id}`"
                 :aria-label="t('admin.people.person.end_role_named', { role: roleText(held) })"
                 :label="t('admin.people.person.end_role')"
-                @click="asking = { kind: 'end', held }"
+                @click="ask({ kind: 'end', held })"
               />
             </li>
           </ul>
@@ -520,11 +535,12 @@ async function linkDone() {
             />
             <UButton
               v-else
+              id="person-suspend"
               size="sm"
               variant="outline"
               :loading="busy === 'suspend'"
               :label="t('admin.people.person.suspend')"
-              @click="asking = { kind: 'suspend' }"
+              @click="ask({ kind: 'suspend' })"
             />
           </template>
           <template v-if="can('people.close')">
@@ -554,7 +570,7 @@ async function linkDone() {
             ? t('admin.people.person.end_lead')
             : t('admin.people.person.suspend_check')
         "
-        :content="{ onOpenAutoFocus: focusKeep }"
+        :content="{ onOpenAutoFocus: focusKeep, onCloseAutoFocus: keepFocus }"
         :ui="{
           content: 'bg-(--colour-cream)',
           footer: 'flex flex-wrap gap-3',
@@ -581,7 +597,7 @@ async function linkDone() {
                 ? t('admin.people.person.end_keep')
                 : t('admin.people.person.suspend_keep')
             "
-            @click="asking = null"
+            @click="askOpen = false"
           />
         </template>
       </UModal>

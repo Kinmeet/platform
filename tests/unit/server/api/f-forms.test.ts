@@ -1714,7 +1714,8 @@ describe('admin routes on responses', () => {
         .first<{ received_at: number }>()
     )?.received_at
     // A day only, as for the oldest waiting for a decision (Ezra, #388).
-    const day = received! - (received! % 86_400)
+    if (typeof received !== 'number') throw new Error('the made-up message was not stored')
+    const day = received - (received % 86_400)
     expect(await listed()).toMatchObject({ kept: 1, unreplied: 1, oldestUnrepliedAt: day })
     expect(
       (
