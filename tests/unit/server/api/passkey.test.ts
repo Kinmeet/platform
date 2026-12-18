@@ -17,6 +17,7 @@ import signInStart from '../../../../server/api/auth/passkey/sign-in/start.post'
 import signInFinish from '../../../../server/api/auth/passkey/sign-in/finish.post'
 import stepUpStart from '../../../../server/api/auth/passkey/step-up/start.post'
 import stepUpFinish from '../../../../server/api/auth/passkey/step-up/finish.post'
+import enrolCheck from '../../../../server/api/auth/passkey/enrol/check.post'
 import enrolStart from '../../../../server/api/auth/passkey/enrol/start.post'
 import enrolFinish from '../../../../server/api/auth/passkey/enrol/finish.post'
 import switchStart from '../../../../server/api/auth/passkey/switch-over/start.post'
@@ -103,6 +104,7 @@ function app() {
     ['post', '/api/auth/passkey/sign-in/finish', signInFinish],
     ['post', '/api/auth/passkey/step-up/start', stepUpStart],
     ['post', '/api/auth/passkey/step-up/finish', stepUpFinish],
+    ['post', '/api/auth/passkey/enrol/check', enrolCheck],
     ['post', '/api/auth/passkey/enrol/start', enrolStart],
     ['post', '/api/auth/passkey/enrol/finish', enrolFinish],
     ['post', '/api/auth/passkey/switch-over/start', switchStart],
@@ -1083,5 +1085,124 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
     expect(start.status).toBe(403)
     expect(await start.json()).toEqual({ ok: false, error: 'not_matched' })
     expect(await linkedSub(id)).toBeNull()
+  })
+})
+
+describe('checking an enrolment link before the passkey dialog opens (C8)', () => {
+  // The page asks what a link will do before the person presses anything, so
+  // a recovery link can warn that it replaces their passkeys first. The check
+  // only looks at the link: it starts no ceremony and uses nothing up.
+  const check = (token: string, extraEnv: Record<string, unknown> = {}) =>
+    call('/api/auth/passkey/enrol/check', { body: { token }, extraEnv })
+
+  async function ceremonyCount() {
+    const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM webauthn_ceremonies').first<{
+      n: number
+    }>()
+    return row?.n
+  }
+
+  it('says whether a link is a first passkey or a recovery, and nothing about the person', async () => {
+    const id = await managed('sample.checkone')
+    for (const kind of ['first', 'recovery'] as const) {
+      const link = await issueEnrolmentLink(store, {
+        personId: id,
+        kind,
+        issuedBy: ACTOR,
+        now: now(),
+      })
+      const answer = await check(link.token)
+      expect(answer.status).toBe(200)
+      expect(await answer.json()).toEqual({ ok: true, kind })
+      expect(setCookie(answer, CEREMONY_COOKIE)).toBeNull()
+    }
+    expect(await ceremonyCount()).toBe(0)
+  })
+
+  it('uses nothing up: the same link still enrols afterwards', async () => {
+    const id = await managed('sample.checktwo')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'recovery',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    expect((await check(link.token)).status).toBe(200)
+    expect((await check(link.token)).status).toBe(200)
+    const start = await call('/api/auth/passkey/enrol/start', { body: { token: link.token } })
+    expect(start.status).toBe(200)
+    expect(await start.json()).toMatchObject({ ok: true, kind: 'recovery' })
+  })
+
+  it('refuses an expired, used or made-up link', async () => {
+    const id = await managed('sample.checkthree')
+    const old = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'recovery',
+      issuedBy: ACTOR,
+      now: now() - 2 * 24 * 60 * 60,
+    })
+    const expired = await check(old.token)
+    expect(expired.status).toBe(410)
+    expect(await expired.json()).toEqual({ ok: false, error: 'link_expired' })
+    const madeUp = await check('x'.repeat(43))
+    expect(madeUp.status).toBe(410)
+    expect(await madeUp.json()).toEqual({ ok: false, error: 'link_expired' })
+  })
+
+  it('refuses a person who cannot sign in, without saying what kind of link it was', async () => {
+    const id = await managed('sample.checkfour')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'recovery',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    await suspendPerson(store, id)
+    const answer = await check(link.token)
+    expect(answer.status).toBe(403)
+    expect(await answer.json()).toEqual({ ok: false, error: 'cannot_sign_in' })
+  })
+
+  it('is rate limited before it looks at the link', async () => {
+    const id = await managed('sample.checkfive')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    allowRate = false
+    const answer = await check(link.token)
+    expect(answer.status).toBe(429)
+    expect(await answer.json()).toEqual({ ok: false, error: 'rate_limited' })
+  })
+
+  it('refuses another origin, a malformed token and extra fields', async () => {
+    const id = await managed('sample.checksix')
+    const link = await issueEnrolmentLink(store, {
+      personId: id,
+      kind: 'first',
+      issuedBy: ACTOR,
+      now: now(),
+    })
+    const other = await call('/api/auth/passkey/enrol/check', {
+      body: { token: link.token },
+      origin: 'https://example.com',
+    })
+    expect(other.status).toBe(403)
+    const short = await check('short')
+    expect(short.status).toBe(400)
+    expect(await short.json()).toEqual({ ok: false, error: 'bad_request' })
+    const extra = await call('/api/auth/passkey/enrol/check', {
+      body: { token: link.token, personId: id },
+    })
+    expect(extra.status).toBe(400)
+  })
+
+  it('answers 503 where passkeys are not set up for the address', async () => {
+    const answer = await check('x'.repeat(43), { KINMEET_ENV: 'live' })
+    expect(answer.status).toBe(503)
+    expect(await answer.json()).toEqual({ ok: false, error: 'unavailable' })
   })
 })

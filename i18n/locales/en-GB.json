@@ -2330,7 +2330,7 @@
   },
   "signIn": {
     "title": "Signing in",
-    "intro": "Sign in to the Kinmeet admin pages with your passkey.",
+    "intro": "Sign in to the Kinmeet admin pages with your passkey. If you help at a local group, we can email you a link instead.",
     "lead": "We couldn't sign you in to the Kinmeet admin pages.",
     "problem": {
       "two_step_required": "Your Kinmeet mail account needs a passkey, or a password with a second step, before you can sign in here. Add one under Settings, then Security, in Kinmeet mail.",
@@ -2395,7 +2395,10 @@
     "enrol": {
       "title": "Set up your passkey",
       "intro": "A passkey lets you sign in to Kinmeet with your fingerprint, your face or your device PIN. There's no password to remember.",
+      "recoveryTitle": "This link replaces your passkeys",
       "recoveryNote": "Setting up a new passkey with this link stops your old passkeys working, and signs you out everywhere.",
+      "recoveryButton": "Replace my passkeys",
+      "checkAgain": "Try again",
       "button": "Set up a passkey",
       "done": "Your passkey is ready. Sign in with it now.",
       "doneRecovery": "Your new passkey is ready. Your old passkeys no longer work, and you've been signed out everywhere. Sign in with the new passkey now.",
