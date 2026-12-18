@@ -171,6 +171,20 @@ describe('an address question', () => {
     expect(group.findAll('input')).toHaveLength(5)
   })
 
+  it('tells screen readers which parts a required address needs, and none for an optional one (B26)', async () => {
+    const required = await question({ question: home, required: true })
+    expect(required.findAll('input').map((i) => i.attributes('aria-required'))).toEqual([
+      'true',
+      undefined,
+      'true',
+      undefined,
+      'true',
+    ])
+    const optional = await question({ question: { ...home, required: false } })
+    for (const input of optional.findAll('input'))
+      expect(input.attributes('aria-required')).toBeUndefined()
+  })
+
   it('gives each part its own id and name, with the error on each (#212)', async () => {
     const wrapper = await question({
       question: home,
@@ -300,6 +314,55 @@ describe('a date and time question', () => {
         el.getAttribute('aria-label'),
       ),
     ).toEqual(['day', 'month', 'year'])
+  })
+
+  it('gives the error and hint to every part a person types in, not only the group (Robin, #435)', async () => {
+    const segments = (wrapper: { element: Element }) =>
+      [...wrapper.element.querySelectorAll<HTMLElement>('[role="spinbutton"]')].filter(
+        (el) => el.dataset.segment !== 'literal',
+      )
+    for (const type of ['datetime', 'date', 'time'] as const) {
+      const wrapper = await question({
+        question: { ...when, id: type, type, help: 'A made-up hint.' },
+        required: true,
+        issues: [{ rule: 'required' }],
+      })
+      const parts = segments(wrapper)
+      expect(parts.map((el) => el.dataset.segment)).toEqual(
+        {
+          datetime: ['day', 'month', 'year', 'hour', 'minute'],
+          date: ['day', 'month', 'year'],
+          time: ['hour', 'minute'],
+        }[type],
+      )
+      const ids = (fields(wrapper)[0]!.getAttribute('aria-describedby') ?? '').split(' ')
+      const error = ids.find((id) =>
+        document.getElementById(id)?.textContent?.includes('Answer this question.'),
+      )
+      expect(error).toBeTruthy()
+      for (const part of parts) {
+        // Focus lands on the part, so the part is what a screen reader describes.
+        expect((part.getAttribute('aria-describedby') ?? '').split(' ')).toContain(error)
+        expect(describedBy(part)).toContain('A made-up hint.')
+        expect(part.getAttribute('aria-invalid')).toBe('true')
+        expect(part.getAttribute('aria-required')).toBe('true')
+      }
+
+      // Put right, the parts say so too.
+      await wrapper.setProps({ issues: [] })
+      await flushPromises()
+      for (const part of segments(wrapper)) {
+        expect(part.hasAttribute('aria-invalid')).toBe(false)
+        expect(describedBy(part)).toBe('A made-up hint.')
+      }
+    }
+  })
+
+  it('does not mark the parts of an optional date as required', async () => {
+    const wrapper = await question({ question: { ...when, required: false } })
+    const parts = [...wrapper.element.querySelectorAll('[role="spinbutton"]')]
+    expect(parts.length).toBeGreaterThan(0)
+    for (const part of parts) expect(part.hasAttribute('aria-required')).toBe(false)
   })
 
   it('ties the hint to each part when nothing is wrong', async () => {
@@ -477,7 +540,36 @@ describe('a repeating group', () => {
       .map((i) => (i.element as HTMLInputElement).value)
     expect(values).toEqual(['Sample One', 'Sample Two'])
     expect(document.activeElement?.id).toBe('entry-people-0')
-    expect(status().text()).toBe('')
+    // Saying it is back, so someone who can't see the list hears that Undo worked.
+    expect(status().text()).toBe('Entry 1 put back.')
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+  })
+
+  it('never offers to put back an entry from answers that were started again', async () => {
+    const wrapper = await fill({
+      definition: grouped,
+      modelValue: { people: [{ name: 'Sample One' }, { name: 'Sample Two' }] },
+    })
+    await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')
+    await flushPromises()
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+    expect(wrapper.find('.forms-fill__removed [role="status"]').text()).toBe('')
+  })
+
+  it('forgets the removed entry once the answers are sent, so "Send another" cannot bring it back', async () => {
+    const wrapper = await fill({
+      definition: grouped,
+      modelValue: { people: [{ name: 'Sample One' }, { name: 'Sample Two' }] },
+      send: async () => true,
+    })
+    await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')
+    await flushPromises()
+    await press(wrapper, 'Send')
+    expect(wrapper.emitted('ended')?.at(-1)).toEqual(['sent'])
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await flushPromises()
     expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
   })
 
@@ -1256,8 +1348,10 @@ describe('"check and send" (#310)', () => {
     expect(wrapper.find('h1').text()).toBe('Page one')
     expect(document.activeElement).toBe(wrapper.find('h1').element)
     // Straight back to the check, not through every later page again (B25).
-    expect(wrapper.find('form button[type="submit"]').text()).toBe('Save and go back to check')
-    await press(wrapper, 'Save and go back to check')
+    expect(wrapper.find('form button[type="submit"]').text()).toBe(
+      'Save and go back to check your answers',
+    )
+    await press(wrapper, 'Save and go back to check your answers')
     expect(wrapper.find('h1').text()).toBe('Check and send')
     expect(document.activeElement).toBe(wrapper.find('h1').element)
   })
@@ -1300,7 +1394,7 @@ describe('"check and send" (#310)', () => {
     expect(wrapper.find('h1').text()).toBe('Page two')
     await wrapper.find('input').setValue('Sample answer')
     // Page three was filled in already, so from here it is straight back to the check.
-    await press(wrapper, 'Save and go back to check')
+    await press(wrapper, 'Save and go back to check your answers')
     expect(wrapper.find('h1').text()).toBe('Check and send')
   })
 

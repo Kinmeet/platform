@@ -435,6 +435,7 @@ const change = (target: string) =>
 function restart() {
   // The steps of the answers already sent are passed over by the browser's Back button.
   places.fill(undefined)
+  forgetRemoved()
   return go(() => {
     answers.value = {}
     passed.value = new Set()
@@ -462,10 +463,20 @@ const set = (id: string, value: Value | Entry[]) => {
  * time limit, until the person adds or removes another entry or moves to another step.
  */
 const removed = ref<{ group: string; index: number; entry: Entry } | null>(null)
-watch([pageId, reviewing], () => (removed.value = null))
+/** The entry Undo last put back, so the status region can say so. */
+const restored = ref<{ group: string; index: number } | null>(null)
+/** Drops the Undo offer and its notice. */
+function forgetRemoved() {
+  removed.value = null
+  restored.value = null
+}
+watch([pageId, reviewing], forgetRemoved)
+// Once the answers are stored they are gone from here, and so is anything taken out of them:
+// "Send another" must never offer to put back the last person's entry.
+watch(stored, (now) => now && forgetRemoved())
 /** Adds an entry and takes focus to its first field. */
 async function addEntry(g: Group) {
-  removed.value = null
+  forgetRemoved()
   const n = entries(g).length
   set(g.id, [...entries(g), {}])
   await nextTick()
@@ -478,6 +489,7 @@ async function addEntry(g: Group) {
 }
 /** Removes an entry; focus moves to the entry now in its place, or to "Add another". */
 async function removeEntry(g: Group, i: number) {
+  restored.value = null
   removed.value = { group: g.id, index: i, entry: entries(g)[i]! }
   set(
     g.id,
@@ -495,6 +507,7 @@ async function undoRemove(g: Group) {
   const undo = removed.value
   if (!undo || undo.group !== g.id) return
   removed.value = null
+  restored.value = { group: g.id, index: undo.index }
   const next = [...entries(g)]
   next.splice(Math.min(undo.index, next.length), 0, undo.entry)
   set(g.id, next)
@@ -828,7 +841,9 @@ const headingClass = computed(
               {{
                 removed?.group === item.id
                   ? t('forms.fill.entry_removed', { n: removed.index + 1 })
-                  : ''
+                  : restored?.group === item.id
+                    ? t('forms.fill.entry_restored', { n: restored.index + 1 })
+                    : ''
               }}
             </p>
             <UButton

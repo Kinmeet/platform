@@ -4,8 +4,10 @@
 // founder, 18 December 2026). It never uses the browser's own date picker. What goes in and comes
 // out is the same calendar date the engine and the server have always used ("2026-10-25"), or ''
 // while the date is incomplete, so nothing about how answers are stored or checked changes.
-// Attributes such as `aria-labelledby`, `aria-describedby` and `ui` land on the field's group.
+// Attributes such as `aria-labelledby`, `aria-describedby` and `ui` land on the field's group;
+// `aria-describedby`, `aria-invalid` and `aria-required` reach each part too (useSegmentAria).
 import { parseDate, type CalendarDate, type DateValue } from '@internationalized/date'
+import type { SegmentedField } from '~/composables/useSegmentAria'
 
 defineOptions({ inheritAttrs: false })
 defineProps<{
@@ -37,9 +39,16 @@ function pick(next: unknown) {
   set(next as DateValue | undefined)
   open.value = false
 }
-const field = useTemplateRef<{ inputsRef: { $el: HTMLElement }[] }>('field')
+// `inputsRef` is the list of the field's parts that UInputDate exposes (Nuxt UI 4.13). It is not
+// in Nuxt UI's documented API, so an upgrade may rename it: the unit tests for the parts' error
+// and hint, and the end-to-end test that opens the calendar, fail if it goes.
+const field = useTemplateRef<SegmentedField>('field')
+useSegmentAria(field)
 // The calendar opens under the year, the last part of the date.
-const reference = computed(() => field.value?.inputsRef.at(-1)?.$el)
+const reference = computed(() => {
+  const el = field.value?.inputsRef.at(-1)?.$el
+  return el instanceof HTMLElement ? el : undefined
+})
 </script>
 
 <template>
@@ -60,7 +69,7 @@ const reference = computed(() => field.value?.inputsRef.at(-1)?.$el)
           variant="link"
           size="sm"
           icon="i-lucide-calendar"
-          class="px-0"
+          class="min-h-6 min-w-6 justify-center px-0"
           :aria-label="name ? t('forms.date.calendar_for', { name }) : t('forms.date.calendar')"
         />
         <template #content>

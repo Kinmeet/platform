@@ -211,6 +211,8 @@ function setAddress(key: keyof Address, value: string) {
 // A community name may be written in lower case on purpose, so only names get capitals.
 const NAMES: readonly string[] = ['name', 'given-name', 'family-name']
 const ADDRESS: (keyof Address)[] = ['line1', 'line2', 'town', 'county', 'postcode']
+/** The parts an address needs (the engine's rule); the others are labelled optional. */
+const ADDRESS_NEEDED: readonly (keyof Address)[] = ['line1', 'town', 'postcode']
 const AUTOCOMPLETE: Record<string, string> = {
   line1: 'address-line1',
   line2: 'address-line2',
@@ -220,9 +222,10 @@ const AUTOCOMPLETE: Record<string, string> = {
 }
 
 // Dates and times are typed in Nuxt UI's fields (FormsDateInput, FormsTimeInput), which give the
-// same ISO values the browser's controls did (B27). Either part may come first. Only both together make an answer; one on its own is kept as it is, so it is
-// never taken for midnight or lost when the other is typed, and the engine says a date and a
-// time are both needed ("2026-12-20" or "T18:30").
+// same ISO values the browser's controls did (B27). Either part may come first. Only both together
+// make an answer; one on its own is kept as it is, so it is never taken for midnight or lost when
+// the other is typed, and the engine says a date and a time are both needed ("2026-12-20" or
+// "T18:30").
 const datePart = computed(() =>
   /^\d{4}-\d{2}-\d{2}/.test(text.value) ? text.value.slice(0, 10) : '',
 )
@@ -304,6 +307,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
           :aria-labelledby="`${uid}-date-label`"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ariaRequired"
           :ui="invalidUi"
           :model-value="datePart"
           @update:model-value="setDateTime($event, timePart)"
@@ -318,6 +322,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
           :aria-labelledby="`${uid}-time-label`"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ariaRequired"
           :ui="invalidUi"
           :model-value="timePart"
           @update:model-value="setDateTime(datePart, $event)"
@@ -333,6 +338,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :aria-labelledby="legendId"
       :aria-invalid="error ? 'true' : 'false'"
       :aria-describedby="describedBy"
+      :aria-required="ariaRequired"
       :ui="invalidUi"
       :model-value="text"
       @update:model-value="text = $event"
@@ -343,6 +349,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :aria-labelledby="legendId"
       :aria-invalid="error ? 'true' : 'false'"
       :aria-describedby="describedBy"
+      :aria-required="ariaRequired"
       :ui="invalidUi"
       :model-value="text"
       @update:model-value="text = $event"
@@ -357,6 +364,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
           :class="part === 'postcode' ? 'w-40' : 'w-full'"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ADDRESS_NEEDED.includes(part) ? ariaRequired : undefined"
           :ui="invalidUi"
           :model-value="address[part] ?? ''"
           :autocomplete="AUTOCOMPLETE[part]"

@@ -295,8 +295,11 @@ test('a removed entry can be put back where it was, from the keyboard (B29)', as
   const undo = page.getByRole('button', { name: fill.undo_remove.replace('{n}', '1') })
   await undo.focus()
   await page.keyboard.press('Enter')
-  // Back first, as it was, with focus on it and the notice gone.
+  // Back first, as it was, with focus on it, and the status region says it is back (Robin, #435).
   await expect(page.locator('#entry-guests-0')).toBeFocused()
+  await expect(
+    page.getByRole('status').filter({ hasText: fill.entry_restored.replace('{n}', '1') }),
+  ).toHaveCount(1)
   await expect(page.locator('#entry-guests-0').getByRole('radio', { name: fill.yes })).toBeChecked()
   await expect(page.locator('#entry-guests-1').getByRole('radio', { name: fill.no })).toBeChecked()
   await expect(undo).toHaveCount(0)

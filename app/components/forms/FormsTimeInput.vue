@@ -3,8 +3,10 @@
 // whatever the device's own region (B27, the founder, 18 December 2026). It never uses the
 // browser's own time picker. What goes in and comes out is the same "14:30" the engine and the
 // server have always used, or '' while the time is incomplete. Attributes such as
-// `aria-labelledby`, `aria-describedby` and `ui` land on the field's group.
+// `aria-labelledby`, `aria-describedby` and `ui` land on the field's group; `aria-describedby`,
+// `aria-invalid` and `aria-required` reach each part too (useSegmentAria).
 import { parseTime, type Time } from '@internationalized/date'
+import type { SegmentedField } from '~/composables/useSegmentAria'
 
 defineOptions({ inheritAttrs: false })
 defineProps<{
@@ -23,6 +25,10 @@ const value = computed<Time | undefined>(() => {
     return undefined
   }
 })
+// UInputTime exposes its parts as `inputsRef`, as UInputDate does (see FormsDateInput).
+const field = useTemplateRef<SegmentedField>('field')
+useSegmentAria(field)
+
 const set = (next: Time | null | undefined) => {
   model.value = next ? next.toString().slice(0, 5) : ''
 }
@@ -31,6 +37,7 @@ const set = (next: Time | null | undefined) => {
 <template>
   <UInputTime
     :id="id"
+    ref="field"
     v-bind="$attrs"
     class="w-fit"
     :model-value="value"

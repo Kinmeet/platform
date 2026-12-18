@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { problemsOf } from '../../../server/forms/store'
 import { parseDefinition } from '../../../shared/forms/engine'
 import { policyProblems } from '../../../shared/forms/policy'
-import { sayHello, sayHelloSettings } from '../../../shared/forms/seeds/say-hello'
+import { sayHelloSettings } from '../../../shared/forms/seeds/say-hello'
 import {
   trusteeApplication,
   trusteeApplicationSettings,
 } from '../../../shared/forms/seeds/trustee-application'
 import { sayHelloV1, trusteeApplicationV1 } from './fixtures/forms-v1'
+import { sayHelloV2 } from './fixtures/forms-v2'
 
 // Migration 0020 (#312) publishes version 2 of the two seeded forms, with the engine's check and
 // send, links, headings and required messages, but only where the form is still on the version 1
@@ -77,7 +78,7 @@ beforeEach(async () => {
 
 describe('version 2 of the seeded forms (0020)', () => {
   it.each([
-    [HELLO, HELLO_V1, HELLO_V2, sayHelloV1, sayHello, sayHelloSettings],
+    [HELLO, HELLO_V1, HELLO_V2, sayHelloV1, sayHelloV2, sayHelloSettings],
     [
       TRUSTEE,
       TRUSTEE_V1,
@@ -87,9 +88,9 @@ describe('version 2 of the seeded forms (0020)', () => {
       trusteeApplicationSettings,
     ],
   ] as const)(
-    'publishes %s as version 2, word for word as its seed, and supersedes version 1',
+    'publishes %s as version 2, word for word as its seed was then, and supersedes version 1',
     async (formId, v1, v2, before, def, settings) => {
-      await migrate(() => true)
+      await migrate((n) => n <= '0020')
       expect(await liveNumber(formId)).toBe(2)
       const [one, two, ...rest] = await versions(formId)
       expect(rest).toEqual([])
@@ -108,7 +109,7 @@ describe('version 2 of the seeded forms (0020)', () => {
   )
 
   it.each([
-    ['say hello', sayHello, sayHelloSettings],
+    ['say hello', sayHelloV2, sayHelloSettings],
     ['the trustee application', trusteeApplication, trusteeApplicationSettings],
   ] as const)('%s passes every check a publish makes', (_name, def, settings) => {
     expect(parseDefinition(def)).toMatchObject({ ok: true })
@@ -129,7 +130,7 @@ describe('version 2 of the seeded forms (0020)', () => {
       },
     })
     expect(rules).not.toHaveProperty('help')
-    for (const def of [sayHello, trusteeApplication]) {
+    for (const def of [sayHelloV2, trusteeApplication]) {
       const callName = def.pages.flatMap((p) => p.items).find((i) => i.id === 'call_name')
       expect(callName).toMatchObject({
         autocomplete: 'nickname',
