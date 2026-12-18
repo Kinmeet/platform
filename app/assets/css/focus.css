@@ -59,3 +59,17 @@ label[data-slot='item'] [role='radio']:focus-visible,
 label[data-slot='root'] [role='checkbox']:focus-visible {
   outline: none;
 }
+
+/*
+ * A date or a time typed in parts (B27): focus moves between the parts (day, month, year), so the
+ * ring goes round the whole field, as round any other text box, and the part being typed in
+ * shows by its tint (app.config.ts). Both halves stay here together, as for tiles.
+ */
+[data-slot='base']:has(> [data-slot='segment']:focus-visible) {
+  outline: 3px solid var(--colour-focus);
+  outline-offset: 3px;
+}
+
+[data-slot='base'] > [data-slot='segment']:focus-visible {
+  outline: none;
+}

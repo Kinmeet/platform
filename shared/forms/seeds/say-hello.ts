@@ -7,19 +7,18 @@ import type { FormSettings } from '../policy'
  * It asks what to call you, an address to reply to and a message, and nothing else. It has no
  * stages: a message is received, and its keeping time counts from the last reply (P3).
  *
- * This is version 2 (migration 0020, #312): the call name asks the browser for a nickname, not a
- * full name, and says in the old words what is missing when it is left empty. Version 1, as 0011
- * stored it, is frozen in `tests/unit/migrations/fixtures/forms-v1.ts`.
+ * This is version 3 (migration 0036, B30): it promises no timescale for a reply. Version 2
+ * (migration 0020, #312) gave the call name a nickname hint and the old words for an empty answer.
+ * Versions 1 and 2, as 0011 and 0020 stored them, are frozen in `tests/unit/migrations/fixtures/`.
  */
 export const sayHello: Definition = {
   format: 1,
   presentation: {
     title: 'Say hello',
-    introduction:
-      'Questions, ideas, or just curious? A real person reads every message and replies within a week.',
+    introduction: 'Questions, ideas, or just curious? A real person reads every message.',
     submitLabel: 'Send message',
-    confirmation:
-      'Thanks. Your message is with us. We reply within a week, to the email address you gave.',
+    // How a reply comes is said by the page itself, after this, only where an address was given.
+    confirmation: 'Thanks. Your message is with us.',
   },
   pages: [
     {

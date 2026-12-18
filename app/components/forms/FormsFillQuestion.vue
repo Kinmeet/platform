@@ -29,8 +29,8 @@ const q = computed(() => props.question)
 const name = computed(() => q.value.label.trim() || t('forms.fill.untitled'))
 // The author's words carry their language; ours, and a stand-in name, stay in the site's.
 const nameLang = computed(() => (q.value.label.trim() ? props.textLang : undefined))
-// A set of radios or checkboxes, a scale, an address or a date and time is a fieldset named by
-// its legend, so the question names the group and every part in it.
+// A set of radios or checkboxes, a scale, an address, a date or a time is a fieldset named by its
+// legend, so the question names the group and every part in it (a date is typed in three parts).
 // A consent box with a heading is a group too: the heading names it, as "Trustee rules" did
 // before the engine, and the statement is the box's own label (#310).
 const heading = computed(() => q.value.heading?.trim() || undefined)
@@ -45,6 +45,8 @@ const grouped = computed(
       'rating',
       'scale',
       'address',
+      'date',
+      'time',
       'datetime',
     ].includes(q.value.type),
 )
@@ -209,6 +211,8 @@ function setAddress(key: keyof Address, value: string) {
 // A community name may be written in lower case on purpose, so only names get capitals.
 const NAMES: readonly string[] = ['name', 'given-name', 'family-name']
 const ADDRESS: (keyof Address)[] = ['line1', 'line2', 'town', 'county', 'postcode']
+/** The parts an address needs (the engine's rule); the others are labelled optional. */
+const ADDRESS_NEEDED: readonly (keyof Address)[] = ['line1', 'town', 'postcode']
 const AUTOCOMPLETE: Record<string, string> = {
   line1: 'address-line1',
   line2: 'address-line2',
@@ -217,10 +221,11 @@ const AUTOCOMPLETE: Record<string, string> = {
   postcode: 'postal-code',
 }
 
-// Dates and times are typed with the browser's own controls, which give ISO values. Either part
-// may come first. Only both together make an answer; one on its own is kept as it is, so it is
-// never taken for midnight or lost when the other is typed, and the engine says a date and a
-// time are both needed ("2026-12-20" or "T18:30").
+// Dates and times are typed in Nuxt UI's fields (FormsDateInput, FormsTimeInput), which give the
+// same ISO values the browser's controls did (B27). Either part may come first. Only both together
+// make an answer; one on its own is kept as it is, so it is never taken for midnight or lost when
+// the other is typed, and the engine says a date and a time are both needed ("2026-12-20" or
+// "T18:30").
 const datePart = computed(() =>
   /^\d{4}-\d{2}-\d{2}/.test(text.value) ? text.value.slice(0, 10) : '',
 )
@@ -244,6 +249,9 @@ const describedBy = computed(
       .filter(Boolean)
       .join(' ') || undefined,
 )
+// Required questions carry no visible mark (optional ones say so), so each control tells screen
+// readers itself (B26). A group's radios and tick boxes say it through their own `required`.
+const ariaRequired = computed(() => (props.required ? 'true' : undefined))
 // A wrong answer gets a 4px error outline as well as its message, so it never relies on colour.
 const invalidUi = computed(() => (error.value ? { base: 'ring-4 ring-error' } : undefined))
 const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefined))
@@ -260,9 +268,9 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     class="forms-question forms-question--group"
     :aria-describedby="describedBy"
   >
-    <legend class="forms-question__legend" :class="required && !headed ? 'forms-required' : ''">
+    <legend class="forms-question__legend">
       <span v-if="headed" :id="legendId" :lang="textLang">{{ heading }}</span>
-      <span v-else :id="legendId" :lang="nameLang">{{ name }}</span>
+      <FormsLabelText v-else :id="legendId" :text="name" :lang="nameLang" :optional="!required" />
     </legend>
     <p v-if="q.help && !headed" :id="hintId" class="forms-question__hint" :lang="textLang">
       {{ q.help }}
@@ -290,36 +298,62 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <!-- Each part has its own id and label (APP-09, #212), and the question's error and hint. -->
     <div v-if="q.type === 'datetime'" class="flex flex-wrap items-end gap-2">
       <div class="space-y-1">
-        <label :for="`${uid}-date`" class="block text-sm text-muted">
+        <span :id="`${uid}-date-label`" class="block text-sm text-muted">
           {{ t('forms.fill.date') }}
-        </label>
-        <UInput
+        </span>
+        <FormsDateInput
           :id="`${uid}-date`"
-          type="date"
-          class="w-48"
+          :name="name"
+          :aria-labelledby="`${uid}-date-label`"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ariaRequired"
           :ui="invalidUi"
           :model-value="datePart"
-          @update:model-value="setDateTime(String($event ?? ''), timePart)"
+          @update:model-value="setDateTime($event, timePart)"
         />
       </div>
       <div class="space-y-1">
-        <label :for="`${uid}-time`" class="block text-sm text-muted">
+        <span :id="`${uid}-time-label`" class="block text-sm text-muted">
           {{ t('forms.fill.time') }}
-        </label>
-        <UInput
+        </span>
+        <FormsTimeInput
           :id="`${uid}-time`"
-          type="time"
-          class="w-32"
+          :aria-labelledby="`${uid}-time-label`"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ariaRequired"
           :ui="invalidUi"
           :model-value="timePart"
-          @update:model-value="setDateTime(datePart, String($event ?? ''))"
+          @update:model-value="setDateTime(datePart, $event)"
         />
       </div>
     </div>
+    <!-- A date or a time on its own: the legend names the question, and the field's parts
+         (day, month, year; hours, minutes) are named by Nuxt UI in the site's language. -->
+    <FormsDateInput
+      v-else-if="q.type === 'date'"
+      :id="`${uid}-date`"
+      :name="name"
+      :aria-labelledby="legendId"
+      :aria-invalid="error ? 'true' : 'false'"
+      :aria-describedby="describedBy"
+      :aria-required="ariaRequired"
+      :ui="invalidUi"
+      :model-value="text"
+      @update:model-value="text = $event"
+    />
+    <FormsTimeInput
+      v-else-if="q.type === 'time'"
+      :id="`${uid}-time`"
+      :aria-labelledby="legendId"
+      :aria-invalid="error ? 'true' : 'false'"
+      :aria-describedby="describedBy"
+      :aria-required="ariaRequired"
+      :ui="invalidUi"
+      :model-value="text"
+      @update:model-value="text = $event"
+    />
     <div v-else-if="q.type === 'address'" class="space-y-2">
       <div v-for="part in ADDRESS" :key="part" class="space-y-1">
         <label :for="`${uid}-${part}`" class="block text-sm text-muted">
@@ -330,6 +364,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
           :class="part === 'postcode' ? 'w-40' : 'w-full'"
           :aria-invalid="error ? 'true' : 'false'"
           :aria-describedby="describedBy"
+          :aria-required="ADDRESS_NEEDED.includes(part) ? ariaRequired : undefined"
           :ui="invalidUi"
           :model-value="address[part] ?? ''"
           :autocomplete="AUTOCOMPLETE[part]"
@@ -391,11 +426,11 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :description="q.help"
       :required="required"
       :aria-invalid="error ? 'true' : undefined"
-      :ui="{ root: choiceUi, label: 'font-normal' }"
+      :ui="{ root: choiceUi, label: 'font-normal after:content-none' }"
       @update:model-value="model = $event === true ? true : undefined"
     >
       <template #label>
-        <span :lang="nameLang">{{ name }}</span>
+        <FormsLabelText :text="name" :lang="nameLang" :optional="!required" />
       </template>
       <template v-if="q.help" #description>
         <span :lang="textLang">{{ q.help }}</span>
@@ -446,11 +481,10 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     }"
     :label="q.type === 'consent' ? undefined : name"
     :description="q.type === 'consent' ? undefined : description"
-    :required="required && q.type !== 'consent'"
     :error="error"
   >
     <template v-if="q.type !== 'consent'" #label>
-      <span :lang="nameLang">{{ name }}</span>
+      <FormsLabelText :text="name" :lang="nameLang" :optional="!required" />
     </template>
     <template v-if="q.type !== 'consent' && (q.help || limitText)" #description>
       <span v-if="q.help" class="block" :lang="textLang">{{ q.help }}</span>
@@ -476,6 +510,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       <UInput
         v-model="text"
         :autocomplete="q.autocomplete"
+        :aria-required="ariaRequired"
         :spellcheck="q.autocomplete ? 'false' : undefined"
         :autocapitalize="q.autocomplete && NAMES.includes(q.autocomplete) ? 'words' : undefined"
         class="w-full"
@@ -487,6 +522,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       <!-- Five lines and resizable, as before the engine (#323). -->
       <UTextarea
         v-model="text"
+        :aria-required="ariaRequired"
         class="w-full"
         :rows="5"
         :ui="{ ...invalidUi, base: [invalidUi?.base, 'resize-y'] }"
@@ -496,6 +532,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <UInput
       v-else-if="q.type === 'email'"
       v-model="text"
+      :aria-required="ariaRequired"
       class="w-full"
       type="email"
       inputmode="email"
@@ -507,6 +544,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <UInput
       v-else-if="q.type === 'phone'"
       v-model="text"
+      :aria-required="ariaRequired"
       type="tel"
       inputmode="tel"
       autocomplete="tel"
@@ -515,15 +553,23 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     <UInput
       v-else-if="q.type === 'url'"
       v-model="text"
+      :aria-required="ariaRequired"
       type="url"
       inputmode="url"
       placeholder="https://"
       :ui="invalidUi"
     />
-    <UInputNumber v-else-if="q.type === 'number'" v-model="number" class="w-40" :ui="invalidUi" />
+    <UInputNumber
+      v-else-if="q.type === 'number'"
+      v-model="number"
+      class="w-40"
+      :aria-required="ariaRequired"
+      :ui="invalidUi"
+    />
     <UInputNumber
       v-else-if="q.type === 'money'"
       v-model="pounds"
+      :aria-required="ariaRequired"
       class="w-40"
       :step="0.01"
       :increment="false"
@@ -532,11 +578,10 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :format-options="{ style: 'currency', currency: 'GBP' }"
       :ui="invalidUi"
     />
-    <UInput v-else-if="q.type === 'date'" v-model="text" type="date" class="w-48" :ui="invalidUi" />
-    <UInput v-else-if="q.type === 'time'" v-model="text" type="time" class="w-32" :ui="invalidUi" />
     <USelectMenu
       v-else-if="q.type === 'choice.dropdown' && q.multiple"
       v-model="list"
+      :aria-required="ariaRequired"
       multiple
       class="w-full"
       :items="options"
@@ -550,6 +595,7 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
     </USelectMenu>
     <USelectMenu
       v-else-if="q.type === 'choice.dropdown'"
+      :aria-required="ariaRequired"
       class="w-full"
       :model-value="typeof model === 'string' ? model : undefined"
       :items="options"
@@ -604,11 +650,11 @@ const choiceUi = computed(() => (error.value ? 'border-4 border-error' : undefin
       :label="name"
       :description="q.help"
       :required="required"
-      :ui="{ root: choiceUi, label: 'font-normal' }"
+      :ui="{ root: choiceUi, label: 'font-normal after:content-none' }"
       @update:model-value="model = $event === true ? true : undefined"
     >
       <template #label>
-        <span :lang="nameLang">{{ name }}</span>
+        <FormsLabelText :text="name" :lang="nameLang" :optional="!required" />
       </template>
       <template #description>
         <span :lang="textLang">{{ q.help }}</span>
