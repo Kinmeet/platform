@@ -6,8 +6,8 @@ import { ROLE_PAGE } from '#shared/routes'
 // that role is open, otherwise to the home page. The answers are held
 // only by the form on the page, so once something is filled in, the form
 // asks in a dialog before leaving (useLeaveWarning, #373). Once an
-// application is sent there's nothing to cancel, so it becomes "Back to the
-// roles" (#17, #308).
+// application is sent there's nothing to cancel, so the header has no link:
+// the page itself offers "Back to the roles" (#17, #308), once (A25).
 const { t } = useI18n()
 const route = useRoute()
 const sent = useFormSent()
@@ -23,10 +23,7 @@ const leaveTo = computed(() => {
     <SkipLink />
     <header class="site-header">
       <SiteWordmark />
-      <NuxtLink v-if="sent" to="/roles" class="site-header__leave">
-        {{ t('apply.sent.back_to_roles') }}
-      </NuxtLink>
-      <NuxtLink v-else :to="leaveTo" class="site-header__leave">
+      <NuxtLink v-if="!sent" :to="leaveTo" class="site-header__leave">
         {{ t('site.leave') }}
       </NuxtLink>
     </header>

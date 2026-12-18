@@ -18,6 +18,8 @@ Closes #<!-- issue number, if there is one -->
 
 <!-- Commands run and what they showed. -->
 
+Skills used: <!-- the skills loaded for this change; see CLAUDE.md, Skills -->
+
 ## Checklist
 
 - [ ] CI is green (type check, lint, unit, end-to-end, accessibility, no-third-party)

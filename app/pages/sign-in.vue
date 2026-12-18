@@ -110,7 +110,7 @@ useHead({ title: () => t('signIn.title') })
     />
     <template v-else>
       <section class="sign-in-method" aria-labelledby="passkey-heading">
-        <h2 id="passkey-heading" class="sr-only">{{ t('signIn.passkey.heading') }}</h2>
+        <h2 id="passkey-heading">{{ t('signIn.passkey.heading') }}</h2>
         <UButton
           id="passkey-button"
           block

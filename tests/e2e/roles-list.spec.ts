@@ -13,6 +13,14 @@ test.describe('roles list', () => {
     await expect(page).toHaveTitle(`${en.home.roles.title} – Kinmeet`)
   })
 
+  // A link preview shows the description whole, so it stands on its own and is short (A24).
+  test('has a description that fits a link preview', async ({ page }) => {
+    await page.goto('/roles')
+    const description = page.locator('head meta[name="description"]')
+    await expect(description).toHaveAttribute('content', en.roles_page.description)
+    expect(en.roles_page.description.length).toBeLessThanOrEqual(155)
+  })
+
   test('lists listed and open roles only (Q3), each under its own heading', async ({ page }) => {
     await page.goto('/roles')
     await expect(page.getByRole('heading', { level: 2 })).toHaveText(

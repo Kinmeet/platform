@@ -60,6 +60,7 @@ const policyLinks = liveLinks(footerPolicyNav)
           <a :href="SOURCE_CODE_URL" class="site-footer__source">
             <UIcon name="i-lucide-code-xml" aria-hidden="true" />
             {{ t('site.footer.source_code') }}
+            <ExternalLinkCue />
           </a>
           <NuxtLink to="/sign-in" class="site-footer__sign-in">
             <UIcon name="i-lucide-key-round" aria-hidden="true" />

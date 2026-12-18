@@ -103,9 +103,12 @@ describe('the admin layout', () => {
     expect(wrapper.findAll('nav[aria-label="Admin areas"]')).toHaveLength(1)
     // The same AGPL section 13 sentence and address as the public footer (#260, #274).
     expect(wrapper.get('footer').text()).toContain(
-      "This website is open source. You can read and reuse the website's source code under the GNU Affero General Public Licence.",
+      "This website is open source. You can read and reuse the website's source code (opens another website) under the GNU Affero General Public Licence.",
     )
-    const source = wrapper.findAll('footer a').find((a) => a.text() === "the website's source code")
+    // It says it leaves the site, as the public footer's does (A26).
+    const source = wrapper
+      .findAll('footer a')
+      .find((a) => a.text() === "the website's source code (opens another website)")
     expect(source?.attributes('href')).toBe(SOURCE_CODE_URL)
     expect(SOURCE_CODE_URL).toBe('https://github.com/Kinmeet/platform')
   })

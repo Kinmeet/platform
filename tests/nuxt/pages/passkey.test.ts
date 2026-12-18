@@ -13,6 +13,7 @@ import SwitchOver from '../../../app/pages/admin/passkey.vue'
 const browser = vi.hoisted(() => ({
   supported: true,
   refuse: null as null | { name?: string; code?: string },
+  registrations: 0,
 }))
 vi.mock('@simplewebauthn/browser', () => ({
   browserSupportsWebAuthn: () => browser.supported,
@@ -21,6 +22,7 @@ vi.mock('@simplewebauthn/browser', () => ({
     return { id: 'made-up', type: 'public-key' }
   },
   startRegistration: async () => {
+    browser.registrations += 1
     if (browser.refuse) throw Object.assign(new Error('made-up'), browser.refuse)
     return { id: 'made-up', type: 'public-key' }
   },
@@ -39,6 +41,9 @@ mockNuxtImport('navigateTo', (original) =>
 let finish: { status: number; body: Record<string, unknown> }
 let sentToken: unknown
 let startKind: 'first' | 'recovery' | undefined
+/** What the enrolment page learns about its link before anything starts (C8). */
+let check: { status: number; body: Record<string, unknown> }
+let checkedToken: unknown
 const TOKEN = 'made-up-enrolment-token-0123456789abcdef'
 
 for (const base of ['sign-in', 'step-up', 'enrol', 'switch-over']) {
@@ -62,12 +67,24 @@ for (const base of ['sign-in', 'step-up', 'enrol', 'switch-over']) {
   })
 }
 
+registerEndpoint('/api/auth/passkey/enrol/check', {
+  method: 'POST',
+  handler: defineEventHandler(async (event) => {
+    checkedToken = (await readBody(event))?.token
+    setResponseStatus(event, check.status)
+    return check.body
+  }),
+})
+
 let wrappers: { unmount: () => void }[] = []
 beforeEach(() => {
   browser.supported = true
   browser.refuse = null
   sentToken = undefined
   startKind = undefined
+  browser.registrations = 0
+  check = { status: 200, body: { ok: true, kind: 'first' } }
+  checkedToken = undefined
   finish = { status: 200, body: { ok: true, next: '/admin', notice: null } }
   navigation.to = []
 })
@@ -90,6 +107,18 @@ async function a11y(element: Element) {
     rules: { 'color-contrast': { enabled: false } },
   })
   return results.violations.map((v) => v.id)
+}
+
+/** Mounts the enrolment page and waits until its link check has settled into a button or a message. */
+async function mountEnrol(route: string) {
+  const page = await mount(Enrol, route)
+  await vi.waitFor(async () => {
+    await flushPromises()
+    if (!page.find('#passkey-button').exists() && alertText(page) === '') {
+      throw new Error('the link check has not settled yet')
+    }
+  })
+  return page
 }
 
 const alertText = (page: Awaited<ReturnType<typeof mount>>) => page.get('[role="alert"]').text()
@@ -122,6 +151,21 @@ describe('the sign-in page', () => {
       '/api/auth/sign-in?next=%2Fadmin%2Fforms',
     )
     expect(await a11y(page.element as Element)).toEqual([])
+  })
+
+  // C9: the intro names every way in, and each way has a visible heading.
+  it('says in the intro who each way in is for, and shows every way under its own heading', async () => {
+    const page = await mount(SignIn, '/sign-in')
+    const intro = page.get('.sign-in-shell__intro').text()
+    expect(intro).toContain('passkey')
+    expect(intro).toContain('email you a link')
+    const headings = page.findAll('h2')
+    expect(headings.map((h) => h.text())).toEqual([
+      'Signing in with your passkey',
+      'Signing in with an email link',
+      'Signing in through Kinmeet mail',
+    ])
+    for (const heading of headings) expect(heading.classes()).not.toContain('sr-only')
   })
 
   it('announces a refusal in words', async () => {
@@ -182,8 +226,9 @@ describe('the sign-in page', () => {
 describe('the enrolment page', () => {
   it('reads the token from after the #, takes it out of the address, and posts it', async () => {
     finish = { status: 200, body: { ok: true, kind: 'first' } }
-    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}`)
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}`)
     expect(window.location.hash).toBe('')
+    expect(checkedToken).toBe(TOKEN)
     await press(page)
     expect(sentToken).toBe(TOKEN)
     expect(alertText(page)).toContain('Your passkey is ready')
@@ -192,17 +237,42 @@ describe('the enrolment page', () => {
     expect(await a11y(page.element as Element)).toEqual([])
   })
 
-  it('says plainly who to ask when the link has expired or been used', async () => {
-    finish = { status: 410, body: { ok: false, error: 'link_expired' } }
-    const page = await mount(Enrol, `/passkey/enrol#token=${TOKEN}`)
-    await press(page)
+  it('says plainly who to ask when the link has expired or been used, before anything is pressed', async () => {
+    check = { status: 410, body: { ok: false, error: 'link_expired' } }
+    const page = await mountEnrol(`/passkey/enrol#token=${TOKEN}`)
     expect(alertText(page)).toBe(
       'This link has expired or has already been used. Ask the person who gave it to you, or the secretary, for a new one.',
     )
     expect(page.find('button').exists()).toBe(false)
+    expect(browser.registrations).toBe(0)
+    expect(await a11y(page.element as Element)).toEqual([])
+  })
+
+  it('still says the link has expired if it runs out between the check and the press', async () => {
+    finish = { status: 410, body: { ok: false, error: 'link_expired' } }
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}-late`)
+    await press(page)
+    expect(alertText(page)).toContain('This link has expired or has already been used.')
+    expect(page.find('button').exists()).toBe(false)
     // With no button left, focus moves to the message.
     await expectFocusOn(page, '[role="alert"]')
-    expect(await a11y(page.element as Element)).toEqual([])
+  })
+
+  it('offers to check the link again when the check could not be made', async () => {
+    check = { status: 503, body: { ok: false, error: 'unavailable' } }
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}-later`)
+    expect(alertText(page)).toContain("Passkeys aren't available here just now")
+    expect(page.get('#passkey-button').text()).toBe('Try again')
+    check = { status: 200, body: { ok: true, kind: 'recovery' } }
+    await page.get('#passkey-button').trigger('click')
+    await vi.waitFor(async () => {
+      await flushPromises()
+      expect(page.get('#passkey-button').text()).toBe('Replace my passkeys')
+    })
+    // Checking again never opens the passkey dialog by itself.
+    expect(browser.registrations).toBe(0)
+    expect(page.text()).toContain('stops your old passkeys working')
+    await expectFocusOn(page, '#passkey-button')
   })
 
   it('asks for the whole link when there is no token', async () => {
@@ -213,28 +283,41 @@ describe('the enrolment page', () => {
 
   it('says a recovery signed them out everywhere', async () => {
     finish = { status: 200, body: { ok: true, kind: 'recovery' } }
+    check = { status: 200, body: { ok: true, kind: 'recovery' } }
     startKind = 'recovery'
-    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}`)
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}`)
     await press(page)
     expect(alertText(page)).toContain('signed out everywhere')
   })
 
-  it('warns that old passkeys stop working only once the link is known to be a recovery link', async () => {
-    browser.refuse = { name: 'NotAllowedError' }
+  // C8: the warning comes before the passkey dialog, and pressing the button is the confirmation.
+  it('warns that a recovery link replaces old passkeys before the passkey dialog opens', async () => {
+    check = { status: 200, body: { ok: true, kind: 'recovery' } }
     startKind = 'recovery'
+    browser.refuse = { name: 'NotAllowedError' }
     // A different link from the other tests, so the page reads a new address.
-    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}-recovery`)
-    expect(page.text()).not.toContain('stops your old passkeys working')
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}-recovery`)
+    const warning = page.get('#recovery-warning')
+    expect(warning.text()).toContain('This link replaces your passkeys')
+    expect(warning.text()).toContain('stops your old passkeys working')
+    expect(page.get('#passkey-button').text()).toBe('Replace my passkeys')
+    expect(page.get('#passkey-button').attributes('aria-describedby')).toBe('recovery-warning')
+    expect(browser.registrations).toBe(0)
+    expect(await a11y(page.element as Element)).toEqual([])
     await press(page)
+    expect(browser.registrations).toBe(1)
     expect(alertText(page)).toContain('cancelled')
+    // Still warned, ready for another go.
     expect(page.text()).toContain('stops your old passkeys working')
   })
 
   it('never warns about old passkeys on a first-enrolment link', async () => {
     finish = { status: 200, body: { ok: true, kind: 'first' } }
     startKind = 'first'
-    const page = await mount(Enrol, `/passkey/enrol#${TOKEN}-first`)
+    const page = await mountEnrol(`/passkey/enrol#${TOKEN}-first`)
     expect(page.text()).not.toContain('stops your old passkeys working')
+    expect(page.find('#recovery-warning').exists()).toBe(false)
+    expect(page.get('#passkey-button').text()).toBe('Set up a passkey')
     await press(page)
     expect(alertText(page)).toContain('Your passkey is ready')
     expect(page.text()).not.toContain('stops your old passkeys working')
