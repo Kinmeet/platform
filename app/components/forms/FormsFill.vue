@@ -44,6 +44,11 @@ const props = defineProps<{
   eyebrow?: string
   /** The page's own heading once the answers are sent, in place of the general one (#323). */
   sentTitle?: string
+  /**
+   * Each step is an entry in the browser's history, so its Back button goes back a step and only
+   * leaves the form from the first one (B28). A form on its own page only, never the preview.
+   */
+  history?: boolean
 }>()
 const emit = defineEmits<{
   ended: [ending: Ending | 'sent' | null]
@@ -64,6 +69,11 @@ const variant = computed(() => props.variant ?? 'plain')
 const reviewOn = computed(() => props.definition.presentation?.review === true)
 /** On that step: the questions are put away and the answers are read back. */
 const reviewing = ref(false)
+/**
+ * Changing an answer from that step (B25): Continue goes straight back to it, past every page
+ * already filled in, unless the change opened a page not answered yet.
+ */
+const changing = ref(false)
 /** Sent, or ended on a page that keeps the answers: there is nothing to go back to. */
 const stored = computed(() => ended.value === 'sent' || ended.value?.submits === true)
 // An edit in the builder can remove the open page, or the route can stop passing through it.
@@ -142,6 +152,26 @@ const pageOf = (path: string) =>
         (item.kind === 'row' && item.items.some((q) => q.id === path)),
     ),
   )?.id
+/**
+ * Where Continue goes while changing an answer from "check and send" (B25): the first later page
+ * on the route not filled in yet, or with something to answer, or else straight back to the check.
+ * Nothing while not changing, or when the route now ends without sending, so Continue goes on as
+ * usual.
+ */
+const changeTarget = computed<string | 'review' | null>(() => {
+  if (!changing.value || reviewing.value) return null
+  const route = evaluation.value.route
+  const pending = route
+    .slice(at.value + 1)
+    .find(
+      (id) =>
+        !passed.value.has(id) ||
+        Object.keys(issuesOnPage(props.definition, evaluation.value, id)).length > 0,
+    )
+  if (pending) return pending
+  const ending = evaluation.value.ending
+  return reviewOn.value && (!ending || ending.submits) ? 'review' : null
+})
 // The button says Send only where pressing it sends: an ending that keeps nothing is a Continue,
 // and so is the last page of a form that is checked before it is sent.
 const last = computed(() => {
@@ -166,13 +196,80 @@ const heading = useTemplateRef<HTMLElement>('heading')
 // The page's heading names the form, so it is a form landmark (Robin, #247).
 const headingId = useId()
 
-async function go(to: () => void) {
+/**
+ * Moves to another step. A move forward (`push`) is also an entry in the browser's history, so
+ * the browser's Back button comes back to where the person was (B28).
+ */
+async function go(to: () => void, how: 'push' | 'none' = 'push') {
   to()
   checked.value = false
+  if (how === 'push') record()
   await nextTick()
   top.value?.scrollIntoView({ block: 'start' })
   heading.value?.focus()
 }
+
+// The browser's history (B28). Every step moved to is a place, numbered by how deep in the
+// form's history it is, and the address carries that number (`?step=2`), so the browser's own
+// Back and Forward buttons move between steps. Step 0 is where the form started, with no number.
+// A place that no longer means anything (the steps before "Send another", or any step once the
+// answers are sent) is passed over in the direction the person was going, so Back from a sent
+// form leaves the page as before.
+interface Place {
+  page: string
+  reviewing: boolean
+  changing: boolean
+  ended: Ending | 'sent' | null
+}
+const router = useRouter()
+const route = useRoute()
+const places: (Place | undefined)[] = []
+let depth = 0
+const here = (): Place => ({
+  page: pageId.value,
+  reviewing: reviewing.value,
+  changing: changing.value,
+  ended: ended.value,
+})
+const stepQuery = (n: number) => {
+  const { step: _, ...rest } = route.query
+  return n ? { ...rest, step: String(n) } : rest
+}
+function record() {
+  if (!props.history) return
+  depth += 1
+  places.length = depth
+  places[depth] = here()
+  router.push({ query: stepQuery(depth) })
+}
+onMounted(() => {
+  if (!props.history) return
+  places[0] = here()
+  // A reloaded or shared address starts from the beginning: the answers were in the page only.
+  if (route.query.step !== undefined) router.replace({ query: stepQuery(0) })
+})
+watch(
+  () => route.query.step,
+  (value) => {
+    if (!props.history) return
+    const n = Number(value ?? 0) || 0
+    if (n === depth) return
+    const from = depth
+    depth = n
+    const place = places[n]
+    if (!place || stored.value) {
+      if (n < from) router.back()
+      else router.forward()
+      return
+    }
+    go(() => {
+      ended.value = place.ended
+      reviewing.value = place.reviewing
+      changing.value = place.changing
+      pageId.value = place.page
+    }, 'none')
+  },
+)
 /** Sends, where this is a real form. False means it was not stored, so nothing may say it was. */
 async function deliver(): Promise<boolean> {
   if (!props.send) return true
@@ -197,8 +294,10 @@ async function deliver(): Promise<boolean> {
   if (!first) emit('unplaced')
   else {
     reviewing.value = false
+    changing.value = false
     pageId.value = first
     checked.value = true
+    record()
     await nextTick()
     summary.value?.focus()
   }
@@ -216,8 +315,17 @@ async function next() {
     summary.value?.focus()
     return
   }
-  const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
   passed.value = new Set(passed.value).add(pageId.value)
+  const back = changeTarget.value
+  if (back === 'review')
+    return go(() => {
+      settle()
+      changing.value = false
+      reviewing.value = true
+    })
+  if (back) return go(() => (pageId.value = back))
+  changing.value = false
+  const step = nextStep(evaluation.value, pageId.value, { review: reviewOn.value })
   if ('page' in step) return go(() => (pageId.value = step.page))
   if ('review' in step)
     return go(() => {
@@ -305,27 +413,34 @@ function toAnswer(path: string) {
   target?.scrollIntoView({ block: 'start' })
   ;(control ?? target)?.focus()
 }
-// Back from "check and send" is the last page, where the person was.
-const back = () =>
-  !sending.value &&
+// Back from "check and send" is the last page, where the person was. On a form's own page it is
+// the browser's Back, so the two never disagree about where back is (B28).
+const back = () => {
+  if (sending.value) return
+  if (props.history && depth > 0) return router.back()
   go(() => {
     if (reviewing.value) reviewing.value = false
     else pageId.value = evaluation.value.route[at.value - 1]!
-  })
-/** "Change" on the check step: back to that page. Continue then goes on through the route. */
+  }, 'none')
+}
+/** "Change" on the check step: back to that page, then straight back to the check (B25). */
 const change = (target: string) =>
   !sending.value &&
   go(() => {
     reviewing.value = false
+    changing.value = true
     pageId.value = target
   })
 /** Starts again with nothing filled in, as "Send another message" does. */
 function restart() {
+  // The steps of the answers already sent are passed over by the browser's Back button.
+  places.fill(undefined)
   return go(() => {
     answers.value = {}
     passed.value = new Set()
     ended.value = null
     reviewing.value = false
+    changing.value = false
     const first = props.definition.pages[0]!.id
     restarting = pageId.value !== first
     pageId.value = first
@@ -333,7 +448,8 @@ function restart() {
   })
 }
 /** Leaves an ending that kept nothing, back to the page it was reached from, answers kept. */
-const leaveEnding = () => go(() => (ended.value = null))
+const leaveEnding = () =>
+  props.history && depth > 0 ? router.back() : go(() => (ended.value = null), 'none')
 /** Moves focus to the page's heading, as moving page does. */
 const focusHeading = () => heading.value?.focus()
 defineExpose({ restart, focusHeading })
@@ -341,8 +457,15 @@ defineExpose({ restart, focusHeading })
 const set = (id: string, value: Value | Entry[]) => {
   answers.value = { ...answers.value, [id]: value }
 }
+/**
+ * The entry last removed, so it can be put back where it was (B29). It stays offered, with no
+ * time limit, until the person adds or removes another entry or moves to another step.
+ */
+const removed = ref<{ group: string; index: number; entry: Entry } | null>(null)
+watch([pageId, reviewing], () => (removed.value = null))
 /** Adds an entry and takes focus to its first field. */
 async function addEntry(g: Group) {
+  removed.value = null
   const n = entries(g).length
   set(g.id, [...entries(g), {}])
   await nextTick()
@@ -355,6 +478,7 @@ async function addEntry(g: Group) {
 }
 /** Removes an entry; focus moves to the entry now in its place, or to "Add another". */
 async function removeEntry(g: Group, i: number) {
+  removed.value = { group: g.id, index: i, entry: entries(g)[i]! }
   set(
     g.id,
     entries(g).filter((_, j) => j !== i),
@@ -365,6 +489,17 @@ async function removeEntry(g: Group, i: number) {
     document.getElementById(`add-${g.id}`) ??
     document.getElementById(`answer-${g.id}`)
   )?.focus()
+}
+/** Puts the removed entry back in its place, and takes focus to it. */
+async function undoRemove(g: Group) {
+  const undo = removed.value
+  if (!undo || undo.group !== g.id) return
+  removed.value = null
+  const next = [...entries(g)]
+  next.splice(Math.min(undo.index, next.length), 0, undo.entry)
+  set(g.id, next)
+  await nextTick()
+  document.getElementById(`entry-${g.id}-${undo.index}`)?.focus()
 }
 const entries = (g: Group) =>
   (Array.isArray(answers.value[g.id]) ? answers.value[g.id] : []) as Entry[]
@@ -686,6 +821,28 @@ const headingClass = computed(
               />
             </template>
           </fieldset>
+          <!-- Said politely when an entry goes, with Undo beside it until the next change (B29). The
+               region is always there, so what it says is announced. -->
+          <div class="forms-fill__removed">
+            <p role="status" class="forms-fill__removed-text">
+              {{
+                removed?.group === item.id
+                  ? t('forms.fill.entry_removed', { n: removed.index + 1 })
+                  : ''
+              }}
+            </p>
+            <UButton
+              v-if="removed?.group === item.id"
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-undo-2"
+              :label="t('forms.fill.undo')"
+              :aria-label="t('forms.fill.undo_remove', { n: removed.index + 1 })"
+              @click="undoRemove(item)"
+            />
+          </div>
           <p
             v-if="item.max !== undefined && entries(item).length >= item.max"
             class="forms-question__hint"
@@ -724,7 +881,9 @@ const headingClass = computed(
               ? t('forms.fill.sending')
               : last
                 ? (definition.presentation?.submitLabel ?? t('forms.fill.send'))
-                : t('forms.fill.continue')
+                : changeTarget === 'review'
+                  ? t('forms.fill.review.save_and_check')
+                  : t('forms.fill.continue')
           "
           :lang="!sending && last && definition.presentation?.submitLabel ? textLang : undefined"
           size="lg"

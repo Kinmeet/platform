@@ -11,6 +11,7 @@ import {
 } from '../../shared/forms/seeds/trustee-application'
 import {
   APPS_SESSION_VALUE,
+  DATES_FORM,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SAMPLE_APP,
@@ -29,6 +30,47 @@ const RECEIVED = now - 60 * 60
 const DRAFT_VERSION = '00000000-0000-4000-8000-0000000f0006'
 // Longer than the purpose allows, so the publish panel lists a problem.
 const draftSettings = { ...trusteeApplicationSettings, retentionMonths: 120 }
+// A draft with a date, a time and a date and time question (B27): no purpose allows dates yet, so
+// it can only be seen in the builder and its preview, where the date fields are scanned.
+const DATES_VERSION = '00000000-0000-4000-8000-0000000f0d02'
+const datesForm = {
+  format: 1,
+  pages: [
+    {
+      id: 'p1',
+      title: 'Sample dates',
+      items: [
+        {
+          kind: 'question',
+          id: 'day',
+          key: 'day',
+          type: 'date',
+          label: 'Sample date',
+          required: true,
+          dataClass: 'internal',
+        },
+        {
+          kind: 'question',
+          id: 'at',
+          key: 'at',
+          type: 'time',
+          label: 'Sample time',
+          dataClass: 'internal',
+        },
+        {
+          kind: 'question',
+          id: 'when',
+          key: 'when',
+          type: 'datetime',
+          label: 'Sample date and time',
+          required: true,
+          dataClass: 'internal',
+          validation: [{ rule: 'minDate', value: '2026-01-01' }],
+        },
+      ],
+    },
+  ],
+}
 
 const answers: [string, string, unknown][] = [
   ['over_18', 'internal', true],
@@ -81,6 +123,13 @@ process.stdout.write(
        edited_by)
      VALUES (${quote(DRAFT_VERSION)}, ${quote(DRAFT_FORM)}, 'draft', NULL,
        ${quote(JSON.stringify(trusteeApplication))}, ${quote(JSON.stringify(draftSettings))},
+       ${now}, 'e2e-seed');`,
+    `INSERT INTO forms_forms (id, slug, status, live_version, created_at, created_by)
+     VALUES (${quote(DATES_FORM)}, 'sample-dates', 'draft', NULL, ${now}, 'e2e-seed');`,
+    `INSERT INTO forms_versions (id, form_id, state, number, definition, settings, edited_at,
+       edited_by)
+     VALUES (${quote(DATES_VERSION)}, ${quote(DATES_FORM)}, 'draft', NULL,
+       ${quote(JSON.stringify(datesForm))}, ${quote(JSON.stringify(trusteeApplicationSettings))},
        ${now}, 'e2e-seed');`,
   ].join('\n') + '\n',
 )

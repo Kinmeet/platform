@@ -5,6 +5,7 @@ import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
   APPS_SESSION_VALUE,
+  DATES_FORM,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SESSION_VALUE,
@@ -317,6 +318,58 @@ test('the builder with its details closed, and its preview, pass the scan', asyn
     'true',
   )
   await settled(page)
+  await expectNoAxeFailures(page)
+})
+
+test('dates and times are typed day, month, year in the site’s own fields, with a calendar (B27)', async ({
+  page,
+}) => {
+  await open(page, `/admin/forms/${DATES_FORM}`)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await settled(page)
+  const preview = page.locator('.forms-fill')
+  // No browser date or time picker anywhere: only Nuxt UI's hidden copies of the values.
+  await expect(
+    page.locator(
+      'input[type="date"]:not([aria-hidden="true"]), input[type="time"]:not([aria-hidden="true"]), input[type="datetime-local"]',
+    ),
+  ).toHaveCount(0)
+
+  // The date question: day first, then month, then year, typed from the keyboard.
+  // The question is a fieldset named by its legend; the date field inside it is a group too.
+  const date = preview.locator('#answer-day [role="group"]')
+  await expect(date).toHaveAccessibleName('Sample date')
+  const day = date.getByRole('spinbutton', { name: 'day' })
+  await day.focus()
+  await page.keyboard.type('05032027')
+  await expect(date.getByRole('spinbutton')).toHaveText(['05', '03', '2027'])
+  // The ring goes round the whole field while a part has focus.
+  await expect(date.getByRole('spinbutton', { name: 'year' })).toBeFocused()
+  const ring = await date.evaluate((el) => getComputedStyle(el).outlineStyle)
+  expect(ring).toBe('solid')
+
+  // Tab goes on to the calendar, which opens from the keyboard and returns focus when closed.
+  await page.keyboard.press('Tab')
+  const calendarButton = page.getByRole('button', {
+    name: 'Choose a date from a calendar: Sample date',
+    exact: true,
+  })
+  await expect(calendarButton).toBeFocused()
+  await page.keyboard.press('Enter')
+  const calendar = page.getByRole('dialog')
+  await expect(calendar).toBeVisible()
+  await settled(page)
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(calendar).toBeHidden()
+  await expect(calendarButton).toBeFocused()
+
+  // The time: hours and minutes on the 24-hour clock.
+  const time = preview.locator('#answer-at [role="group"]')
+  await expect(time).toHaveAccessibleName('Sample time (optional)')
+  await time.getByRole('spinbutton', { name: 'hour' }).focus()
+  await page.keyboard.type('1830')
+  await expect(time.getByRole('spinbutton')).toHaveText(['18', '30'])
   await expectNoAxeFailures(page)
 })
 

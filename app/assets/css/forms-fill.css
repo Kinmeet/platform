@@ -1,7 +1,0 @@
-/* The ADR-0011 form page (app/components/forms/): the required marker on a question's legend,
-   matching the one Nuxt UI puts on a field's label. */
-.forms-required::after {
-  content: '*';
-  margin-inline-start: 0.125rem;
-  color: var(--ui-error);
-}

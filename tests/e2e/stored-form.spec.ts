@@ -6,6 +6,7 @@ import { storedFormExample } from '../../shared/routes'
 import { TURNSTILE_ORIGIN } from '../../shared/turnstile'
 import { allowedOrigins, errorSummary, sendProblem, waitForApp, watchPage } from './helpers'
 import { FAKE_TOKEN, useTurnstileStandIn, watchOwnRequests, watchRealTurnstile } from './turnstile'
+import { groupFormPath } from './group-form'
 import { welshFormPath, welshText } from './welsh-form'
 
 // A form built in the forms builder (ADR-0011, #173), at its own address. The end-to-end
@@ -273,4 +274,30 @@ test.describe('filling it in', () => {
     )
     await expect(page.getByLabel(/What should we call you/)).toHaveValue('Sample Fox')
   })
+})
+
+test('a removed entry can be put back where it was, from the keyboard (B29)', async ({ page }) => {
+  await useTurnstileStandIn(page)
+  await page.goto(groupFormPath)
+  await waitForApp(page)
+  const add = page.getByRole('button', { name: fill.add_entry })
+  await add.click()
+  await add.click()
+  await page.locator('#entry-guests-0').getByRole('radio', { name: fill.yes }).check()
+  await page.locator('#entry-guests-1').getByRole('radio', { name: fill.no }).check()
+
+  await page.getByRole('button', { name: fill.remove_entry.replace('{n}', '1') }).click()
+  const said = page.getByRole('status').filter({ hasText: fill.entry_removed.replace('{n}', '1') })
+  await expect(said).toHaveCount(1)
+  await expect(page.locator('#entry-guests-0').getByRole('radio', { name: fill.no })).toBeChecked()
+  await expectNoAxeViolations(page)
+
+  const undo = page.getByRole('button', { name: fill.undo_remove.replace('{n}', '1') })
+  await undo.focus()
+  await page.keyboard.press('Enter')
+  // Back first, as it was, with focus on it and the notice gone.
+  await expect(page.locator('#entry-guests-0')).toBeFocused()
+  await expect(page.locator('#entry-guests-0').getByRole('radio', { name: fill.yes })).toBeChecked()
+  await expect(page.locator('#entry-guests-1').getByRole('radio', { name: fill.no })).toBeChecked()
+  await expect(undo).toHaveCount(0)
 })

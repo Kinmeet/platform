@@ -102,8 +102,12 @@
       "entry": "Entry {n}",
       "add_entry": "Add another",
       "remove_entry": "Remove entry {n}",
+      "entry_removed": "Entry {n} removed.",
+      "undo": "Undo",
+      "undo_remove": "Undo removing entry {n}",
       "entries_full": "You've added the most you can ({max}).",
       "untitled": "Untitled question",
+      "optional_label": "{label} (optional)",
       "page_n": "Page {n}",
       "email": "Your email address",
       "email_help": "We'll only use it to reply to you about this.",
@@ -135,6 +139,11 @@
       "not_found": "It may have moved, or the link may be wrong. Check the link, or go back to the home page.",
       "closed_title": "This form isn't open",
       "closed": "It's closed, full or not open yet, so it can't take answers at the moment.",
+      "next_steps": {
+        "intro": "You could:",
+        "say_hello": "Say hello to us",
+        "roles": "See the roles we need help with"
+      },
       "unavailable_title": "We couldn't load this form",
       "unavailable": "Something went wrong on our side. Please try again in a few minutes.",
       "try_again": "Try again",
@@ -153,8 +162,13 @@
         "change_label": "Change your answers: {section}",
         "not_answered": "Not answered",
         "confirmed": "Confirmed",
-        "in_entry": "Entry {n}, {question}"
+        "in_entry": "Entry {n}, {question}",
+        "save_and_check": "Save and go back to check"
       }
+    },
+    "date": {
+      "calendar": "Choose a date from a calendar",
+      "calendar_for": "Choose a date from a calendar: {name}"
     },
     "issues": {
       "required": "Answer this question.",
@@ -1054,7 +1068,9 @@
     },
     "sent": {
       "title": "Your message is with us",
-      "again": "Send another message"
+      "again": "Send another message",
+      "reply": "We'll reply to the email address you gave us. If you can't see our reply, check your spam folder.",
+      "no_reply": "This form doesn't ask for an email address, so we can't reply to this message."
     }
   },
   "apply": {

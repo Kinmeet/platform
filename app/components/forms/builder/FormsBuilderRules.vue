@@ -106,12 +106,13 @@ const labelOf = (name: RuleName) =>
       />
       <UFormField v-else-if="DATES.includes(name)" :label="labelOf(name)">
         <p v-if="fromToday(name)">{{ t('forms.builder.rules.from_today') }}</p>
-        <UInput
+        <!-- Day, month and year in the site's own field, never the browser's picker (B27). -->
+        <FormsDateInput
           v-else
-          type="date"
+          :aria-label="labelOf(name)"
+          :name="labelOf(name)"
           :model-value="dateOf(name)"
-          class="w-48"
-          @update:model-value="set(name, String($event) || undefined)"
+          @update:model-value="set(name, $event || undefined)"
         />
       </UFormField>
       <UFormField v-else-if="name === 'pattern'" :label="labelOf(name)">

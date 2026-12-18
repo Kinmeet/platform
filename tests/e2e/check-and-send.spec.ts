@@ -66,11 +66,12 @@ test('reads the answers back, changes a page, and sends from the check', async (
   await expect(second.getByRole('definition')).toHaveText([fill.review.not_answered])
   await expectNoAxeViolations(page)
 
-  // Change goes to that page; Continue comes back through the route.
+  // Change goes to that page, then straight back to the check (B25).
   await second.getByRole('button', { name: `Change your answers: ${words!.title}` }).click()
   await expect(page.getByRole('heading', { level: 2, name: words!.title })).toBeFocused()
   await page.getByLabel(/Anything else/).fill('A made-up answer.\nOn two lines.')
-  await page.getByRole('button', { name: fill.continue }).click()
+  await page.getByRole('button', { name: fill.review.save_and_check }).click()
+  await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeFocused()
   await expect(second.getByRole('definition')).toHaveText('A made-up answer.\nOn two lines.')
 
   await page.getByRole('button', { name: submit }).click()
@@ -85,6 +86,54 @@ test('reads the answers back, changes a page, and sends from the check', async (
       more: 'A made-up answer.\nOn two lines.',
     },
   })
+})
+
+test('Change on the first page goes straight back to the check, past the pages after it (B25)', async ({
+  page,
+}) => {
+  await open(page)
+  await toCheck(page)
+  await page
+    .getByRole('region', { name: choices!.title })
+    .getByRole('button', { name: `Change your answers: ${choices!.title}` })
+    .click()
+  await expect(page.getByRole('heading', { level: 2, name: choices!.title })).toBeFocused()
+  await page.getByRole('button', { name: fill.review.save_and_check }).click()
+  await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeFocused()
+})
+
+test('the browser’s Back button goes back a step, and leaves only from the first (B28)', async ({
+  page,
+}) => {
+  await open(page)
+  await toCheck(page)
+  await expect(page).toHaveURL(/[?&]step=2$/)
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 2, name: words!.title })).toBeFocused()
+  await page.goBack()
+  await expect(page.getByRole('heading', { level: 2, name: choices!.title })).toBeFocused()
+  // The answers are all still there, and Forward goes on again.
+  await expect(page.getByLabel(new RegExp(fill.other))).toHaveValue('Sample Group')
+  await page.goForward()
+  await expect(page.getByRole('heading', { level: 2, name: words!.title })).toBeFocused()
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`${reviewFormPath}$`))
+  // From the first step, Back leaves the form, and the browser asks first.
+  const asked: string[] = []
+  page.on('dialog', async (dialog) => {
+    asked.push(dialog.type())
+    await dialog.dismiss()
+  })
+  await page.goBack({ timeout: 2000 }).catch(() => undefined)
+  await expect.poll(() => asked).toEqual(['beforeunload'])
+})
+
+test('a reloaded step starts the form from the beginning', async ({ page }) => {
+  await useTurnstileStandIn(page)
+  await page.goto(`${reviewFormPath}?step=2`)
+  await waitForApp(page)
+  await expect(page.getByRole('heading', { level: 2, name: choices!.title })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${reviewFormPath}$`))
 })
 
 test('goes Back from the check to the last page', async ({ page }) => {
@@ -188,8 +237,15 @@ for (const [what, status, json, words] of [
     await open(page)
     await toCheck(page)
     await page.getByRole('button', { name: submit }).click()
-    await expect(sendProblem(page)).toHaveText(words)
+    await expect(sendProblem(page).locator('p').first()).toHaveText(words)
     await expect(sendProblem(page)).toBeFocused()
+    // A form that closed offers somewhere else to go; a problem on our side doesn't (B31).
+    await expect(
+      sendProblem(page).getByRole('link', { name: fill.next_steps.say_hello }),
+    ).toHaveCount(status === 409 ? 1 : 0)
+    await expect(sendProblem(page).getByRole('link', { name: fill.next_steps.roles })).toHaveCount(
+      status === 409 ? 1 : 0,
+    )
     await expect(page.getByRole('heading', { level: 2, name: fill.review.title })).toBeVisible()
   })
 }

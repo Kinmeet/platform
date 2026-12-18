@@ -5,7 +5,13 @@
 // so what the page accepts is what the server stores. Every page that draws one is a form page
 // (shared/routes.ts): the spam check loads with it, and moving onto or off it loads a new
 // document (#20). Answers are held in memory only, and kept on any failure.
-import { isEmpty, type Answers, type Definition, type Locale } from '#shared/forms/engine'
+import {
+  isEmpty,
+  respondentOf,
+  type Answers,
+  type Definition,
+  type Locale,
+} from '#shared/forms/engine'
 import { ukToday } from '#shared/dates'
 
 const props = withDefaults(
@@ -48,8 +54,11 @@ const props = withDefaults(
 defineSlots<{
   /** What the page says before its form, such as what to do if someone is in danger. */
   before?: (props: { hasForm: boolean }) => unknown
-  /** More for the page once the answers are kept: next steps, a way to send another. */
-  sent?: (props: { again: () => void }) => unknown
+  /**
+   * More for the page once the answers are kept: next steps, a way to send another. `replyTo` is
+   * true when the person gave an address we can reply to (B30).
+   */
+  sent?: (props: { again: () => void; replyTo: boolean }) => unknown
   /** A note under the answers on the "check and send" step, such as where they go (#310). */
   'review-note'?: () => unknown
 }>()
@@ -199,6 +208,12 @@ async function again() {
   await fill.value?.restart()
 }
 onBeforeUnmount(() => (sent.value = false))
+/** The person gave an address to reply to: the form asks for one and it was answered (B30). */
+const replyTo = computed(() => {
+  const asked = form.value && respondentOf(form.value.definition)
+  const given = asked ? answers.value[asked.item.id] : undefined
+  return typeof given === 'string' && given.trim() !== ''
+})
 const firstPageTitle = computed(() => form.value?.definition.pages[0]?.title || title.value)
 
 const reloading = ref(false)
@@ -317,6 +332,7 @@ async function retrySpamCheck() {
             :variant="layout === 'steps' ? 'steps' : 'page'"
             :eyebrow="eyebrow"
             :sent-title="sentTitle"
+            history
             @ended="onEnded"
             @unplaced="showProblem('forms.fill.send_unavailable')"
           >
@@ -339,6 +355,12 @@ async function retrySpamCheck() {
                   color="neutral"
                   variant="outline"
                   @click="reload"
+                />
+                <!-- A form that filled up or closed can't take these answers: somewhere else to go
+                     (B31). -->
+                <FormsNextSteps
+                  v-if="problem === 'forms.fill.full' || problem === 'forms.fill.send_closed'"
+                  class="mt-3"
                 />
                 <UButton
                   v-if="problem === 'forms.turnstile.unavailable'"
@@ -363,7 +385,7 @@ async function retrySpamCheck() {
               <slot name="review-note" />
             </template>
             <template #ended="{ stored }">
-              <slot v-if="stored" name="sent" :again="again" />
+              <slot v-if="stored" name="sent" :again="again" :reply-to="replyTo" />
             </template>
           </FormsFill>
         </ClientOnly>
@@ -377,6 +399,7 @@ async function retrySpamCheck() {
       </div>
       <div class="forms-page__main forms-page__failed">
         <p>{{ t(`forms.fill.${failure}`) }}</p>
+        <FormsNextSteps v-if="failure === 'closed'" />
         <UButton
           v-if="failure === 'unavailable'"
           class="self-start"
