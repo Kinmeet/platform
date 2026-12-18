@@ -335,6 +335,8 @@ describe('a date and time question', () => {
           time: ['hour', 'minute'],
         }[type],
       )
+      // ARIA allows no aria-required on a group, so only the parts say it (axe, aria-allowed-attr).
+      for (const group of fields(wrapper)) expect(group.hasAttribute('aria-required')).toBe(false)
       const ids = (fields(wrapper)[0]!.getAttribute('aria-describedby') ?? '').split(' ')
       const error = ids.find((id) =>
         document.getElementById(id)?.textContent?.includes('Answer this question.'),

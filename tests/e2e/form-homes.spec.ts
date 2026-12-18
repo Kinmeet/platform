@@ -90,7 +90,8 @@ test.describe('say hello', () => {
     await expect(page.getByText(hello.sent.reply)).toBeVisible()
     await expectNoAxeViolations(page)
     expect(bodies).toHaveLength(1)
-    expect(bodies[0]).toMatchObject({ version: 2, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
+    // Version 3, which migration 0036 publishes over the seeded version 2.
+    expect(bodies[0]).toMatchObject({ version: 3, locale: 'en-GB', turnstileToken: FAKE_TOKEN })
     expect(bodies[0]!.answers).toEqual({
       call_name: 'Test Organiser',
       respondent: 'test.organiser@example.com',

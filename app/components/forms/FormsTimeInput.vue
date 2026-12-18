@@ -9,9 +9,11 @@ import { parseTime, type Time } from '@internationalized/date'
 import type { SegmentedField } from '~/composables/useSegmentAria'
 
 defineOptions({ inheritAttrs: false })
-defineProps<{
+const props = defineProps<{
   /** The id of the field's group, for a summary link or a label. */
   id?: string
+  /** Said on each part, never on the group: ARIA does not allow `aria-required` on a group. */
+  ariaRequired?: boolean | 'true' | 'false'
 }>()
 const model = defineModel<string>({ default: '' })
 // The site's language, whatever the device's.
@@ -27,7 +29,7 @@ const value = computed<Time | undefined>(() => {
 })
 // UInputTime exposes its parts as `inputsRef`, as UInputDate does (see FormsDateInput).
 const field = useTemplateRef<SegmentedField>('field')
-useSegmentAria(field)
+useSegmentAria(field, () => props.ariaRequired)
 
 const set = (next: Time | null | undefined) => {
   model.value = next ? next.toString().slice(0, 5) : ''

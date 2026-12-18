@@ -10,12 +10,14 @@ import { parseDate, type CalendarDate, type DateValue } from '@internationalized
 import type { SegmentedField } from '~/composables/useSegmentAria'
 
 defineOptions({ inheritAttrs: false })
-defineProps<{
+const props = defineProps<{
   /** The id of the field's group, for a summary link or a label. */
   id?: string
   /** The question's name, so the calendar button says which date it sets. */
   name?: string
   size?: 'sm' | 'md'
+  /** Said on each part, never on the group: ARIA does not allow `aria-required` on a group. */
+  ariaRequired?: boolean | 'true' | 'false'
 }>()
 const model = defineModel<string>({ default: '' })
 // The site's language sets the order of the parts (day first in en-GB), whatever the device's.
@@ -43,7 +45,7 @@ function pick(next: unknown) {
 // in Nuxt UI's documented API, so an upgrade may rename it: the unit tests for the parts' error
 // and hint, and the end-to-end test that opens the calendar, fail if it goes.
 const field = useTemplateRef<SegmentedField>('field')
-useSegmentAria(field)
+useSegmentAria(field, () => props.ariaRequired)
 // The calendar opens under the year, the last part of the date.
 const reference = computed(() => {
   const el = field.value?.inputsRef.at(-1)?.$el
