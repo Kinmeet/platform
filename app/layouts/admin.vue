@@ -21,6 +21,8 @@ const { data: me } = useFetch<{
   name: string
   permissions: string[]
   safeguardingUnopened?: number | 'unknown' | null
+  /** Whether setting up a passkey is still to do for this person (D33). */
+  setUpPasskey?: boolean
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 const can = (permission: string) => me.value?.permissions?.includes(permission) ?? false
 
@@ -131,8 +133,10 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
 
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
-  signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
-  groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
+  // Only while there is a passkey to set up: never to someone who already has one (D33).
+  if (me.value?.setUpPasskey) signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
+  if (signIn.length)
+    groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
   return groups
 })
 

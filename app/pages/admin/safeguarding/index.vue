@@ -110,9 +110,9 @@ const shown = computed(() =>
 )
 const filters = computed(() =>
   (['open', 'closed', 'all'] as const).map((key) => ({
-    key,
-    label: t(`admin.safeguarding.show.${key}`, { n: counts.value[key] }),
-    active: show.value === key,
+    value: key,
+    label: t(`admin.safeguarding.show.${key}`),
+    count: counts.value[key],
   })),
 )
 function pick(key: Show) {
@@ -432,18 +432,12 @@ const statusColour = (value: CaseStatus) =>
       </section>
 
       <div class="flex flex-wrap items-center justify-between gap-4">
-        <div role="group" :aria-label="t('admin.safeguarding.show.label')" class="flex gap-2">
-          <UButton
-            v-for="filter in filters"
-            :key="filter.key"
-            size="sm"
-            :variant="filter.active ? 'solid' : 'outline'"
-            :color="filter.active ? 'primary' : 'neutral'"
-            :aria-pressed="filter.active ? 'true' : 'false'"
-            :label="filter.label"
-            @click="pick(filter.key)"
-          />
-        </div>
+        <AdminShowOnly
+          :label="t('admin.safeguarding.show.label')"
+          :options="filters"
+          :model-value="show"
+          @update:model-value="pick"
+        />
         <p v-if="boardLine" class="text-sm text-muted">{{ boardLine }}</p>
       </div>
 

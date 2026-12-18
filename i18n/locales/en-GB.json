@@ -248,7 +248,7 @@
         "address": "Address",
         "state": "Status",
         "responses": "Answers kept",
-        "new": "Start a new form",
+        "new": "Add a form",
         "new_lead": "Choose what the form is for first. The purpose decides what it may ask, who reads the answers and how long they are kept.",
         "purpose": "What is it for?",
         "purpose_help": "Only purposes in the reviewed data map can be chosen.",
@@ -555,7 +555,7 @@
         "no-readers": "Choose at least one role to read the answers.",
         "retention-too-long": "Answers can be kept for {most} months at most.",
         "reviewer-not-reader": "A reviewer must be able to read the answers.",
-        "reviewer-cannot-read": "Reviewers must be a role that can read responses.",
+        "reviewer-cannot-read": "Reviewers must be a role that can read answers.",
         "reviewer-people": "Reviewers must be a role, not named people.",
         "audience-roles-missing": "Choose the roles who can open the form.",
         "copy": "Some wording breaks the website's writing rules, such as a word we don't use or a request for passwords or bank details.",
@@ -818,7 +818,7 @@
         "replied_done": "Reply recorded. The time it is kept starts again from today.",
         "replied_history": "{when}: a reply was sent.",
         "outcome_told": "Mark the outcome told",
-        "outcome_told_help": "Once the person has been told the outcome, the time this response is kept starts again from that day.",
+        "outcome_told_help": "Once the person has been told the outcome, the time this answer is kept starts again from that day.",
         "outcome_told_done": "Recorded that the outcome was told. The time it is kept starts again from today.",
         "outcome_told_history": "{when}: the outcome was told."
       },
@@ -863,9 +863,9 @@
         "no_free_text": "This form has no free text, so there is nothing to pass on.",
         "unavailable": "Safeguarding is not available right now. Nothing was moved. Try again later, or tell the safeguarding lead another way.",
         "step_up_required": "Deleting needs you to confirm it's you.",
-        "conflicted": "You have declared a conflict of interest on this response, so you can't open it.",
+        "conflicted": "You have declared a conflict of interest on this answer, so you can't open it.",
         "not_reviewer": "You aren't one of the reviewers at this stage.",
-        "closed": "This response has moved on, so it can no longer be reviewed.",
+        "closed": "This answer has moved on, so it can no longer be reviewed.",
         "released": "The reviews have been released, so they can no longer change.",
         "no_vote": "Choose for, against or abstain.",
         "bad_scores": "Give a whole-number mark for each thing, within its range.",
@@ -875,10 +875,10 @@
       "queue": {
         "title": "Reviews",
         "loading": "Loading the reviews",
-        "lead": "Responses at a stage your role reviews, oldest first.",
+        "lead": "Answers at a stage your role reviews, oldest first.",
         "oldest": "Review the oldest",
         "none": "Nothing is waiting for your review",
-        "none_help": "Responses show up here when they reach a stage your role reviews.",
+        "none_help": "Answers show up here when they reach a stage your role reviews.",
         "none_waiting": "Nothing is waiting for your review here.",
         "none_done": "You haven't reviewed anything that is still waiting for others.",
         "waiting": "Waiting for your review",
@@ -907,12 +907,12 @@
           "scores": "Marks"
         },
         "released": "Result released",
-        "privacy": "This list names the form and when a response reached the stage, never an answer. Opening a response shows its answers and is written to the audit log."
+        "privacy": "This list names the form and when each answer reached the stage, never what anyone wrote. Opening one shows it in full and is written to the audit log."
       },
       "review": {
         "heading": "Reviews",
-        "lead_vote": "Reviewers vote on this response at the {stage} stage.",
-        "lead_scores": "Reviewers mark this response at the {stage} stage.",
+        "lead_vote": "Reviewers vote on this answer at the {stage} stage.",
+        "lead_scores": "Reviewers mark this answer at the {stage} stage.",
         "count": "Reviews handed in: {n}",
         "conflicts": "Conflicts of interest declared: {n}",
         "quorum": "At least {n} must vote. {state}",
@@ -920,7 +920,7 @@
         "not_quorate": "Not enough have voted yet.",
         "hidden": "Each reviewer sees only their own review until someone who can make decisions releases the result.",
         "released": "The result has been released. Reviews can no longer change.",
-        "moved_on": "The response has moved on, so this review is closed.",
+        "moved_on": "The answer has moved on, so this review is closed.",
         "yours": "Your review",
         "vote": "Your vote",
         "votes": {
@@ -930,7 +930,7 @@
         },
         "mark": "{label} (0 to {max})",
         "comment": "Comment (optional)",
-        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the response. Don't write a worry about someone's safety here: pass it to the safeguarding lead.",
+        "comment_help": "Only reviewers and people who can make decisions read it. It is deleted with the answer. Don't write a worry about someone's safety here: pass it to the safeguarding lead.",
         "no_comment_secret": "A secret vote takes no comment, so nothing you write can show how you voted.",
         "your_comment": "Your comment: {comment}",
         "pass_own": "Pass your comment to safeguarding",
@@ -943,9 +943,9 @@
         "saved": "Your review has been handed in.",
         "handed_in": "You handed in your review on {when}.",
         "conflict": "Declare a conflict of interest",
-        "conflict_check": "Declare a conflict if you know the person or are involved in any way. What you wrote here is removed, and you won't be able to open this response again.",
+        "conflict_check": "Declare a conflict if you know the person or are involved in any way. What you wrote here is removed, and you won't be able to open this answer again.",
         "conflict_yes": "Yes, declare a conflict",
-        "conflict_done": "Your conflict of interest is recorded. You can no longer open this response.",
+        "conflict_done": "Your conflict of interest is recorded. You can no longer open this answer.",
         "release": "Release the result",
         "release_check": "Once released, reviewers see the result and no review can change.",
         "release_yes": "Yes, release it",
@@ -954,7 +954,7 @@
         "tally": "For: {for}. Against: {against}. Abstained: {abstain}.",
         "passed": "The vote passed.",
         "not_passed": "The vote did not pass.",
-        "secret": "This vote is secret, so nobody sees who voted which way. Names are removed from the votes once the result is released or the response moves on.",
+        "secret": "This vote is secret, so nobody sees who voted which way. Names are removed from the votes once the result is released or the answer moves on.",
         "criterion": "Thing marked",
         "average": "Average",
         "range": "Lowest to highest",
@@ -969,25 +969,25 @@
       },
       "export": {
         "button": "Export to a spreadsheet",
-        "check": "The file holds every answer, including names and email addresses. Save it only where people who may read these responses can reach it, and delete it as soon as you have finished with it. Each export is recorded.",
-        "yes": "Export the responses",
-        "done": "Responses in the file: {n}. Delete it when you have finished with it.",
-        "partial": "The file has the newest {n} responses only. Delete it when you have finished with it.",
+        "check": "The file holds every answer, including names and email addresses. Save it only where people who may read these answers can reach it, and delete it as soon as you have finished with it. Each export is recorded.",
+        "yes": "Export the answers",
+        "done": "Answers in the file: {n}. Delete it when you have finished with it.",
+        "partial": "The file has the newest {n} answers only. Delete it when you have finished with it.",
         "step_up": "Exporting needs you to confirm it's you.",
         "group_column": "{group}: {question}",
         "columns": {
-          "response": "Response",
+          "response": "Answer",
           "received": "Received",
           "stage": "Stage",
           "version": "Version",
           "address": "Reply address"
         }
       },
-      "page_title": "Responses: {name}",
-      "loading": "Loading the responses",
-      "lead_at": "Responses to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest response kept, so they change as older ones are deleted. To refer to one, copy its link from the reader.",
+      "page_title": "Answers: {name}",
+      "loading": "Loading the answers",
+      "lead_at": "Answers to the form at /f/{slug}. Each is deleted automatically on its deletion date, and every look is recorded in the audit log. Numbers count from the oldest answer kept, so they change as older ones are deleted. To refer to one, copy its link from the reader.",
       "views": {
-        "label": "Show responses as",
+        "label": "Show answers as",
         "table": "Table",
         "board": "Board"
       },
@@ -1004,38 +1004,38 @@
         }
       },
       "table": {
-        "every": "Every response, newest first",
-        "at_stage": "Responses at {stage}, newest first",
+        "every": "Every answer, newest first",
+        "at_stage": "Answers at {stage}, newest first",
         "show_every": "Show every stage",
-        "answer": "Response",
+        "answer": "Answer",
         "received": "Received",
         "deleted": "Deletion date",
         "open": "Open",
-        "shown_at": "Responses at {stage}: {count}.",
-        "shown_every": "Responses at every stage: {count}."
+        "shown_at": "Answers at {stage}: {count}.",
+        "shown_every": "Answers at every stage: {count}."
       },
-      "number_long": "Response {n}",
+      "number_long": "Answer {n}",
       "read": "Read",
-      "read_label": "Read response {n}",
-      "none_at_stage": "No responses are at this stage.",
+      "read_label": "Read answer {n}",
+      "none_at_stage": "No answers are at this stage.",
       "reader_facts": "Received {when}. Sent on version {version}. Deleted on {day}.",
       "steps": {
-        "label": "Other responses",
+        "label": "Other answers",
         "place": "{n} of {total} shown",
         "newer": "Newer",
         "older": "Older"
       },
-      "copy_link": "Copy link to this response",
-      "link_copied": "Link copied. Use it rather than the number to refer to this response.",
+      "copy_link": "Copy link to this answer",
+      "link_copied": "Link copied. Use it rather than the number to refer to this answer.",
       "link_not_copied": "The link couldn't be copied. Copy it from the address bar instead.",
-      "other_actions_help": "Each of these removes the response from here and can't be undone.",
+      "other_actions_help": "Each of these deletes the answer here and can't be undone.",
       "confirm_move": "{move} with this reason",
       "deleted_on": "Deletion date: {day}",
       "board": {
         "help": "Drag a card to a stage it can move to, or open it to move it on. Stages it can't move to fade while you drag.",
-        "count": "Responses at this stage: {n}",
+        "count": "Answers at this stage: {n}",
         "empty": "None at this stage.",
-        "cannot": "This response can't move to that stage. Its next steps are at the foot of the response."
+        "cannot": "This answer can't move to that stage. Its next steps are at the foot of the answer."
       },
       "reader_facts_unversioned": "Received {when}. Deleted on {day}."
     }
@@ -1090,7 +1090,7 @@
     "applications_link": "Applications",
     "applications_help": "Read applications for volunteer roles, change their questions, and open applications for another role. Each application is deleted automatically on its deletion date.",
     "reviews_link": "Reviews",
-    "reviews_help": "Responses waiting for your vote or marks.",
+    "reviews_help": "Answers waiting for your vote or marks.",
     "passkey_link": "Set up a passkey",
     "passkey_help": "Get ready to sign in here with a passkey, instead of through Kinmeet mail.",
     "bar": {
@@ -1109,7 +1109,7 @@
       "admin_badge": "Admin",
       "breadcrumb_label": "You are here",
       "groups": {
-        "inbox": "Messages",
+        "inbox": "Inbox",
         "safeguarding": "Safeguarding",
         "people": "People and groups",
         "website": "Website",
@@ -1140,7 +1140,7 @@
       "unknown": "Couldn't load the number",
       "open_area": "Open {area}",
       "tiles": {
-        "hello": "Messages kept",
+        "hello": "Waiting for a reply",
         "applications": "Waiting for a decision",
         "reviews": "Waiting for your vote or marks"
       },
@@ -1152,7 +1152,6 @@
       "oldest_today": "Oldest arrived today",
       "oldest_days": "Oldest waiting {count} day | Oldest waiting {count} days",
       "caught_up": "All caught up",
-      "hello_deleted": "Deleted automatically after the set time",
       "safeguarding_waiting": "1 safeguarding item hasn't been opened | {count} safeguarding items haven't been opened",
       "safeguarding_none": "Nothing new in safeguarding",
       "safeguarding_who": "Only the safeguarding lead and deputy see this.",
@@ -1160,7 +1159,7 @@
       "quick_actions": "Quick actions",
       "actions": {
         "add_person": "Add a person",
-        "create_group": "Create a group",
+        "create_group": "Add a group",
         "open_role": "Open applications for a role",
         "find_volunteer": "Find a volunteer",
         "passkey": "Set up a passkey"
@@ -1205,9 +1204,9 @@
       },
       "show": {
         "label": "Show",
-        "open": "Open ({n})",
-        "closed": "Closed ({n})",
-        "all": "All ({n})"
+        "open": "Open",
+        "closed": "Closed",
+        "all": "All"
       },
       "statuses": {
         "new": "New",
@@ -1284,7 +1283,7 @@
     "people_link": "People",
     "people_help": "See who has an account, add people, give and end roles, and give someone a link to set up their passkey.",
     "groups_link": "Groups and teams",
-    "groups_help": "Create local groups and teams, and choose who is in each.",
+    "groups_help": "Add local groups and teams, and choose who is in each.",
     "people": {
       "title": "People",
       "lead": "Everyone who can sign in here, by the name they go by in the community. Opening this list is recorded in the audit log.",
@@ -1387,7 +1386,9 @@
         "once": "This link is shown only once. Copy it now and give it to them in person, by phone or on Discord. Never send it by email.",
         "expires": "It works once, until {when}.",
         "label": "Passkey link",
-        "copy": "Copy the link"
+        "copy": "Copy the link",
+        "done": "Done",
+        "done_help": "Once you choose Done, the link isn't shown again."
       },
       "person": {
         "title": "Person",
@@ -1398,10 +1399,10 @@
         "never": "Not yet",
         "passkey": "Passkey",
         "has_passkey": "Set up",
-        "no_passkey": "Not set up yet",
+        "no_passkey": "None yet",
         "roles_lead": "Roles decide what someone can see and do. Giving or ending a role needs you to confirm it's you.",
         "end_role": "End this role",
-        "end_role_named": "End {role}",
+        "end_role_named": "End this role: {role}",
         "ending": "Ending…",
         "role_ended": "The role has ended.",
         "grant_heading": "Give a role",
@@ -1437,14 +1438,24 @@
         "close_short": "Close the account when someone leaves. This can't be undone.",
         "close_open": "Close the account",
         "close_title": "Close {name}'s account?",
-        "keep": "Keep the account"
+        "keep": "Keep the account",
+        "make_link_help": "Making a new link stops any earlier link working.",
+        "make_link_help_passkey": "Making a new link stops any earlier link working. When they use the new one, their old passkeys stop working too.",
+        "end_title": "End {role} for {name}?",
+        "end_lead": "They lose what this role lets them see and do straight away. You can give it to them again later.",
+        "end_yes": "End the role",
+        "end_keep": "Keep the role",
+        "suspend_title": "Suspend {name}?",
+        "suspend_check": "They are signed out everywhere at once and can't sign in until someone reinstates them. Their roles and groups stay on their account for then.",
+        "suspend_yes": "Suspend them",
+        "suspend_keep": "Keep their access"
       },
       "caption": "Everyone with an account, with how they sign in, status, roles, groups and when they last signed in",
       "filter_label": "Show",
       "filters": {
         "all": "Everyone",
         "active": "Active",
-        "invited": "Waiting to sign in",
+        "invited": "Invited",
         "suspended": "Suspended",
         "closed": "Closed"
       },
@@ -1480,8 +1491,8 @@
       "in_team": "In {names}",
       "no_manager": "No manager",
       "people_count": "{count} person | {count} people",
-      "new_short": "New",
-      "new_aria": "New group or team",
+      "new_short": "Add",
+      "new_aria": "Add a group or team",
       "choose_heading": "Choose a group or team",
       "choose_help": "Choose one from the list to see its people, and the roles being in it gives.",
       "all": "All groups and teams",
@@ -1518,7 +1529,6 @@
       "manager": "Manager",
       "no_manager_help": "No manager yet. Use the menu beside a member to make them one.",
       "no_members_yet": "Nobody is in it yet. Add the people who run it first, as managers.",
-      "not_set_up": "Not set up yet",
       "actions_for": "Actions for {name}",
       "make_manager": "Make a manager",
       "make_member": "Make a member, not a manager",
@@ -1558,7 +1568,7 @@
       "nobody_to_add": "Nobody else matches. Add people first, on the people page.",
       "passkey_note": "Adding someone here gives them {roles}, so you'll confirm it's you with your passkey.",
       "approval_needed": "Being in this team gives a role that needs the board's approval. Give it from the person's page under People, with the decision's reference.",
-      "new_heading": "New group or team",
+      "new_heading": "Add a group or team",
       "kind_question": "What is it?",
       "name_help": "The name people see, such as Sample Group. Never a person's name.",
       "slug_help": "Filled in from the name. Lower-case letters, numbers and dashes. It can't be changed later.",
@@ -1567,8 +1577,8 @@
       "slug_change": "Change the short name",
       "parent_optional": "Put it inside a team (optional)",
       "parent_none": "Not inside a team",
-      "create": "Create it",
-      "creating": "Creating…"
+      "create": "Add it",
+      "creating": "Adding…"
     },
     "apps_link": "Apps that sign in with Kinmeet",
     "apps_help": "Register the apps people sign in to with their Kinmeet account, and change who can use them.",
@@ -1621,13 +1631,13 @@
         "switch_on_oidc_client": "Switched on",
         "switch_off_oidc_client": "Switched off"
       },
-      "remove_heading": "Remove",
+      "remove_heading": "Delete",
       "remove_help": "Deletes the client, its codes and its refresh tokens. Sessions end within 15 minutes and it can't be undone. Switch it off instead if you might want it back.",
-      "remove": "Remove this app",
-      "remove_warning": "Remove {name} for good?",
-      "remove_confirm": "Remove it",
+      "remove": "Delete this app",
+      "remove_warning": "Delete {name} for good?",
+      "remove_confirm": "Delete it",
       "cancel": "Cancel",
-      "removed": "{name} has been removed.",
+      "removed": "{name} has been deleted.",
       "redirects_help": "Exact match only: no wildcards or patterns, https only. Up to 10.",
       "redirect_new": "Add a redirect URI",
       "redirect_add": "Add",
@@ -1780,7 +1790,10 @@
           "sent_captured_done": "Reply kept, but not emailed, because this is a test site.",
           "reply_empty": "Write your reply first.",
           "mark_elsewhere": "I replied another way",
-          "mark_elsewhere_note": "Use this if you answered from Kinmeet mail or by another route, so the message stops waiting."
+          "mark_elsewhere_note": "Use this if you answered from Kinmeet mail or by another route, so the message stops waiting.",
+          "close_check": "Your reply hasn't been sent. If you close this, it's kept here for when you open the message again, until you reload the page or close the tab.",
+          "keep_writing": "Keep writing",
+          "close_anyway": "Close for now"
         },
         "refusals": {
           "step_up_required": "Closing or opening the form needs you to confirm it's you.",

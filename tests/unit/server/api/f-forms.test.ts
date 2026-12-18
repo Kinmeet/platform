@@ -726,6 +726,8 @@ describe('admin routes', () => {
     // A reviewer who may not read responses is never told when any arrived (Ezra, #388).
     for (const form of list.body.forms as Record<string, unknown>[])
       expect(form).not.toHaveProperty('oldestWaitingAt')
+    for (const form of list.body.forms as Record<string, unknown>[])
+      expect(form).not.toHaveProperty('oldestUnrepliedAt')
 
     const loaded = await call('GET', `/api/admin/f/${id}`, { session: trustee })
     expect(loaded).toMatchObject({
@@ -1691,6 +1693,38 @@ describe('admin routes on responses', () => {
       ).status,
     ).toBe(200)
     expect(await listed()).toMatchObject({ kept: 1, waiting: 0, oldestWaitingAt: null })
+  })
+
+  it('counts the messages still waiting for a reply, for the overview (D31)', async () => {
+    const { id, rid } = await answered(
+      { definition: withDecision, settings: helloSettings },
+      { message: 'A made-up message.' },
+    )
+    const secretary = await signedIn(env.DB, { roles: ['secretary'] })
+    const listed = async () =>
+      (
+        (await call('GET', '/api/admin/f', { session: secretary })).body.forms as Record<
+          string,
+          unknown
+        >[]
+      ).find((form) => form.id === id)
+    const received = (
+      await env.DB.prepare(`SELECT received_at FROM forms_responses WHERE id = ?`)
+        .bind(rid)
+        .first<{ received_at: number }>()
+    )?.received_at
+    // A day only, as for the oldest waiting for a decision (Ezra, #388).
+    const day = received! - (received! % 86_400)
+    expect(await listed()).toMatchObject({ kept: 1, unreplied: 1, oldestUnrepliedAt: day })
+    expect(
+      (
+        await call('POST', `/api/admin/f/${id}/responses/${rid}/event`, {
+          session: await signedIn(env.DB, { roles: ['central_team'], subject: 'usr_testteam' }),
+          body: { event: 'replied' },
+        })
+      ).status,
+    ).toBe(200)
+    expect(await listed()).toMatchObject({ kept: 1, unreplied: 0, oldestUnrepliedAt: null })
   })
 
   it('leaves out responses past their deletion date, as the export does (#322)', async () => {

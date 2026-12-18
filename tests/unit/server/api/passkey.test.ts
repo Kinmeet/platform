@@ -888,6 +888,24 @@ describe('enrolling from a Kinmeet mail session (the switch-over)', () => {
     expect(await listPasskeys(store, id)).toHaveLength(1)
   })
 
+  it('offers setting up a passkey only to someone who has none yet (D33)', async () => {
+    const setUp = async (token: string) =>
+      (
+        (await (await call('/api/admin/me', { cookies: [cookie(token)] })).json()) as {
+          setUpPasskey: boolean
+        }
+      ).setUpPasskey
+    const id = await managed('sample.twentyeight', ['secretary'], MAIL_SUB)
+    // A mail session for a person with no passkey yet: offered.
+    expect(await setUp(await mailSession())).toBe(true)
+    // Once they have one, the mail session isn't offered it again.
+    const authenticator = await enrolDirect(id)
+    expect(await setUp(await mailSession())).toBe(false)
+    // Nor is a session signed in with the passkey itself.
+    const { finish } = await signIn(authenticator)
+    expect(await setUp(setCookie(finish, SESSION_COOKIE)!.value)).toBe(false)
+  })
+
   it('refuses a mail sign-in older than 5 minutes, and says where to confirm', async () => {
     await managed('sample.twentyfive', ['secretary'], MAIL_SUB)
     const { start } = await switchOver(await mailSession({ authAgo: 6 * 60 }))

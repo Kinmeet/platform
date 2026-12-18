@@ -350,7 +350,7 @@ describe('a form’s responses', () => {
     await tile.trigger('click')
     await vi.waitFor(() => expect(stageAsked.at(-1)).toBe('checking'))
     await vi.waitFor(() => expect(rows(wrapper)).toHaveLength(0))
-    expect(wrapper.text()).toContain('No responses are at this stage.')
+    expect(wrapper.text()).toContain('No answers are at this stage.')
     expect(wrapper.find('table').exists()).toBe(false)
     expect(
       wrapper
@@ -372,7 +372,7 @@ describe('a form’s responses', () => {
     expect(answers).toContain('Are you 18 or over?')
     expect(answers).toContain('Yes')
     expect(reader().text()).toContain('test.person@example.com')
-    expect(page().find('[role="dialog"]').text()).toContain('Response 1')
+    expect(page().find('[role="dialog"]').text()).toContain('Answer 1')
     expect(document.activeElement?.id).toBe('response-heading')
     await expectNoAxeViolations(dialog())
   })
@@ -561,9 +561,7 @@ describe('a form’s responses', () => {
     )
     wrapper.unmount()
     const board = await mount('?view=board')
-    expect(board.find('.forms-board__column[data-stage="old_stage"]').text()).toContain(
-      'Response 1',
-    )
+    expect(board.find('.forms-board__column[data-stage="old_stage"]').text()).toContain('Answer 1')
   })
 
   it('puts focus back on the response’s Read button when the reader closes (Robin, #403)', async () => {
@@ -579,18 +577,18 @@ describe('a form’s responses', () => {
   it('says how many responses a stage tile shows, for screen readers (Robin, #403)', async () => {
     const wrapper = await mount()
     const status = () => wrapper.find('p.sr-only[role="status"]').text()
-    expect(status()).toBe('Responses at every stage: 1.')
+    expect(status()).toBe('Answers at every stage: 1.')
     await wrapper
       .findAll('.forms-tile')
       .find((b) => b.text().includes('New'))!
       .trigger('click')
-    await vi.waitFor(() => expect(status()).toBe('Responses at New: 1.'))
+    await vi.waitFor(() => expect(status()).toBe('Answers at New: 1.'))
     // A move doesn't say it again.
     await openFirst(wrapper)
     await button('Start checking').trigger('click')
     await vi.waitFor(() => expect(posts).toHaveLength(1))
     await flushPromises()
-    expect(status()).toBe('Responses at New: 1.')
+    expect(status()).toBe('Answers at New: 1.')
   })
 
   it('copies a link to the response, since its number can change (Ezra, #403)', async () => {
@@ -599,7 +597,7 @@ describe('a form’s responses', () => {
     try {
       const wrapper = await mount()
       await openFirst(wrapper)
-      await button('Copy link to this response').trigger('click')
+      await button('Copy link to this answer').trigger('click')
       await vi.waitFor(() =>
         expect(page().find('[role="dialog"]').text()).toContain('Link copied.'),
       )
@@ -627,7 +625,7 @@ describe('the board (#387)', () => {
       'Accepted',
       'Not taken forward',
     ])
-    expect(columns[0]!.find('.forms-board__card').text()).toContain('Response 1')
+    expect(columns[0]!.find('.forms-board__card').text()).toContain('Answer 1')
     expect(columns[1]!.text()).toContain('None at this stage.')
     // The tiles would only repeat the columns' counts.
     expect(wrapper.find('.forms-tile').exists()).toBe(false)
@@ -691,7 +689,7 @@ describe('the board (#387)', () => {
     await vi.waitFor(() => expect(reader().text()).toContain('2 of 3 shown'))
     await button('Newer').trigger('click')
     await vi.waitFor(() => expect(reader().text()).toContain('1 of 3 shown'))
-    expect(page().find('[role="dialog"]').text()).toContain('Response 3')
+    expect(page().find('[role="dialog"]').text()).toContain('Answer 3')
   })
 
   it('offers only the stages the reader may move to', async () => {
@@ -738,7 +736,7 @@ describe('pages of a long list (#226)', () => {
     expect(button('Newer').attributes('disabled')).toBeDefined()
     await button('Older').trigger('click')
     await vi.waitFor(() => expect(reader().text()).toContain('2 of 2 shown'))
-    expect(page().find('[role="dialog"]').text()).toContain('Response 1')
+    expect(page().find('[role="dialog"]').text()).toContain('Answer 1')
   })
 
   it('stays closed when it is closed while the next response is still loading (Theo, #403)', async () => {

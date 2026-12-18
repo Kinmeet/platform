@@ -465,14 +465,14 @@ test('the check before exporting passes the scan, and the file is made in the br
   await expectNoAxeFailures(page)
 
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export the responses' }).click()
+  await page.getByRole('button', { name: 'Export the answers' }).click()
   const file = await download
   expect(file.suggestedFilename()).toMatch(/^sample-form-responses-\d{4}-\d{2}-\d{2}\.csv$/)
   const text = await (await file.createReadStream()).toArray()
   const csv = Buffer.concat(text).toString('utf8')
   expect(csv).toContain('"Your name"')
   expect(csv).toContain(`"'=Test Applicant"`)
-  await expect(page.getByText('Responses in the file: 1.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Answers in the file: 1.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export to a spreadsheet' })).toBeFocused()
 })
 
@@ -945,12 +945,12 @@ test.describe('the admin areas', () => {
     await expect(rows.first()).toContainText('Waiting 9 days')
     await expect(page.locator('main table')).not.toContainText('example.org')
 
-    await page.getByRole('link', { name: /^Replied/ }).click()
+    await page.getByRole('button', { name: /^\d+ Replied$/ }).click()
     await expect(page).toHaveURL(/show=replied/)
     await expect(rows.first()).toContainText('Sample Wren')
-    await expect(page.getByRole('link', { name: /^Replied/ })).toHaveAttribute(
-      'aria-current',
-      'page',
+    await expect(page.getByRole('button', { name: /^\d+ Replied$/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     )
 
     await page.getByRole('link', { name: 'Change the form' }).click()
@@ -1022,7 +1022,7 @@ test.describe('the admin areas', () => {
   test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
     // Sample Wren was already replied to, so the waiting counts other tests check don't change.
     await open(page, '/admin/hello')
-    await page.getByRole('link', { name: /^Replied/ }).click()
+    await page.getByRole('button', { name: /^\d+ Replied$/ }).click()
     await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
     const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
     const box = dialog.getByRole('textbox', { name: 'Your reply' })
@@ -1241,8 +1241,8 @@ test('the box for a new group or team passes the scan, and fills in the short na
   page,
 }) => {
   await open(page, '/admin/groups')
-  await page.getByRole('button', { name: 'New group or team' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New group or team' })
+  await page.getByRole('button', { name: 'Add a group or team' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a group or team' })
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Sample Riverside')
   // The short name shows as a line, with a way to change it (E4).
   await expect(dialog.getByText('Its short name will be sample-riverside')).toBeVisible()
@@ -1254,10 +1254,10 @@ test('the box for a new group or team passes the scan, and fills in the short na
   await expectNoAxeFailures(page)
 })
 
-test("the overview's Create a group opens the box for a new group (D16)", async ({ page }) => {
+test("the overview's Add a group opens the box for a new group (D16)", async ({ page }) => {
   await open(page, '/admin')
-  await page.getByRole('main').getByRole('link', { name: 'Create a group' }).click()
-  await expect(page.getByRole('dialog', { name: 'New group or team' })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Add a group' }).click()
+  await expect(page.getByRole('dialog', { name: 'Add a group or team' })).toBeVisible()
   await expect(page).toHaveURL((url) => url.pathname === '/admin/groups' && !url.search)
 })
 

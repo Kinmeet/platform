@@ -113,10 +113,20 @@ const badges = (r: Waiting) => [
 const OVERDUE_DAYS = 7
 
 /**
- * The chosen form: the selected tint and a thicker outline, so it never relies on the tint. Marked
- * important, as Nuxt UI's outline button sets its own white background.
+ * The form filter in the one "show only…" style of the admin lists (D30), counting the reviews in
+ * the tab shown. Every form is the empty value, as the address leaves it out.
  */
-const CHIP_ON = '!bg-(--colour-selected) inset-ring-2 inset-ring-(--colour-outline)'
+const formOptions = computed(() => {
+  const inTab = show.value === 'done' ? done.value : waiting.value
+  return [
+    { value: '', label: t('forms.responses.queue.all_forms'), count: inTab.length },
+    ...forms.value.map((form) => ({
+      value: form.formId,
+      label: form.title,
+      count: inTab.filter((r) => r.formId === form.formId).length,
+    })),
+  ]
+})
 
 const link = (r: Waiting) =>
   `/admin/forms/${encodeURIComponent(r.formId)}/responses?response=${encodeURIComponent(r.responseId)}`
@@ -177,33 +187,14 @@ const link = (r: Waiting) =>
         }"
       >
         <template #rows>
-          <div
+          <AdminShowOnly
             v-if="forms.length > 1"
-            class="mt-4 flex flex-wrap gap-2"
-            role="group"
-            :aria-label="t('forms.responses.queue.filter')"
-          >
-            <UButton
-              size="sm"
-              variant="outline"
-              :aria-pressed="formFilter === null"
-              :icon="formFilter === null ? 'i-lucide-check' : undefined"
-              :class="{ [CHIP_ON]: formFilter === null }"
-              :label="t('forms.responses.queue.all_forms')"
-              @click="pickForm(null)"
-            />
-            <UButton
-              v-for="form in forms"
-              :key="form.formId"
-              size="sm"
-              variant="outline"
-              :aria-pressed="formFilter === form.formId"
-              :icon="formFilter === form.formId ? 'i-lucide-check' : undefined"
-              :class="{ [CHIP_ON]: formFilter === form.formId }"
-              :label="form.title"
-              @click="pickForm(form.formId)"
-            />
-          </div>
+            class="mt-4"
+            :label="t('forms.responses.queue.filter')"
+            :options="formOptions"
+            :model-value="formFilter ?? ''"
+            @update:model-value="(formId) => pickForm(formId || null)"
+          />
 
           <p v-if="rows.length === 0" class="mt-6 text-muted">
             {{
