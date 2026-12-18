@@ -108,6 +108,29 @@ describe('the reviews queue', () => {
     page.unmount()
   })
 
+  it('filters by form in the shared "show only" style, counting the tab shown (D30)', async () => {
+    const page = await mountSuspended(Reviews)
+    await flushPromises()
+    const options = () =>
+      page.findAll('[role="group"] button').map((b) => ({
+        text: b.text().replace(/\s+/g, ' '),
+        pressed: b.attributes('aria-pressed'),
+      }))
+    expect(options()).toEqual([
+      { text: '2 All forms', pressed: 'true' },
+      { text: '1 Sample form', pressed: 'false' },
+      { text: '1 Other sample form', pressed: 'false' },
+    ])
+    await page
+      .findAll('[role="group"] button')
+      .find((b) => b.text().includes('Other sample form'))!
+      .trigger('click')
+    await vi.waitFor(() => expect(rowTexts(page)).toHaveLength(1))
+    expect(rowTexts(page)[0]?.[0]).toMatch(/^Other sample form/)
+    expect(options()[2]?.pressed).toBe('true')
+    page.unmount()
+  })
+
   it('offers no form filter when only one form has reviews', async () => {
     reviews = [review({})]
     const page = await mountSuspended(Reviews)

@@ -312,12 +312,16 @@
  * slide-over is moved to the end of the page, outside .admin-shell, so its rules aren't scoped.
  */
 .people-filters {
+  margin: var(--space-5) 0 var(--space-4);
+}
+/* One style for every "show only…" choice on the admin lists (D30, components/admin/ShowOnly.vue):
+   a count above its words, chosen by aria-pressed. */
+.admin-show-only {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
-  margin: var(--space-5) 0 var(--space-4);
 }
-.people-filter {
+.admin-show-only__option {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -333,17 +337,22 @@
   text-align: start;
   cursor: pointer;
 }
-.people-filter:hover {
+.admin-show-only__option:hover {
   border-color: var(--colour-outline);
+  color: var(--colour-text);
+}
+a.admin-show-only__option {
+  text-decoration: none;
 }
 /* Chosen: the selected tint and a thicker outline, so it never relies on the tint. */
-.people-filter[aria-pressed='true'] {
+.admin-show-only__option[aria-pressed='true'],
+.admin-show-only__option[aria-current='page'] {
   border-color: var(--colour-outline);
   background: var(--colour-selected);
   box-shadow: inset 0 0 0 1px var(--colour-outline);
   font-weight: var(--weight-bold);
 }
-.people-filter__count {
+.admin-show-only__count {
   font-family: var(--font-display);
   font-size: 1.625rem;
   font-weight: var(--weight-display);
@@ -492,19 +501,20 @@
 
 /* On a phone the filters are a row of small chips, and each person is a block of their own. */
 @media (max-width: 40rem) {
-  .people-filters {
+  .admin-show-only {
     gap: var(--space-2);
   }
   /* Inline text rather than a flex row, so the count and its label share one baseline (a
      flex row inside a button lined the count up higher than its label). */
-  .people-filter {
+  .admin-show-only__option {
     display: block;
     min-width: 0;
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-pill);
   }
-  .people-filter__count {
-    margin-inline-end: var(--space-2);
+  /* The space in the button already parts the count from its words. */
+  .admin-show-only__count {
+    margin-inline-end: var(--space-1);
     font-size: 1.125rem;
   }
   .admin-shell .people-table thead {

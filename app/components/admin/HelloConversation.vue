@@ -43,7 +43,18 @@ const route = useRoute()
 const uid = useId()
 
 const detail = ref<{ response: Detail; definition: Definition; mail: MailItem[] } | null>(null)
-const draft = ref('')
+// An unsent reply is kept per message while the page is open, so switching to another message and
+// back finds it again (D24). In memory only, never in the browser's storage: a reload loses it.
+const drafts = useState<Record<string, string>>('admin:hello-drafts', () => ({}))
+const draft = computed({
+  get: () => (props.messageId ? (drafts.value[props.messageId] ?? '') : ''),
+  set: (text: string) => {
+    if (!props.messageId) return
+    const { [props.messageId]: _old, ...rest } = drafts.value
+    drafts.value = text ? { ...rest, [props.messageId]: text } : rest
+  },
+})
+const unsent = computed(() => canSend.value && draft.value.trim() !== '')
 const draftProblem = ref<string | null>(null)
 const REPLY_MAX = 10_000
 const HELLO_ADDRESS = 'hello@kinmeet.org.uk'
@@ -55,7 +66,7 @@ const busy = computed(() => busyWith.value !== null)
 const problem = ref<{ text: string; stepUp?: boolean; code?: string | null } | null>(null)
 // What was just done, said inside the panel: the page behind it is hidden while it is open.
 const done = ref<string | null>(null)
-const confirm = ref<'delete' | 'hand_over' | null>(null)
+const confirm = ref<'delete' | 'hand_over' | 'close' | null>(null)
 const base = computed(
   () =>
     `/api/admin/f/${encodeURIComponent(props.formId)}/responses/${encodeURIComponent(
@@ -106,7 +117,6 @@ async function load({ keep = false } = {}) {
 watch(
   () => props.messageId,
   () => {
-    draft.value = ''
     draftProblem.value = null
     return load()
   },
@@ -169,14 +179,15 @@ const description = computed(() =>
   [detail.value?.response.address, state.value].filter(Boolean).join(' · '),
 )
 
-async function ask(which: 'delete' | 'hand_over') {
+async function ask(which: 'delete' | 'hand_over' | 'close') {
   confirm.value = which
   await focusFirst(`${uid}-${which}-yes`)
 }
 async function cancel() {
   const was = confirm.value
   confirm.value = null
-  await focusFirst(`${uid}-${was}`)
+  // Back to the reply after "Keep writing"; otherwise to the button that asked.
+  await focusFirst(was === 'close' ? `${uid}-reply` : `${uid}-${was}`)
 }
 
 async function act(path: string, body: Record<string, unknown> | undefined, said: string) {
@@ -186,6 +197,8 @@ async function act(path: string, body: Record<string, unknown> | undefined, said
   try {
     await $fetch(`${base.value}/${path}`, { method: 'POST', body })
     const gone = path !== 'event'
+    // A reply to a message that is gone can't be sent, so its draft goes with it.
+    if (gone) draft.value = ''
     emit('changed', said, gone)
     if (!gone) {
       await load({ keep: true })
@@ -265,6 +278,20 @@ const remove = () => act('delete', undefined, t('forms.responses.deleted'))
 
 // Reka gives focus back to whatever had it, which may be gone; the page decides instead.
 const onCloseAutoFocus = (event: Event) => event.preventDefault()
+
+// Closing with a reply written but not sent asks first (D24), whether by Escape, a click outside
+// or the close button. Asked again while the question is showing, it stays as it is.
+function requestClose() {
+  if (unsent.value) {
+    if (confirm.value !== 'close') void ask('close')
+    return
+  }
+  emit('close')
+}
+function closeAnyway() {
+  confirm.value = null
+  emit('close')
+}
 </script>
 
 <template>
@@ -274,6 +301,7 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
     :title="detail ? name : t('admin.areas.hello.conversation.label')"
     :description="detail ? description : undefined"
     :content="{ onCloseAutoFocus }"
+    :dismissible="!unsent"
     :ui="{
       // On a short screen (400% zoom, or a phone with its keyboard open) the whole panel scrolls
       // as one, so neither the conversation nor the buttons are squeezed out (Robin, #411).
@@ -284,7 +312,8 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
       footer:
         'block max-h-[40dvh] overflow-y-auto bg-(--colour-elevated) border-t border-(--colour-rule) [@media(max-height:30rem)]:max-h-none [@media(max-height:30rem)]:overflow-visible',
     }"
-    @update:open="(open: boolean) => !open && emit('close')"
+    @update:open="(open: boolean) => !open && requestClose()"
+    @close:prevent="requestClose"
   >
     <template #body>
       <p v-if="loading" role="status" class="hello-conv__status">
@@ -389,7 +418,26 @@ const onCloseAutoFocus = (event: Event) => event.preventDefault()
           </template>
         </UAlert>
 
-        <div v-if="confirm" class="hello-conv__check" :class="`hello-conv__check--${confirm}`">
+        <div v-if="confirm === 'close'" class="hello-conv__check">
+          <p :id="`${uid}-close-text`">
+            {{ t('admin.areas.hello.conversation.close_check') }}
+          </p>
+          <div class="hello-conv__buttons">
+            <UButton
+              :id="`${uid}-close-yes`"
+              :aria-describedby="`${uid}-close-text`"
+              :label="t('admin.areas.hello.conversation.keep_writing')"
+              @click="cancel"
+            />
+            <UButton
+              variant="ghost"
+              :label="t('admin.areas.hello.conversation.close_anyway')"
+              @click="closeAnyway"
+            />
+          </div>
+        </div>
+
+        <div v-else-if="confirm" class="hello-conv__check" :class="`hello-conv__check--${confirm}`">
           <p :id="`${uid}-${confirm}-text`">
             {{ t(`admin.areas.hello.conversation.${confirm}_check`) }}
           </p>

@@ -305,7 +305,7 @@ describe('forms list', () => {
   /** Opens the slide-over for a new form from the header button (E2). It is teleported. */
   async function startNew(wrapper: Wrapper) {
     expect(wrapper.find('form.forms-new').exists()).toBe(false)
-    await button(wrapper, 'Start a new form').trigger('click')
+    await button(wrapper, 'Add a form').trigger('click')
     await flushPromises()
     const form = document.body.querySelector<HTMLFormElement>('form.forms-new')
     expect(form).not.toBeNull()

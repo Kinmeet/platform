@@ -812,7 +812,7 @@ takeCreatedRefusal()
                   visibleText(member.callName)
                 }}</NuxtLink>
                 <span v-if="member.status === 'invited'" class="groups-badge">{{
-                  t('admin.groups.not_set_up')
+                  t('admin.people.statuses.invited')
                 }}</span>
                 <span
                   v-else-if="member.status === 'suspended'"

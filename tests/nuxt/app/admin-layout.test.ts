@@ -15,6 +15,8 @@ import { SOURCE_CODE_URL } from '../../../shared/site-nav'
 let signOuts = 0
 let permissions: string[] = []
 let unopened: number | 'unknown' | null = null
+/** Whether the person still has a passkey to set up (D33). */
+let setUpPasskey = true
 let order: string[] = []
 /** What the stand-in page must finish before signing out; each test can swap it. */
 const finishes = async () => {
@@ -31,6 +33,7 @@ registerEndpoint('/api/admin/me', {
     permissions,
     safeguardingUnopened: unopened,
     fresh: false,
+    setUpPasskey,
   })),
 })
 registerEndpoint('/api/auth/sign-out', {
@@ -53,6 +56,7 @@ afterEach(() => {
   pageWork = finishes
   permissions = []
   unopened = null
+  setUpPasskey = true
   clearNuxtData('admin:me')
 })
 
@@ -99,9 +103,12 @@ describe('the admin layout', () => {
     expect(wrapper.findAll('nav[aria-label="Admin areas"]')).toHaveLength(1)
     // The same AGPL section 13 sentence and address as the public footer (#260, #274).
     expect(wrapper.get('footer').text()).toContain(
-      "This website is open source. You can read and reuse the website's source code under the GNU Affero General Public Licence.",
+      "This website is open source. You can read and reuse the website's source code (opens another website) under the GNU Affero General Public Licence.",
     )
-    const source = wrapper.findAll('footer a').find((a) => a.text() === "the website's source code")
+    // It says it leaves the site, as the public footer's does (A26).
+    const source = wrapper
+      .findAll('footer a')
+      .find((a) => a.text() === "the website's source code (opens another website)")
     expect(source?.attributes('href')).toBe(SOURCE_CODE_URL)
     expect(SOURCE_CODE_URL).toBe('https://github.com/Kinmeet/platform')
   })
@@ -121,10 +128,21 @@ describe('the admin layout', () => {
       '/admin/passkey',
     ])
     // Say hello, applications and safeguarding are areas of their own; there is no forms entry.
-    expect(menu.text()).toContain('Messages')
+    expect(menu.text()).toContain('Inbox')
     expect(menu.text()).toContain('People and groups')
     expect(menu.text()).not.toContain('Safeguarding')
     expect(menu.find('a[href="/admin/forms"]').exists()).toBe(false)
+  })
+
+  it('leaves out setting up a passkey for someone who already has one (D33)', async () => {
+    permissions = ['people.read']
+    setUpPasskey = false
+    const wrapper = await mountLayout()
+    await vi.waitFor(() => expect(wrapper.text()).toContain('People and groups'))
+    const menu = wrapper.get('nav[aria-label="Admin areas"]')
+    expect(menu.find('a[href="/admin/passkey"]').exists()).toBe(false)
+    // With nothing else in it, the Sign-in group goes too.
+    expect(menu.text()).not.toContain('Sign-in')
   })
 
   it('lists volunteer roles under Website for someone who may edit them (ADR-0020)', async () => {

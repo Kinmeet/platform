@@ -307,12 +307,12 @@ describe('the apps page', () => {
   it('asks before removing an app', async () => {
     const page = await mount()
     await openApp(page)
-    button(panel()!, 'Remove this app').click()
+    button(panel()!, 'Delete this app').click()
     await flushPromises()
-    expect(panel()!.textContent).toContain('Remove Sample Mail for good?')
+    expect(panel()!.textContent).toContain('Delete Sample Mail for good?')
     expect(writes).toEqual([])
-    button(panel()!, 'Remove it').click()
-    await vi.waitFor(() => expect(page.text()).toContain('Sample Mail has been removed.'))
+    button(panel()!, 'Delete it').click()
+    await vi.waitFor(() => expect(page.text()).toContain('Sample Mail has been deleted.'))
     expect(writes.map((w) => w.path)).toEqual(['remove'])
     // No row left to go back to, so focus goes to the way to register one.
     expect(document.activeElement?.id).toBe('apps-register')

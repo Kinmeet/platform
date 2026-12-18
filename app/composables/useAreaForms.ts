@@ -13,6 +13,10 @@ export interface AreaForm {
   waiting: number
   /** When the oldest waiting one arrived (Unix seconds), or `null` when none waits. */
   oldestWaitingAt: number | null
+  /** Of those kept, the ones nobody has replied to yet (D31). */
+  unreplied: number
+  /** When the oldest unreplied one arrived (Unix seconds, a day only), or `null` when none. */
+  oldestUnrepliedAt: number | null
 }
 
 /**

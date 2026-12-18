@@ -215,3 +215,19 @@
 .draft-notice {
   margin: var(--space-4) var(--gutter-wide) 0;
 }
+
+/* The icon on a link that leaves the site (ExternalLinkCue.vue, A26): a little smaller than the
+   text and set on its line, with a small gap when the link runs in a sentence. In the footer's
+   flex link the gap comes from the link instead. */
+.external-link-cue {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-start: 0.25em;
+  vertical-align: -0.05em;
+  flex: none;
+}
+
+.site-footer__source .external-link-cue {
+  margin-inline-start: 0;
+}

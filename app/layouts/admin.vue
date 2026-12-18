@@ -21,6 +21,8 @@ const { data: me } = useFetch<{
   name: string
   permissions: string[]
   safeguardingUnopened?: number | 'unknown' | null
+  /** Whether setting up a passkey is still to do for this person (D33). */
+  setUpPasskey?: boolean
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 const can = (permission: string) => me.value?.permissions?.includes(permission) ?? false
 
@@ -131,8 +133,10 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
 
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
-  signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
-  groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
+  // Only while there is a passkey to set up: never to someone who already has one (D33).
+  if (me.value?.setUpPasskey) signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
+  if (signIn.length)
+    groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
   return groups
 })
 
@@ -181,7 +185,7 @@ const refused = ref(route.query.sign_out === 'refused')
 useHead({
   titleTemplate: (page) => {
     const site = t('site.name')
-    const titled = page ? t('site.title_pattern', { page, site }) : site
+    const titled = siteTitle(page, site, (title) => t('site.title_pattern', { page: title, site }))
     if (!refused.value) return titled
     return t('site.title_pattern', { page: t('admin.bar.sign_out_failed_title'), site: titled })
   },
@@ -374,7 +378,7 @@ function onMenuCloseAutoFocus(event: Event) {
           </nav>
           <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
             <template #link>
-              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}<ExternalLinkCue /></a>
             </template>
           </i18n-t>
         </footer>
