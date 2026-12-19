@@ -129,7 +129,7 @@ test('the list shows open items, filters by status in the address, and passes th
   await expect(page.getByText(/What the board sees for October to December 2026/)).toBeVisible()
   await expectNoAxeFailures(page)
 
-  await page.getByRole('button', { name: 'Closed (1)' }).click()
+  await page.getByRole('button', { name: '1 Closed', exact: true }).click()
   await expect(page).toHaveURL(/show=closed/)
   await expect(page.getByRole('row')).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Open item 1' })).toBeVisible()

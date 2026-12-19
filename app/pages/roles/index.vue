@@ -4,9 +4,10 @@
 // page's, so the two say the same thing.
 const { t } = useI18n()
 
-useHead({
+usePageHead({
   title: () => t('home.roles.title'),
-  meta: [{ name: 'description', content: () => t('home.roles.lede') }],
+  // Its own words, which make sense alone in a link preview (A24).
+  description: () => t('roles_page.description'),
 })
 </script>
 

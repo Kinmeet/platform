@@ -41,9 +41,9 @@ const rows = (Object.keys(purposes) as PurposeId[]).map((id) => {
 // The notice link waits for its page, like the footer's.
 const privacyLink = hasPage(privacyPage.path)
 
-useHead({
+usePageHead({
   title: () => t('data_page.page_title'),
-  meta: [{ name: 'description', content: () => t('data_page.intro') }],
+  description: () => t('data_page.intro'),
 })
 </script>
 

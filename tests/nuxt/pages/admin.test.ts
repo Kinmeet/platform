@@ -12,6 +12,8 @@ import AdminHome from '../../../app/pages/admin/index.vue'
 // permission; the sidebar is the way into every other area. Made-up data only.
 let unopened: number | 'unknown' | null
 let permissions: string[]
+/** Whether the person still has a passkey to set up (D33). */
+let setUpPasskey: boolean
 /** How many times the counts were asked for, and whether the forms list fails. */
 let countRequests = 0
 let formsFail = false
@@ -27,6 +29,7 @@ beforeEach(() => {
   clearNuxtData('admin:reviews')
   unopened = null
   permissions = ['submissions.read']
+  setUpPasskey = true
   countRequests = 0
   formsFail = false
   reviewsFail = false
@@ -38,7 +41,12 @@ beforeEach(() => {
 
 registerEndpoint('/api/admin/me', {
   method: 'GET',
-  handler: defineEventHandler(() => ({ ok: true, permissions, safeguardingUnopened: unopened })),
+  handler: defineEventHandler(() => ({
+    ok: true,
+    permissions,
+    safeguardingUnopened: unopened,
+    setUpPasskey,
+  })),
 })
 // Counts only: two made-up forms, one in each area, and two reviews, one of them done.
 registerEndpoint('/api/admin/f', {
@@ -62,6 +70,8 @@ registerEndpoint('/api/admin/f', {
           kept: 4,
           waiting: 4,
           oldestWaitingAt: daysAgo(2),
+          unreplied: 3,
+          oldestUnrepliedAt: daysAgo(5),
         },
         {
           id: 'a',
@@ -116,7 +126,8 @@ describe('the admin home', () => {
       '/admin/applications',
       '/admin/forms/reviews',
       '/admin/hello',
-      '/admin/applications',
+      // The quick action opens the panel to open applications, not just the list (D16).
+      '/admin/applications?open=1',
       '/admin/passkey',
     ])
     // Each number says what it counts and, when something waits, how long the oldest has.
@@ -127,12 +138,12 @@ describe('the admin home', () => {
     expect(linkTo(page, '/admin/forms/reviews')).toMatch(
       /^Reviews\s*1\s*Waiting for your vote or marks\s*Oldest waiting 1 day$/,
     )
-    // Messages kept are for reference, so they never stand out as something to do.
+    // Say hello counts the messages waiting for a reply, not the ones kept (D31).
     expect(linkTo(page, '/admin/hello')).toMatch(
-      /^Say hello\s*4\s*Messages kept\s*Deleted automatically after the set time$/,
+      /^Say hello\s*3\s*Waiting for a reply\s*Oldest waiting 5 days$/,
     )
     const hello = page.findAll('a').find((a) => a.attributes('href') === '/admin/hello')
-    expect(hello?.classes()).not.toContain('admin-tile--urgent')
+    expect(hello?.classes()).toContain('admin-tile--urgent')
     const waiting = page.findAll('a').find((a) => a.attributes('href') === '/admin/forms/reviews')
     expect(waiting?.classes()).toContain('admin-tile--urgent')
     // The other areas are not listed again: the sidebar has them.
@@ -152,6 +163,16 @@ describe('the admin home', () => {
     )
     const tile = page.findAll('a').find((a) => a.attributes('href') === '/admin/forms/reviews')
     expect(tile?.classes()).not.toContain('admin-tile--urgent')
+    page.unmount()
+  })
+
+  it('offers setting up a passkey only to someone who has none yet (D33)', async () => {
+    permissions = []
+    setUpPasskey = false
+    const page = await mountSuspended(AdminHome)
+    await flushPromises()
+    expect(hrefs(page)).toEqual([])
+    expect(page.text()).not.toContain('Set up a passkey')
     page.unmount()
   })
 
@@ -183,12 +204,13 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual([
       '/admin/people/new',
-      '/admin/groups',
+      // Straight to the form for a new group, not the list (D16).
+      '/admin/groups?new=1',
       '/admin/directory',
       '/admin/passkey',
     ])
     expect(linkTo(page, '/admin/people/new')).toBe('Add a person')
-    expect(linkTo(page, '/admin/groups')).toBe('Create a group')
+    expect(linkTo(page, '/admin/groups?new=1')).toBe('Add a group')
     expect(linkTo(page, '/admin/directory')).toBe('Find a volunteer')
     page.unmount()
   })
@@ -200,7 +222,7 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual(['/admin/directory', '/admin/passkey'])
     expect(page.text()).not.toContain('Add a person')
-    expect(page.text()).not.toContain('Create a group')
+    expect(page.text()).not.toContain('Add a group')
     // Nor any band or tile: those follow their own permissions (Ezra, #388).
     expect(page.find('section.admin-band').exists()).toBe(false)
     expect(page.findAll('.admin-tile')).toHaveLength(0)
@@ -213,6 +235,8 @@ describe('the admin home', () => {
     await flushPromises()
     expect(hrefs(page)).toEqual(['/admin/passkey'])
     expect(page.text()).toContain("There's nothing here for your role yet.")
+    // Not beside the line it would contradict (D17).
+    expect(page.text()).not.toContain('Every other area is in the menu.')
     page.unmount()
   })
 

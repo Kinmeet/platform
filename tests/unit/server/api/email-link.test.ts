@@ -22,6 +22,7 @@ import {
 import { grantRoleToPerson } from '../../../../server/identity/roles'
 import { identityStoreFromEnv, type IdentityStore } from '../../../../server/identity/store'
 import { sha256Hex } from '../../../../server/utils/auth/crypto'
+import { EMAIL_LINK_MINUTES } from '../../../../shared/identity/email-links'
 import {
   OWN_EMAIL_SESSION_SECONDS,
   SESSION_COOKIE,
@@ -440,6 +441,24 @@ describe('asking for a link', () => {
     expect((await call('/api/auth/email-link/request', { body: { address: 7 } })).status).toBe(400)
     expect(sender.sent).toHaveLength(0)
   })
+
+  // The page catches these before sending; the server refuses the same, by format alone.
+  it('refuses something not shaped like an address, whatever accounts there are', async () => {
+    await helper()
+    for (const address of [
+      'test.helper',
+      '@example.com',
+      'test.helper@',
+      'a@b@example.com',
+      'test helper@example.com',
+    ]) {
+      const response = await ask(address)
+      expect(response.status).toBe(400)
+      expect(((await response.json()) as { error?: string }).error).toBe('bad_request')
+    }
+    expect(sender.sent).toHaveLength(0)
+    expect(await linkRows()).toEqual([])
+  })
 })
 
 describe('signing in with a link', () => {
@@ -726,8 +745,13 @@ describe('the mailer', () => {
     const message = signInLinkMessage('https://preview.kinmeet.org.uk/sign-in-link#token')
     for (const value of Object.values(messages.email.signInLink)) {
       expect(value.trim().length).toBeGreaterThan(0)
-      expect(message.text.includes(value) || message.subject === value).toBe(true)
+      // How long the link works is filled in from the setting, so no placeholder is left.
+      const sent = value.replace('{minutes}', String(EMAIL_LINK_MINUTES))
+      expect(message.text.includes(sent) || message.subject === sent).toBe(true)
     }
+    expect(message.text).toContain(`It works once, for ${EMAIL_LINK_MINUTES} minutes.`)
+    expect(EMAIL_LINK_SECONDS).toBe(EMAIL_LINK_MINUTES * 60)
+    expect(message.text).not.toMatch(/[{}]/)
     expect(message.text).not.toMatch(/<[a-z]/i)
     expect(message.text.match(/https:\/\/\S+/g)).toEqual([
       'https://preview.kinmeet.org.uk/sign-in-link#token',

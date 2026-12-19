@@ -22,6 +22,7 @@
  *   mailer with a buffer of their own.
  */
 import messages from '../../../i18n/locales/en-GB.json'
+import { EMAIL_LINK_MINUTES } from '../../../shared/identity/email-links'
 
 /** What a Cloudflare `send_email` binding takes (Email Sending Workers API). */
 export interface OutgoingEmail {
@@ -68,7 +69,15 @@ export function signInLinkMessage(link: string): { subject: string; text: string
   const copy = messages.email.signInLink
   return {
     subject: copy.subject,
-    text: [copy.greeting, copy.intro, link, copy.expiry, copy.ignore, copy.noReply].join('\n\n'),
+    text: [
+      copy.greeting,
+      copy.intro,
+      link,
+      // How long it works comes from the setting itself, never written into the copy.
+      copy.expiry.replace('{minutes}', String(EMAIL_LINK_MINUTES)),
+      copy.ignore,
+      copy.noReply,
+    ].join('\n\n'),
   }
 }
 

@@ -27,9 +27,10 @@ import type { Person } from '../db/schema/identity'
 import { randomToken, sha256Hex } from '../utils/auth/crypto'
 import { canSignIn, findPersonByAddress, getPerson } from './people'
 import { IdentityError, type IdentityStore } from './store'
+import { EMAIL_LINK_SECONDS } from '../../shared/identity/email-links'
 
-/** How long a link works: 15 minutes (ADR-0016). */
-export const EMAIL_LINK_SECONDS = 15 * 60
+/** How long a link works: 15 minutes (ADR-0016), shared with the page and the email's copy. */
+export { EMAIL_LINK_SECONDS }
 /** How long a row is kept, and the window the per-person limit counts over. */
 export const EMAIL_LINK_KEEP_SECONDS = 60 * 60
 /** Links one person can be sent in that hour. */

@@ -173,11 +173,14 @@
   text-align: start;
   font-weight: var(--weight-bold);
 }
+/* Tabular figures, so numbers and dates line up down a column rather than jittering (D10). */
 .forms-responses__number {
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .forms-responses__when {
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .forms-responses__read {
   text-align: end;

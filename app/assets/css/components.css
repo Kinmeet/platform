@@ -23,10 +23,14 @@
     box-shadow var(--press-duration);
 }
 
-.button:hover {
-  color: var(--colour-bark);
-  transform: translate(2px, 2px);
-  box-shadow: var(--shadow-button-pressed);
+/* Only where something can hover: after a tap on a phone, :hover sticks and the button would
+   look pressed until the next tap elsewhere. */
+@media (hover: hover) {
+  .button:hover {
+    color: var(--colour-bark);
+    transform: translate(2px, 2px);
+    box-shadow: var(--shadow-button-pressed);
+  }
 }
 
 .button:active {
@@ -203,4 +207,27 @@
   --colour-focus: var(--colour-bark);
 
   color: var(--colour-text);
+}
+
+/* The draft notice (DraftNotice.vue) sits in the page's own column, inside the same side margin
+   as the content under it, rather than running edge to edge on a phone. Its width is the
+   w-auto utility, since Nuxt UI's own w-full would beat a width here. */
+.draft-notice {
+  margin: var(--space-4) var(--gutter-wide) 0;
+}
+
+/* The icon on a link that leaves the site (ExternalLinkCue.vue, A26): a little smaller than the
+   text and set on its line, with a small gap when the link runs in a sentence. In the footer's
+   flex link the gap comes from the link instead. */
+.external-link-cue {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-start: 0.25em;
+  vertical-align: -0.05em;
+  flex: none;
+}
+
+.site-footer__source .external-link-cue {
+  margin-inline-start: 0;
 }

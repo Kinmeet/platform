@@ -274,15 +274,14 @@ const numberOf = (value: unknown) => (typeof value === 'number' ? value : undefi
               })
             "
           />
-          <UInput
+          <!-- Day, month and year in the site's own field, never the browser's picker (B27). -->
+          <FormsDateInput
             v-if="!isToday(asComparison(part))"
-            type="date"
             :model-value="String(one(asComparison(part))?.value ?? '')"
             size="sm"
             :aria-label="t('forms.builder.logic.value')"
-            @update:model-value="
-              setPart(i, { ...asComparison(part), right: { value: String($event) } })
-            "
+            :name="t('forms.builder.logic.value')"
+            @update:model-value="setPart(i, { ...asComparison(part), right: { value: $event } })"
           />
         </template>
         <UInput

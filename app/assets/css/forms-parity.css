@@ -490,3 +490,28 @@
     display: flex;
   }
 }
+
+/* Where to go instead when a form is closed or full (B31): a short list of links. */
+.forms-next-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-weight: var(--weight-regular);
+}
+
+.forms-next-steps ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+
+/* "Entry 2 removed" with Undo beside it, above "Add another" (B29). The status line stays in the
+   page while empty, so screen readers announce what it then says. */
+.forms-fill__removed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}

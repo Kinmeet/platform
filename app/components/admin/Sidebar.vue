@@ -14,18 +14,14 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const route = useRoute()
 
 // Narrowed to icons, each link still says its name to a screen reader, and on hover or focus in a
 // tooltip, so it is drawn here rather than by the menu, which hides the words (Robin, #372).
 const iconGroups = computed(() =>
   props.navigation.map((group) => group.filter((item) => item.type !== 'label' && item.to)),
 )
-function isCurrent(item: NavigationMenuItem) {
-  if (item.active !== undefined) return item.active
-  const to = String(item.to)
-  return item.exact ? route.path === to : route.path === to || route.path.startsWith(`${to}/`)
-}
+// The layout marks each entry's `active` by one rule, so both sidebars agree.
+const isCurrent = (item: NavigationMenuItem) => item.active === true
 </script>
 
 <template>
@@ -109,14 +105,19 @@ function isCurrent(item: NavigationMenuItem) {
     <div class="shrink-0 border-t border-default py-3" :class="collapsed ? 'px-3' : 'px-4'">
       <!-- A plain way back to the public site; the wordmark above goes there too, but few people
            read a logo as a link (the founder, #398). Narrowed, it is drawn like the menu's icon
-           links, with its name in a tooltip and for screen readers. -->
+           links, with its name in a tooltip and for screen readers. Wide, it is at least 24px tall, a
+           target easy to hit (WCAG 2.5.8). -->
       <UTooltip v-if="collapsed" :text="t('admin.shell.site_link')" :content="{ side: 'right' }">
         <NuxtLink to="/" class="admin-sidebar__icon-link">
           <UIcon name="i-lucide-house" class="size-5" aria-hidden="true" />
           <span class="sr-only">{{ t('admin.shell.site_link') }}</span>
         </NuxtLink>
       </UTooltip>
-      <NuxtLink v-else to="/" class="admin-sidebar__site inline-flex items-center gap-2 text-sm">
+      <NuxtLink
+        v-else
+        to="/"
+        class="admin-sidebar__site inline-flex min-h-6 items-center gap-2 text-sm"
+      >
         <UIcon name="i-lucide-house" class="size-4 shrink-0" aria-hidden="true" />
         {{ t('admin.shell.site_link') }}
       </NuxtLink>

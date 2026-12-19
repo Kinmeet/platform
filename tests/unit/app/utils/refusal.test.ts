@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import messages from '../../../../i18n/locales/en-GB.json'
-import { isSignedOut, refusalMessage, signInAgainLink } from '../../../../app/utils/refusal'
+import {
+  canTryAgain,
+  isSignedOut,
+  refusalMessage,
+  signInAgainLink,
+} from '../../../../app/utils/refusal'
 
 // The shared lookup for admin refusal codes (APP-03, #207), against the real messages, so a
 // missing key shows up here and not as a raw key on an admin screen.
@@ -64,5 +69,20 @@ describe('signInAgainLink', () => {
     expect(signInAgainLink('/admin/forms/sample-id')).toBe(
       '/api/auth/sign-in?next=%2Fadmin%2Fforms%2Fsample-id',
     )
+  })
+})
+
+// Whether a page that didn't load offers Try again (D6): only where asking again could help.
+describe('canTryAgain', () => {
+  it('offers it for a failure that may pass, or none at all', () => {
+    for (const code of ['failed', 'sign_in_unavailable', 'changed', null, undefined]) {
+      expect(canTryAgain(code), String(code)).toBe(true)
+    }
+  })
+
+  it('never offers it where each refusal has its own way on', () => {
+    for (const code of ['signed_out', 'forbidden', 'not_found', 'step_up_required']) {
+      expect(canTryAgain(code), code).toBe(false)
+    }
   })
 })

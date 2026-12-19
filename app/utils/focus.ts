@@ -16,3 +16,18 @@ export async function focusFirst(...ids: (string | undefined | null)[]): Promise
   }
   return false
 }
+
+/**
+ * After moving to another page in the browser: puts focus on the new page's heading, so a screen
+ * reader reads where the person now is and the next Tab starts in the page (WCAG 2.4.3, Robin,
+ * #372). The heading is made focusable from script only (tabindex -1), and focus.css draws no
+ * ring for that. With no heading, focus goes to main. A page that has already put focus somewhere
+ * inside itself keeps it. Used by the admin layout and, for the other pages, route-focus.client.ts.
+ */
+export function focusPage() {
+  const main = document.getElementById('main')
+  if (!main || main.contains(document.activeElement)) return
+  const heading = main.querySelector<HTMLElement>('h1')
+  if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
+  ;(heading ?? main).focus({ preventScroll: true })
+}

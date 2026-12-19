@@ -59,21 +59,16 @@ const { data, error, status, refresh } = useFetch<Loaded>('/api/admin/hello', {
   key: 'admin:hello',
   query: computed(() => ({ show: show.value, ...(asked.value ? { form: asked.value } : {}) })),
 })
-const loading = computed(() => status.value === 'pending' && !data.value)
+const loading = computed(() => isLoading(status.value, data.value))
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 const overview = computed(() => data.value?.overview ?? null)
 const form = computed(() => data.value?.forms.find((f) => f.id === data.value?.form) ?? null)
 const others = computed(() => data.value?.forms.filter((f) => f.id !== data.value?.form) ?? [])
 const address = (slug: string) => `/f/${slug}`
 
-const dateOnly = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/London' })
-const shortDate = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  timeZone: 'Europe/London',
-})
-const date = (seconds: number) => dateOnly.format(new Date(seconds * 1000))
-const short = (seconds: number) => shortDate.format(new Date(seconds * 1000))
+// Days in full in a sentence or tile, and short, year included, in the list's rows (D10).
+const date = adminLongDay
+const short = adminDay
 // Whole days since, counted when the list was loaded.
 const now = ref(Math.floor(Date.now() / 1000))
 watch(data, () => (now.value = Math.floor(Date.now() / 1000)))
@@ -98,7 +93,16 @@ const tabCount = (s: Show) => {
   if (!o) return 0
   return s === 'waiting' ? o.waiting : s === 'replied' ? o.kept - o.waiting : o.kept
 }
-const tabLink = (s: Show) => ({ query: { ...route.query, show: s, message: undefined } })
+// The one "show only…" style of the admin lists (D30), as links: each choice is its own address,
+// so Back returns to the list shown before and a choice can open in a new tab.
+const showOptions = computed(() =>
+  SHOWS.map((s) => ({
+    value: s,
+    label: t(`admin.areas.hello.tabs.${s}`),
+    count: tabCount(s),
+    to: { query: { ...route.query, show: s, message: undefined } },
+  })),
+)
 const nameOf = (m: HelloMessage) => m.callName ?? t('admin.areas.hello.unnamed')
 
 // The conversation open beside the list, named in the address so a reload keeps it open.
@@ -262,18 +266,12 @@ async function toggle() {
         <h2 id="hello-messages-heading" tabindex="-1">
           {{ t('admin.areas.hello.messages_heading') }}
         </h2>
-        <nav :aria-label="t('admin.areas.hello.show')" class="hello-tabs">
-          <NuxtLink
-            v-for="s in SHOWS"
-            :key="s"
-            :to="tabLink(s)"
-            class="hello-tab"
-            :aria-current="show === s ? 'page' : undefined"
-          >
-            {{ t(`admin.areas.hello.tabs.${s}`) }}
-            <span class="hello-tab__count">{{ tabCount(s) }}</span>
-          </NuxtLink>
-        </nav>
+        <AdminShowOnly
+          class="hello-tabs"
+          :label="t('admin.areas.hello.show')"
+          :options="showOptions"
+          :model-value="show"
+        />
 
         <div id="hello-messages" tabindex="-1" class="hello-list">
           <div v-if="overview.messages.length === 0" class="hello-empty">
@@ -464,44 +462,7 @@ async function toggle() {
 }
 
 .hello-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
   margin-top: var(--space-4);
-}
-.hello-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--target-min);
-  padding: 0 var(--space-4);
-  border: var(--border-thin);
-  border-color: var(--colour-rule);
-  border-radius: var(--radius-pill);
-  background: var(--colour-elevated);
-  color: var(--colour-text);
-  font-family: var(--font-display);
-  font-weight: var(--weight-display);
-  text-decoration: none;
-}
-.hello-tab:hover {
-  border-color: var(--colour-outline);
-  color: var(--colour-text);
-}
-.hello-tab[aria-current='page'] {
-  border-color: var(--colour-outline);
-  background: var(--colour-bark);
-  color: var(--colour-cream);
-}
-.hello-tab__count {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--colour-sand);
-  color: var(--colour-text);
-  font-variant-numeric: tabular-nums;
-}
-.hello-tab[aria-current='page'] .hello-tab__count {
-  background: var(--colour-meadow-light);
 }
 
 .hello-list {

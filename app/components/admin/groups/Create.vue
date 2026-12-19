@@ -6,12 +6,14 @@ import type { GroupOverview } from '~/utils/groups-admin'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{ groups: GroupOverview[] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const kind = ref<'local_group' | 'team'>('local_group')
 const name = ref('')
 const slug = ref('')
 const slugTouched = ref(false)
+// The short name shows as a line until someone asks to change it, or the server refuses it (E4).
+const slugEditing = ref(false)
 const parentId = ref<string | undefined>(undefined)
 const busy = ref(false)
 const said = ref<string | null>(null)
@@ -23,12 +25,20 @@ watch(open, (now) => {
   name.value = ''
   slug.value = ''
   slugTouched.value = false
+  slugEditing.value = false
   parentId.value = undefined
   said.value = null
 })
 watch(name, (value) => {
   if (!slugTouched.value) slug.value = slugFrom(value)
 })
+// A refused short name is said on its own box, so the reason is read with the field that fixes it.
+const slugRefusal = computed(() => (said.value?.startsWith('group_slug_') ? said.value : null))
+const slugLine = computed(() =>
+  slug.value
+    ? t('admin.groups.slug_line', { slug: slug.value })
+    : t('admin.groups.slug_line_empty'),
+)
 const kinds = computed(() =>
   (['local_group', 'team'] as const).map((value) => ({
     value,
@@ -69,6 +79,11 @@ async function create() {
     await navigateTo({ path: `/admin/groups/${made.id}`, query: { new: '1' } })
   } catch (failure) {
     said.value = refusalOf(failure) ?? 'failed'
+    // A short name that is taken or can't be used is fixed in its own box.
+    if (slugRefusal.value) {
+      slugEditing.value = true
+      await focusFirst('group-new-slug')
+    }
   } finally {
     busy.value = false
   }
@@ -101,21 +116,18 @@ async function create() {
         >
           <UInput v-model="name" autocomplete="off" maxlength="80" class="w-full" />
         </UFormField>
-        <UFormField
+        <AdminSlugField
+          id="group-new-slug"
+          v-model="slug"
+          v-model:editing="slugEditing"
           :label="t('admin.groups.slug')"
           :help="t('admin.groups.slug_help')"
-          name="slug"
-          required
-        >
-          <UInput
-            v-model.trim="slug"
-            autocomplete="off"
-            spellcheck="false"
-            maxlength="40"
-            class="w-full"
-            @input="slugTouched = true"
-          />
-        </UFormField>
+          :line="slugLine"
+          :change-label="t('admin.groups.slug_change')"
+          :error="slugRefusal ? peopleRefusal(slugRefusal, { t, te }) : undefined"
+          :maxlength="40"
+          @touched="slugTouched = true"
+        />
         <UFormField v-if="teams.length" :label="t('admin.groups.parent_optional')" name="parent">
           <USelect
             v-model="parentId"
@@ -125,7 +137,7 @@ async function create() {
           />
         </UFormField>
         <div role="status" aria-live="polite">
-          <AdminPeopleRefusal v-if="said" :code="said" />
+          <AdminPeopleRefusal v-if="said && !slugRefusal" :code="said" />
         </div>
         <div class="flex flex-wrap gap-3">
           <UButton

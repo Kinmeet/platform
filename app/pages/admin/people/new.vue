@@ -23,6 +23,11 @@ function close() {
 const kind = ref<'managed' | 'own_email'>('managed')
 const callName = ref('')
 const mailbox = ref('')
+// The mailbox follows the name until someone edits it (E3), like a group's short name.
+const mailboxTouched = ref(false)
+watch(callName, (value) => {
+  if (!mailboxTouched.value) mailbox.value = mailboxFrom(value)
+})
 const address = ref('')
 const busy = ref(false)
 const problem = ref<string | null>(null)
@@ -30,6 +35,8 @@ const added = ref<{
   id: string
   name: string
   link: { url: string; expiresAt: number } | null
+  /** Set once the link has been shown and put away with Done. */
+  linkGiven?: boolean
 } | null>(null)
 const result = useTemplateRef<HTMLElement>('result')
 
@@ -87,6 +94,7 @@ async function add() {
     added.value = { id: reply.id, name: callName.value.trim(), link: reply.link }
     callName.value = ''
     mailbox.value = ''
+    mailboxTouched.value = false
     address.value = ''
     refreshNuxtData('admin:people')
     await nextTick()
@@ -101,6 +109,16 @@ async function add() {
 function another() {
   added.value = null
 }
+
+// While the new passkey link is on screen the panel stays open: Escape, a click outside or the
+// close button would lose the link for good, so only Done puts it away (D25). The ways on (their
+// page, another person) wait until then too.
+const showingLink = computed(() => Boolean(added.value?.link))
+async function linkDone() {
+  if (added.value) added.value = { ...added.value, link: null, linkGiven: true }
+  await nextTick()
+  result.value?.focus()
+}
 </script>
 
 <template>
@@ -109,13 +127,15 @@ function another() {
     side="right"
     :title="t('admin.people.new.title')"
     :description="t('admin.people.new.lead')"
+    :dismissible="!showingLink"
+    :close="!showingLink"
     :ui="{
       content: 'max-w-xl bg-(--colour-cream)',
       body: 'person-panel flex flex-col gap-6',
       title:
         'font-(family-name:--font-display) text-2xl leading-tight font-semibold text-(--colour-heading) pe-10',
     }"
-    @update:open="(value: boolean) => !value && close()"
+    @update:open="(value: boolean) => !value && !showingLink && close()"
   >
     <template #body>
       <div v-if="added" class="flex flex-col gap-5">
@@ -126,9 +146,10 @@ function another() {
           v-if="added.link"
           :url="added.link.url"
           :expires-at="added.link.expiresAt"
+          @done="linkDone"
         />
-        <p v-else>{{ t('admin.people.new.own_email_next') }}</p>
-        <p class="flex flex-wrap gap-3">
+        <p v-else-if="!added.linkGiven">{{ t('admin.people.new.own_email_next') }}</p>
+        <p v-if="!added.link" class="flex flex-wrap gap-3">
           <UButton
             :to="{ path: `/admin/people/${added.id}`, query: route.query }"
             :label="t('admin.people.new.open')"
@@ -166,6 +187,7 @@ function another() {
               maxlength="64"
               class="min-w-0 flex-1"
               :ui="{ base: 'rounded-e-none' }"
+              @input="mailboxTouched = true"
             />
             <span class="people-mailbox__domain" aria-hidden="true">@{{ domain }}</span>
           </div>

@@ -57,6 +57,7 @@ const PUBLIC_ROUTES = [
   'server/api/auth/email-link/sign-in.post.ts',
   // Passkey ceremonies (#232, ADR-0016): `definePasskeyRoute` caps the body and checks the origin,
   // the start routes are rate limited, and step-up and switch-over check the session themselves.
+  'server/api/auth/passkey/enrol/check.post.ts',
   'server/api/auth/passkey/enrol/finish.post.ts',
   'server/api/auth/passkey/enrol/start.post.ts',
   'server/api/auth/passkey/sign-in/finish.post.ts',

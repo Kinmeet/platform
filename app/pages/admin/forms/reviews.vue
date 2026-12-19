@@ -23,10 +23,8 @@ definePageMeta({ layout: 'admin' })
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-useHead({
-  title: () => t('forms.responses.queue.title'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
-})
+// The admin layout sets noindex for every admin page.
+useHead({ title: () => t('forms.responses.queue.title') })
 
 const { data, status, error, refresh } = useFetch<{ ok: true; reviews: Waiting[] }>(
   '/api/admin/f/reviews',
@@ -34,9 +32,7 @@ const { data, status, error, refresh } = useFetch<{ ok: true; reviews: Waiting[]
 )
 const refusal = computed(() => (error.value ? refusalOf(error.value) : null))
 const all = computed(() => data.value?.reviews ?? [])
-const loading = computed(
-  () => (status.value === 'pending' || status.value === 'idle') && !data.value,
-)
+const loading = computed(() => isLoading(status.value, data.value))
 
 /** The tab and the form filter, read from and written to the address. */
 type Show = 'waiting' | 'done'
@@ -83,15 +79,7 @@ const rows = computed(() =>
 /** The server sends the oldest first, so the first waiting row is the one to start with. */
 const oldest = computed(() => waiting.value[0] ?? null)
 
-const when = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Europe/London',
-})
-const at = (seconds: number) => when.format(new Date(seconds * 1000))
+const at = adminWhen
 // Read once when the page opens: ages that drift by a day in a tab left open overnight are fine
 // here, and a reload brings them up to date.
 const now = Math.floor(Date.now() / 1000)
@@ -125,10 +113,20 @@ const badges = (r: Waiting) => [
 const OVERDUE_DAYS = 7
 
 /**
- * The chosen form: the selected tint and a thicker outline, so it never relies on the tint. Marked
- * important, as Nuxt UI's outline button sets its own white background.
+ * The form filter in the one "show only…" style of the admin lists (D30), counting the reviews in
+ * the tab shown. Every form is the empty value, as the address leaves it out.
  */
-const CHIP_ON = '!bg-(--colour-selected) inset-ring-2 inset-ring-(--colour-outline)'
+const formOptions = computed(() => {
+  const inTab = show.value === 'done' ? done.value : waiting.value
+  return [
+    { value: '', label: t('forms.responses.queue.all_forms'), count: inTab.length },
+    ...forms.value.map((form) => ({
+      value: form.formId,
+      label: form.title,
+      count: inTab.filter((r) => r.formId === form.formId).length,
+    })),
+  ]
+})
 
 const link = (r: Waiting) =>
   `/admin/forms/${encodeURIComponent(r.formId)}/responses?response=${encodeURIComponent(r.responseId)}`
@@ -150,7 +148,7 @@ const link = (r: Waiting) =>
     </div>
 
     <div v-if="loading" class="space-y-3">
-      <span class="sr-only" role="status">{{ t('forms.fill.loading') }}</span>
+      <span class="sr-only" role="status">{{ t('forms.responses.queue.loading') }}</span>
       <USkeleton class="h-10 w-80 max-w-full" />
       <USkeleton class="h-64 w-full rounded-(--radius-note)" />
     </div>
@@ -158,9 +156,17 @@ const link = (r: Waiting) =>
       v-else-if="error"
       color="error"
       variant="subtle"
-      :title="t(`forms.builder.refusals.${refusal === 'forbidden' ? 'forbidden' : 'failed'}`)"
+      :title="
+        t(
+          `forms.builder.refusals.${refusal === 'forbidden' || refusal === 'signed_out' ? refusal : 'failed'}`,
+        )
+      "
     >
-      <template #actions>
+      <!-- Trying again can't help once the sign-in has ended: the way on is to sign in again. -->
+      <template v-if="isSignedOut(refusal)" #description>
+        <a :href="signInAgainLink(route.path)">{{ t('admin.sign_in_again') }}</a>
+      </template>
+      <template v-else #actions>
         <UButton :label="t('forms.fill.try_again')" variant="outline" @click="refresh()" />
       </template>
     </UAlert>
@@ -181,33 +187,14 @@ const link = (r: Waiting) =>
         }"
       >
         <template #rows>
-          <div
+          <AdminShowOnly
             v-if="forms.length > 1"
-            class="mt-4 flex flex-wrap gap-2"
-            role="group"
-            :aria-label="t('forms.responses.queue.filter')"
-          >
-            <UButton
-              size="sm"
-              variant="outline"
-              :aria-pressed="formFilter === null"
-              :icon="formFilter === null ? 'i-lucide-check' : undefined"
-              :class="{ [CHIP_ON]: formFilter === null }"
-              :label="t('forms.responses.queue.all_forms')"
-              @click="pickForm(null)"
-            />
-            <UButton
-              v-for="form in forms"
-              :key="form.formId"
-              size="sm"
-              variant="outline"
-              :aria-pressed="formFilter === form.formId"
-              :icon="formFilter === form.formId ? 'i-lucide-check' : undefined"
-              :class="{ [CHIP_ON]: formFilter === form.formId }"
-              :label="form.title"
-              @click="pickForm(form.formId)"
-            />
-          </div>
+            class="mt-4"
+            :label="t('forms.responses.queue.filter')"
+            :options="formOptions"
+            :model-value="formFilter ?? ''"
+            @update:model-value="(formId) => pickForm(formId || null)"
+          />
 
           <p v-if="rows.length === 0" class="mt-6 text-muted">
             {{

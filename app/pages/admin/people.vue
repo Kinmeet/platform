@@ -103,7 +103,7 @@ const inFilter = (person: Person, which: Filter) =>
 const shown = computed(() => searched.value.filter((person) => inFilter(person, filter.value)))
 const filters = computed(() =>
   (['all', ...peopleStatuses] as Filter[]).map((which) => ({
-    which,
+    value: which,
     label: t(`admin.people.filters.${which}`),
     count: searched.value.filter((person) => inFilter(person, which)).length,
   })),
@@ -140,7 +140,7 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
       />
     </div>
 
-    <p v-if="status === 'pending' && !data" role="status">{{ t('admin.people.loading') }}</p>
+    <p v-if="isLoading(status, data)" role="status">{{ t('admin.people.loading') }}</p>
     <div v-else-if="refusal" role="alert">
       <AdminPeopleRefusal :code="refusal" />
       <UButton
@@ -153,19 +153,13 @@ const addLink = computed(() => ({ path: '/admin/people/new', query: route.query 
     </div>
     <p v-else-if="(data?.people.length ?? 0) === 0">{{ t('admin.people.none') }}</p>
     <template v-else>
-      <div class="people-filters" role="group" :aria-label="t('admin.people.filter_label')">
-        <button
-          v-for="item in filters"
-          :key="item.which"
-          type="button"
-          class="people-filter"
-          :aria-pressed="filter === item.which"
-          @click="setQuery({ status: item.which === 'all' ? undefined : item.which })"
-        >
-          <span class="people-filter__count">{{ item.count }}</span>
-          <span>{{ item.label }}</span>
-        </button>
-      </div>
+      <AdminShowOnly
+        class="people-filters"
+        :label="t('admin.people.filter_label')"
+        :options="filters"
+        :model-value="filter"
+        @update:model-value="(which) => setQuery({ status: which === 'all' ? undefined : which })"
+      />
 
       <div class="flex flex-wrap items-center gap-3">
         <UInput

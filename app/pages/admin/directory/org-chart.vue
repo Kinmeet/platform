@@ -27,8 +27,16 @@ const personId = computed({
   get: () => queryText('person') || null,
   set: (value: string | null) => setQuery({ person: value ?? '' }),
 })
+// Typed into here and copied to the address; the address changing on its own (Back, Forward or a
+// link) comes back to the box, as on the directory (D9).
 const search = ref(queryText('q'))
 watch(search, (value) => setQuery({ q: value }))
+watch(
+  () => queryText('q'),
+  (value) => {
+    if (value !== search.value) search.value = value
+  },
+)
 const showSafeguarding = computed({
   get: () => queryText('safeguarding') === 'shown',
   set: (value: boolean) => setQuery({ safeguarding: value ? 'shown' : '' }),
@@ -102,7 +110,7 @@ provide(ORG_CHART, {
     <h1>{{ t('admin.org_chart.title') }}</h1>
     <p>{{ t('admin.org_chart.lead') }}</p>
 
-    <div v-if="status === 'pending' && !data" class="org-chart" role="status">
+    <div v-if="isLoading(status, data)" class="org-chart" role="status">
       <span class="sr-only">{{ t('admin.directory.loading') }}</span>
       <USkeleton class="h-24 w-full" />
       <USkeleton class="h-80 w-full" />
@@ -137,7 +145,7 @@ provide(ORG_CHART, {
           v-model="showSafeguarding"
           :aria-describedby="showSafeguarding ? 'safeguarding-note' : undefined"
           :label="t('admin.org_chart.safeguarding')"
-          size="lg"
+          size="xl"
           class="org-chart__switch"
         />
       </div>

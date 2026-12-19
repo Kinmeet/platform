@@ -4,7 +4,12 @@
 // sign-in that did not work lands here with `?problem=<code>`, and the page
 // says what happened and what to do. Every message is announced, and when
 // the button pressed is swapped out, focus moves to the next step.
-import { AFTER_CEREMONY, PasskeyFailure, passkeyAssertion } from '~/composables/usePasskey'
+import {
+  AFTER_CEREMONY,
+  PasskeyFailure,
+  TRY_AGAIN_CODES,
+  passkeyAssertion,
+} from '~/composables/usePasskey'
 
 const { t, te } = useI18n()
 const route = useRoute()
@@ -73,12 +78,17 @@ useHead({ title: () => t('signIn.title') })
     </div>
 
     <div id="passkey-announcement" role="alert" aria-live="assertive" tabindex="-1">
+      <!-- No passkey given, or cancelled: a nudge to try again, not an error. -->
       <UAlert
         v-if="failure"
-        color="error"
+        :color="TRY_AGAIN_CODES.has(failure) ? 'warning' : 'error'"
         variant="subtle"
-        icon="i-lucide-circle-alert"
-        :title="t(`passkey.problem.${failure}`)"
+        :icon="TRY_AGAIN_CODES.has(failure) ? 'i-lucide-info' : 'i-lucide-circle-alert'"
+        :title="
+          failure === 'no_passkey'
+            ? t('signIn.passkey.noPasskeyHere')
+            : t(`passkey.problem.${failure}`)
+        "
       />
       <UAlert
         v-if="recoveredNext"
@@ -100,7 +110,7 @@ useHead({ title: () => t('signIn.title') })
     />
     <template v-else>
       <section class="sign-in-method" aria-labelledby="passkey-heading">
-        <h2 id="passkey-heading" class="sr-only">{{ t('signIn.passkey.heading') }}</h2>
+        <h2 id="passkey-heading">{{ t('signIn.passkey.heading') }}</h2>
         <UButton
           id="passkey-button"
           block

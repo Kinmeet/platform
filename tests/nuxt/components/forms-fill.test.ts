@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 import FormsFill from '../../../app/components/forms/FormsFill.vue'
 import FormsFillQuestion from '../../../app/components/forms/FormsFillQuestion.vue'
-import type { Answers, Definition, Question, Value } from '../../../shared/forms/engine'
+import type { Answers, Definition, Item, Question, Value } from '../../../shared/forms/engine'
+import { check } from '../../../shared/forms/engine/validation'
 
 // The form as a person fills it in (ADR-0011, #173): the accessibility points from the review of
 // the public form page (Robin, #181). Made-up questions and answers only.
@@ -58,7 +59,7 @@ describe('a scale question', () => {
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent ?? '')
       .join(' ')
-    expect(error).toContain('Answer this question.')
+    expect(error).toContain('Choose an answer.')
   })
 
   it('gives the number chosen', async () => {
@@ -104,14 +105,14 @@ describe('the "Something else" box', () => {
     }
     const wrapper = await question({ question: choice, modelValue: 'other' })
     const label = wrapper.find('label[for$="-other"]')
-    expect(label.text()).toBe('Please tell us what')
+    expect(label.text()).toBe('Tell us what')
     const input = wrapper.find('input[aria-labelledby]')
     expect(input.attributes('placeholder')).toBeUndefined()
     const name = (input.attributes('aria-labelledby') ?? '')
       .split(' ')
       .map((id) => document.getElementById(id)?.textContent?.trim())
       .join(' ')
-    expect(name).toBe('Please tell us what Where did you hear about us?')
+    expect(name).toBe('Tell us what Where did you hear about us?')
   })
 })
 
@@ -164,10 +165,24 @@ describe('an address question', () => {
   }
 
   it('groups its parts under the question', async () => {
-    const wrapper = await question({ question: home })
+    const wrapper = await question({ question: home, required: true })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toBe('Group address')
     expect(group.findAll('input')).toHaveLength(5)
+  })
+
+  it('tells screen readers which parts a required address needs, and none for an optional one (B26)', async () => {
+    const required = await question({ question: home, required: true })
+    expect(required.findAll('input').map((i) => i.attributes('aria-required'))).toEqual([
+      'true',
+      undefined,
+      'true',
+      undefined,
+      'true',
+    ])
+    const optional = await question({ question: { ...home, required: false } })
+    for (const input of optional.findAll('input'))
+      expect(input.attributes('aria-required')).toBeUndefined()
   })
 
   it('gives each part its own id and name, with the error on each (#212)', async () => {
@@ -178,7 +193,13 @@ describe('an address question', () => {
     })
     expectOwnParts(
       wrapper.findAll('input').map((i) => i.element),
-      ['Address line 1', 'Address line 2', 'Town or city', 'County', 'Postcode'],
+      [
+        'Address line 1',
+        'Address line 2 (optional)',
+        'Town or city',
+        'County (optional)',
+        'Postcode',
+      ],
     )
   })
 
@@ -214,6 +235,22 @@ describe('an address question', () => {
   })
 })
 
+/** Types into each part of a date or time field in turn, as a person would with the keys. */
+async function typeParts(group: Element, parts: string[]) {
+  const segments = [...group.querySelectorAll<HTMLElement>('[data-slot="segment"]')].filter(
+    (el) => el.dataset.segment !== 'literal',
+  )
+  for (const [i, text] of parts.entries()) {
+    const segment = segments[i]!
+    segment.focus()
+    for (const key of text) {
+      segment.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await nextTick()
+    }
+  }
+  await flushPromises()
+}
+
 describe('a date and time question', () => {
   const when: Question = {
     kind: 'question',
@@ -224,6 +261,9 @@ describe('a date and time question', () => {
     required: true,
     dataClass: 'internal',
   }
+  const fields = (wrapper: { element: Element }) => [
+    ...wrapper.element.querySelectorAll<HTMLElement>('[role="group"]'),
+  ]
 
   it('is a group named by the question, with a date and a time of their own (#212)', async () => {
     const wrapper = await question({
@@ -233,23 +273,105 @@ describe('a date and time question', () => {
     })
     const group = wrapper.find('fieldset')
     expect(group.find('legend').text()).toBe('When is the meet?')
-    const inputs = group.findAll('input')
-    expect(inputs.map((i) => i.attributes('type'))).toEqual(['date', 'time'])
-    expectOwnParts(
-      inputs.map((i) => i.element),
-      ['Date', 'Time'],
-    )
+    // Each part is a group of its own (day, month, year; hours, minutes), with its own name, and
+    // the field's error and hint.
+    const parts = fields(wrapper)
+    expect(parts.map(nameOf)).toEqual(['Date', 'Time'])
+    for (const part of parts) {
+      expect(part.getAttribute('aria-invalid')).toBe('true')
+      expect(describedBy(part)).toContain('Answer this question.')
+    }
+    const ids = wrapper.findAll('input').map((i) => i.element.id)
+    expect(ids.every(Boolean)).toBe(true)
+    expect(new Set(ids).size).toBe(2)
     // The hint stays on the page beside the error, and both reach each part, so it is there
     // exactly when it is needed (Kit and Robin, #248).
     expect(wrapper.text()).toContain('A made-up hint.')
-    for (const input of inputs) expect(describedBy(input.element)).toContain('A made-up hint.')
+    for (const field of fields(wrapper)) expect(describedBy(field)).toContain('A made-up hint.')
+  })
+
+  it('never uses the browser’s own date or time picker (B27)', async () => {
+    const wrapper = await question({ question: when })
+    // Only Nuxt UI's hidden copies of the value, which no one sees or reaches.
+    for (const input of wrapper.findAll('input')) {
+      expect(input.attributes('aria-hidden')).toBe('true')
+      expect(input.attributes('tabindex')).toBe('-1')
+    }
+  })
+
+  it('asks for the day first, then the month, then the year, and the time on the 24-hour clock', async () => {
+    const wrapper = await question({ question: when })
+    const [date, time] = fields(wrapper)
+    const parts = (field: Element) =>
+      [...field.querySelectorAll<HTMLElement>('[data-slot="segment"]')]
+        .map((el) => el.dataset.segment)
+        .filter((part) => part !== 'literal')
+    expect(parts(date!)).toEqual(['day', 'month', 'year'])
+    expect(parts(time!)).toEqual(['hour', 'minute'])
+    // Each part says what it is, in the site's language.
+    expect(
+      [...date!.querySelectorAll('[data-slot="segment"][aria-label]')].map((el) =>
+        el.getAttribute('aria-label'),
+      ),
+    ).toEqual(['day', 'month', 'year'])
+  })
+
+  it('gives the error and hint to every part a person types in, not only the group (Robin, #435)', async () => {
+    const segments = (wrapper: { element: Element }) =>
+      [...wrapper.element.querySelectorAll<HTMLElement>('[role="spinbutton"]')].filter(
+        (el) => el.dataset.segment !== 'literal',
+      )
+    for (const type of ['datetime', 'date', 'time'] as const) {
+      const wrapper = await question({
+        question: { ...when, id: type, type, help: 'A made-up hint.' },
+        required: true,
+        issues: [{ rule: 'required' }],
+      })
+      const parts = segments(wrapper)
+      expect(parts.map((el) => el.dataset.segment)).toEqual(
+        {
+          datetime: ['day', 'month', 'year', 'hour', 'minute'],
+          date: ['day', 'month', 'year'],
+          time: ['hour', 'minute'],
+        }[type],
+      )
+      // ARIA allows no aria-required on a group, so only the parts say it (axe, aria-allowed-attr).
+      for (const group of fields(wrapper)) expect(group.hasAttribute('aria-required')).toBe(false)
+      const ids = (fields(wrapper)[0]!.getAttribute('aria-describedby') ?? '').split(' ')
+      const error = ids.find((id) =>
+        document.getElementById(id)?.textContent?.includes('Answer this question.'),
+      )
+      expect(error).toBeTruthy()
+      for (const part of parts) {
+        // Focus lands on the part, so the part is what a screen reader describes.
+        expect((part.getAttribute('aria-describedby') ?? '').split(' ')).toContain(error)
+        expect(describedBy(part)).toContain('A made-up hint.')
+        expect(part.getAttribute('aria-invalid')).toBe('true')
+        expect(part.getAttribute('aria-required')).toBe('true')
+      }
+
+      // Put right, the parts say so too.
+      await wrapper.setProps({ issues: [] })
+      await flushPromises()
+      for (const part of segments(wrapper)) {
+        expect(part.hasAttribute('aria-invalid')).toBe(false)
+        expect(describedBy(part)).toBe('A made-up hint.')
+      }
+    }
+  })
+
+  it('does not mark the parts of an optional date as required', async () => {
+    const wrapper = await question({ question: { ...when, required: false } })
+    const parts = [...wrapper.element.querySelectorAll('[role="spinbutton"]')]
+    expect(parts.length).toBeGreaterThan(0)
+    for (const part of parts) expect(part.hasAttribute('aria-required')).toBe(false)
   })
 
   it('ties the hint to each part when nothing is wrong', async () => {
     const wrapper = await question({ question: { ...when, help: 'A made-up hint.' } })
-    for (const input of wrapper.findAll('input')) {
-      expect(input.attributes('aria-invalid')).toBe('false')
-      expect(describedBy(input.element)).toBe('A made-up hint.')
+    for (const field of fields(wrapper)) {
+      expect(field.getAttribute('aria-invalid')).toBe('false')
+      expect(describedBy(field)).toBe('A made-up hint.')
     }
   })
 
@@ -258,10 +380,58 @@ describe('a date and time question', () => {
     wrapper.setProps({
       'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
     })
-    await wrapper.find('input[type="date"]').setValue('2026-12-20')
-    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T00:00'])
-    await wrapper.find('input[type="time"]').setValue('18:30')
+    const [date, time] = fields(wrapper)
+    await typeParts(date!, ['20', '12', '2026'])
+    await typeParts(time!, ['18', '30'])
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
+  })
+
+  it('shows an answer already given in its parts', async () => {
+    const wrapper = await question({ question: when, modelValue: '2026-12-20T18:30' })
+    const [date, time] = fields(wrapper)
+    const shown = (field: Element) =>
+      [...field.querySelectorAll('[data-slot="segment"]')].map((el) => el.textContent?.trim())
+    expect(shown(date!).join('')).toBe('20/12/2026')
+    expect(shown(time!).join('')).toBe('18:30')
+  })
+
+  it('never takes a date on its own for midnight', async () => {
+    const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
+    await typeParts(fields(wrapper)[0]!, ['20', '12', '2026'])
+    // Kept as it is, so the engine says a time is needed too, not stored as 00:00.
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20'])
+    expect(check(when, '2026-12-20', true, { today: '2026-12-15', guest: true })).toEqual([
+      { rule: 'type' },
+    ])
+  })
+
+  it('keeps a time typed first when the date follows', async () => {
+    const wrapper = await question({ question: when })
+    wrapper.setProps({
+      'onUpdate:modelValue': (value: Value) => wrapper.setProps({ modelValue: value }),
+    })
+    const [date, time] = fields(wrapper)
+    await typeParts(time!, ['18', '30'])
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['T18:30'])
+    await typeParts(date!, ['20', '12', '2026'])
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['2026-12-20T18:30'])
+  })
+
+  it('gives a date question its calendar date, and a time question its time (B27)', async () => {
+    const day = await question({ question: { ...when, id: 'day', type: 'date' } })
+    expect(day.find('fieldset legend').text()).toBe('When is the meet? (optional)')
+    await typeParts(fields(day)[0]!, ['05', '03', '2027'])
+    expect(day.emitted('update:modelValue')?.at(-1)).toEqual(['2027-03-05'])
+    // The calendar button says which date it sets.
+    expect(day.find('button[aria-label]').attributes('aria-label')).toBe(
+      'Choose a date from a calendar: When is the meet?',
+    )
+    const at = await question({ question: { ...when, id: 'at', type: 'time' } })
+    await typeParts(fields(at)[0]!, ['09', '05'])
+    expect(at.emitted('update:modelValue')?.at(-1)).toEqual(['09:05'])
   })
 })
 
@@ -344,6 +514,74 @@ describe('a repeating group', () => {
     await nextTick()
     await nextTick()
     expect(document.activeElement?.id).toBe('entry-people-0')
+  })
+
+  it('says an entry was removed and can put it back where it was (B29)', async () => {
+    const wrapper = await fill({
+      definition: grouped,
+      modelValue: { people: [{ name: 'Sample One' }, { name: 'Sample Two' }] },
+    })
+    const status = () => wrapper.find('.forms-fill__removed [role="status"]')
+    // The polite region is there before anything is removed, so what it says is announced.
+    expect(status().exists()).toBe(true)
+    expect(status().text()).toBe('')
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+
+    await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')
+    await flushPromises()
+    expect(status().text()).toBe('Entry 1 removed.')
+    const undo = wrapper.find('button[aria-label="Undo removing entry 1"]')
+    expect(undo.text()).toBe('Undo')
+    expect(wrapper.findAll('fieldset fieldset')).toHaveLength(1)
+
+    await undo.trigger('click')
+    await flushPromises()
+    // Back in its place, first, with focus on it, and the notice gone.
+    const values = wrapper
+      .findAll('fieldset fieldset input')
+      .map((i) => (i.element as HTMLInputElement).value)
+    expect(values).toEqual(['Sample One', 'Sample Two'])
+    expect(document.activeElement?.id).toBe('entry-people-0')
+    // Saying it is back, so someone who can't see the list hears that Undo worked.
+    expect(status().text()).toBe('Entry 1 put back.')
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+  })
+
+  it('never offers to put back an entry from answers that were started again', async () => {
+    const wrapper = await fill({
+      definition: grouped,
+      modelValue: { people: [{ name: 'Sample One' }, { name: 'Sample Two' }] },
+    })
+    await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')
+    await flushPromises()
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+    expect(wrapper.find('.forms-fill__removed [role="status"]').text()).toBe('')
+  })
+
+  it('forgets the removed entry once the answers are sent, so "Send another" cannot bring it back', async () => {
+    const wrapper = await fill({
+      definition: grouped,
+      modelValue: { people: [{ name: 'Sample One' }, { name: 'Sample Two' }] },
+      send: async () => true,
+    })
+    await wrapper.find('button[aria-label="Remove entry 1"]').trigger('click')
+    await flushPromises()
+    await press(wrapper, 'Send')
+    expect(wrapper.emitted('ended')?.at(-1)).toEqual(['sent'])
+    await (wrapper.vm as unknown as { restart: () => Promise<void> }).restart()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
+  })
+
+  it('stops offering Undo once another entry is added', async () => {
+    const wrapper = await fill({ definition: grouped, modelValue: { people: [{}, {}] } })
+    await wrapper.find('button[aria-label="Remove entry 2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="Undo removing entry 2"]').exists()).toBe(true)
+    await press(wrapper, 'Add another')
+    expect(wrapper.find('button[aria-label^="Undo"]').exists()).toBe(false)
   })
 })
 
@@ -643,7 +881,7 @@ describe('the page’s frame and states (#308)', () => {
         ? 'legend'
         : child.textContent === 'Another made-up hint.'
           ? 'hint'
-          : child.textContent?.includes('Answer this question.')
+          : child.textContent?.includes('Choose an answer.')
             ? 'error'
             : 'choices',
     )
@@ -655,7 +893,7 @@ describe('the page’s frame and states (#308)', () => {
     const radios = group.find('[role="radiogroup"]').element
     expect(nameOf(radios)).toBe('Second on the page')
     expect(describedBy(radios)).toContain('Another made-up hint.')
-    expect(describedBy(radios)).toContain('Answer this question.')
+    expect(describedBy(radios)).toContain('Choose an answer.')
     expect(radios.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -779,13 +1017,18 @@ describe('a long answer (#323)', () => {
     expect(status.text()).toBe('You have 10 characters left')
   })
 
-  it('a short answer says no limit and has no count', async () => {
+  it('a short answer has no limit line, but counts in its last tenth like a long one', async () => {
     const wrapper = await question({
-      question: { ...long, type: 'text.short', help: undefined },
-      modelValue: undefined,
+      question: { ...long, type: 'text.short', help: undefined, validation: [] },
+      modelValue: 'a'.repeat(150),
     })
     expect(wrapper.find('[data-slot="description"]').exists()).toBe(false)
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    const status = wrapper.find('[role="status"]')
+    await pause()
+    expect(status.text()).toBe('')
+    await wrapper.setProps({ modelValue: 'a'.repeat(185) })
+    await pause()
+    expect(status.text()).toBe('You have 15 characters left')
   })
 })
 
@@ -1106,11 +1349,67 @@ describe('"check and send" (#310)', () => {
     await flushPromises()
     expect(wrapper.find('h1').text()).toBe('Page one')
     expect(document.activeElement).toBe(wrapper.find('h1').element)
-    // Continue goes on through the route as normal, and back to the check.
+    // Straight back to the check, not through every later page again (B25).
+    expect(wrapper.find('form button[type="submit"]').text()).toBe(
+      'Save and go back to check your answers',
+    )
+    await press(wrapper, 'Save and go back to check your answers')
+    expect(wrapper.find('h1').text()).toBe('Check and send')
+    expect(document.activeElement).toBe(wrapper.find('h1').element)
+  })
+
+  it('after a change, goes through a page the change opened before going back to the check (B25)', async () => {
+    // Page one skips page two when the answer is yes.
+    const skipping: Definition = {
+      format: 1,
+      presentation: { review: true },
+      pages: [
+        {
+          id: 'one',
+          title: 'Page one',
+          items: [ask('skip', 'yesno', { required: true })],
+          routes: [
+            {
+              when: { left: { answer: 'skip' }, op: 'is', right: { value: true } },
+              to: { page: 'three' },
+            },
+          ],
+        },
+        { id: 'two', title: 'Page two', items: [ask('extra', 'text.short', { required: true })] },
+        { id: 'three', title: 'Page three', items: [ask('last', 'text.short')] },
+      ],
+    }
+    const wrapper = await fill({ definition: skipping, variant: 'steps' })
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
     await continueOn(wrapper)
-    expect(wrapper.find('h1').text()).toBe('Page two')
+    expect(wrapper.find('h1').text()).toBe('Page three')
     await continueOn(wrapper)
     expect(wrapper.find('h1').text()).toBe('Check and send')
+
+    await wrapper.findAll('.forms-check__change')[0]!.trigger('click')
+    await flushPromises()
+    // No now, so page two is on the route and hasn't been answered: Continue goes there first.
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form button[type="submit"]').text()).toBe('Continue')
+    await continueOn(wrapper)
+    expect(wrapper.find('h1').text()).toBe('Page two')
+    await wrapper.find('input').setValue('Sample answer')
+    // Page three was filled in already, so from here it is straight back to the check.
+    await press(wrapper, 'Save and go back to check your answers')
+    expect(wrapper.find('h1').text()).toBe('Check and send')
+  })
+
+  it('after a change that ends the form without sending, goes on to that ending', async () => {
+    const wrapper = await fill({ definition: checked, variant: 'steps' })
+    await toReview(wrapper)
+    await wrapper.findAll('.forms-check__change')[0]!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('[role="radio"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('form button[type="submit"]').text()).toBe('Continue')
+    await continueOn(wrapper)
+    expect(wrapper.find('h1').text()).toBe('A made-up stop')
   })
 
   it('goes back to the page an answer the server turned down is on, from the check (Kit, #331)', async () => {
@@ -1295,10 +1594,11 @@ describe('a consent question with a heading (#310, #312)', () => {
     expect(link.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(link.closest('label')).toBeNull()
     expect(group.find('label').text()).toContain('I have read the sample rules.')
-    // Required, and marked on the statement as an unheaded box is, not on the heading (Robin, #331).
+    // Required, which the box says to screen readers. Nothing is drawn for it: only optional
+    // questions are marked (B26).
     expect(group.find('[role="checkbox"]').attributes('aria-required')).toBe('true')
-    expect(group.find('[data-slot="label"]').classes().join(' ')).toContain("after:content-['*']")
-    expect(group.find('legend').classes()).not.toContain('forms-required')
+    expect(group.find('[data-slot="label"]').classes()).toContain('after:content-none')
+    expect(group.text()).not.toContain('(optional)')
     // The hint stays in the tile, under the statement, and isn't drawn twice.
     expect(wrapper.findAll('.forms-question__hint')).toHaveLength(0)
     expect(wrapper.text().split('A made-up hint.')).toHaveLength(2)
@@ -1320,7 +1620,7 @@ describe('a consent question with a heading (#310, #312)', () => {
     expect(wrapper.find('fieldset').exists()).toBe(false)
     expect(wrapper.find('legend').exists()).toBe(false)
     expect(wrapper.find('[role="checkbox"]').attributes('aria-required')).toBe('true')
-    expect(wrapper.find('[data-slot="label"]').classes().join(' ')).toContain("after:content-['*']")
+    expect(wrapper.find('[data-slot="label"]').classes()).toContain('after:content-none')
   })
 
   it('names the answer by its heading on the check step, or by its label without one', async () => {
@@ -1339,5 +1639,236 @@ describe('a consent question with a heading (#310, #312)', () => {
     expect(await name(headed)).toBe('Sample rules')
     const { heading: _, ...plain } = headed
     expect(await name(plain as Question)).toBe('I have read the sample rules.')
+  })
+})
+
+// Smoothing out filling in forms: made-up questions and answers only.
+describe('what a question tells the browser and screen readers', () => {
+  const ask = (type: Question['type'], extra: Partial<Question> = {}): Question => ({
+    kind: 'question',
+    id: 'sample',
+    key: 'sample',
+    type,
+    label: 'A made-up question',
+    dataClass: 'internal',
+    ...extra,
+  })
+
+  it('says a radio group is required, and only when it is', async () => {
+    const needed = await question({ question: scale, required: true })
+    expect(needed.find('[role="radiogroup"]').attributes('aria-required')).toBe('true')
+    const optional = await question({ question: { ...scale, id: 'other-scale' } })
+    expect(optional.find('[role="radiogroup"]').attributes('aria-required')).not.toBe('true')
+  })
+
+  it('marks an optional question "(optional)" and a required one not at all (B26)', async () => {
+    const optional = await question({ question: ask('text.short') })
+    expect(optional.find('label').text()).toBe('A made-up question (optional)')
+    expect(optional.find('input').attributes('aria-required')).toBeUndefined()
+    const needed = await question({ question: ask('text.short', { id: 'needed' }), required: true })
+    expect(needed.find('label').text()).toBe('A made-up question')
+    // No asterisk either: the control says it is required instead.
+    expect(needed.find('label').classes().join(' ')).not.toContain('after:content')
+    expect(needed.find('input').attributes('aria-required')).toBe('true')
+    // A group's legend works the same way, and the "(optional)" is part of its radios' name.
+    const scaleOptional = await question({ question: { ...scale, id: 'optional-scale' } })
+    expect(scaleOptional.find('legend').text()).toBe(`${scale.label} (optional)`)
+    const labelledBy = scaleOptional.find('[role="radiogroup"]').attributes('aria-labelledby')!
+    expect(document.getElementById(labelledBy)?.textContent).toBe(`${scale.label} (optional)`)
+    const scaleNeeded = await question({ question: scale, required: true })
+    expect(scaleNeeded.find('legend').text()).toBe(scale.label)
+  })
+
+  it('says other single answers are required to screen readers', async () => {
+    for (const type of ['text.long', 'email', 'phone', 'url', 'number', 'money'] as const) {
+      const wrapper = await question({
+        question: ask(type, { id: `sample-${type}` }),
+        required: true,
+      })
+      const control = wrapper.find('input, textarea')
+      expect(control.attributes('aria-required'), type).toBe('true')
+    }
+  })
+
+  it('keeps spellcheck and capitals off an email address', async () => {
+    const input = (await question({ question: ask('email') })).find('input')
+    expect(input.attributes('spellcheck')).toBe('false')
+    expect(input.attributes('autocapitalize')).toBe('none')
+  })
+
+  it('gives a name capitals and no spellcheck, and leaves other short answers alone', async () => {
+    const name = (await question({ question: ask('text.short', { autocomplete: 'name' }) })).find(
+      'input',
+    )
+    expect(name.attributes('spellcheck')).toBe('false')
+    expect(name.attributes('autocapitalize')).toBe('words')
+    // A community name may be lower case on purpose: no spellcheck, but no capitals forced.
+    const nickname = (
+      await question({ question: ask('text.short', { autocomplete: 'nickname' }) })
+    ).find('input')
+    expect(nickname.attributes('spellcheck')).toBe('false')
+    expect(nickname.attributes('autocapitalize')).toBeUndefined()
+    const plain = (await question({ question: ask('text.short') })).find('input')
+    expect(plain.attributes('spellcheck')).toBeUndefined()
+    expect(plain.attributes('autocapitalize')).toBeUndefined()
+  })
+
+  it('writes a postcode in capitals, without spellcheck', async () => {
+    const wrapper = await question({ question: ask('address') })
+    const postcode = wrapper.find('input[autocomplete="postal-code"]')
+    expect(postcode.attributes('autocapitalize')).toBe('characters')
+    expect(postcode.attributes('spellcheck')).toBe('false')
+  })
+
+  it('has no penny-at-a-time buttons on an amount of money', async () => {
+    const wrapper = await question({ question: ask('money') })
+    expect(wrapper.find('[data-slot="increment"]').exists()).toBe(false)
+    expect(wrapper.find('[data-slot="decrement"]').exists()).toBe(false)
+    expect(wrapper.find('input').attributes('inputmode')).toBe('decimal')
+  })
+
+  it('counts what is left in the "Something else" box in its last tenth', async () => {
+    const choice = ask('choice.single', {
+      allowOther: true,
+      options: [{ id: 'friend', label: 'A friend' }],
+    })
+    const wrapper = await question({
+      question: choice,
+      modelValue: 'other',
+      other: 'a'.repeat(400),
+    })
+    const status = wrapper.find('[role="status"]')
+    await wrapper.setProps({ other: 'a'.repeat(460) })
+    await new Promise((done) => setTimeout(done, 800))
+    expect(status.text()).toBe('You have 40 characters left')
+  })
+})
+
+describe('a repeating group at its most', () => {
+  it('says why there is no "Add another"', async () => {
+    const most: Definition = {
+      ...grouped,
+      pages: [
+        {
+          ...grouped.pages[0]!,
+          items: [{ ...(grouped.pages[0]!.items[0] as Extract<Item, { kind: 'group' }>), max: 2 }],
+        },
+      ],
+    }
+    const wrapper = await fill({ definition: most, modelValue: { people: [{}, {}] } })
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Add another')).toBe(false)
+    expect(wrapper.text()).toContain("You've added the most you can (2).")
+  })
+})
+
+describe('sending', () => {
+  const answerFirstPage = async (wrapper: Awaited<ReturnType<typeof fill>>) => {
+    await wrapper.find('input').setValue('Sample Fox')
+    await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+    await press(wrapper, 'Continue')
+  }
+
+  it('turns Back off and says it is sending until the answers are in', async () => {
+    let done: (kept: boolean) => void = () => {}
+    const wrapper = await fill({
+      definition: threeQuestions,
+      send: () => new Promise<boolean>((resolve) => (done = resolve)),
+    })
+    await answerFirstPage(wrapper)
+    await wrapper.find('form').trigger('submit')
+    await nextTick()
+    const back = wrapper.findAll('button').find((b) => b.text() === 'Back')!
+    expect(back.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button[type="submit"]').text()).toBe('Sending')
+    done(false)
+    await flushPromises()
+    expect(wrapper.find('h2').text()).toBe('Last page')
+    expect(
+      wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Back')!
+        .attributes('disabled'),
+    ).toBeUndefined()
+  })
+
+  it("uses our words for the rule the server named, with the question's own limit", async () => {
+    const limited: Definition = {
+      ...threeQuestions,
+      pages: [
+        {
+          ...threeQuestions.pages[0]!,
+          items: threeQuestions.pages[0]!.items.map((item) =>
+            item.id === 'zeta' ? { ...item, validation: [{ rule: 'maxLength', value: 60 }] } : item,
+          ) as Item[],
+        },
+        threeQuestions.pages[1]!,
+      ],
+    }
+    const wrapper = await fill({
+      definition: limited,
+      send: async () => ({ issues: { zeta: [{ rule: 'maxLength' }] } }),
+    })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    expect(wrapper.find('[data-testid="error-summary"]').text()).toContain(
+      'First on the page: Keep it to 60 characters or fewer.',
+    )
+  })
+
+  it('says when the server turned down answers no page asks for', async () => {
+    const wrapper = await fill({
+      definition: threeQuestions,
+      send: async () => ({ issues: { nowhere: [{ rule: 'required' }] } }),
+    })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    expect(wrapper.emitted('unplaced')).toHaveLength(1)
+    expect(wrapper.find('h2').text()).toBe('Last page')
+  })
+
+  it('reads the sent message once: its heading takes focus, and it is not a live region too', async () => {
+    const wrapper = await fill({ definition: threeQuestions, send: async () => true })
+    await answerFirstPage(wrapper)
+    await press(wrapper, 'Send')
+    const ended = wrapper.find('.forms-ended')
+    expect(ended.attributes('role')).toBeUndefined()
+    expect(document.activeElement).toBe(ended.find('h2').element)
+  })
+})
+
+describe('the step list after going Back', () => {
+  const page = (id: string, title: string) => ({
+    id,
+    title,
+    items: [
+      {
+        kind: 'question' as const,
+        id: `${id}q`,
+        key: `${id}q`,
+        type: 'yesno' as const,
+        label: `A made-up question on ${title}`,
+        required: true,
+        dataClass: 'internal' as const,
+      },
+    ],
+  })
+  const three: Definition = {
+    format: 1,
+    pages: [page('p1', 'One'), page('p2', 'Two'), page('p3', 'Three')],
+  }
+
+  it('keeps the steps already filled in as done', async () => {
+    const wrapper = await fill({ definition: three, variant: 'steps' })
+    for (let i = 0; i < 2; i++) {
+      await wrapper.findAll('[role="radio"]')[0]!.trigger('click')
+      await press(wrapper, 'Continue')
+    }
+    await press(wrapper, 'Back')
+    await press(wrapper, 'Back')
+    const states = wrapper
+      .find('ol[aria-label="Application steps"]')
+      .findAll('.forms-steps__status')
+      .map((s) => s.text())
+    expect(states).toEqual(['Current step', 'Done', 'Not started'])
   })
 })

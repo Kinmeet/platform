@@ -52,7 +52,17 @@ beforeEach(() => {
   publishCount = () => {}
   listForms = {
     canCreate: true,
-    forms: [{ id: FORM_ID, slug: 'sample-form', status: 'open', liveVersion: 2, responseCount: 3 }],
+    forms: [
+      {
+        id: FORM_ID,
+        slug: 'sample-form',
+        status: 'open',
+        liveVersion: 2,
+        // Three ever received, one still kept: the list shows the one (D4).
+        responseCount: 3,
+        kept: 1,
+      },
+    ],
   }
   approvals = []
   savesAtSignOut = []
@@ -264,6 +274,10 @@ describe('forms list', () => {
     expect(row.text()).toContain('Open')
     expect(row.text()).toContain('version 2')
     expect(row.find('a').attributes('href')).toBe(`/admin/forms/${FORM_ID}`)
+    // Answers kept: the ones not yet past their deletion date, not every one ever received (D4).
+    const kept = row.findAll('td').at(-1)!
+    expect(kept.text()).toBe('1')
+    expect(kept.classes()).toContain('admin-number')
   })
 
   it('offers to sign in again when the sign-in has ended, not a raw key or a retry', async () => {
@@ -288,19 +302,48 @@ describe('forms list', () => {
     expect(wrapper.findAll('a').some((a) => a.text() === 'Sign in again')).toBe(false)
   })
 
+  /** Opens the slide-over for a new form from the header button (E2). It is teleported. */
+  async function startNew(wrapper: Wrapper) {
+    expect(wrapper.find('form.forms-new').exists()).toBe(false)
+    await button(wrapper, 'Add a form').trigger('click')
+    await flushPromises()
+    const form = document.body.querySelector<HTMLFormElement>('form.forms-new')
+    expect(form).not.toBeNull()
+    return new DOMWrapper(form!)
+  }
+
   it('asks for a purpose before starting a form', async () => {
     const wrapper = await mount(FormsList, '/admin/forms')
-    await wrapper.find('form.forms-new').trigger('submit')
+    const form = await startNew(wrapper)
+    await form.trigger('submit')
     await flushPromises()
-    expect(wrapper.find('[role="alert"]').text()).toBe('Choose what the form is for.')
+    expect(form.find('[role="alert"]').text()).toBe('Choose what the form is for.')
     expect(created).toEqual([])
+  })
+
+  it('shows the web address as a line until asked to change it (E5)', async () => {
+    const wrapper = await mount(FormsList, '/admin/forms')
+    const form = await startNew(wrapper)
+    expect(form.text()).toContain("Its web address is made from what it's for.")
+    expect(form.find('#forms-new-slug').exists()).toBe(false)
+    const change = form.findAll('button').find((b) => b.text() === 'Change')!
+    expect(change.attributes('aria-label')).toBe('Change the web address')
+    await change.trigger('click')
+    await flushPromises()
+    expect(form.find('#forms-new-slug').exists()).toBe(true)
   })
 
   it('refuses an address the website uses, before sending anything', async () => {
     const wrapper = await mount(FormsList, '/admin/forms')
-    await wrapper.find('input[name="slug"], input[autocomplete="off"]').setValue('admin')
+    const form = await startNew(wrapper)
+    await form
+      .findAll('button')
+      .find((b) => b.text() === 'Change')!
+      .trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('That address is used by the website.')
+    await form.find('#forms-new-slug').setValue('admin')
+    await flushPromises()
+    expect(form.text()).toContain('That address is used by the website.')
   })
 })
 

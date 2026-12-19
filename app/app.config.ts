@@ -40,6 +40,36 @@ const textField = {
   ],
 }
 
+/**
+ * A date or a time typed in parts (day, month, year; hours, minutes). Nuxt UI draws its focus with
+ * `has-focus-visible:`, since the parts take focus rather than the field.
+ */
+const dateField = {
+  slots: {
+    base: 'rounded-(--radius-field)',
+    // An empty part ("dd", "mm", "yyyy") stays readable: muted, not Nuxt UI's dimmed grey.
+    segment:
+      'data-placeholder:text-(--colour-text-muted) data-[segment=literal]:text-(--colour-text-muted)',
+  },
+  variants: {
+    size: { md: { base: fieldSize }, lg: { base: fieldSize } },
+    variant: { outline: fieldOutline, subtle: fieldOutline },
+  },
+  compoundVariants: [
+    {
+      color: ['primary', 'neutral'],
+      variant: ['outline', 'subtle'],
+      class: 'has-focus-visible:ring-(--colour-outline)',
+    },
+    { color: 'error', highlight: true, class: 'ring-4 ring-error has-focus-visible:ring-error' },
+    { fixed: false, size: ['md', 'lg'], class: 'md:text-(length:--text-body)' },
+    {
+      variant: ['outline', 'subtle'],
+      class: { segment: 'focus:bg-(--colour-selected) focus:text-(--colour-text)' },
+    },
+  ],
+}
+
 /** A choice as a tile: the whole box is the label, at least 56px tall (the old `.choice`). */
 const tile =
   'items-center gap-3 min-h-14 px-4 py-3 border-3 border-(--colour-outline) rounded-(--radius-field) bg-(--colour-elevated) font-semibold text-(--colour-text) cursor-pointer'
@@ -213,6 +243,11 @@ export default defineAppConfig({
     },
     select: textField,
     selectMenu: textField,
+    // Dates and times typed in parts (B27): drawn as the other text fields. Focus sits on one part
+    // at a time, so the field keeps its outline (focus.css draws the ring round the whole field)
+    // and the part being typed in takes the selected tint, with bark words on it.
+    inputDate: dateField,
+    inputTime: dateField,
 
     formField: {
       slots: {

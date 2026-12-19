@@ -21,6 +21,8 @@ const { data: me } = useFetch<{
   name: string
   permissions: string[]
   safeguardingUnopened?: number | 'unknown' | null
+  /** Whether setting up a passkey is still to do for this person (D33). */
+  setUpPasskey?: boolean
 }>('/api/admin/me', { server: false, key: 'admin:me' })
 const can = (permission: string) => me.value?.permissions?.includes(permission) ?? false
 
@@ -29,9 +31,29 @@ const footerLinks = liveLinks(footerNav).filter((link) =>
   ['data', 'accessibility'].includes(link.id),
 )
 
-/** One sidebar entry: a path, its words and its icon. */
-function entry(key: string, to: string, icon: string, extra: NavigationMenuItem = {}) {
-  return { label: t(`admin.shell.nav.${key}`), to, icon, ...extra } satisfies NavigationMenuItem
+/**
+ * Whether an entry is the current area, by one rule for both sidebars: the path is the entry's
+ * own or below it, so a role's own page marks Roles. An `exact` entry (the overview, and the
+ * directory, which the org chart sits below) marks only its own path.
+ */
+function isCurrentPath(to: string, exact = false) {
+  return route.path === to || (!exact && route.path.startsWith(`${to}/`))
+}
+
+/** One sidebar entry: a path, its words and its icon, marked when it is the current area. */
+function entry(
+  key: string,
+  to: string,
+  icon: string,
+  { exact, active, ...extra }: NavigationMenuItem = {},
+) {
+  return {
+    label: t(`admin.shell.nav.${key}`),
+    to,
+    icon,
+    active: active || isCurrentPath(to, exact === true),
+    ...extra,
+  } satisfies NavigationMenuItem
 }
 
 // The areas, grouped by purpose (the founder's ruling): say hello, applications and safeguarding
@@ -58,14 +80,14 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   if (can('submissions.read')) {
     inbox.push(
       entry('hello', '/admin/hello', 'i-lucide-message-circle-heart', {
-        active: area.value === 'hello' || undefined,
+        active: area.value === 'hello',
       }),
     )
   }
   if (can('forms.edit')) {
     inbox.push(
       entry('applications', '/admin/applications', 'i-lucide-clipboard-list', {
-        active: area.value === 'applications' || undefined,
+        active: area.value === 'applications',
       }),
     )
   }
@@ -94,7 +116,7 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
   }
   if (can('directory.read')) {
     people.push(
-      entry('directory', '/admin/directory', 'i-lucide-book-user'),
+      entry('directory', '/admin/directory', 'i-lucide-book-user', { exact: true }),
       entry('org_chart', '/admin/directory/org-chart', 'i-lucide-network'),
     )
   }
@@ -111,8 +133,10 @@ const navigation = computed<NavigationMenuItem[][]>(() => {
 
   const signIn: NavigationMenuItem[] = []
   if (can('apps.manage')) signIn.push(entry('apps', '/admin/apps', 'i-lucide-app-window'))
-  signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
-  groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
+  // Only while there is a passkey to set up: never to someone who already has one (D33).
+  if (me.value?.setUpPasskey) signIn.push(entry('passkey', '/admin/passkey', 'i-lucide-key-round'))
+  if (signIn.length)
+    groups.push([{ label: t('admin.shell.groups.sign_in'), type: 'label' }, ...signIn])
   return groups
 })
 
@@ -161,7 +185,7 @@ const refused = ref(route.query.sign_out === 'refused')
 useHead({
   titleTemplate: (page) => {
     const site = t('site.name')
-    const titled = page ? t('site.title_pattern', { page, site }) : site
+    const titled = siteTitle(page, site, (title) => t('site.title_pattern', { page: title, site }))
     if (!refused.value) return titled
     return t('site.title_pattern', { page: t('admin.bar.sign_out_failed_title'), site: titled })
   },
@@ -199,15 +223,8 @@ const collapsed = ref(false)
 
 // After moving to another admin page in the browser, focus goes to the new page's heading, so a
 // screen reader reads where the person now is and the next Tab starts in the page (Robin, #372).
-// A page that has already put focus inside itself keeps it; the first load is left alone.
-/** Puts focus on the page's heading, unless the page already put it somewhere inside itself. */
-function focusPage() {
-  const main = document.getElementById('main')
-  if (!main || main.contains(document.activeElement)) return
-  const heading = main.querySelector<HTMLElement>('h1')
-  if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1')
-  ;(heading ?? main).focus({ preventScroll: true })
-}
+// A page that has already put focus inside itself keeps it; the first load is left alone. The
+// public pages do the same (route-focus.client.ts), with the same helper (utils/focus.ts).
 if (import.meta.client) {
   let loaded = false
   // A page with child pages that open over it (people and a person) counts as one page: opening or
@@ -313,10 +330,19 @@ function onMenuCloseAutoFocus(event: Event) {
             />
           </template>
           <template #title>
+            <!-- On a phone the bar has room for one place, not a trail cut to "Overv… > Peo…",
+                 so only the current one shows; the menu has the overview (D20). The earlier
+                 places are hidden from screen readers too, on purpose: the menu is the way
+                 there, so don't bring them back with visibility tricks. -->
             <UBreadcrumb
               :items="breadcrumb"
               :aria-label="t('admin.shell.breadcrumb_label')"
-              :ui="{ link: 'text-base font-semibold', separatorIcon: 'size-4' }"
+              :ui="{
+                link: 'text-base font-semibold',
+                separatorIcon: 'size-4',
+                item: 'max-sm:not-last:hidden',
+                separator: 'max-sm:hidden',
+              }"
             />
           </template>
           <template #right>
@@ -352,7 +378,7 @@ function onMenuCloseAutoFocus(event: Event) {
           </nav>
           <i18n-t keypath="site.footer.source" tag="p" class="mt-2" scope="global">
             <template #link>
-              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}</a>
+              <a :href="SOURCE_CODE_URL">{{ t('site.footer.source_link') }}<ExternalLinkCue /></a>
             </template>
           </i18n-t>
         </footer>

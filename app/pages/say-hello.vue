@@ -45,7 +45,9 @@ const privacyLink = hasPage(PRIVACY_PATH)
         </div>
       </ClientOnly>
     </template>
-    <template #sent="{ again }">
+    <!-- How a reply comes, with no promise of when (B30): by email where one was given. -->
+    <template #sent="{ again, replyTo }">
+      <p>{{ replyTo ? t('hello.sent.reply') : t('hello.sent.no_reply') }}</p>
       <button type="button" class="button button--secondary self-start" @click="again">
         {{ t('hello.sent.again') }}
       </button>

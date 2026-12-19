@@ -205,6 +205,66 @@ function afterDialog() {
   closeAfterDialog = false
   act('close', '/close', {}, t('admin.people.person.closed'))
 }
+
+// Ending a role and suspending act at once for everyone affected, so each asks first in a small
+// dialog that says what happens, with the safe choice focused (D26). As with closing, the dialog
+// closes first and only then does the action run, so focus can go to what was said. What was
+// asked stays until the dialog has gone, so its words don't change while it fades (Theo, #434).
+type Asked = { kind: 'end'; held: RoleHeld } | { kind: 'suspend' }
+const asking = ref<Asked | null>(null)
+const askOpen = ref(false)
+const askTrigger = (asked: Asked) =>
+  asked.kind === 'end' ? `person-end-${asked.held.id}` : 'person-suspend'
+function ask(asked: Asked) {
+  asking.value = asked
+  askOpen.value = true
+}
+const askName = computed(() => (person.value ? visibleText(person.value.callName) : ''))
+let askAfterDialog: (() => void) | null = null
+function confirmAsked() {
+  const was = asking.value
+  if (!was) return
+  askAfterDialog =
+    was.kind === 'end'
+      ? () =>
+          act(
+            `end:${was.held.id}`,
+            `/roles/${was.held.id}/end`,
+            {},
+            t('admin.people.person.role_ended'),
+          )
+      : () => act('suspend', '/suspend', {}, t('admin.people.person.suspended'))
+  askOpen.value = false
+}
+// Once the dialog has gone: the action runs and its notice takes focus, or, kept as it was, focus
+// goes back to the button that asked.
+function afterAsk() {
+  const then = askAfterDialog
+  const asked = asking.value
+  askAfterDialog = null
+  asking.value = null
+  if (then) then()
+  else if (asked) document.getElementById(askTrigger(asked))?.focus()
+}
+// The page decides where focus goes once the dialog has gone, in `afterAsk`.
+const keepFocus = (event: Event) => event.preventDefault()
+// The safe choice takes focus when the dialog opens, so a stray Enter changes nothing.
+function focusKeep(event: Event) {
+  event.preventDefault()
+  document.getElementById('person-ask-keep')?.focus()
+}
+
+// While a new passkey link is on screen the panel stays open: Escape, a click outside or the
+// close button would lose the link for good, so only Done puts it away (D25).
+const showingLink = computed(() => link.value !== null)
+// Done puts the link away, so the notice that it is ready goes too, and focus goes back to the
+// button that made it rather than to a notice about a link no longer there (Robin, #434).
+async function linkDone() {
+  link.value = null
+  said.value = null
+  await nextTick()
+  document.getElementById('person-make-link')?.focus()
+}
 </script>
 
 <template>
@@ -212,13 +272,15 @@ function afterDialog() {
     :open="open"
     side="right"
     :title="person ? visibleText(person.callName) : t('admin.people.person.title')"
+    :dismissible="!showingLink"
+    :close="!showingLink"
     :ui="{
       content: 'max-w-xl bg-(--colour-cream)',
       body: 'person-panel flex flex-col gap-6',
       title:
         'font-(family-name:--font-display) text-2xl leading-tight font-semibold text-(--colour-heading) pe-10',
     }"
-    @update:open="(value: boolean) => !value && close()"
+    @update:open="(value: boolean) => !value && !showingLink && close()"
   >
     <template #description>
       <span v-if="person" class="flex flex-wrap items-center gap-2">
@@ -233,11 +295,11 @@ function afterDialog() {
     </template>
 
     <template #body>
-      <p v-if="status === 'pending' && !data" role="status">
+      <p v-if="isLoading(status, data)" role="status">
         {{ t('admin.people.person.loading') }}
       </p>
       <div v-else-if="refusal" role="alert">
-        <AdminPeopleRefusal :code="refusal" />
+        <AdminPeopleRefusal :code="refusal" :retry="refresh" />
       </div>
       <template v-else-if="person">
         <div
@@ -251,6 +313,7 @@ function afterDialog() {
             v-if="
               person.kind === 'managed' && can('passkeys.reset') && person.status !== 'suspended'
             "
+            id="person-make-link"
             size="sm"
             variant="outline"
             icon="i-lucide-key-round"
@@ -258,7 +321,8 @@ function afterDialog() {
             :label="
               busy === 'link' ? t('admin.people.person.making') : t('admin.people.person.make_link')
             "
-            @click="act('link', '/enrolment-link', {}, t('admin.people.link.heading'))"
+            aria-describedby="person-link-help"
+            @click="act('link', '/enrolment-link', {}, t('admin.people.link.made'))"
           />
           <UButton
             v-if="can('roles.grant') && roleItems.length > 0 && !granting"
@@ -271,6 +335,24 @@ function afterDialog() {
           />
         </div>
 
+        <!-- Said before the link is made, as making one stops any earlier link working (D27). -->
+        <p
+          v-if="
+            person.status !== 'closed' &&
+            person.kind === 'managed' &&
+            can('passkeys.reset') &&
+            person.status !== 'suspended'
+          "
+          id="person-link-help"
+          class="-mt-3 text-sm text-muted"
+        >
+          {{
+            data?.passkey
+              ? t('admin.people.person.make_link_help_passkey')
+              : t('admin.people.person.make_link_help')
+          }}
+        </p>
+
         <div
           ref="notice"
           :class="{ '-mb-6': !said }"
@@ -282,7 +364,12 @@ function afterDialog() {
           <AdminPeopleRefusal v-else-if="said" :code="said.code" />
         </div>
 
-        <AdminEnrolmentLink v-if="link" :url="link.url" :expires-at="link.expiresAt" />
+        <AdminEnrolmentLink
+          v-if="link"
+          :url="link.url"
+          :expires-at="link.expiresAt"
+          @done="linkDone"
+        />
 
         <section aria-labelledby="person-facts">
           <h3 id="person-facts" class="sr-only">{{ t('admin.people.person.facts') }}</h3>
@@ -334,20 +421,14 @@ function afterDialog() {
               </div>
               <UButton
                 v-if="can('roles.grant')"
+                :id="`person-end-${held.id}`"
                 size="sm"
                 variant="outline"
                 color="error"
                 :loading="busy === `end:${held.id}`"
-                :aria-label="`${t('admin.people.person.end_role')}: ${roleText(held)}`"
+                :aria-label="t('admin.people.person.end_role_named', { role: roleText(held) })"
                 :label="t('admin.people.person.end_role')"
-                @click="
-                  act(
-                    `end:${held.id}`,
-                    `/roles/${held.id}/end`,
-                    {},
-                    t('admin.people.person.role_ended'),
-                  )
-                "
+                @click="ask({ kind: 'end', held })"
               />
             </li>
           </ul>
@@ -454,11 +535,12 @@ function afterDialog() {
             />
             <UButton
               v-else
+              id="person-suspend"
               size="sm"
               variant="outline"
               :loading="busy === 'suspend'"
               :label="t('admin.people.person.suspend')"
-              @click="act('suspend', '/suspend', {}, t('admin.people.person.suspended'))"
+              @click="ask({ kind: 'suspend' })"
             />
           </template>
           <template v-if="can('people.close')">
@@ -475,6 +557,50 @@ function afterDialog() {
           </template>
         </section>
       </template>
+
+      <UModal
+        v-model:open="askOpen"
+        :title="
+          asking?.kind === 'end'
+            ? t('admin.people.person.end_title', { role: roleText(asking.held), name: askName })
+            : t('admin.people.person.suspend_title', { name: askName })
+        "
+        :description="
+          asking?.kind === 'end'
+            ? t('admin.people.person.end_lead')
+            : t('admin.people.person.suspend_check')
+        "
+        :content="{ onOpenAutoFocus: focusKeep, onCloseAutoFocus: keepFocus }"
+        :ui="{
+          content: 'bg-(--colour-cream)',
+          footer: 'flex flex-wrap gap-3',
+          title:
+            'font-(family-name:--font-display) text-2xl leading-tight font-semibold text-(--colour-heading) pe-10',
+        }"
+        @after:leave="afterAsk"
+      >
+        <template #footer>
+          <UButton
+            color="error"
+            :label="
+              asking?.kind === 'end'
+                ? t('admin.people.person.end_yes')
+                : t('admin.people.person.suspend_yes')
+            "
+            @click="confirmAsked"
+          />
+          <UButton
+            id="person-ask-keep"
+            variant="outline"
+            :label="
+              asking?.kind === 'end'
+                ? t('admin.people.person.end_keep')
+                : t('admin.people.person.suspend_keep')
+            "
+            @click="askOpen = false"
+          />
+        </template>
+      </UModal>
 
       <UModal
         v-model:open="confirmingClose"

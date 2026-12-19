@@ -5,6 +5,7 @@ import { promisePage } from '../../shared/pages/promise'
 import { watchPage, type PageProblems } from './helpers'
 import {
   APPS_SESSION_VALUE,
+  DATES_FORM,
   DRAFT_FORM,
   NO_JS_SIGN_OUT_SESSION_VALUE,
   SESSION_VALUE,
@@ -320,6 +321,58 @@ test('the builder with its details closed, and its preview, pass the scan', asyn
   await expectNoAxeFailures(page)
 })
 
+test('dates and times are typed day, month, year in the site’s own fields, with a calendar (B27)', async ({
+  page,
+}) => {
+  await open(page, `/admin/forms/${DATES_FORM}`)
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await settled(page)
+  const preview = page.locator('.forms-fill')
+  // No browser date or time picker anywhere: only Nuxt UI's hidden copies of the values.
+  await expect(
+    page.locator(
+      'input[type="date"]:not([aria-hidden="true"]), input[type="time"]:not([aria-hidden="true"]), input[type="datetime-local"]',
+    ),
+  ).toHaveCount(0)
+
+  // The date question: day first, then month, then year, typed from the keyboard.
+  // The question is a fieldset named by its legend; the date field inside it is a group too.
+  const date = preview.locator('#answer-day [role="group"]')
+  await expect(date).toHaveAccessibleName('Sample date')
+  const day = date.getByRole('spinbutton', { name: 'day' })
+  await day.focus()
+  await page.keyboard.type('05032027')
+  await expect(date.getByRole('spinbutton')).toHaveText(['05', '03', '2027'])
+  // The ring goes round the whole field while a part has focus.
+  await expect(date.getByRole('spinbutton', { name: 'year' })).toBeFocused()
+  const ring = await date.evaluate((el) => getComputedStyle(el).outlineStyle)
+  expect(ring).toBe('solid')
+
+  // Tab goes on to the calendar, which opens from the keyboard and returns focus when closed.
+  await page.keyboard.press('Tab')
+  const calendarButton = page.getByRole('button', {
+    name: 'Choose a date from a calendar: Sample date',
+    exact: true,
+  })
+  await expect(calendarButton).toBeFocused()
+  await page.keyboard.press('Enter')
+  const calendar = page.getByRole('dialog')
+  await expect(calendar).toBeVisible()
+  await settled(page)
+  await expectNoAxeFailures(page)
+  await page.keyboard.press('Escape')
+  await expect(calendar).toBeHidden()
+  await expect(calendarButton).toBeFocused()
+
+  // The time: hours and minutes on the 24-hour clock.
+  const time = preview.locator('#answer-at [role="group"]')
+  await expect(time).toHaveAccessibleName('Sample time (optional)')
+  await time.getByRole('spinbutton', { name: 'hour' }).focus()
+  await page.keyboard.type('1830')
+  await expect(time.getByRole('spinbutton')).toHaveText(['18', '30'])
+  await expectNoAxeFailures(page)
+})
+
 test('a response, and the check before deleting it, pass the scan', async ({ page }) => {
   await open(page, `${FORM}/responses`)
   await page.locator('.forms-responses__read button').first().click()
@@ -465,14 +518,14 @@ test('the check before exporting passes the scan, and the file is made in the br
   await expectNoAxeFailures(page)
 
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export the responses' }).click()
+  await page.getByRole('button', { name: 'Export the answers' }).click()
   const file = await download
   expect(file.suggestedFilename()).toMatch(/^sample-form-responses-\d{4}-\d{2}-\d{2}\.csv$/)
   const text = await (await file.createReadStream()).toArray()
   const csv = Buffer.concat(text).toString('utf8')
   expect(csv).toContain('"Your name"')
   expect(csv).toContain(`"'=Test Applicant"`)
-  await expect(page.getByText('Responses in the file: 1.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Answers in the file: 1.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Export to a spreadsheet' })).toBeFocused()
 })
 
@@ -945,10 +998,10 @@ test.describe('the admin areas', () => {
     await expect(rows.first()).toContainText('Waiting 9 days')
     await expect(page.locator('main table')).not.toContainText('example.org')
 
-    await page.getByRole('link', { name: /^Replied/ }).click()
+    await page.getByRole('link', { name: /^\d+ Replied$/ }).click()
     await expect(page).toHaveURL(/show=replied/)
     await expect(rows.first()).toContainText('Sample Wren')
-    await expect(page.getByRole('link', { name: /^Replied/ })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: /^\d+ Replied$/ })).toHaveAttribute(
       'aria-current',
       'page',
     )
@@ -1022,7 +1075,7 @@ test.describe('the admin areas', () => {
   test('a reply sent from the conversation shows on our side, and is kept', async ({ page }) => {
     // Sample Wren was already replied to, so the waiting counts other tests check don't change.
     await open(page, '/admin/hello')
-    await page.getByRole('link', { name: /^Replied/ }).click()
+    await page.getByRole('link', { name: /^\d+ Replied$/ }).click()
     await page.getByRole('button', { name: 'Open the conversation with Sample Wren' }).click()
     const dialog = page.getByRole('dialog', { name: 'Sample Wren' })
     const box = dialog.getByRole('textbox', { name: 'Your reply' })
@@ -1241,11 +1294,24 @@ test('the box for a new group or team passes the scan, and fills in the short na
   page,
 }) => {
   await open(page, '/admin/groups')
-  await page.getByRole('button', { name: 'New group or team' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New group or team' })
+  await page.getByRole('button', { name: 'Add a group or team' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a group or team' })
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Sample Riverside')
-  await expect(dialog.getByRole('textbox', { name: 'Short name' })).toHaveValue('sample-riverside')
+  // The short name shows as a line, with a way to change it (E4).
+  await expect(dialog.getByText('Its short name will be sample-riverside')).toBeVisible()
   await expectNoAxeFailures(page)
+  await dialog.getByRole('button', { name: 'Change the short name' }).click()
+  const short = dialog.getByRole('textbox', { name: 'Short name' })
+  await expect(short).toBeFocused()
+  await expect(short).toHaveValue('sample-riverside')
+  await expectNoAxeFailures(page)
+})
+
+test("the overview's Add a group opens the box for a new group (D16)", async ({ page }) => {
+  await open(page, '/admin')
+  await page.getByRole('main').getByRole('link', { name: 'Add a group' }).click()
+  await expect(page.getByRole('dialog', { name: 'Add a group or team' })).toBeVisible()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/groups' && !url.search)
 })
 
 test('on the groups page, focus follows the keyboard to the group, the rename and the check before removing (#409)', async ({
@@ -1289,4 +1355,66 @@ test('on the groups page, focus follows the keyboard to the group, the rename an
   await expect(
     list.getByRole('link', { name: /Sample Group.*In All group volunteers/ }),
   ).toBeFocused()
+})
+
+// The admin data is read in the browser, so the server render must show the loading state, not
+// the empty one: a list that says "There are no roles yet" before the real one arrives misleads,
+// and Vue warns that the page it hydrated didn't match (D1).
+const hydratedPages = [
+  '/admin/applications',
+  '/admin/directory',
+  '/admin/directory/org-chart',
+  '/admin/forms',
+  '/admin/forms/reviews',
+  FORM,
+  `${FORM}/responses`,
+  '/admin/groups',
+  '/admin/groups/00000000-0000-4000-8000-0000000f0301',
+  '/admin/hello',
+  '/admin/people',
+  '/admin/people/new',
+  '/admin/roles',
+  '/admin/roles/00000000-0000-4000-8000-0000000a0001',
+  '/admin/safeguarding',
+]
+for (const path of hydratedPages) {
+  test(`${path} hydrates without a mismatch (D1)`, async ({ page }) => {
+    const mismatches: string[] = []
+    page.on('console', (message) => {
+      if (/hydration/i.test(message.text())) mismatches.push(message.text())
+    })
+    await open(page, path)
+    expect(mismatches).toEqual([])
+  })
+}
+
+test('the role editor asks before leaving with unsaved changes (D3)', async ({ page }) => {
+  await open(page, '/admin/roles/00000000-0000-4000-8000-0000000a0001')
+  const summary = page.getByRole('main').getByRole('textbox').first()
+  await summary.fill(`${await summary.inputValue()} Made-up extra words.`)
+  await page.getByRole('main').getByRole('link', { name: 'Back to volunteer roles' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Leave without saving?' })
+  await expect(dialog).toBeVisible()
+  await expectNoAxeFailures(page)
+  await dialog.getByRole('button', { name: 'Stay on this page' }).click()
+  await expect(page).toHaveURL((url) => url.pathname.startsWith('/admin/roles/0'))
+  await page.getByRole('main').getByRole('link', { name: 'Back to volunteer roles' }).click()
+  await page
+    .getByRole('dialog', { name: 'Leave without saving?' })
+    .getByRole('button', { name: 'Leave without saving' })
+    .click()
+  await expect(page).toHaveURL((url) => url.pathname === '/admin/roles')
+})
+
+test('a groups search that matches nothing has a way back to the whole list (D8)', async ({
+  page,
+}) => {
+  await open(page, '/admin/groups')
+  const search = page.getByRole('searchbox', { name: 'Search groups and teams' })
+  await search.fill('nothing-matches-this')
+  await page.getByRole('button', { name: 'Show every group and team' }).click()
+  await expect(search).toHaveValue('')
+  await expect(search).toBeFocused()
+  const list = page.getByRole('navigation', { name: 'Groups and teams' })
+  await expect(list.getByRole('link', { name: /Sample Group/ }).first()).toBeVisible()
 })

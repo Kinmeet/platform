@@ -9,7 +9,7 @@ import type { GroupOverview } from '~/utils/groups-admin'
 const props = defineProps<{ selectedId?: string }>()
 const { t } = useI18n()
 
-const { data, status, error } = useFetch<{ ok: true; groups: GroupOverview[] }>(
+const { data, status, error, refresh } = useFetch<{ ok: true; groups: GroupOverview[] }>(
   '/api/admin/groups',
   { server: false, key: 'admin:groups' },
 )
@@ -54,7 +54,24 @@ function insideText(group: GroupOverview) {
   return names.length ? t('admin.groups.in_team', { names: names.join(', ') }) : ''
 }
 
+/** Back to the whole list from a search or filter that matched nothing (D8). */
+async function showAll() {
+  query.value = ''
+  filter.value = 'all'
+  // The button goes with the message, so focus moves to the search box it cleared.
+  await focusFirst('groups-search')
+}
+
 const creating = ref(false)
+// The overview's "Add a group" opens the form straight away (`?new=1`, D16). On a group's own
+// address `new=1` means it was just made, so only the list's address reads it here.
+const route = useRoute()
+onMounted(() => {
+  if (props.selectedId || route.query.new !== '1') return
+  creating.value = true
+  const { new: _, ...rest } = route.query
+  void navigateTo({ path: route.path, query: rest }, { replace: true })
+})
 
 // Back to the list (the phone's link, or the browser's Back) removes the open group and whatever
 // had focus in it. Focus goes to that group's row, or to the list's heading (Robin, #409).
@@ -96,6 +113,7 @@ watch([query, filter], () => {
       </div>
       <div class="groups-list__tools">
         <UInput
+          id="groups-search"
           v-model="query"
           type="search"
           icon="i-lucide-search"
@@ -121,16 +139,20 @@ watch([query, filter], () => {
       <p class="sr-only" role="status">
         {{ data && announce ? t('admin.groups.shown_count', { count: shownCount }) : '' }}
       </p>
-      <p v-if="status === 'pending' && !data" role="status" class="groups-list__note">
+      <p v-if="isLoading(status, data)" role="status" class="groups-list__note">
         {{ t('admin.groups.loading') }}
       </p>
       <div v-else-if="refusal" role="alert" class="groups-list__note">
-        <AdminPeopleRefusal :code="refusal" />
+        <AdminPeopleRefusal :code="refusal" :retry="refresh" />
       </div>
       <p v-else-if="all.length === 0" class="groups-list__note">{{ t('admin.groups.none') }}</p>
-      <p v-else-if="sections.length === 0" class="groups-list__note">
-        {{ t('admin.groups.no_match') }}
-      </p>
+      <div
+        v-else-if="sections.length === 0"
+        class="groups-list__note flex flex-col items-start gap-2"
+      >
+        <p>{{ t('admin.groups.no_match') }}</p>
+        <UButton size="sm" variant="outline" :label="t('admin.groups.show_all')" @click="showAll" />
+      </div>
       <template v-for="section in sections" :key="section.kind">
         <h2 class="groups-list__section">{{ section.title }}</h2>
         <ul class="groups-list__rows">
